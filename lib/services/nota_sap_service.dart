@@ -1001,7 +1001,25 @@ class NotaSAPService {
       ('2026-01-01', null),
       ('2025-07-01', '2026-01-01'),
       ('2025-01-01', '2025-07-01'),
+      ('2024-01-01', '2025-01-01'),
+      ('2019-01-01', '2024-01-01'),
     ];
+
+    Future<List> consultarHistoricoAntes2025(int limite) async {
+      try {
+        dynamic q = construirQueryBase().lt('criado_em', '2025-01-01');
+        if (filtroTipoNota == 'abertas') {
+          q = q
+              .not('status_sistema', 'ilike', '%MSEN%')
+              .not('status_sistema', 'ilike', '%MREL%');
+        }
+        final res = await q.order('criado_em', ascending: false).limit(limite);
+        return res as List;
+      } catch (e) {
+        print('⚠️ [buscarMapasNotasSapRapido] Consulta histórica (< 2025-01-01) falhou: $e');
+        return const [];
+      }
+    }
 
     Future<List> consultarJanelaComRetry(String inicioJanela, String? fimJanela, int limite) async {
       for (var tentativa = 1; tentativa <= 2; tentativa++) {
@@ -1040,27 +1058,34 @@ class NotaSAPService {
 
     if (centrosTrabalhoCompletos.isNotEmpty) {
       // Com o índice composto idx_notas_sap_ct_criado_em, cada janela semestral de um centro
-      // executa em <20ms no PostgreSQL. Executar em paralelo elimina 3 RTTs sequenciais de rede.
+      // executa em <20ms no PostgreSQL. Executar em paralelo elimina RTTs sequenciais de rede.
+      const janelasRecentes = <(String, String?)>[
+        ('2026-01-01', null),
+        ('2025-07-01', '2026-01-01'),
+        ('2025-01-01', '2025-07-01'),
+      ];
       final resultadosParalelos = await Future.wait<List>([
-        for (final (inicioJanela, fimJanela) in janelas)
+        for (final (inicioJanela, fimJanela) in janelasRecentes)
           consultarJanelaComRetry(inicioJanela, fimJanela, targetLimit)
               .catchError((e) {
             print('⚠️ [buscarMapasNotasSapRapido] Janela paralela [$inicioJanela - ${fimJanela ?? 'hoje'}] falhou: $e');
             return const [];
           }),
+        consultarHistoricoAntes2025(targetLimit),
         consultarNull(100),
       ]);
 
+      final idsVistos = <String>{};
       for (final res in resultadosParalelos) {
         for (final item in res) {
-          if (acumulador.length >= targetLimit) break;
           if (item is Map) {
+            final idStr = item['id']?.toString() ?? '';
+            if (idStr.isNotEmpty && !idsVistos.add(idStr)) continue;
             acumulador.add(enriquecerMapaNotaComLocalEPrazo(
               item.map((k, v) => MapEntry(k.toString(), v)),
             ));
           }
         }
-        if (acumulador.length >= targetLimit) break;
       }
     } else {
       for (final (inicioJanela, fimJanela) in janelas) {

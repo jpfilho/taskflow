@@ -823,67 +823,38 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     }
   }
 
-  Future<void> _loadFiltros() async {
-    // Se já temos notas carregadas, calcular valores dos filtros a partir delas
-    // Isso garante que os filtros sejam interdependentes baseados nos dados já filtrados
-    if (_todasNotasOrdenadas.isNotEmpty) {
-      final localSet = <String>{};
-      final salaSet = <String>{};
-      final tipoSet = <String>{};
-      final notaSet = <String>{};
-      final prioridadeSet = <String>{};
-      final statusUsuarioSet = <String>{};
-      final responsavelSet = <String>{};
-      final gpmSet = <String>{};
-      final statusTarefaSet = <String>{};
-      
-      for (var nota in _todasNotasOrdenadas) {
-        if (nota.local != null && nota.local!.isNotEmpty) {
-          localSet.add(nota.local!);
-        }
-        if (nota.sala != null && nota.sala!.isNotEmpty) {
-          salaSet.add(nota.sala!);
-        }
-        if (nota.tipo != null && nota.tipo!.isNotEmpty) {
-          tipoSet.add(nota.tipo!);
-        }
-        if (nota.nota.isNotEmpty) {
-          notaSet.add(nota.nota);
-        }
-        if (nota.textPrioridade != null && nota.textPrioridade!.isNotEmpty) {
-          prioridadeSet.add(nota.textPrioridade!);
-        }
-        if (nota.statusUsuario != null && nota.statusUsuario!.isNotEmpty) {
-          statusUsuarioSet.add(nota.statusUsuario!);
-        }
-        if (nota.denominacaoExecutor != null && nota.denominacaoExecutor!.isNotEmpty) {
-          responsavelSet.add(nota.denominacaoExecutor!);
-        }
-        if (nota.gpm != null && nota.gpm!.isNotEmpty) {
-          gpmSet.add(nota.gpm!);
-        }
-        if (nota.tarefaStatus != null && nota.tarefaStatus!.isNotEmpty) {
-          statusTarefaSet.add(nota.tarefaStatus!);
-        }
-      }
+  String? _cachedFiltrosTipoNota;
+  bool _filtrosOpcoesCarregadas = false;
 
-      // Considerar também a página atual (_notas) para capturar qualquer status já exibido
-      for (var nota in _notas) {
+  Future<void> _loadFiltros({bool forceRefresh = false}) async {
+    // Carregar todas as opções disponíveis para o tipo de nota atual (sem restringir
+    // pelos filtros multi-seleção ativos), garantindo que ao selecionar uma opção as
+    // demais continuem visíveis para seleção múltipla.
+    if (!forceRefresh &&
+        _filtrosOpcoesCarregadas &&
+        _cachedFiltrosTipoNota == _filtroTipoNota &&
+        _locaisDisponiveis.isNotEmpty) {
+      _atualizarTagsDisponiveisFiltro();
+      return;
+    }
+
+    try {
+      final valores = await _service.getValoresFiltros(
+        filtroTipoNota: _filtroTipoNota,
+      );
+      if (!mounted) return;
+
+      final statusTarefaSet = <String>{...(valores['status_tarefa'] ?? const [])};
+      for (final nota in _todasNotasOrdenadas) {
         if (nota.tarefaStatus != null && nota.tarefaStatus!.isNotEmpty) {
           statusTarefaSet.add(nota.tarefaStatus!);
         }
       }
-      
-      setState(() {
-        _locaisDisponiveis = localSet.toList()..sort();
-        _salasDisponiveis = salaSet.toList()..sort();
-        _tiposDisponiveis = tipoSet.toList()..sort();
-        _notasDisponiveis = notaSet.toList()..sort();
-        _prioridadesDisponiveis = prioridadeSet.toList()..sort();
-      _statusUsuarioDisponiveis = statusUsuarioSet.toList()..sort();
-        _responsaveisDisponiveis = responsavelSet.toList()..sort();
-        _gpmsDisponiveis = gpmSet.toList()..sort();
-      // Somar também os status das tarefas programadas já carregadas
+      for (final nota in _notas) {
+        if (nota.tarefaStatus != null && nota.tarefaStatus!.isNotEmpty) {
+          statusTarefaSet.add(nota.tarefaStatus!);
+        }
+      }
       for (final entry in _notasProgramadasInfo.values) {
         for (final vinc in entry) {
           final tarefa = vinc['tarefa'] as Map<String, dynamic>?;
@@ -891,49 +862,36 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           if (st != null && st.trim().isNotEmpty) statusTarefaSet.add(st.trim());
         }
       }
-      _statusTarefaDisponiveis = statusTarefaSet.toList()..sort();
+
+      setState(() {
+        _locaisDisponiveis = valores['local'] ?? [];
+        _salasDisponiveis = valores['sala'] ?? [];
+        _tiposDisponiveis = valores['tipo'] ?? [];
+        _notasDisponiveis = valores['nota'] ?? [];
+        _prioridadesDisponiveis = valores['prioridade'] ?? [];
+        _statusUsuarioDisponiveis = valores['status_usuario'] ?? [];
+        _responsaveisDisponiveis = valores['responsavel'] ?? [];
+        _gpmsDisponiveis = valores['gpm'] ?? [];
+        _statusTarefaDisponiveis = statusTarefaSet.toList()..sort();
+        _cachedFiltrosTipoNota = _filtroTipoNota;
+        _filtrosOpcoesCarregadas = true;
       });
-    } else {
-      // Se não temos notas carregadas, buscar do serviço
-      try {
-        final valores = await _service.getValoresFiltros(
-          filtroTipoNota: _filtroTipoNota,
-          filtroLocais: _filtroLocais.isNotEmpty ? _filtroLocais.toList() : null,
-          filtroSalas: _filtroSalas.isNotEmpty ? _filtroSalas.toList() : null,
-          filtroTipos: _filtroTipos.isNotEmpty ? _filtroTipos.toList() : null,
-          filtroNotas: _filtroNotas.isNotEmpty ? _filtroNotas.toList() : null,
-          filtroPrioridades: _filtroPrioridades.isNotEmpty ? _filtroPrioridades.toList() : null,
-          filtroStatusUsuario: _filtroStatusUsuario.isNotEmpty ? _filtroStatusUsuario.toList() : null,
-          filtroResponsaveis: _filtroResponsaveis.isNotEmpty ? _filtroResponsaveis.toList() : null,
-          filtroGPMs: _filtroGPMs.isNotEmpty ? _filtroGPMs.toList() : null,
-        );
-        if (!mounted) return;
-        setState(() {
-          _locaisDisponiveis = valores['local'] ?? [];
-          _salasDisponiveis = valores['sala'] ?? [];
-          _tiposDisponiveis = valores['tipo'] ?? [];
-          _notasDisponiveis = valores['nota'] ?? [];
-          _prioridadesDisponiveis = valores['prioridade'] ?? [];
-          _statusUsuarioDisponiveis = valores['status_usuario'] ?? [];
-          _responsaveisDisponiveis = valores['responsavel'] ?? [];
-          _gpmsDisponiveis = valores['gpm'] ?? [];
-          _statusTarefaDisponiveis = valores['status_tarefa'] ?? [];
-        });
-      } catch (e, st) {
-        debugPrint('❌ [NotasSAPView] Erro ao carregar opções dos filtros: $e');
-        debugPrint('   Stack: $st');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Não foi possível carregar as opções dos filtros. Toque em Filtros novamente para tentar.'),
-              backgroundColor: Colors.orange,
-              action: SnackBarAction(
-                label: 'Tentar',
-                onPressed: () => _loadFiltros(),
-              ),
+    } catch (e, st) {
+      debugPrint('❌ [NotasSAPView] Erro ao carregar opções dos filtros: $e');
+      debugPrint('   Stack: $st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Não foi possível carregar as opções dos filtros. Toque em Filtros novamente para tentar.',
             ),
-          );
-        }
+            backgroundColor: Colors.orange,
+            action: SnackBarAction(
+              label: 'Tentar',
+              onPressed: () => _loadFiltros(forceRefresh: true),
+            ),
+          ),
+        );
       }
     }
     _atualizarTagsDisponiveisFiltro();

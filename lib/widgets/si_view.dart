@@ -1153,24 +1153,23 @@ class _SIViewState extends State<SIView> {
                       },
                     ),
                   ),
-                  if (totalFiltros > 0)
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _filtroStatus.clear();
-                          _filtroLocal.clear();
-                          _filtroStatusUsuario.clear();
-                          _dataInicio = null;
-                          _dataFim = null;
-                          _paginaAtual = 0;
-                        });
-                        _saveSavedFilters();
-                        _loadSIs();
-                        _loadTodasSIsParaEstatisticas();
-                      },
-                      icon: const Icon(Icons.clear, size: 16),
-                      label: const Text('Limpar Filtros'),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _filtroStatus.clear();
+                        _filtroLocal.clear();
+                        _filtroStatusUsuario.clear();
+                        _dataInicio = null;
+                        _dataFim = null;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadSIs();
+                      _loadTodasSIsParaEstatisticas();
+                    },
+                    icon: const Icon(Icons.clear, size: 16),
+                    label: const Text('Limpar filtros'),
+                  ),
                 ],
               ),
             ),

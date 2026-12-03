@@ -949,6 +949,29 @@ class _ATViewState extends State<ATView> {
                         _buildAnoFimDropdown(isMobile: true),
                         const SizedBox(height: 8),
                         _buildMesFimDropdown(isMobile: true),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _filtroStatus = {};
+                                _filtroLocal = {};
+                                _filtroStatusUsuario = {};
+                                _dataInicio = null;
+                                _dataFim = null;
+                                _filtroAnoFim = null;
+                                _filtroMesFim = null;
+                                _paginaAtual = 0;
+                              });
+                              _saveSavedFilters();
+                              _loadATs();
+                              _loadTodasATsParaEstatisticas();
+                            },
+                            icon: const Icon(Icons.clear, size: 16),
+                            label: const Text('Limpar filtros'),
+                          ),
+                        ),
                       ],
                     )
                   : Wrap(

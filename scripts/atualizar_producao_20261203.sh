@@ -128,3 +128,4 @@ echo "  ✅ MIGRATION DE PRODUÇÃO CONCLUÍDA COM SEGURANÇA!"
 echo "  Backup salvo em: $BACKUP_FILE"
 echo "  Log salvo em:    $LOG_FILE"
 echo "======================================================================="
+

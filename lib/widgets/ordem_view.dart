@@ -488,8 +488,11 @@ class _OrdemViewState extends State<OrdemView> {
   /// para que os demais filtros só mostrem valores que existem na junção dos filtros já aplicados.
   void _atualizarOpcoesFiltros() {
     if (!mounted) return;
-    // Usar a lista já filtrada (_todasOrdens), não a original, para que opções reflitam combinações possíveis
-    final base = _todasOrdens;
+    // Usar a lista original (sem os filtros multi-seleção aplicados) para manter
+    // todas as opções sempre visíveis ao marcar uma ou mais opções.
+    final base = _todasOrdensOriginais.isNotEmpty
+        ? _todasOrdensOriginais
+        : _todasOrdens;
 
     final statusTarefaSet = <String>{};
     for (final ordem in base) {
@@ -1433,6 +1436,33 @@ class _OrdemViewState extends State<OrdemView> {
                         _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar GPM...',
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _filtroStatusTarefa.clear();
+                        _filtroLocais.clear();
+                        _filtroSalas.clear();
+                        _filtroTipos.clear();
+                        _filtroOrdens.clear();
+                        _filtroGPMs.clear();
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _reaplicarFiltrosLocais();
+                      _atualizarOpcoesFiltros();
+                    },
+                    icon: Icon(Icons.clear, size: 16, color: colors.textSecondary),
+                    label: Text(
+                      'Limpar filtros',
+                      style: typography.labelMedium.copyWith(color: colors.textPrimary),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: colors.borderSubtle),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
                     ),
                   ),
                 ],
