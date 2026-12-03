@@ -3262,13 +3262,17 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         if (label == 'Tags') {
           await _atualizarTagsDisponiveisFiltro();
         }
-        // Calcular opções disponíveis dinamicamente no momento de abrir o diálogo
-        var opcoesAtualizadas = calcularOpcoesDisponiveis(label);
-        // No mobile, se opções vazias e notas ainda não carregadas, forçar carregamento dos filtros
-        if (opcoesAtualizadas.isEmpty && _todasNotasOrdenadas.isEmpty) {
+        // Usar as opções carregadas por _loadFiltros() (lógica exclude-self):
+        // o próprio filtro mantém todas as opções disponíveis, enquanto os demais
+        // refletem as combinações possíveis.
+        var opcoesAtualizadas = _getOpcoesParaFiltro(label);
+        if (opcoesAtualizadas.isEmpty) {
           await _loadFiltros();
           if (!mounted) return;
           opcoesAtualizadas = _getOpcoesParaFiltro(label);
+        }
+        if (opcoesAtualizadas.isEmpty) {
+          opcoesAtualizadas = calcularOpcoesDisponiveis(label);
         }
         if (!mounted) return;
         showDialog(
