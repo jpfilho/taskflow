@@ -135,19 +135,21 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
               ),
             ),
 
-            // Selected count + Select All
+            // Selected count + Select All / Deselect All
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  Text(
-                    '${_selectedValues.length} selecionado(s)',
-                    style: const TextStyle(
-                      color: Color(0xFF1726C8),
-                      fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Text(
+                      '${_selectedValues.length} selecionado(s)',
+                      style: const TextStyle(
+                        color: Color(0xFF1726C8),
+                        fontWeight: FontWeight.w700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const Spacer(),
                   TextButton.icon(
                     style: TextButton.styleFrom(
                       foregroundColor: const Color(0xFF1726C8),
@@ -156,24 +158,45 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                       ),
                     ),
                     icon: const Icon(Icons.done_all, size: 18),
-                    onPressed: _filteredOptions.isEmpty
+                    onPressed: _filteredOptions.isEmpty || allFilteredSelected
                         ? null
                         : () {
                             setState(() {
-                              if (allFilteredSelected) {
-                                _filteredOptions.forEach(
-                                  _selectedValues.remove,
-                                );
+                              _selectedValues.addAll(_filteredOptions);
+                            });
+                          },
+                    label: const Text('Selecionar Todos'),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.remove_done, size: 18),
+                    onPressed: _selectedValues.isEmpty
+                        ? null
+                        : () {
+                            setState(() {
+                              if (_searchQuery.isEmpty) {
+                                _selectedValues.clear();
                               } else {
-                                _selectedValues.addAll(_filteredOptions);
+                                final removedAny = _filteredOptions.any(
+                                  _selectedValues.contains,
+                                );
+                                if (removedAny) {
+                                  _filteredOptions.forEach(
+                                    _selectedValues.remove,
+                                  );
+                                } else {
+                                  _selectedValues.clear();
+                                }
                               }
                             });
                           },
-                    label: Text(
-                      allFilteredSelected
-                          ? 'Desmarcar Todos'
-                          : 'Selecionar Todos',
-                    ),
+                    label: const Text('Desmarcar Todos'),
                   ),
                 ],
               ),
