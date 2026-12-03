@@ -19,6 +19,8 @@ import 'ats_calendar_view.dart';
 import 'gantt_chart.dart';
 import 'resizable_panel.dart';
 import '../utils/clipboard_helper.dart';
+import '../utils/file_export_helper.dart';
+import '../services/screen_filter_cache_service.dart';
 
 class ATView extends StatefulWidget {
   const ATView({super.key});
@@ -80,16 +82,88 @@ class _ATViewState extends State<ATView> {
   ];
   StreamSubscription<String>? _statusChangeSubscription;
 
+  static const String _filterCacheKey = 'at';
+
+  Future<void> _initAndLoadATs() async {
+    await _restoreSavedFilters();
+    if (!mounted) return;
+    _loadFiltros();
+    _loadATs();
+    _loadTodasATsParaEstatisticas();
+    _loadATsProgramadas();
+  }
+
+  Future<void> _restoreSavedFilters() async {
+    final saved = await ScreenFilterCacheService.instance.loadFilters(
+      _filterCacheKey,
+    );
+    if (saved == null || !mounted) return;
+    setState(() {
+      _filtroTipoAT =
+          ScreenFilterCacheService.readNullableString(saved, 'filtroTipoAT') ??
+              'abertas';
+      _filtroProgramacao = ScreenFilterCacheService.readNullableString(
+            saved,
+            'filtroProgramacao',
+          ) ??
+          'todas';
+      _filtroStatus = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatus',
+      );
+      _filtroLocal = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroLocal',
+      );
+      _filtroStatusUsuario = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatusUsuario',
+      );
+      _dataInicio = ScreenFilterCacheService.readNullableDateTime(
+        saved,
+        'dataInicio',
+      );
+      _dataFim = ScreenFilterCacheService.readNullableDateTime(
+        saved,
+        'dataFim',
+      );
+      _filtroAnoFim = ScreenFilterCacheService.readNullableInt(
+        saved,
+        'filtroAnoFim',
+      );
+      _filtroMesFim = ScreenFilterCacheService.readNullableInt(
+        saved,
+        'filtroMesFim',
+      );
+      _filtrosVisiveis = ScreenFilterCacheService.readBool(
+        saved,
+        'filtrosVisiveis',
+      );
+    });
+  }
+
+  void _saveSavedFilters() {
+    ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
+      'filtroTipoAT': _filtroTipoAT,
+      'filtroProgramacao': _filtroProgramacao,
+      'filtroStatus': _filtroStatus.toList(),
+      'filtroLocal': _filtroLocal.toList(),
+      'filtroStatusUsuario': _filtroStatusUsuario.toList(),
+      'dataInicio': _dataInicio?.toIso8601String(),
+      'dataFim': _dataFim?.toIso8601String(),
+      'filtroAnoFim': _filtroAnoFim,
+      'filtroMesFim': _filtroMesFim,
+      'filtrosVisiveis': _filtrosVisiveis,
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     _sincronizarScrolls();
     _loadTaskEditPermission();
     _loadStatus();
-    _loadFiltros();
-    _loadATs();
-    _loadTodasATsParaEstatisticas();
-    _loadATsProgramadas();
+    _initAndLoadATs();
     // Escutar mudanças nos status
     _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
       _loadStatus(); // Recarregar quando houver mudança
@@ -536,6 +610,7 @@ class _ATViewState extends State<ATView> {
                       _filtroTipoAT = newSelection.first;
                       _paginaAtual = 0;
                     });
+                    _saveSavedFilters();
                     _loadATs();
                     _loadTodasATsParaEstatisticas();
                   },
@@ -559,6 +634,7 @@ class _ATViewState extends State<ATView> {
                       _filtroProgramacao = newSelection.first;
                       _paginaAtual = 0;
                     });
+                    _saveSavedFilters();
                   },
                   style: SegmentedButton.styleFrom(
                     backgroundColor: colors.surfaceSecondary,
@@ -687,6 +763,7 @@ class _ATViewState extends State<ATView> {
                     setState(() {
                       _filtrosVisiveis = !_filtrosVisiveis;
                     });
+                    _saveSavedFilters();
                   },
                   icon: Badge(
                     isLabelVisible: totalFiltros > 0,
@@ -704,6 +781,29 @@ class _ATViewState extends State<ATView> {
                     side: BorderSide(
                       color: _filtrosVisiveis ? colors.primary : colors.borderDefault,
                     ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                    ),
+                    minimumSize: Size(isCompact ? 40 : 0, 36),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isCompact ? 10 : 16,
+                      vertical: 10,
+                    ),
+                  ),
+                ),
+
+                OutlinedButton.icon(
+                  onPressed: _exportarATs,
+                  icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                  label: isCompact
+                      ? const SizedBox.shrink()
+                      : Text(
+                          'Exportar',
+                          style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
+                        ),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: colors.surface,
+                    side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
@@ -784,6 +884,7 @@ class _ATViewState extends State<ATView> {
                               _filtroStatus = newValues;
                               _paginaAtual = 0;
                             });
+                            _saveSavedFilters();
                             _loadATs();
                             _loadTodasATsParaEstatisticas();
                           },
@@ -798,6 +899,7 @@ class _ATViewState extends State<ATView> {
                               _filtroLocal = newValues;
                               _paginaAtual = 0;
                             });
+                            _saveSavedFilters();
                             _loadATs();
                             _loadTodasATsParaEstatisticas();
                           },
@@ -812,6 +914,7 @@ class _ATViewState extends State<ATView> {
                               _filtroStatusUsuario = newValues;
                               _paginaAtual = 0;
                             });
+                            _saveSavedFilters();
                             _loadATs();
                             _loadTodasATsParaEstatisticas();
                           },
@@ -826,6 +929,7 @@ class _ATViewState extends State<ATView> {
                             _filtroMesFim = null;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadATs();
                           _loadTodasATsParaEstatisticas();
                         }),
@@ -837,6 +941,7 @@ class _ATViewState extends State<ATView> {
                             _filtroMesFim = null;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadATs();
                           _loadTodasATsParaEstatisticas();
                         }),
@@ -861,6 +966,7 @@ class _ATViewState extends State<ATView> {
                                 _filtroStatus = newValues;
                                 _paginaAtual = 0;
                               });
+                              _saveSavedFilters();
                               _loadATs();
                               _loadTodasATsParaEstatisticas();
                             },
@@ -877,6 +983,7 @@ class _ATViewState extends State<ATView> {
                                 _filtroLocal = newValues;
                                 _paginaAtual = 0;
                               });
+                              _saveSavedFilters();
                               _loadATs();
                               _loadTodasATsParaEstatisticas();
                             },
@@ -893,6 +1000,7 @@ class _ATViewState extends State<ATView> {
                                 _filtroStatusUsuario = newValues;
                                 _paginaAtual = 0;
                               });
+                              _saveSavedFilters();
                               _loadATs();
                               _loadTodasATsParaEstatisticas();
                             },
@@ -917,6 +1025,7 @@ class _ATViewState extends State<ATView> {
                                   _filtroMesFim = null;
                                   _paginaAtual = 0;
                                 });
+                                _saveSavedFilters();
                                 _loadATs();
                                 _loadTodasATsParaEstatisticas();
                               }
@@ -956,6 +1065,7 @@ class _ATViewState extends State<ATView> {
                                   _filtroMesFim = null;
                                   _paginaAtual = 0;
                                 });
+                                _saveSavedFilters();
                                 _loadATs();
                                 _loadTodasATsParaEstatisticas();
                               }
@@ -1003,6 +1113,7 @@ class _ATViewState extends State<ATView> {
                                 _filtroMesFim = null;
                                 _paginaAtual = 0;
                               });
+                              _saveSavedFilters();
                               _loadATs();
                               _loadTodasATsParaEstatisticas();
                             },
@@ -1083,6 +1194,7 @@ class _ATViewState extends State<ATView> {
                                               _filtroMesFim = null;
                                               _paginaAtual = 0;
                                             });
+                                            _saveSavedFilters();
                                             _loadATs();
                                             _loadTodasATsParaEstatisticas();
                                           },
@@ -1958,6 +2070,7 @@ class _ATViewState extends State<ATView> {
           _dataFim = null;
           _paginaAtual = 0;
         });
+        _saveSavedFilters();
         _loadATs();
         _loadTodasATsParaEstatisticas();
       },
@@ -2011,6 +2124,7 @@ class _ATViewState extends State<ATView> {
           _dataFim = null;
           _paginaAtual = 0;
         });
+        _saveSavedFilters();
         _loadATs();
         _loadTodasATsParaEstatisticas();
       },
@@ -2657,6 +2771,75 @@ class _ATViewState extends State<ATView> {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _exportarATs() async {
+    final atsParaExportar = _todasATs.isNotEmpty ? _todasATs : _ats;
+    const headers = [
+      'AT',
+      'Local',
+      'Edificação',
+      'Local Instalação',
+      'Texto Breve',
+      'Status Programação',
+      'Tarefa Vinculada',
+      'Status Tarefa',
+      'Data Início',
+      'Válido Desde',
+      'Data Fim',
+      'Válido Até',
+      'Status Sistema',
+      'Status Usuário',
+      'SI',
+      'Centro Trabalho',
+      'Criado Por',
+    ];
+
+    final rows = atsParaExportar.map((at) {
+      final isProgramada = _atsProgramadasIds.contains(at.id);
+      final vinculos = isProgramada ? (_atsProgramadasInfo[at.id] ?? []) : [];
+      final tarefasStr = vinculos
+          .map((v) =>
+              (v['tarefa'] as Map<String, dynamic>?)?['tarefa']?.toString() ??
+              '')
+          .where((s) => s.isNotEmpty)
+          .join(', ');
+      final tarefaStatus = vinculos.isNotEmpty
+          ? ((vinculos.first['tarefa'] as Map<String, dynamic>?)?['status']
+                  ?.toString() ??
+              '')
+          : '';
+      return [
+        at.autorzTrab,
+        at.local ?? '',
+        at.edificacao ?? '',
+        at.localInstalacao ?? '',
+        at.textoBreve ?? '',
+        isProgramada ? 'Programada' : 'Não programada',
+        tarefasStr,
+        tarefaStatus,
+        at.dataInicio != null ? _formatDate(at.dataInicio!) : '',
+        at.validoDesde ?? '',
+        at.dataFim != null ? _formatDate(at.dataFim!) : '',
+        at.validoAte ?? '',
+        at.statusSistema ?? '',
+        at.statusUsuario ?? '',
+        at.si ?? '',
+        at.cntrTrab ?? '',
+        at.criadoPor ?? '',
+      ];
+    }).toList();
+
+    await FileExportHelper.exportTabularDialog(
+      context,
+      title: 'Exportar ATs',
+      filePrefix: 'ats',
+      itemLabel: 'AT(s)',
+      emptyMessage: 'Nenhuma AT disponível para exportação.',
+      subject: 'Exportação de ATs SAP',
+      headers: headers,
+      rows: rows,
     );
   }
 }

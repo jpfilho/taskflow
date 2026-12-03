@@ -1029,9 +1029,10 @@ class _TaskTableState extends State<TaskTable> {
                         final isExecutorRow = task.id.contains('_executor_');
                         final isFrotaRow = task.id.contains('_frota_');
                         final isSubtask = task.parentId != null && !isExecutorRow && !isFrotaRow;
-                        final hasSubtasks = _loadedSubtasks.containsKey(task.id)
-                            ? _loadedSubtasks[task.id]!.isNotEmpty
-                            : false;
+                        final hasSubtasks =
+                            (_loadedSubtasks.containsKey(task.id) &&
+                                _loadedSubtasks[task.id]!.isNotEmpty) ||
+                            widget.tasks.any((t) => t.parentId == task.id);
 
                         // Verificar se mudou o grupo (apenas se não for PERÍODO e se não for subtarefa/executor)
                         bool mudouGrupo = false;
@@ -3234,13 +3235,25 @@ class _TaskTableState extends State<TaskTable> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Ordens Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Ordens Vinculadas',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              VinculadasStatusBadges(
+                                total: ordens.length,
+                                emAberto: ordens.where((o) => o.estaAberta).length,
+                                concluidas: ordens.where((o) => o.estaConcluida).length,
+                              ),
+                            ],
                           ),
                           Text(
                             'Tarefa: ${task.tarefa}',

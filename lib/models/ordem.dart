@@ -43,6 +43,15 @@ class Ordem {
     this.updatedAt,
   });
 
+  /// Identifica se a ordem já foi concluída/encerrada no SAP (ENCE ou ENTE).
+  bool get estaConcluida {
+    final s = (statusSistema ?? '').toUpperCase();
+    return s.contains('ENCE') || s.contains('ENTE');
+  }
+
+  /// Identifica se a ordem está em aberto no SAP.
+  bool get estaAberta => !estaConcluida;
+
   // Função auxiliar para normalizar strings com problemas de encoding
   static String? _normalizeString(String? value) {
     if (value == null || value.isEmpty) return value;

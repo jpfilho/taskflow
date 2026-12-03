@@ -2928,6 +2928,178 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  bool _isAgrupavelComoMidia(Mensagem m) {
+    final tipo = m.tipo ?? '';
+    final url = m.arquivoUrl ?? '';
+    return (tipo == 'imagem' || tipo == 'video') &&
+        url.isNotEmpty &&
+        _mensagemEditandoId != m.id;
+  }
+
+  List<List<Mensagem>> _agruparMensagensParaExibicao(
+    List<Mensagem> mensagens,
+  ) {
+    final grupos = <List<Mensagem>>[];
+    for (final msg in mensagens) {
+      if (grupos.isNotEmpty && _isAgrupavelComoMidia(msg)) {
+        final ultimoGrupo = grupos.last;
+        final prev = ultimoGrupo.last;
+        final podeAgrupar = _isAgrupavelComoMidia(prev) &&
+            msg.usuarioId == prev.usuarioId &&
+            _isMesmoDia(msg.createdAt, prev.createdAt) &&
+            msg.createdAt.difference(prev.createdAt).abs() <=
+                const Duration(minutes: 2) &&
+            msg.mensagemRespondidaId == null &&
+            msg.mensagemRespondida == null &&
+            msg.structuredPayload == null;
+        if (podeAgrupar) {
+          ultimoGrupo.add(msg);
+          continue;
+        }
+      }
+      grupos.add([msg]);
+    }
+    return grupos;
+  }
+
+  void _mostrarCarrosselFullScreen(
+    List<String> imageUrls, {
+    int initialIndex = 0,
+  }) {
+    if (imageUrls.isEmpty) return;
+    final pageController = PageController(initialPage: initialIndex);
+    var currentIndex = initialIndex;
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: PageView.builder(
+                  controller: pageController,
+                  itemCount: imageUrls.length,
+                  onPageChanged: (idx) {
+                    setDialogState(() => currentIndex = idx);
+                  },
+                  itemBuilder: (context, idx) {
+                    return InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 5.0,
+                      child: Image.network(
+                        imageUrls[idx],
+                        fit: BoxFit.contain,
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Container(
+                            color: Colors.black,
+                            child: const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.white70,
+                            size: 48,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (imageUrls.length > 1 && currentIndex > 0)
+                Positioned(
+                  left: 16,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.chevron_left,
+                        color: Colors.white,
+                        size: 36,
+                      ),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                      ),
+                      onPressed: () {
+                        pageController.previousPage(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              if (imageUrls.length > 1 && currentIndex < imageUrls.length - 1)
+                Positioned(
+                  right: 16,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.chevron_right,
+                        color: Colors.white,
+                        size: 36,
+                      ),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                      ),
+                      onPressed: () {
+                        pageController.nextPage(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: 16,
+                left: 16,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    '${currentIndex + 1} / ${imageUrls.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 16,
+                right: 16,
+                child: IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _mostrarImagemFullScreen(String imageUrl) {
     showDialog(
       context: context,
@@ -3632,189 +3804,218 @@ class _ChatScreenState extends State<ChatScreen> {
                         ],
                       ),
                     )
-                  : ListView.builder(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _mensagens.length,
-                      itemBuilder: (context, index) {
-                        final mensagem = _mensagens[index];
-                        final isMinhaMensagem =
-                            mensagem.usuarioId ==
-                            (_chatService.currentUserId ?? 'anonymous');
+                  : Builder(
+                      builder: (context) {
+                        final grupos = _agruparMensagensParaExibicao(_mensagens);
+                        return ListView.builder(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: grupos.length,
+                          itemBuilder: (context, index) {
+                            final grupo = grupos[index];
+                            final mensagem = grupo.first;
+                            final isCarousel = grupo.length > 1;
+                            final ultimaMensagem = grupo.last;
+                            final isMinhaMensagem =
+                                mensagem.usuarioId ==
+                                (_chatService.currentUserId ?? 'anonymous');
 
-                        // Verificar se precisa mostrar data
-                        final mostrarData =
-                            index == 0 ||
-                            !_isMesmoDia(
-                              mensagem.createdAt,
-                              _mensagens[index - 1].createdAt,
-                            );
+                            // Verificar se precisa mostrar data
+                            final mostrarData =
+                                index == 0 ||
+                                !_isMesmoDia(
+                                  mensagem.createdAt,
+                                  grupos[index - 1].first.createdAt,
+                                );
 
-                        return Column(
-                          children: [
-                            if (mostrarData)
-                              Container(
-                                margin: const EdgeInsets.symmetric(vertical: 8),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.grey[300],
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  _formatarData(mensagem.createdAt),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[700],
-                                  ),
-                                ),
-                              ),
-                            Align(
-                              alignment: isMinhaMensagem
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
-                              child: GestureDetector(
-                                onLongPress: () =>
-                                    _mostrarMenuMensagem(context, mensagem),
-                                child: Container(
-                                  margin: EdgeInsets.only(
-                                    left: isMinhaMensagem ? 60 : 8,
-                                    right: isMinhaMensagem ? 8 : 60,
-                                    bottom: 4,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isMinhaMensagem
-                                        ? (isDark ? const Color(0xFF005C4B) : const Color(0xFFD9FDD3))
-                                        : (isDark ? const Color(0xFF202C33) : Colors.white),
-                                    borderRadius: BorderRadius.only(
-                                      topLeft: const Radius.circular(12),
-                                      topRight: const Radius.circular(12),
-                                      bottomLeft: Radius.circular(isMinhaMensagem ? 12 : 0),
-                                      bottomRight: Radius.circular(isMinhaMensagem ? 0 : 12),
+                            return Column(
+                              children: [
+                                if (mostrarData)
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 4,
                                     ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(isDark ? 0.2 : 0.06),
-                                        blurRadius: 1.5,
-                                        offset: const Offset(0, 1),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey[300],
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      _formatarData(mensagem.createdAt),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey[700],
                                       ),
-                                    ],
+                                    ),
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      if (!isMinhaMensagem)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 4,
-                                          ),
-                                          child: Text(
-                                            mensagem.usuarioNome ?? 'Usuário',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.blue[700],
-                                            ),
-                                          ),
+                                Align(
+                                  alignment: isMinhaMensagem
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: GestureDetector(
+                                    onLongPress: isCarousel
+                                        ? null
+                                        : () => _mostrarMenuMensagem(context, mensagem),
+                                    child: Container(
+                                      margin: EdgeInsets.only(
+                                        left: isMinhaMensagem ? 60 : 8,
+                                        right: isMinhaMensagem ? 8 : 60,
+                                        bottom: 4,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isMinhaMensagem
+                                            ? (isDark ? const Color(0xFF005C4B) : const Color(0xFFD9FDD3))
+                                            : (isDark ? const Color(0xFF202C33) : Colors.white),
+                                        borderRadius: BorderRadius.only(
+                                          topLeft: const Radius.circular(12),
+                                          topRight: const Radius.circular(12),
+                                          bottomLeft: Radius.circular(isMinhaMensagem ? 12 : 0),
+                                          bottomRight: Radius.circular(isMinhaMensagem ? 0 : 12),
                                         ),
-                                      // Exibir payload de feedback estruturado (novo)
-                                      if (mensagem.structuredPayload != null &&
-                                          mensagem.structuredPayload!['items'] != null)
-                                        _buildFeedbackCard(mensagem)
-                                      // Exibir badge de tag legado se houver
-                                      else if (mensagem.refType != null &&
-                                          mensagem.refType != 'GERAL')
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 4,
-                                          ),
-                                          child: Container(
-                                            padding: EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: mensagem.refType == 'NOTA'
-                                                  ? Colors.blue
-                                                  : Colors.green,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Text(
-                                              mensagem.refLabel ??
-                                                  mensagem.refType!,
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      // Exibir mensagem respondida se houver
-                                      if (mensagem.mensagemRespondidaId !=
-                                              null ||
-                                          mensagem.mensagemRespondida != null)
-                                        _buildMensagemRespondida(mensagem),
-                                      // Exibir localização se houver
-                                      if (mensagem.tipo == 'localizacao' &&
-                                          mensagem.localizacao != null)
-                                        _buildLocalizacaoWidget(mensagem),
-                                      // Exibir anexo se houver
-                                      if (mensagem.arquivoUrl != null &&
-                                          mensagem.arquivoUrl!.isNotEmpty)
-                                        _buildAnexoWidget(mensagem),
-                                      // Exibir conteúdo da mensagem (ou campo de edição)
-                                      if (_mensagemEditandoId == mensagem.id)
-                                        _buildCampoEdicao(mensagem)
-                                      else if (mensagem.conteudo.isNotEmpty)
-                                        _buildConteudoComMencoes(mensagem),
-                                      const SizedBox(height: 4),
-                                      // Hora da mensagem e indicador de edição
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          if (mensagem.updatedAt != null &&
-                                              mensagem.updatedAt!.isAfter(
-                                                mensagem.createdAt,
-                                              ))
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                right: 4,
-                                              ),
-                                              child: Text(
-                                                'editado',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontStyle: FontStyle.italic,
-                                                  color: Colors.grey[500],
-                                                ),
-                                              ),
-                                            ),
-                                          Text(
-                                            _formatarHora(mensagem.createdAt),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: Colors.grey[600],
-                                            ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withOpacity(isDark ? 0.2 : 0.06),
+                                            blurRadius: 1.5,
+                                            offset: const Offset(0, 1),
                                           ),
                                         ],
                                       ),
-                                    ],
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (!isMinhaMensagem)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 4,
+                                              ),
+                                              child: Text(
+                                                mensagem.usuarioNome ?? 'Usuário',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.blue[700],
+                                                ),
+                                              ),
+                                            ),
+                                          // Exibir payload de feedback estruturado (novo)
+                                          if (mensagem.structuredPayload != null &&
+                                              mensagem.structuredPayload!['items'] != null)
+                                            _buildFeedbackCard(mensagem)
+                                          // Exibir badge de tag legado se houver
+                                          else if (mensagem.refType != null &&
+                                              mensagem.refType != 'GERAL')
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 4,
+                                              ),
+                                              child: Container(
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 4,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: mensagem.refType == 'NOTA'
+                                                      ? Colors.blue
+                                                      : Colors.green,
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                                child: Text(
+                                                  mensagem.refLabel ??
+                                                      mensagem.refType!,
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          // Exibir mensagem respondida se houver
+                                          if (mensagem.mensagemRespondidaId !=
+                                                  null ||
+                                              mensagem.mensagemRespondida != null)
+                                            _buildMensagemRespondida(mensagem),
+                                          if (isCarousel)
+                                            _ChatMediaCarousel(
+                                              mensagens: grupo,
+                                              resolvePublicUrl: _obterUrlPublicaDireto,
+                                              imageBuilder: (url, fallbackUrl) =>
+                                                  _buildNetworkImageWithFallback(
+                                                url,
+                                                fallbackUrl: fallbackUrl,
+                                              ),
+                                              onOpenImageCarousel: (urls, idx) =>
+                                                  _mostrarCarrosselFullScreen(
+                                                urls,
+                                                initialIndex: idx,
+                                              ),
+                                              onLongPressMessage: (m) =>
+                                                  _mostrarMenuMensagem(context, m),
+                                            )
+                                          else ...[
+                                            // Exibir localização se houver
+                                            if (mensagem.tipo == 'localizacao' &&
+                                                mensagem.localizacao != null)
+                                              _buildLocalizacaoWidget(mensagem),
+                                            // Exibir anexo se houver
+                                            if (mensagem.arquivoUrl != null &&
+                                                mensagem.arquivoUrl!.isNotEmpty)
+                                              _buildAnexoWidget(mensagem),
+                                            // Exibir conteúdo da mensagem (ou campo de edição)
+                                            if (_mensagemEditandoId == mensagem.id)
+                                              _buildCampoEdicao(mensagem)
+                                            else if (mensagem.conteudo.isNotEmpty)
+                                              _buildConteudoComMencoes(mensagem),
+                                          ],
+                                          const SizedBox(height: 4),
+                                          // Hora da mensagem e indicador de edição
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              if (!isCarousel &&
+                                                  mensagem.updatedAt != null &&
+                                                  mensagem.updatedAt!.isAfter(
+                                                    mensagem.createdAt,
+                                                  ))
+                                                Padding(
+                                                  padding: const EdgeInsets.only(
+                                                    right: 4,
+                                                  ),
+                                                  child: Text(
+                                                    'editado',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontStyle: FontStyle.italic,
+                                                      color: Colors.grey[500],
+                                                    ),
+                                                  ),
+                                                ),
+                                              Text(
+                                                _formatarHora(ultimaMensagem.createdAt),
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: Colors.grey[600],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ],
+                              ],
+                            );
+                          },
                         );
                       },
                     ),
@@ -4251,6 +4452,273 @@ class _PulsingRecordIconState extends State<_PulsingRecordIcon>
     return FadeTransition(
       opacity: Tween<double>(begin: 0.2, end: 1.0).animate(_controller),
       child: const Icon(Icons.fiber_manual_record, color: Colors.red, size: 20),
+    );
+  }
+}
+
+class _ChatMediaCarousel extends StatefulWidget {
+  final List<Mensagem> mensagens;
+  final String Function(String url) resolvePublicUrl;
+  final Widget Function(String url, String? fallbackUrl) imageBuilder;
+  final void Function(List<String> imageUrls, int initialIndex)
+      onOpenImageCarousel;
+  final void Function(Mensagem mensagem) onLongPressMessage;
+
+  const _ChatMediaCarousel({
+    required this.mensagens,
+    required this.resolvePublicUrl,
+    required this.imageBuilder,
+    required this.onOpenImageCarousel,
+    required this.onLongPressMessage,
+  });
+
+  @override
+  State<_ChatMediaCarousel> createState() => _ChatMediaCarouselState();
+}
+
+class _ChatMediaCarouselState extends State<_ChatMediaCarousel> {
+  late final PageController _pageController;
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _abrirVideo(BuildContext context, String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível abrir o vídeo'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.mensagens.length;
+    final currentMsg = widget.mensagens[_currentIndex.clamp(0, total - 1)];
+    final imageUrls = widget.mensagens
+        .where((m) => m.tipo == 'imagem' && (m.arquivoUrl ?? '').isNotEmpty)
+        .map((m) => widget.resolvePublicUrl(m.arquivoUrl!))
+        .toList();
+
+    final legendas = widget.mensagens
+        .map((m) => m.conteudo.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          onLongPress: () => widget.onLongPressMessage(currentMsg),
+          child: SizedBox(
+            width: 320,
+            height: 250,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Stack(
+                children: [
+                  PageView.builder(
+                    controller: _pageController,
+                    itemCount: total,
+                    onPageChanged: (idx) {
+                      setState(() => _currentIndex = idx);
+                    },
+                    itemBuilder: (context, idx) {
+                      final msg = widget.mensagens[idx];
+                      final urlOriginal = msg.arquivoUrl ?? '';
+                      final urlPublica = widget.resolvePublicUrl(urlOriginal);
+                      final fallback =
+                          urlOriginal != urlPublica ? urlOriginal : null;
+
+                      if (msg.tipo == 'video') {
+                        return InkWell(
+                          onTap: () => _abrirVideo(context, urlPublica),
+                          child: Container(
+                            color: Colors.black87,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black54,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.play_arrow,
+                                    color: Colors.white,
+                                    size: 40,
+                                  ),
+                                ),
+                                Positioned(
+                                  bottom: 8,
+                                  left: 10,
+                                  right: 10,
+                                  child: Text(
+                                    msg.conteudo.isNotEmpty
+                                        ? msg.conteudo
+                                        : 'Vídeo',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      return InkWell(
+                        onTap: () {
+                          final imgIdx = imageUrls.indexOf(urlPublica);
+                          widget.onOpenImageCarousel(
+                            imageUrls,
+                            imgIdx >= 0 ? imgIdx : 0,
+                          );
+                        },
+                        child: widget.imageBuilder(urlPublica, fallback),
+                      );
+                    },
+                  ),
+                  // Contador no canto superior direito
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${_currentIndex + 1} / $total',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Seta esquerda
+                  if (_currentIndex > 0)
+                    Positioned(
+                      left: 6,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: InkWell(
+                          onTap: () {
+                            _pageController.previousPage(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOut,
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              color: Colors.black45,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.chevron_left,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Seta direita
+                  if (_currentIndex < total - 1)
+                    Positioned(
+                      right: 6,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: InkWell(
+                          onTap: () {
+                            _pageController.nextPage(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOut,
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              color: Colors.black45,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.chevron_right,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Indicadores de página (bolinhas)
+                  Positioned(
+                    bottom: 8,
+                    left: 0,
+                    right: 0,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(total, (idx) {
+                        final ativo = idx == _currentIndex;
+                        return Container(
+                          width: ativo ? 8 : 6,
+                          height: ativo ? 8 : 6,
+                          margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: ativo ? Colors.white : Colors.white54,
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (legendas.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            legendas.join('\n'),
+            style: const TextStyle(fontSize: 14),
+          ),
+        ],
+      ],
     );
   }
 }

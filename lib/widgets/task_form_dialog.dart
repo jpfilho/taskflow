@@ -28,6 +28,7 @@ import 'chat_view.dart';
 import '../services/task_service.dart';
 import '../services/nota_sap_service.dart';
 import '../models/nota_sap.dart';
+import 'notas_sap_vinculadas_dialog.dart';
 import '../services/auth_service_simples.dart';
 import '../services/usuario_service.dart';
 import '../services/frota_service.dart';
@@ -4073,10 +4074,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     String label,
     DateTime startDate,
     DateTime endDate,
-    void Function(DateTime, DateTime) onChanged,
-  ) {
+    void Function(DateTime, DateTime) onChanged, {
+    void Function(List<DateTimeRange>)? onMultiChanged,
+  }) {
     return InkWell(
       onTap: () async {
+        if (onMultiChanged != null) {
+          final ranges = await showTFMultiDateRangePicker(
+            context: context,
+            initialDateRange: DateTimeRange(start: startDate, end: endDate),
+            firstDate: DateTime(2020),
+            lastDate: DateTime(2030),
+            helpText: 'Selecione os períodos',
+          );
+          if (ranges != null && ranges.isNotEmpty) {
+            onMultiChanged(ranges);
+          }
+          return;
+        }
         final dateRange = await showTFDateRangePicker(
           context: context,
           initialDateRange: DateTimeRange(start: startDate, end: endDate),
@@ -5496,7 +5511,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             // DateRangePicker para o período (mantém horas atuais)
             InkWell(
               onTap: () async {
-                final DateTimeRange? picked = await showTFDateRangePicker(
+                final List<DateTimeRange>? ranges =
+                    await showTFMultiDateRangePicker(
                   context: context,
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2030),
@@ -5505,29 +5521,40 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     end: segment.dataFim,
                   ),
                 );
-                if (picked != null) {
+                if (ranges != null && ranges.isNotEmpty) {
                   setState(() {
-                    final startWithTime = DateTime(
-                      picked.start.year,
-                      picked.start.month,
-                      picked.start.day,
-                      segment.dataInicio.hour,
-                      segment.dataInicio.minute,
-                    );
-                    final endWithTime = DateTime(
-                      picked.end.year,
-                      picked.end.month,
-                      picked.end.day,
-                      segment.dataFim.hour,
-                      segment.dataFim.minute,
-                    );
                     final periods = List<GanttSegment>.from(
                       executorPeriod.periods,
                     );
+                    DateTime withStartTime(DateTime d) => DateTime(
+                          d.year,
+                          d.month,
+                          d.day,
+                          segment.dataInicio.hour,
+                          segment.dataInicio.minute,
+                        );
+                    DateTime withEndTime(DateTime d) => DateTime(
+                          d.year,
+                          d.month,
+                          d.day,
+                          segment.dataFim.hour,
+                          segment.dataFim.minute,
+                        );
                     periods[periodIndex] = segment.copyWith(
-                      dataInicio: startWithTime,
-                      dataFim: endWithTime,
+                      dataInicio: withStartTime(ranges.first.start),
+                      dataFim: withEndTime(ranges.first.end),
                     );
+                    for (final extra in ranges.skip(1)) {
+                      periods.add(
+                        GanttSegment(
+                          dataInicio: withStartTime(extra.start),
+                          dataFim: withEndTime(extra.end),
+                          label: segment.label,
+                          tipo: segment.tipo,
+                          tipoPeriodo: segment.tipoPeriodo,
+                        ),
+                      );
+                    }
                     _executorPeriods[executorIndex] = executorPeriod.copyWith(
                       periods: periods,
                     );
@@ -5992,7 +6019,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             const SizedBox(height: 8),
             InkWell(
               onTap: () async {
-                final DateTimeRange? picked = await showTFDateRangePicker(
+                final List<DateTimeRange>? ranges =
+                    await showTFMultiDateRangePicker(
                   context: context,
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2030),
@@ -6001,30 +6029,40 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     end: segment.dataFim,
                   ),
                 );
-                if (picked != null) {
+                if (ranges != null && ranges.isNotEmpty) {
                   setState(() {
-                    final startWithTime = DateTime(
-                      picked.start.year,
-                      picked.start.month,
-                      picked.start.day,
-                      segment.dataInicio.hour,
-                      segment.dataInicio.minute,
-                    );
-                    final endWithTime = DateTime(
-                      picked.end.year,
-                      picked.end.month,
-                      picked.end.day,
-                      segment.dataFim.hour,
-                      segment.dataFim.minute,
-                    );
-
                     final periods = List<GanttSegment>.from(
                       frotaPeriod.periods,
                     );
+                    DateTime withStartTime(DateTime d) => DateTime(
+                          d.year,
+                          d.month,
+                          d.day,
+                          segment.dataInicio.hour,
+                          segment.dataInicio.minute,
+                        );
+                    DateTime withEndTime(DateTime d) => DateTime(
+                          d.year,
+                          d.month,
+                          d.day,
+                          segment.dataFim.hour,
+                          segment.dataFim.minute,
+                        );
                     periods[periodIndex] = segment.copyWith(
-                      dataInicio: startWithTime,
-                      dataFim: endWithTime,
+                      dataInicio: withStartTime(ranges.first.start),
+                      dataFim: withEndTime(ranges.first.end),
                     );
+                    for (final extra in ranges.skip(1)) {
+                      periods.add(
+                        GanttSegment(
+                          dataInicio: withStartTime(extra.start),
+                          dataFim: withEndTime(extra.end),
+                          label: segment.label,
+                          tipo: segment.tipo,
+                          tipoPeriodo: segment.tipoPeriodo,
+                        ),
+                      );
+                    }
                     _frotaPeriods[frotaIndex] = frotaPeriod.copyWith(
                       periods: periods,
                     );
@@ -6197,12 +6235,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 'Período',
                 segment.dataInicio,
                 segment.dataFim,
-                (start, end) {
+                (start, end) {},
+                onMultiChanged: (ranges) {
                   setState(() {
                     _ganttSegments[index] = segment.copyWith(
-                      dataInicio: start,
-                      dataFim: end,
+                      dataInicio: ranges.first.start,
+                      dataFim: ranges.first.end,
                     );
+                    for (final extra in ranges.skip(1)) {
+                      _ganttSegments.add(
+                        GanttSegment(
+                          dataInicio: extra.start,
+                          dataFim: extra.end,
+                          label: segment.label,
+                          tipo: segment.tipo,
+                          tipoPeriodo: segment.tipoPeriodo,
+                        ),
+                      );
+                    }
                     // Atualizar dataInicio e dataFim da tarefa
                     if (_ganttSegments.isNotEmpty) {
                       _dataInicio = _ganttSegments
@@ -6307,9 +6357,25 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Notas SAP Vinculadas',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Notas SAP Vinculadas',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    if (_notasSAPVinculadas.isNotEmpty)
+                      VinculadasStatusBadges(
+                        total: _notasSAPVinculadas.length,
+                        emAberto: _notasSAPVinculadas.where((n) => n.estaAberta).length,
+                        concluidas: _notasSAPVinculadas.where((n) => n.estaConcluida).length,
+                        darkBackground: false,
+                      ),
+                  ],
+                ),
               ),
               ElevatedButton.icon(
                 onPressed: _isAdicionandoNotaSAP
@@ -6357,95 +6423,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               ),
             )
           else
-            ListView.builder(
+            NotasSapVinculadasList(
+              notas: _notasSAPVinculadas,
               shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _notasSAPVinculadas.length,
-              itemBuilder: (context, index) {
-                final nota = _notasSAPVinculadas[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: _getStatusUsuarioColor(
-                        nota.statusUsuario,
-                      ),
-                      child: Text(
-                        nota.tipo ?? '?',
-                        style: TextStyle(
-                          color: _getStatusUsuarioTextColor(nota.statusUsuario),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    title: Row(
-                      children: [
-                        Text(
-                          'Nota SAP: ',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                        Text(
-                          nota.nota,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1E3A5F),
-                          ),
-                        ),
-                      ],
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (nota.descricao != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              nota.descricao!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        if (nota.local != null && nota.local!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Local: ${nota.local}',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        if (nota.sala != null && nota.sala!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Sala: ${nota.sala}',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        if (nota.criadoEm != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Criado: ${_formatDateNotaSAP(nota.criadoEm!)}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      onPressed: () => _removerNotaSAP(nota),
-                    ),
-                    onTap: () => _visualizarNotaSAP(nota),
-                  ),
-                );
-              },
+              padding: EdgeInsets.zero,
+              onRemoverNota: _removerNotaSAP,
             ),
             const SizedBox(height: 16),
             NotaSapAnalysisPanel(
@@ -6937,9 +6919,25 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Ordens Vinculadas',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Ordens Vinculadas',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    if (_ordensVinculadas.isNotEmpty)
+                      VinculadasStatusBadges(
+                        total: _ordensVinculadas.length,
+                        emAberto: _ordensVinculadas.where((o) => o.estaAberta).length,
+                        concluidas: _ordensVinculadas.where((o) => o.estaConcluida).length,
+                        darkBackground: false,
+                      ),
+                  ],
+                ),
               ),
               ElevatedButton.icon(
                 onPressed: _isAdicionandoOrdem ? null : () => _adicionarOrdem(),

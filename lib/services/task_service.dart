@@ -3317,6 +3317,7 @@ class TaskService {
     List<String>? frota,
     DateTime? dataInicioMin,
     DateTime? dataFimMax,
+    bool forceRefresh = false,
   }) async {
     PerformanceMonitor.start('TaskService.filterTasks');
     // Alternar automaticamente para modo offline quando não for mock
@@ -3346,7 +3347,8 @@ class TaskService {
     _lastFilterDateEnd = dataFimMax;
 
     final shouldUseLocal =
-        (!_useSupabase || cacheFresh || !isConnected) && !dateRangeChanged;
+        (!_useSupabase || (cacheFresh && !forceRefresh) || !isConnected) &&
+            !dateRangeChanged;
 
     print('🔍 [DEBUG-TASK-SERVICE] filterTasks: isConnected=$isConnected, shouldUseLocal=$shouldUseLocal, useSupabase=$_useSupabase, dateRangeChanged=$dateRangeChanged, periodo: ${dataInicioMin?.toIso8601String()} -> ${dataFimMax?.toIso8601String()}');
 
@@ -3866,6 +3868,193 @@ class TaskService {
       print('❌ Erro no filterTasks (Supabase): $e');
       PerformanceMonitor.stop('TaskService.filterTasks');
       return [];
+    }
+  }
+
+  /// Busca tarefas de outras regionais/divisões/segmentos que estejam no mesmo
+  /// período (`dataInicioMin`..`dataFimMax`) e compartilhem ao menos um local com
+  /// `minhasTarefas`, retornando-as agrupadas por nome da Divisão.
+  Future<Map<String, List<Task>>> getConcorrentesMesmoLocalPeriodo({
+    required List<Task> minhasTarefas,
+    required DateTime dataInicioMin,
+    required DateTime dataFimMax,
+  }) async {
+    if (!_useSupabase || !_connectivity.isConnected || minhasTarefas.isEmpty) {
+      return {};
+    }
+
+    final meusLocalIds = <String>{};
+    final minhasTaskIds = <String>{};
+    for (final t in minhasTarefas) {
+      minhasTaskIds.add(t.id);
+      for (final lid in t.localIds) {
+        if (lid.trim().isNotEmpty) meusLocalIds.add(lid.trim());
+      }
+    }
+    if (meusLocalIds.isEmpty) return {};
+
+    try {
+      final tlRes = await _supabase
+          .from('tasks_locais')
+          .select('task_id')
+          .inFilter('local_id', meusLocalIds.toList());
+
+      final candidateIds = <String>{};
+      for (final r in tlRes as List) {
+        final tid = r['task_id']?.toString();
+        if (tid != null && tid.isNotEmpty && !minhasTaskIds.contains(tid)) {
+          candidateIds.add(tid);
+        }
+      }
+      if (candidateIds.isEmpty) return {};
+
+      final periodStart = DateTime(
+        dataInicioMin.year,
+        dataInicioMin.month,
+        dataInicioMin.day,
+      );
+      final periodEnd = DateTime(
+        dataFimMax.year,
+        dataFimMax.month,
+        dataFimMax.day,
+      );
+
+      final byId = <String, Task>{};
+      final candidateList = candidateIds.toList();
+      const chunkSize = 150;
+      for (var i = 0; i < candidateList.length; i += chunkSize) {
+        final chunk = candidateList.skip(i).take(chunkSize).toList();
+        final response = await _supabase
+            .from('tasks')
+            .select('''
+              *,
+              status!left(codigo, status),
+              regionais!left(regional),
+              divisoes!left(divisao),
+              segmentos!left(segmento),
+              tasks_locais!left(locais!inner(id, local)),
+              gantt_segments!left(*),
+              tasks_executores!left(executor_id, executores!inner(id, nome)),
+              tasks_frotas!left(frota_id, frota!inner(id, nome, placa)),
+              executor_periods!left(*),
+              frota_periods!left(*),
+              tasks_equipes!left(equipes!inner(id, nome, equipes_executores!left(papel, executores!left(id, nome))))
+            ''')
+            .inFilter('id', chunk)
+            .lte('data_inicio', dataFimMax.toIso8601String())
+            .gte('data_fim', dataInicioMin.toIso8601String())
+            .order('data_inicio');
+
+        for (final map in response as List) {
+          final data = map as Map<String, dynamic>;
+          final taskId = data['id'] as String;
+          final rawSegments = data['gantt_segments'] as List? ?? [];
+          final segments = rawSegments
+              .map(
+                (s) => GanttSegment(
+                  dataInicio: _parseDateInvariant(s['data_inicio'] as String),
+                  dataFim: _parseDateInvariant(s['data_fim'] as String),
+                  label: s['label']?.toString() ?? '',
+                  tipo: s['tipo']?.toString() ?? 'OUT',
+                  tipoPeriodo: s['tipo_periodo']?.toString() ?? 'EXECUCAO',
+                ),
+              )
+              .toList();
+
+          final rawEP = data['executor_periods'] as List? ?? [];
+          final epMap = <String, ExecutorPeriod>{};
+          for (final p in rawEP) {
+            final eid = p['executor_id']?.toString() ?? '';
+            final enome = p['executor_nome']?.toString() ?? '';
+            final seg = _segmentFromMap(p as Map<String, dynamic>);
+            epMap
+                .putIfAbsent(
+                  eid,
+                  () => ExecutorPeriod(
+                    executorId: eid,
+                    executorNome: enome,
+                    periods: [],
+                  ),
+                )
+                .periods
+                .add(seg);
+          }
+
+          final rawFP = data['frota_periods'] as List? ?? [];
+          final fpMap = <String, FrotaPeriod>{};
+          for (final p in rawFP) {
+            final fid = p['frota_id']?.toString() ?? '';
+            final fnome = p['frota_nome']?.toString() ?? '';
+            final seg = _segmentFromMap(p as Map<String, dynamic>);
+            fpMap
+                .putIfAbsent(
+                  fid,
+                  () => FrotaPeriod(
+                    frotaId: fid,
+                    frotaNome: fnome,
+                    periods: [],
+                  ),
+                )
+                .periods
+                .add(seg);
+          }
+
+          final task = _taskFromMap(data);
+          if (byId.containsKey(taskId)) {
+            final existing = byId[taskId]!;
+            byId[taskId] = existing.copyWith(
+              locais: {...existing.locais, ...task.locais}.toList(),
+              localIds: {...existing.localIds, ...task.localIds}.toList(),
+            );
+          } else {
+            byId[taskId] = task.copyWith(
+              ganttSegments: segments,
+              executorPeriods: epMap.values.toList(),
+              frotaPeriods: fpMap.values.toList(),
+            );
+          }
+        }
+      }
+
+      final agrupadas = <String, List<Task>>{};
+      for (final task in byId.values) {
+        if (!task.localIds.any(meusLocalIds.contains)) continue;
+        final segs = task.ganttSegments.isNotEmpty
+            ? task.ganttSegments
+            : [
+                GanttSegment(
+                  dataInicio: task.dataInicio,
+                  dataFim: task.dataFim,
+                  label: task.tarefa,
+                  tipo: _mapTaskTypeToSegmentType(task.tipo),
+                  tipoPeriodo: 'EXECUCAO',
+                ),
+              ];
+        final temSegmentoNoPeriodo = segs.any((seg) {
+          final segStart = DateTime(
+            seg.dataInicio.year,
+            seg.dataInicio.month,
+            seg.dataInicio.day,
+          );
+          final segEnd = DateTime(
+            seg.dataFim.year,
+            seg.dataFim.month,
+            seg.dataFim.day,
+          );
+          return !segEnd.isBefore(periodStart) && !segStart.isAfter(periodEnd);
+        });
+        if (!temSegmentoNoPeriodo) continue;
+
+        final divisaoNome =
+            task.divisao.trim().isNotEmpty ? task.divisao.trim() : 'Sem Divisão';
+        agrupadas.putIfAbsent(divisaoNome, () => []).add(task);
+      }
+
+      final sortedKeys = agrupadas.keys.toList()..sort();
+      return {for (final k in sortedKeys) k: agrupadas[k]!};
+    } catch (e) {
+      print('⚠️ Erro ao buscar tarefas concorrentes por local/período: $e');
+      return {};
     }
   }
 

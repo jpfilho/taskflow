@@ -18,11 +18,13 @@ import '../services/status_service.dart';
 import 'task_view_dialog.dart';
 import 'multi_select_filter_dialog.dart';
 import '../utils/clipboard_helper.dart';
+import '../utils/file_export_helper.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'gantt_chart.dart';
 import 'resizable_panel.dart';
 import 'si_dashboard_view.dart';
 import 'si_calendar_view.dart';
+import '../services/screen_filter_cache_service.dart';
 
 class SIView extends StatefulWidget {
   const SIView({super.key});
@@ -113,16 +115,72 @@ class _SIViewState extends State<SIView> {
     _loadSIs();
   }
 
+  static const String _filterCacheKey = 'si';
+
+  Future<void> _initAndLoadSIs() async {
+    await _restoreSavedFilters();
+    if (!mounted) return;
+    _loadFiltros();
+    _loadSIs();
+    _loadTodasSIsParaEstatisticas();
+    _loadSIsProgramadas();
+  }
+
+  Future<void> _restoreSavedFilters() async {
+    final saved = await ScreenFilterCacheService.instance.loadFilters(
+      _filterCacheKey,
+    );
+    if (saved == null || !mounted) return;
+    setState(() {
+      _filtroTipoSI =
+          ScreenFilterCacheService.readNullableString(saved, 'filtroTipoSI') ??
+              'abertas';
+      _filtroStatus = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatus',
+      );
+      _filtroLocal = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroLocal',
+      );
+      _filtroStatusUsuario = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatusUsuario',
+      );
+      _dataInicio = ScreenFilterCacheService.readNullableDateTime(
+        saved,
+        'dataInicio',
+      );
+      _dataFim = ScreenFilterCacheService.readNullableDateTime(
+        saved,
+        'dataFim',
+      );
+      _filtrosVisiveis = ScreenFilterCacheService.readBool(
+        saved,
+        'filtrosVisiveis',
+      );
+    });
+  }
+
+  void _saveSavedFilters() {
+    ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
+      'filtroTipoSI': _filtroTipoSI,
+      'filtroStatus': _filtroStatus.toList(),
+      'filtroLocal': _filtroLocal.toList(),
+      'filtroStatusUsuario': _filtroStatusUsuario.toList(),
+      'dataInicio': _dataInicio?.toIso8601String(),
+      'dataFim': _dataFim?.toIso8601String(),
+      'filtrosVisiveis': _filtrosVisiveis,
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     _sincronizarScrolls();
     _loadTaskEditPermission();
     _loadStatus();
-    _loadFiltros();
-    _loadSIs();
-    _loadTodasSIsParaEstatisticas();
-    _loadSIsProgramadas();
+    _initAndLoadSIs();
     // Escutar mudanças nos status
     _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
       _loadStatus(); // Recarregar quando houver mudança
@@ -782,6 +840,7 @@ class _SIViewState extends State<SIView> {
                           _filtroTipoSI = newSelection.first;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -939,6 +998,7 @@ class _SIViewState extends State<SIView> {
                         setState(() {
                           _filtrosVisiveis = !_filtrosVisiveis;
                         });
+                        _saveSavedFilters();
                       },
                       icon: Badge(
                         isLabelVisible: totalFiltros > 0,
@@ -956,6 +1016,29 @@ class _SIViewState extends State<SIView> {
                         side: BorderSide(
                           color: _filtrosVisiveis ? colors.primary : colors.borderDefault,
                         ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                        ),
+                        minimumSize: Size(isCompact ? 40 : 0, 36),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isCompact ? 10 : 16,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
+
+                    OutlinedButton.icon(
+                      onPressed: _exportarSIs,
+                      icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                      label: isCompact
+                          ? const SizedBox.shrink()
+                          : Text(
+                              'Exportar',
+                              style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
+                            ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: colors.surface,
+                        side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
                         ),
@@ -998,6 +1081,7 @@ class _SIViewState extends State<SIView> {
                           _filtroStatus = newValues;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -1014,6 +1098,7 @@ class _SIViewState extends State<SIView> {
                           _filtroLocal = newValues;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -1030,6 +1115,7 @@ class _SIViewState extends State<SIView> {
                           _filtroStatusUsuario = newValues;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -1045,6 +1131,7 @@ class _SIViewState extends State<SIView> {
                           _dataInicio = date;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -1060,6 +1147,7 @@ class _SIViewState extends State<SIView> {
                           _dataFim = date;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -1076,6 +1164,7 @@ class _SIViewState extends State<SIView> {
                           _dataFim = null;
                           _paginaAtual = 0;
                         });
+                        _saveSavedFilters();
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
@@ -1151,6 +1240,7 @@ class _SIViewState extends State<SIView> {
                                               _dataFim = null;
                                               _paginaAtual = 0;
                                             });
+                                            _saveSavedFilters();
                                             _loadSIs();
                                             _loadTodasSIsParaEstatisticas();
                                           },
@@ -2383,7 +2473,73 @@ class _SIViewState extends State<SIView> {
     );
   }
 
+  Future<void> _exportarSIs() async {
+    final sisParaExportar = _todasSIs.isNotEmpty ? _todasSIs : _sis;
+    const headers = [
+      'Solicitação (SI)',
+      'Tipo',
+      'Local',
+      'Local Instalação',
+      'Texto Breve',
+      'Status Programação',
+      'Tarefa Vinculada',
+      'Status Tarefa',
+      'Data Início',
+      'Hora Início',
+      'Data Fim',
+      'Hora Fim',
+      'Status Sistema',
+      'Status Usuário',
+      'Atrib. AT',
+      'Centro Trabalho',
+      'Criado Por',
+    ];
 
+    final rows = sisParaExportar.map((si) {
+      final isProgramada = _sisProgramadasIds.contains(si.id);
+      final vinculos = isProgramada ? (_sisProgramadasInfo[si.id] ?? []) : [];
+      final tarefasStr = vinculos
+          .map((v) =>
+              (v['tarefa'] as Map<String, dynamic>?)?['tarefa']?.toString() ??
+              '')
+          .where((s) => s.isNotEmpty)
+          .join(', ');
+      final tarefaStatus = vinculos.isNotEmpty
+          ? ((vinculos.first['tarefa'] as Map<String, dynamic>?)?['status']
+                  ?.toString() ??
+              '')
+          : '';
+      return [
+        si.solicitacao,
+        si.tipo ?? '',
+        si.local ?? '',
+        si.localInstalacao ?? '',
+        si.textoBreve ?? '',
+        isProgramada ? 'Programada' : 'Não programada',
+        tarefasStr,
+        tarefaStatus,
+        si.dataInicio != null ? _formatDate(si.dataInicio!) : '',
+        si.horaInicio ?? '',
+        si.dataFim != null ? _formatDate(si.dataFim!) : '',
+        si.horaFim ?? '',
+        si.statusSistema ?? '',
+        si.statusUsuario ?? '',
+        si.atribAT ?? '',
+        si.cntrTrab ?? '',
+        si.criadoPor ?? '',
+      ];
+    }).toList();
 
+    await FileExportHelper.exportTabularDialog(
+      context,
+      title: 'Exportar SIs',
+      filePrefix: 'sis',
+      itemLabel: 'SI(s)',
+      emptyMessage: 'Nenhuma SI disponível para exportação.',
+      subject: 'Exportação de SIs SAP',
+      headers: headers,
+      rows: rows,
+    );
+  }
 }
 

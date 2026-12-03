@@ -25,6 +25,7 @@ import '../models/tipo_atividade.dart';
 import '../utils/responsive.dart';
 import '../models/mensagem.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'notas_sap_vinculadas_dialog.dart';
 
 class TaskCardsView extends StatefulWidget {
   final List<Task> tasks;
@@ -2365,13 +2366,25 @@ class _TaskCardsViewState extends State<TaskCardsView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Notas SAP Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Notas SAP Vinculadas',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              VinculadasStatusBadges(
+                                total: notas.length,
+                                emAberto: notas.where((n) => n.estaAberta).length,
+                                concluidas: notas.where((n) => n.estaConcluida).length,
+                              ),
+                            ],
                           ),
                           Text(
                             'Tarefa: ${task.tarefa}',
@@ -2691,13 +2704,25 @@ class _TaskCardsViewState extends State<TaskCardsView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Ordens Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Ordens Vinculadas',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              VinculadasStatusBadges(
+                                total: ordens.length,
+                                emAberto: ordens.where((o) => o.estaAberta).length,
+                                concluidas: ordens.where((o) => o.estaConcluida).length,
+                              ),
+                            ],
                           ),
                           Text(
                             'Tarefa: ${task.tarefa}',

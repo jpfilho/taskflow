@@ -12,7 +12,7 @@ import 'nota_workspace/nota_anexo_viewer_dialog.dart';
 /// Modal moderno exibido ao clicar na coluna de Notas SAP na tela de Atividades.
 /// Apresenta as notas SAP vinculadas à tarefa, suas miniaturas de anexos (com zoom)
 /// e link/ação direta para o Formulário de Análise Técnica.
-class NotasSapVinculadasDialog extends StatefulWidget {
+class NotasSapVinculadasDialog extends StatelessWidget {
   final List<NotaSAP> notas;
   final Task task;
   final NotaSapAnaliseService? analiseService;
@@ -42,10 +42,207 @@ class NotasSapVinculadasDialog extends StatefulWidget {
   }
 
   @override
-  State<NotasSapVinculadasDialog> createState() => _NotasSapVinculadasDialogState();
+  Widget build(BuildContext context) {
+    final isDesktop = Responsive.isDesktop(context);
+    final size = MediaQuery.of(context).size;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: isDesktop ? 860 : size.width * 0.95,
+        constraints: BoxConstraints(
+          maxHeight: size.height * 0.88,
+          maxWidth: 920,
+        ),
+        child: Column(
+          children: [
+            _buildHeader(context),
+            Expanded(
+              child: NotasSapVinculadasList(
+                notas: notas,
+                analiseService: analiseService,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    final totalConcluidas = notas.where((n) => n.estaConcluida).length;
+    final totalAbertas = notas.length - totalConcluidas;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [const Color(0xFF1E3A5F), Colors.blue.shade700],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(16),
+          topRight: Radius.circular(16),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.18),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(
+              Icons.description_outlined,
+              color: Colors.white,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Notas SAP Vinculadas',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    VinculadasStatusBadges(
+                      total: notas.length,
+                      emAberto: totalAbertas,
+                      concluidas: totalConcluidas,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Tarefa: ${task.tarefa}${task.observacoes != null && task.observacoes!.isNotEmpty ? " • ${task.observacoes}" : ""}',
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.9),
+                    fontSize: 13,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, color: Colors.white),
+            tooltip: 'Fechar',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _NotasSapVinculadasDialogState extends State<NotasSapVinculadasDialog> {
+/// Badges reutilizáveis para exibir no header a quantidade total, em aberto e concluídas
+/// de Notas SAP Vinculadas ou Ordens Vinculadas.
+class VinculadasStatusBadges extends StatelessWidget {
+  final int total;
+  final int emAberto;
+  final int concluidas;
+  final bool darkBackground;
+
+  const VinculadasStatusBadges({
+    super.key,
+    required this.total,
+    required this.emAberto,
+    required this.concluidas,
+    this.darkBackground = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _buildPill(
+          label: '$total',
+          bg: darkBackground
+              ? Colors.white.withValues(alpha: 0.22)
+              : Colors.blueGrey.withValues(alpha: 0.14),
+          fg: darkBackground ? Colors.white : Colors.blueGrey.shade800,
+        ),
+        _buildPill(
+          label: 'Em aberto: $emAberto',
+          bg: darkBackground
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
+              : const Color(0xFFF59E0B).withValues(alpha: 0.16),
+          fg: darkBackground ? const Color(0xFFFEF3C7) : const Color(0xFFB45309),
+        ),
+        _buildPill(
+          label: 'Concluídas: $concluidas',
+          bg: darkBackground
+              ? const Color(0xFF10B981).withValues(alpha: 0.28)
+              : const Color(0xFF10B981).withValues(alpha: 0.16),
+          fg: darkBackground ? const Color(0xFFD1FAE5) : const Color(0xFF047857),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPill({
+    required String label,
+    required Color bg,
+    required Color fg,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: fg,
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+}
+
+/// Lista reutilizável de cards de Notas SAP vinculadas (com anexos/evidências,
+/// análise técnica, detalhes e ação opcional de remoção).
+class NotasSapVinculadasList extends StatefulWidget {
+  final List<NotaSAP> notas;
+  final NotaSapAnaliseService? analiseService;
+  final void Function(NotaSAP nota)? onRemoverNota;
+  final bool shrinkWrap;
+  final EdgeInsetsGeometry padding;
+
+  const NotasSapVinculadasList({
+    super.key,
+    required this.notas,
+    this.analiseService,
+    this.onRemoverNota,
+    this.shrinkWrap = false,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  @override
+  State<NotasSapVinculadasList> createState() => _NotasSapVinculadasListState();
+}
+
+class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
   late final NotaSapAnaliseService _analiseService;
   bool _carregandoAnexos = true;
   Map<String, List<NotaSapAnexo>> _anexosPorNota = {};
@@ -57,8 +254,25 @@ class _NotasSapVinculadasDialogState extends State<NotasSapVinculadasDialog> {
     _carregarAnexos();
   }
 
+  @override
+  void didUpdateWidget(covariant NotasSapVinculadasList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldIds = oldWidget.notas.map((n) => n.id).join(',');
+    final newIds = widget.notas.map((n) => n.id).join(',');
+    if (oldIds != newIds) {
+      _carregarAnexos();
+    }
+  }
+
   Future<void> _carregarAnexos() async {
     if (!mounted) return;
+    if (widget.notas.isEmpty) {
+      setState(() {
+        _anexosPorNota = {};
+        _carregandoAnexos = false;
+      });
+      return;
+    }
     setState(() => _carregandoAnexos = true);
 
     try {
@@ -117,130 +331,29 @@ class _NotasSapVinculadasDialogState extends State<NotasSapVinculadasDialog> {
   @override
   Widget build(BuildContext context) {
     final isDesktop = Responsive.isDesktop(context);
-    final size = MediaQuery.of(context).size;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: isDesktop ? 860 : size.width * 0.95,
-        constraints: BoxConstraints(
-          maxHeight: size.height * 0.88,
-          maxWidth: 920,
+    if (widget.notas.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Text(
+            'Nenhuma nota SAP vinculada a esta tarefa.',
+            style: TextStyle(color: Colors.grey, fontSize: 14),
+          ),
         ),
-        child: Column(
-          children: [
-            // Cabeçalho estilizado
-            _buildHeader(context),
+      );
+    }
 
-            // Lista de notas
-            Expanded(
-              child: widget.notas.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Text(
-                          'Nenhuma nota SAP vinculada a esta tarefa.',
-                          style: TextStyle(color: Colors.grey, fontSize: 14),
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: widget.notas.length,
-                      itemBuilder: (context, index) {
-                        final nota = widget.notas[index];
-                        final anexos = _anexosPorNota[nota.id] ?? const [];
-                        return _buildCardNota(context, nota, anexos, isDesktop);
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [const Color(0xFF1E3A5F), Colors.blue.shade700],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(16),
-          topRight: Radius.circular(16),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.18),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(
-              Icons.description_outlined,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Text(
-                      'Notas SAP Vinculadas',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.25),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        '${widget.notas.length}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Tarefa: ${widget.task.tarefa}${widget.task.observacoes != null && widget.task.observacoes!.isNotEmpty ? " • ${widget.task.observacoes}" : ""}',
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.9),
-                    fontSize: 13,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close, color: Colors.white),
-            tooltip: 'Fechar',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
+    return ListView.builder(
+      shrinkWrap: widget.shrinkWrap,
+      physics: widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: widget.padding,
+      itemCount: widget.notas.length,
+      itemBuilder: (context, index) {
+        final nota = widget.notas[index];
+        final anexos = _anexosPorNota[nota.id] ?? const [];
+        return _buildCardNota(context, nota, anexos, isDesktop);
+      },
     );
   }
 
@@ -296,6 +409,16 @@ class _NotasSapVinculadasDialogState extends State<NotasSapVinculadasDialog> {
             'Nota copiada!',
           ),
         ),
+        if (widget.onRemoverNota != null) ...[
+          const SizedBox(width: 4),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(),
+            tooltip: 'Desvincular nota',
+            onPressed: () => widget.onRemoverNota!(nota),
+          ),
+        ],
       ],
     );
 
@@ -474,7 +597,9 @@ class _NotasSapVinculadasDialogState extends State<NotasSapVinculadasDialog> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Nota ${nota.nota}',
+                      (nota.local != null && nota.local!.trim().isNotEmpty)
+                          ? '${nota.local!.trim()} Nota ${nota.nota}'
+                          : 'Nota ${nota.nota}',
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,

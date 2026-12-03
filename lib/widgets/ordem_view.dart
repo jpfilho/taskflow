@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
+import '../utils/file_export_helper.dart';
 import '../models/ordem.dart';
 import '../services/ordem_service.dart';
 import '../utils/responsive.dart';
@@ -28,6 +29,7 @@ import '../features/media_albums/data/repositories/supabase_media_repository.dar
 import '../features/media_albums/presentation/pages/gallery_page.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../utils/clipboard_helper.dart';
+import '../services/screen_filter_cache_service.dart';
 
 /// Info de álbum (imagens) para uma ordem: contagem e filtros para abrir a galeria.
 class _AlbumInfo {
@@ -138,15 +140,86 @@ class _OrdemViewState extends State<OrdemView> {
     });
   }
 
+  static const String _filterCacheKey = 'ordens';
+
+  Future<void> _initAndLoadOrdens() async {
+    await _restoreSavedFilters();
+    if (!mounted) return;
+    _loadFiltros();
+    _loadOrdens();
+    _loadTodasOrdensParaEstatisticas();
+  }
+
+  Future<void> _restoreSavedFilters() async {
+    final saved = await ScreenFilterCacheService.instance.loadFilters(
+      _filterCacheKey,
+    );
+    if (saved == null || !mounted) return;
+    setState(() {
+      if (saved.containsKey('filtroTipoOrdem')) {
+        _filtroTipoOrdem = ScreenFilterCacheService.readNullableString(
+          saved,
+          'filtroTipoOrdem',
+        );
+      }
+      if (saved.containsKey('filtroProgramacao')) {
+        _filtroProgramacao = ScreenFilterCacheService.readNullableString(
+          saved,
+          'filtroProgramacao',
+        );
+      }
+      _filtroStatusTarefa = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatusTarefa',
+      );
+      _filtroLocais = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroLocais',
+      );
+      _filtroSalas = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroSalas',
+      );
+      _filtroTipos = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroTipos',
+      );
+      _filtroOrdens = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroOrdens',
+      );
+      _filtroGPMs = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroGPMs',
+      );
+      _filtrosExpandidos = ScreenFilterCacheService.readBool(
+        saved,
+        'filtrosExpandidos',
+      );
+    });
+  }
+
+  void _saveSavedFilters() {
+    ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
+      'filtroTipoOrdem': _filtroTipoOrdem,
+      'filtroProgramacao': _filtroProgramacao,
+      'filtroStatusTarefa': _filtroStatusTarefa.toList(),
+      'filtroLocais': _filtroLocais.toList(),
+      'filtroSalas': _filtroSalas.toList(),
+      'filtroTipos': _filtroTipos.toList(),
+      'filtroOrdens': _filtroOrdens.toList(),
+      'filtroGPMs': _filtroGPMs.toList(),
+      'filtrosExpandidos': _filtrosExpandidos,
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     _searchQuery = widget.searchQuery ?? '';
     _loadTaskEditPermission();
     _loadStatus();
-    _loadFiltros();
-    _loadOrdens();
-    _loadTodasOrdensParaEstatisticas();
+    _initAndLoadOrdens();
     _loadOrdensProgramadas();
     _sincronizarScrolls();
     // Escutar mudanças nos status
@@ -1012,6 +1085,7 @@ class _OrdemViewState extends State<OrdemView> {
                     setState(() {
                       _filtroTipoOrdem = newSelection.first;
                     });
+                    _saveSavedFilters();
                     _reaplicarFiltrosLocais();
                   },
                   style: SegmentedButton.styleFrom(
@@ -1032,6 +1106,7 @@ class _OrdemViewState extends State<OrdemView> {
                     setState(() {
                       _filtroProgramacao = newSelection.first;
                     });
+                    _saveSavedFilters();
                     _reaplicarFiltrosLocais();
                   },
                   style: SegmentedButton.styleFrom(
@@ -1203,7 +1278,34 @@ class _OrdemViewState extends State<OrdemView> {
                     setState(() {
                       _filtrosExpandidos = !_filtrosExpandidos;
                     });
+                    _saveSavedFilters();
                   },
+                ),
+                // Botão Exportar (Excel / CSV)
+                OutlinedButton.icon(
+                  icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                  label: isCompact
+                      ? const SizedBox.shrink()
+                      : Text(
+                          'Exportar',
+                          style: typography.labelMedium.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: colors.surface,
+                    side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                    ),
+                    minimumSize: Size(isCompact ? 40 : 0, 36),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isCompact ? 10 : 16,
+                      vertical: 10,
+                    ),
+                  ),
+                  onPressed: _exportarOrdens,
                 ),
                 if (_ordensSelecionadas.isNotEmpty)
                   Container(
@@ -1263,6 +1365,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _statusTarefaDisponiveis,
                       (values) {
                         setState(() => _filtroStatusTarefa = values);
+                        _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar status...',
                     ),
@@ -1275,6 +1378,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _locaisDisponiveisFiltro,
                       (values) {
                         setState(() => _filtroLocais = values);
+                        _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar local...',
                     ),
@@ -1287,6 +1391,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _salasDisponiveis,
                       (values) {
                         setState(() => _filtroSalas = values);
+                        _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar sala...',
                     ),
@@ -1299,6 +1404,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _tiposDisponiveisFiltro,
                       (values) {
                         setState(() => _filtroTipos = values);
+                        _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar tipo...',
                     ),
@@ -1311,6 +1417,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _ordensDisponiveis,
                       (values) {
                         setState(() => _filtroOrdens = values);
+                        _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar ordem...',
                     ),
@@ -1323,6 +1430,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _gpmsDisponiveis,
                       (values) {
                         setState(() => _filtroGPMs = values);
+                        _saveSavedFilters();
                       },
                       searchHint: 'Pesquisar GPM...',
                     ),
@@ -1406,6 +1514,7 @@ class _OrdemViewState extends State<OrdemView> {
                                 _filtroProgramacao = null;
                                 _paginaAtual = 0;
                               });
+                              _saveSavedFilters();
                               _loadOrdens();
                               _loadTodasOrdensParaEstatisticas();
                             },
@@ -1420,6 +1529,25 @@ class _OrdemViewState extends State<OrdemView> {
                   ordens: _todasOrdens,
                   ordensProgramadasInfo: _ordensProgramadasInfo,
                   canEdit: _canEditTasks,
+                  selectedOrdemIds: _ordensSelecionadas,
+                  onToggleOrdemSelection: (ordemId, selected) {
+                    setState(() {
+                      if (selected) {
+                        _ordensSelecionadas.add(ordemId);
+                      } else {
+                        _ordensSelecionadas.remove(ordemId);
+                      }
+                    });
+                  },
+                  onToggleAllSelection: (ordemIds, selected) {
+                    setState(() {
+                      if (selected) {
+                        _ordensSelecionadas.addAll(ordemIds);
+                      } else {
+                        _ordensSelecionadas.removeAll(ordemIds);
+                      }
+                    });
+                  },
                   onOrdemTap: (ordem) => _mostrarDetalhesOrdem(ordem),
                   onCriarTarefa: _criarTarefaDaOrdem,
                   onVincularTarefa: _vincularOrdemATarefaExistente,
@@ -1504,8 +1632,9 @@ class _OrdemViewState extends State<OrdemView> {
       if (!await _ensureCanEditTasks()) return;
       
       // Verificar se há ordens selecionadas
-      final ordensParaVincular = _ordensSelecionadas.isNotEmpty 
-          ? _ordens.where((o) => _ordensSelecionadas.contains(o.id)).toList()
+      final fonteOrdens = _todasOrdens.isNotEmpty ? _todasOrdens : _ordens;
+      final ordensParaVincular = _ordensSelecionadas.isNotEmpty
+          ? fonteOrdens.where((o) => _ordensSelecionadas.contains(o.id)).toList()
           : [ordem];
       
       // Se há múltiplas ordens selecionadas, usar a primeira para pré-preencher o formulário
@@ -1741,7 +1870,8 @@ class _OrdemViewState extends State<OrdemView> {
 
     try {
       // Buscar as ordens selecionadas
-      final ordensSelecionadas = _ordens.where((o) => ordemIds.contains(o.id)).toList();
+      final fonteOrdens = _todasOrdens.isNotEmpty ? _todasOrdens : _ordens;
+      final ordensSelecionadas = fonteOrdens.where((o) => ordemIds.contains(o.id)).toList();
       if (ordensSelecionadas.isEmpty) {
         if (mounted) {
           scaffoldMessenger.showSnackBar(
@@ -2878,9 +3008,17 @@ class _OrdemViewState extends State<OrdemView> {
       diasLabel = '$diasRestantes dias';
     }
 
+    final bool isAtrasada = diasRestantes < 0;
+    final Color? customColor = isAtrasada
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? Colors.grey.shade200
+            : Colors.black)
+        : null;
+
     return TFStatusBadge(
       label: '${_formatDate(prazoSemHora)} ($diasLabel)',
       severity: severity,
+      customColor: customColor,
       icon: Icons.calendar_today,
     );
   }
@@ -3477,7 +3615,73 @@ class _OrdemViewState extends State<OrdemView> {
     );
   }
 
+  static const List<String> _colunasExportacaoOrdens = [
+    'Ordem',
+    'Tipo',
+    'Local',
+    'Sala',
+    'Local Instalação',
+    'Denom. Local Instalação',
+    'Texto Breve',
+    'Status Programação',
+    'Tarefa Vinculada',
+    'Status Tarefa',
+    'Início Base',
+    'Fim Base',
+    'Tolerância',
+    'Status Sistema',
+    'Status Usuário',
+    'GPM',
+    'Código SI',
+  ];
 
+  List<String> _montarLinhaExportacaoOrdem(Ordem o) {
+    final isProgramada = _ordensProgramadasIds.contains(o.id);
+    final vinculos = isProgramada ? (_ordensProgramadasInfo[o.id] ?? []) : [];
+    final tarefasStr = vinculos
+        .map((v) =>
+            (v['tarefa'] as Map<String, dynamic>?)?['tarefa']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .join(', ');
+    final tarefaStatus = vinculos.isNotEmpty
+        ? ((vinculos.first['tarefa'] as Map<String, dynamic>?)?['status']
+                ?.toString() ??
+            '')
+        : '';
 
+    return [
+      o.ordem,
+      o.tipo ?? '',
+      o.local ?? '',
+      o.sala ?? '',
+      o.localInstalacao ?? '',
+      o.denominacaoLocalInstalacao ?? '',
+      o.textoBreve ?? '',
+      isProgramada ? 'Programada' : 'Não programada',
+      tarefasStr,
+      tarefaStatus,
+      o.inicioBase != null ? _formatDate(o.inicioBase!) : '',
+      o.fimBase != null ? _formatDate(o.fimBase!) : '',
+      o.tolerancia != null ? _formatDate(o.tolerancia!) : '',
+      o.statusSistema ?? '',
+      o.statusUsuario ?? '',
+      o.gpm ?? '',
+      o.codigoSI ?? '',
+    ];
+  }
+
+  Future<void> _exportarOrdens() async {
+    final ordensParaExportar = _todasOrdens.isNotEmpty ? _todasOrdens : _ordens;
+    await FileExportHelper.exportTabularDialog(
+      context,
+      title: 'Exportar Ordens',
+      filePrefix: 'ordens',
+      itemLabel: 'ordem(ns)',
+      emptyMessage: 'Nenhuma ordem disponível para exportação.',
+      subject: 'Exportação de Ordens SAP',
+      headers: _colunasExportacaoOrdens,
+      rows: ordensParaExportar.map(_montarLinhaExportacaoOrdem).toList(),
+    );
+  }
 }
 

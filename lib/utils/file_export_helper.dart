@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:excel/excel.dart' hide Border;
 import 'package:flutter/material.dart';
 import 'clipboard_helper.dart';
 import 'export_result.dart';
@@ -179,5 +180,176 @@ class FileExportHelper {
         ],
       ),
     );
+  }
+
+  /// Gera bytes de uma planilha Excel (.xlsx) a partir de cabeçalhos e linhas.
+  static Uint8List buildExcelBytes({
+    required List<String> headers,
+    required List<List<String>> rows,
+    String headerBgHex = '#1E3A8A',
+  }) {
+    final excel = Excel.createExcel();
+    final sheetName = excel.getDefaultSheet() ?? 'Sheet1';
+    final sheet = excel[sheetName];
+
+    final headerStyle = CellStyle(
+      bold: true,
+      backgroundColorHex: headerBgHex,
+      fontColorHex: '#FFFFFF',
+    );
+
+    for (int col = 0; col < headers.length; col++) {
+      final cell = sheet.cell(
+        CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 0),
+      );
+      cell.value = headers[col];
+      cell.cellStyle = headerStyle;
+    }
+
+    for (int i = 0; i < rows.length; i++) {
+      final rowValues = rows[i];
+      for (int col = 0; col < rowValues.length; col++) {
+        final cell = sheet.cell(
+          CellIndex.indexByColumnRow(columnIndex: col, rowIndex: i + 1),
+        );
+        cell.value = rowValues[col];
+      }
+    }
+
+    final encoded = excel.encode();
+    if (encoded == null) {
+      throw Exception('Falha ao codificar dados para Excel.');
+    }
+    return Uint8List.fromList(encoded);
+  }
+
+  /// Gera bytes CSV (UTF-8 com BOM e separador ';') compatível com Excel PT-BR.
+  static Uint8List buildCsvBytes({
+    required List<String> headers,
+    required List<List<String>> rows,
+  }) {
+    String escapeCsv(String v) => '"${v.replaceAll('"', '""')}"';
+    final buffer = StringBuffer()..write('\uFEFF');
+    buffer.writeln(headers.map(escapeCsv).join(';'));
+    for (final row in rows) {
+      buffer.writeln(row.map(escapeCsv).join(';'));
+    }
+    return Uint8List.fromList(utf8.encode(buffer.toString()));
+  }
+
+  /// Abre diálogo para escolher Excel (.xlsx) ou CSV (.csv) e exporta a tabela.
+  static Future<void> exportTabularDialog(
+    BuildContext context, {
+    required String title,
+    required String filePrefix,
+    required String itemLabel,
+    required String emptyMessage,
+    required String subject,
+    required List<String> headers,
+    required List<List<String>> rows,
+  }) async {
+    if (rows.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(emptyMessage),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
+
+    final formato = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.file_download_outlined, color: Colors.blue),
+            const SizedBox(width: 8),
+            Text(title),
+          ],
+        ),
+        content: Text(
+          'Escolha o formato para exportar ${rows.length} $itemLabel:',
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.pop(ctx, 'CSV'),
+            icon: const Icon(Icons.table_chart, size: 20),
+            label: const Text('CSV (.csv)'),
+          ),
+          TextButton.icon(
+            onPressed: () => Navigator.pop(ctx, 'Excel'),
+            icon: const Icon(Icons.table_view, size: 20),
+            label: const Text('Excel (.xlsx)'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (formato == null || !context.mounted) return;
+
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gerando arquivo $formato...'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+
+      final now = DateTime.now();
+      final ts =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+
+      final isExcel = formato == 'Excel';
+      final bytes = isExcel
+          ? buildExcelBytes(headers: headers, rows: rows)
+          : buildCsvBytes(headers: headers, rows: rows);
+      final filename = isExcel ? '${filePrefix}_$ts.xlsx' : '${filePrefix}_$ts.csv';
+      final mimeType = isExcel
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'text/csv;charset=utf-8';
+
+      final result = await exportBytes(
+        bytes: bytes,
+        filename: filename,
+        mimeType: mimeType,
+        subject: '$subject ($formato)',
+      );
+
+      if (!context.mounted) return;
+
+      if (result.success) {
+        await showExportSuccessDialog(
+          context,
+          result,
+          itemsCount: rows.length,
+          formatName: isExcel ? 'Excel (.xlsx)' : 'CSV (.csv)',
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Erro ao exportar arquivo: ${result.errorMessage ?? 'Falha desconhecida'}',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao exportar: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 }

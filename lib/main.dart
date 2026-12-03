@@ -528,6 +528,11 @@ class _MainScreenState extends State<MainScreen> {
   bool _filterOnlyWithWarnings = false; // Toggle "Mostrar apenas tarefas com alerta"
   /// Alertas por task_id (Supabase get_task_warnings_for_user). null = ainda não carregou.
   Map<String, List<TaskWarning>>? _warningsByTaskId;
+  /// Tarefas de outras regionais/divisões/segmentos no mesmo local e período (somente leitura)
+  Map<String, List<Task>> _outrasDivisoesRawTasks = {};
+  Map<String, List<Task>> _outrasDivisoesTasks = {};
+  String? _selectedOutraDivisao;
+  bool get _isViewingOutraDivisao => _selectedOutraDivisao != null;
   
   // Cache para executores do usuário (otimização de performance)
   Set<String>? _cachedExecutorIds;
@@ -639,6 +644,13 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   Future<bool> _ensureCanEditTasks() async {
+    if (_isViewingOutraDivisao) {
+      _showErrorMessage(
+        'Modo somente leitura: tarefas de outra divisão não podem ser editadas.',
+      );
+      return false;
+    }
+
     if (!_canEditTasksChecked) {
       await _loadTaskEditPermission();
     }
@@ -688,6 +700,45 @@ class _MainScreenState extends State<MainScreen> {
     setState(() {
       _tasksVersion++;
       print('   _tasksVersion: $_tasksVersion');
+    });
+  }
+
+  /// Recarrega as subtarefas de todas as tarefas atualmente expandidas em `_expandedTasks`
+  /// que permanecem visíveis em `_tasks` após um refresh ou reaplicação de filtros.
+  Future<void> _reloadExpandedSubtasks() async {
+    if (_expandedTasks.isEmpty || _tasks.isEmpty) return;
+
+    final visibleParentIds = _expandedTasks
+        .where((id) => _tasks.any((t) => t.id == id))
+        .toList();
+    if (visibleParentIds.isEmpty) return;
+
+    final results = await Future.wait(
+      visibleParentIds.map((parentId) async {
+        try {
+          final subtasks = await _taskService.getSubtasks(parentId);
+          return MapEntry(parentId, subtasks);
+        } catch (e) {
+          print('⚠️ Erro ao recarregar subtarefas para $parentId: $e');
+          return MapEntry(parentId, <Task>[]);
+        }
+      }),
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      for (final entry in results) {
+        final parentId = entry.key;
+        final subtasks = entry.value;
+        _tasks.removeWhere((t) => t.parentId == parentId);
+        if (subtasks.isEmpty) continue;
+        final parentIndex = _tasks.indexWhere((t) => t.id == parentId);
+        if (parentIndex != -1) {
+          _tasks.insertAll(parentIndex + 1, subtasks);
+        }
+      }
+      _tasksVersion++;
     });
   }
 
@@ -1288,7 +1339,7 @@ class _MainScreenState extends State<MainScreen> {
     if (!mounted) return;
     setState(() => _isAtividadesRefreshing = true);
     try {
-      await _loadTasks();
+      await _loadTasks(forceRefresh: true);
       if (mounted && _currentFilters.isNotEmpty) {
         await _applyFilters(_currentFilters);
       }
@@ -1316,7 +1367,7 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
-  Future<void> _loadTasks() async {
+  Future<void> _loadTasks({bool forceRefresh = false}) async {
     print('🚀 [DEBUG-LOAD] 1. _loadTasks() INICIADO | periodo: ${_startDate.toIso8601String()} ate ${_endDate.toIso8601String()}');
     if (mounted) setState(() => _isTasksLoading = true);
     PerformanceMonitor.start('MainScreen._loadTasks');
@@ -1326,6 +1377,7 @@ class _MainScreenState extends State<MainScreen> {
       final baseTasks = await _taskService.filterTasks(
         dataInicioMin: _startDate,
         dataFimMax: _endDate,
+        forceRefresh: forceRefresh,
       );
       sw.stop();
       print('📦 [DEBUG-LOAD] 3. _taskService.filterTasks RETORNOU ${baseTasks.length} tarefas em ${sw.elapsedMilliseconds}ms');
@@ -1342,6 +1394,7 @@ class _MainScreenState extends State<MainScreen> {
           setState(() {
             _tasks = baseTasks;
           });
+          await _reloadExpandedSubtasks();
         }
 
         setState(() {
@@ -1356,6 +1409,8 @@ class _MainScreenState extends State<MainScreen> {
         }).catchError((e) {
           print('⚠️ [DEBUG-LOAD] 6.1. Erro ao carregar warnings (ignorado): $e');
         });
+
+        _loadOutrasDivisoesMesmoLocalPeriodo();
 
         if (!_autoSyncTriggeredAfterLoad) {
           _autoSyncTriggeredAfterLoad = true;
@@ -1373,6 +1428,177 @@ class _MainScreenState extends State<MainScreen> {
     } finally {
       PerformanceMonitor.stop('MainScreen._loadTasks');
     }
+  }
+
+  Future<void> _loadOutrasDivisoesMesmoLocalPeriodo() async {
+    try {
+      final agrupadas = await _taskService.getConcorrentesMesmoLocalPeriodo(
+        minhasTarefas: _tasksSemFiltros,
+        dataInicioMin: _startDate,
+        dataFimMax: _endDate,
+      );
+      if (!mounted) return;
+      _outrasDivisoesRawTasks = agrupadas;
+      _recalcularOutrasDivisoesVisiveis();
+    } catch (e) {
+      print('⚠️ Erro ao carregar outras divisões no mesmo local/período: $e');
+    }
+  }
+
+  void _recalcularOutrasDivisoesVisiveis() {
+    if (!mounted) return;
+    final localSet = _parseFilterSet(_currentFilters['local'])
+        .map((l) => l.trim().toLowerCase())
+        .where((l) => l.isNotEmpty)
+        .toSet();
+
+    final filtradas = <String, List<Task>>{};
+    for (final entry in _outrasDivisoesRawTasks.entries) {
+      final tasks = localSet.isEmpty
+          ? entry.value
+          : entry.value
+              .where(
+                (t) => t.locais.any(
+                  (l) => localSet.contains(l.trim().toLowerCase()),
+                ),
+              )
+              .toList();
+      if (tasks.isNotEmpty) {
+        filtradas[entry.key] = tasks;
+      }
+    }
+
+    setState(() {
+      _outrasDivisoesTasks = filtradas;
+      if (_selectedOutraDivisao != null &&
+          !_outrasDivisoesTasks.containsKey(_selectedOutraDivisao)) {
+        _selectedOutraDivisao = null;
+      } else if (_selectedOutraDivisao != null) {
+        _tasks = List<Task>.from(
+          _outrasDivisoesTasks[_selectedOutraDivisao] ?? const [],
+        );
+        _tasksVersion++;
+      }
+    });
+  }
+
+  Future<void> _selecionarOutraDivisao(String? divisao) async {
+    final next = (_selectedOutraDivisao == divisao) ? null : divisao;
+    setState(() {
+      _selectedOutraDivisao = next;
+      _selectedTask = null;
+      if (next != null) {
+        _tasks = List<Task>.from(_outrasDivisoesTasks[next] ?? const []);
+        _tasksVersion++;
+      }
+    });
+
+    if (next == null) {
+      if (_currentFilters.isNotEmpty) {
+        await _applyFilters(_currentFilters);
+      } else if (mounted) {
+        setState(() {
+          _tasks = List<Task>.from(_tasksSemFiltros);
+          _tasksVersion++;
+        });
+        await _reloadExpandedSubtasks();
+      }
+    } else {
+      await _reloadExpandedSubtasks();
+    }
+  }
+
+  Widget _buildOutrasDivisoesBar() {
+    if (_sidebarSelectedIndex != 0 || _outrasDivisoesTasks.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final colors = context.tfColors;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: _isViewingOutraDivisao
+            ? Colors.amber.withValues(alpha: 0.14)
+            : colors.surfaceSecondary,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle),
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Icon(
+              Icons.visibility_outlined,
+              size: 16,
+              color: _isViewingOutraDivisao
+                  ? Colors.amber.shade900
+                  : colors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _isViewingOutraDivisao
+                  ? 'Somente leitura (${_selectedOutraDivisao!}):'
+                  : 'Outras divisões no mesmo local/período:',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: _isViewingOutraDivisao
+                    ? Colors.amber.shade900
+                    : colors.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            ..._outrasDivisoesTasks.entries.map((entry) {
+              final divisao = entry.key;
+              final count = entry.value.length;
+              final isSelected = _selectedOutraDivisao == divisao;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: FilterChip(
+                  selected: isSelected,
+                  showCheckmark: false,
+                  avatar: Icon(
+                    isSelected ? Icons.visibility : Icons.apartment_outlined,
+                    size: 15,
+                    color: isSelected ? Colors.white : colors.primary,
+                  ),
+                  label: Text(
+                    '$divisao ($count)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: isSelected ? Colors.white : colors.textPrimary,
+                    ),
+                  ),
+                  selectedColor: colors.primary,
+                  backgroundColor: colors.surface,
+                  side: BorderSide(
+                    color: isSelected ? colors.primary : colors.borderSubtle,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onSelected: (_) => _selecionarOutraDivisao(divisao),
+                ),
+              );
+            }),
+            if (_isViewingOutraDivisao)
+              TextButton.icon(
+                onPressed: () => _selecionarOutraDivisao(null),
+                icon: const Icon(Icons.arrow_back, size: 15),
+                label: const Text(
+                  'Voltar às minhas',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
 
@@ -1458,7 +1684,7 @@ class _MainScreenState extends State<MainScreen> {
                         _setSidebarIndex(14);
                       });
                     },
-                    canEditTasks: _canEditTasks,
+                    canEditTasks: _canEditTasks && !_isViewingOutraDivisao,
                     onPerfilUpdated: () async {
                       _cachedLoginUsuario = null;
                       _cachedExecutorIds = null;
@@ -1581,6 +1807,7 @@ class _MainScreenState extends State<MainScreen> {
                       showGantt: _showGantt,
                       currentViewMode: _viewMode,
                     ),
+                  _buildOutrasDivisoesBar(),
                   // Main Content
                   Expanded(
                     child: _buildMainContent(isMobile, isTablet, isDesktop),
@@ -1649,7 +1876,7 @@ class _MainScreenState extends State<MainScreen> {
                             _setSidebarIndex(14);
                           });
                         },
-                        canEditTasks: _canEditTasks,
+                        canEditTasks: _canEditTasks && !_isViewingOutraDivisao,
                         onPerfilUpdated: () async {
                           _cachedLoginUsuario = null;
                           _cachedExecutorIds = null;
@@ -1760,6 +1987,7 @@ class _MainScreenState extends State<MainScreen> {
                           showGantt: _showGantt,
                           currentViewMode: _viewMode,
                         ),
+                      _buildOutrasDivisoesBar(),
                       // Main Content
                       Expanded(
                         child: _buildMainContent(isMobile, isTablet, isDesktop),
@@ -3243,6 +3471,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   Future<void> _deleteTaskById(String taskId) async {
+    if (!await _ensureCanEditTasks()) return;
     final task = await _taskService.getTaskById(taskId);
     if (task == null) {
       _showErrorMessage('Tarefa não encontrada');
@@ -3355,7 +3584,7 @@ class _MainScreenState extends State<MainScreen> {
       builder: (context) => TaskViewDialog(
         task: task,
         apoioController: _apoioController,
-        onEdit: (t) => _editTaskById(t.id),
+        onEdit: _isViewingOutraDivisao ? null : (t) => _editTaskById(t.id),
       ),
     );
   }
@@ -3436,7 +3665,12 @@ class _MainScreenState extends State<MainScreen> {
 
   // Aplicar filtros
   Future<void> _applyFilters(Map<String, String?> filters) async {
-    if (mounted) setState(() => _isFiltering = true);
+    if (mounted) {
+      setState(() {
+        _isFiltering = true;
+        _selectedOutraDivisao = null;
+      });
+    }
     try {
       _currentFilters = filters;
 
@@ -3639,6 +3873,8 @@ class _MainScreenState extends State<MainScreen> {
           _tasks = filtered;
           _tasksVersion++;
         });
+        _recalcularOutrasDivisoesVisiveis();
+        await _reloadExpandedSubtasks();
       }
     } catch (e) {
       print('❌ Erro ao aplicar filtros: $e');

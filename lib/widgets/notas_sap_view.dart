@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'dart:async';
 import '../design_system/taskflow_design_system.dart';
 import '../utils/clipboard_helper.dart';
+import '../utils/file_export_helper.dart';
 import '../models/nota_sap.dart';
 import '../services/nota_sap_service.dart';
 import '../utils/responsive.dart';
@@ -32,6 +33,7 @@ import '../services/nota_sap_tag_service.dart';
 import 'nota_workspace/nota_tags_admin_dialog.dart';
 import 'previsao_dialog.dart';
 import '../services/carteira_service.dart';
+import '../services/screen_filter_cache_service.dart';
 import '../models/equipe.dart';
 import '../services/equipe_service.dart';
 
@@ -429,7 +431,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     _loadTaskEditPermission();
     _verificarSegmentoLinhasTransmissao();
     _loadStatus();
-    _loadNotas();
+    _initAndLoadNotas();
     // No desktop, tabela é o padrão
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && Responsive.isDesktop(context)) {
@@ -442,6 +444,137 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           _modoVisualizacao = 'cards';
         });
       }
+    });
+  }
+
+  static const String _filterCacheKey = 'notas_sap';
+
+  Future<void> _initAndLoadNotas() async {
+    await _restoreSavedFilters();
+    if (!mounted) return;
+    _loadNotas();
+  }
+
+  Future<void> _restoreSavedFilters() async {
+    final saved = await ScreenFilterCacheService.instance.loadFilters(
+      _filterCacheKey,
+    );
+    if (saved == null || !mounted) return;
+    setState(() {
+      if (saved.containsKey('filtroTipoNota')) {
+        _filtroTipoNota = ScreenFilterCacheService.readNullableString(
+          saved,
+          'filtroTipoNota',
+        );
+      }
+      if (saved.containsKey('filtroProgramacao')) {
+        _filtroProgramacao = ScreenFilterCacheService.readNullableString(
+          saved,
+          'filtroProgramacao',
+        );
+      }
+      if (saved.containsKey('tipoFiltro')) {
+        _tipoFiltro = ScreenFilterCacheService.readNullableString(
+          saved,
+          'tipoFiltro',
+        );
+      }
+      _filtroLocais = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroLocais',
+      );
+      _filtroSalas = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroSalas',
+      );
+      _filtroTipos = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroTipos',
+      );
+      _filtroNotas = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroNotas',
+      );
+      _filtroPrioridades = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroPrioridades',
+      );
+      _filtroStatusUsuario = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatusUsuario',
+      );
+      _filtroResponsaveis = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroResponsaveis',
+      );
+      _filtroGPMs = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroGPMs',
+      );
+      _filtroStatusTarefa = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroStatusTarefa',
+      );
+      _filtroEquipesTarefa = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroEquipesTarefa',
+      );
+      _filtroExecutoresTarefa = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroExecutoresTarefa',
+      );
+      _filtroTags = ScreenFilterCacheService.readStringSet(
+        saved,
+        'filtroTags',
+      );
+      _filtroAnaliseStatus = ScreenFilterCacheService.readNullableString(
+        saved,
+        'filtroAnaliseStatus',
+      );
+      _filtroComAnexos = ScreenFilterCacheService.readBool(
+        saved,
+        'filtroComAnexos',
+      );
+      _filtroComComentarios = ScreenFilterCacheService.readBool(
+        saved,
+        'filtroComComentarios',
+      );
+      _filtroComMateriais = ScreenFilterCacheService.readBool(
+        saved,
+        'filtroComMateriais',
+      );
+      _filtrosExpandidos = ScreenFilterCacheService.readBool(
+        saved,
+        'filtrosExpandidos',
+      );
+    });
+    if (_filtrosExpandidos && _opcoesFiltrosEstaoVazias()) {
+      _loadFiltros();
+    }
+  }
+
+  void _saveSavedFilters() {
+    ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
+      'filtroTipoNota': _filtroTipoNota,
+      'filtroProgramacao': _filtroProgramacao,
+      'tipoFiltro': _tipoFiltro,
+      'filtroLocais': _filtroLocais.toList(),
+      'filtroSalas': _filtroSalas.toList(),
+      'filtroTipos': _filtroTipos.toList(),
+      'filtroNotas': _filtroNotas.toList(),
+      'filtroPrioridades': _filtroPrioridades.toList(),
+      'filtroStatusUsuario': _filtroStatusUsuario.toList(),
+      'filtroResponsaveis': _filtroResponsaveis.toList(),
+      'filtroGPMs': _filtroGPMs.toList(),
+      'filtroStatusTarefa': _filtroStatusTarefa.toList(),
+      'filtroEquipesTarefa': _filtroEquipesTarefa.toList(),
+      'filtroExecutoresTarefa': _filtroExecutoresTarefa.toList(),
+      'filtroTags': _filtroTags.toList(),
+      'filtroAnaliseStatus': _filtroAnaliseStatus,
+      'filtroComAnexos': _filtroComAnexos,
+      'filtroComComentarios': _filtroComComentarios,
+      'filtroComMateriais': _filtroComMateriais,
+      'filtrosExpandidos': _filtrosExpandidos,
     });
   }
 
@@ -1131,6 +1264,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final totalSw = Stopwatch()..start();
     print('⏱ [NotasSAPView] _loadNotas iniciado | pagina=$_paginaAtual | itensPorPagina=$_itensPorPagina');
     
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
     });
@@ -1360,6 +1494,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       paginationSw.stop();
       print('⏱ [NotasSAPView] Paginação aplicada em ${paginationSw.elapsedMilliseconds}ms | página $_paginaAtual: notas ${inicio + 1} a $fim de $total');
 
+      if (!mounted) return;
       final setStateSw = Stopwatch()..start();
       setState(() {
         _notas = notas;
@@ -1383,17 +1518,16 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     } catch (e, stackTrace) {
       print('❌ DEBUG _loadNotas: Erro: $e');
       print('   Stack trace: $stackTrace');
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar notas: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erro ao carregar notas: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -1665,6 +1799,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroTipoNota = newSelection.first;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -1687,6 +1822,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroProgramacao = newSelection.first;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -1871,10 +2007,33 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       setState(() {
                         _filtrosExpandidos = willExpand;
                       });
+                      _saveSavedFilters();
                       if (willExpand && _opcoesFiltrosEstaoVazias()) {
                         _loadFiltros();
                       }
                     },
+                  ),
+                  OutlinedButton.icon(
+                    icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                    label: isCompact
+                        ? const SizedBox.shrink()
+                        : Text(
+                            'Exportar',
+                            style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
+                          ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.primary,
+                      side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
+                      minimumSize: Size(isCompact ? 40 : 0, 36),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 10 : 16,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                    ),
+                    onPressed: _exportarNotas,
                   ),
                   if (_authService.currentUser?.isRoot == true) ...[
                     OutlinedButton.icon(
@@ -1936,6 +2095,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroLocais = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -1953,6 +2113,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroSalas = values;
                       _paginaAtual = 0;
                     });
+                    _saveSavedFilters();
                     _loadNotas();
                     _loadTodasNotasParaEstatisticas();
                   },
@@ -1970,6 +2131,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroTipos = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -1987,6 +2149,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroNotas = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -2004,6 +2167,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroPrioridades = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -2021,6 +2185,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroStatusUsuario = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -2038,6 +2203,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroResponsaveis = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -2055,6 +2221,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _filtroGPMs = values;
                             _paginaAtual = 0;
                           });
+                          _saveSavedFilters();
                           _loadNotas();
                           _loadTodasNotasParaEstatisticas();
                         },
@@ -2072,6 +2239,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroStatusTarefa = values;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -2089,6 +2257,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroEquipesTarefa = values;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -2106,6 +2275,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroExecutoresTarefa = values;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -2123,6 +2293,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroTags = values;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -2150,6 +2321,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroComMateriais = false;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -2188,6 +2360,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         _filtroAnaliseStatus = val;
                         _paginaAtual = 0;
                       });
+                      _saveSavedFilters();
                       _loadNotas();
                     },
                   ),
@@ -2201,6 +2374,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroComAnexos = val;
                       _paginaAtual = 0;
                     });
+                    _saveSavedFilters();
                     _loadNotas();
                   },
                 ),
@@ -2213,6 +2387,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroComComentarios = val;
                       _paginaAtual = 0;
                     });
+                    _saveSavedFilters();
                     _loadNotas();
                   },
                 ),
@@ -2225,6 +2400,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroComMateriais = val;
                       _paginaAtual = 0;
                     });
+                    _saveSavedFilters();
                     _loadNotas();
                   },
                 ),
@@ -2345,6 +2521,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                       _filtroGPMs.clear();
                                       _paginaAtual = 0;
                                     });
+                                    _saveSavedFilters();
                                     _loadNotas();
                                     _loadTodasNotasParaEstatisticas();
                                   },
@@ -2374,6 +2551,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                 _paginaAtual = 0;
                                 _aplicarOrdenacaoEPaginacao();
                               });
+                              _saveSavedFilters();
                             },
                           )
                         : _modoVisualizacao == 'calendario'
@@ -2415,10 +2593,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                       _filtroResponsaveis.clear();
                                       _filtroResponsaveis.add(centroTrabalho);
                                     }
-                                    _paginaAtual = 0;
-                                    _aplicarOrdenacaoEPaginacao();
-                                  });
-                                },
+                                     _paginaAtual = 0;
+                                     _aplicarOrdenacaoEPaginacao();
+                                   });
+                                   _saveSavedFilters();
+                                 },
                                 onRefresh: () {
                                   _loadNotas(forceRefreshResumos: true);
                                 },
@@ -2958,6 +3137,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             // Se clicar no mesmo, deseleciona (mostra todos)
             _tipoFiltro = _tipoFiltro == value ? null : value;
           });
+          _saveSavedFilters();
           // Recarregar notas com o novo filtro
           _loadNotas();
         },
@@ -4150,9 +4330,17 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             ? '${_formatDate(dataVencimento)} (Hoje)'
             : '${_formatDate(dataVencimento)} ($diasRestantes d)';
 
+    final bool isAtrasada = diasRestantes < 0;
+    final Color? customColor = isAtrasada
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? Colors.grey.shade200
+            : Colors.black)
+        : null;
+
     return TFStatusBadge(
       label: label,
       severity: severity,
+      customColor: customColor,
       icon: Icons.calendar_today,
       compact: true,
     );
@@ -5032,5 +5220,82 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     }
   }
 
+  Future<void> _exportarNotas() async {
+    final notasParaExportar =
+        _todasNotasOrdenadas.isNotEmpty ? _todasNotasOrdenadas : _notas;
+    const headers = [
+      'Nota',
+      'Tipo',
+      'Prioridade',
+      'Local',
+      'Sala',
+      'Local Instalação',
+      'Descrição',
+      'Ordem',
+      'Status Programação',
+      'Tarefa Vinculada',
+      'Status Tarefa',
+      'Criado Em',
+      'Início Desejado',
+      'Conclusão Desejada',
+      'Vencimento',
+      'Dias Restantes',
+      'Status Sistema',
+      'Status Usuário',
+      'GPM',
+      'Centro Trabalho',
+    ];
+
+    final rows = notasParaExportar.map((n) {
+      final isProgramada = _notasProgramadasIds.contains(n.id);
+      final vinculos = isProgramada ? (_notasProgramadasInfo[n.id] ?? []) : [];
+      final tarefasStr = vinculos
+          .map((v) =>
+              (v['tarefa'] as Map<String, dynamic>?)?['tarefa']?.toString() ??
+              '')
+          .where((s) => s.isNotEmpty)
+          .join(', ');
+      final tarefaStatus = n.tarefaStatus ??
+          (vinculos.isNotEmpty
+              ? ((vinculos.first['tarefa']
+                          as Map<String, dynamic>?)?['status']
+                      ?.toString() ??
+                  '')
+              : '');
+      return [
+        n.nota,
+        n.tipo ?? '',
+        n.textPrioridade ?? '',
+        n.local ?? '',
+        n.sala ?? '',
+        n.localInstalacao ?? '',
+        n.descricao ?? '',
+        n.ordem ?? '',
+        isProgramada ? 'Programada' : 'Não programada',
+        tarefasStr.isNotEmpty ? tarefasStr : (n.tarefaNome ?? ''),
+        tarefaStatus,
+        n.criadoEm != null ? _formatDate(n.criadoEm!) : '',
+        n.inicioDesejado != null ? _formatDate(n.inicioDesejado!) : '',
+        n.conclusaoDesejada != null ? _formatDate(n.conclusaoDesejada!) : '',
+        n.dataVencimento != null ? _formatDate(n.dataVencimento!) : '',
+        n.diasRestantes?.toString() ?? '',
+        n.statusSistema ?? '',
+        n.statusUsuario ?? '',
+        n.gpm ?? '',
+        n.centroTrabalhoResponsavel ?? '',
+      ];
+    }).toList();
+
+    await FileExportHelper.exportTabularDialog(
+      context,
+      title: 'Exportar Notas SAP',
+      filePrefix: 'notas_sap',
+      itemLabel: 'nota(s)',
+      emptyMessage: 'Nenhuma nota disponível para exportação.',
+      subject: 'Exportação de Notas SAP',
+      headers: headers,
+      rows: rows,
+    );
+  }
 }
 

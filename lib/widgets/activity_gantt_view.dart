@@ -4618,13 +4618,25 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Ordens Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Ordens Vinculadas',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              VinculadasStatusBadges(
+                                total: ordens.length,
+                                emAberto: ordens.where((o) => o.estaAberta).length,
+                                concluidas: ordens.where((o) => o.estaConcluida).length,
+                              ),
+                            ],
                           ),
                           Text(
                             'Tarefa: ${task.tarefa}',

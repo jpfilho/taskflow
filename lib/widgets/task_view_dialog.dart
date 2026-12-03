@@ -24,6 +24,7 @@ import 'task/task_sap_notes_section.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
 import '../features/apoios_operacionais/presentation/widgets/gantt_integrado_apoios_widget.dart';
 import '../features/apoios_operacionais/presentation/widgets/task_apoio_view_section.dart';
+import 'notas_sap_vinculadas_dialog.dart';
 
 class TaskViewDialog extends StatefulWidget {
   final Task task;
@@ -1981,13 +1982,25 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Ordens Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Ordens Vinculadas',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              VinculadasStatusBadges(
+                                total: ordens.length,
+                                emAberto: ordens.where((o) => o.estaAberta).length,
+                                concluidas: ordens.where((o) => o.estaConcluida).length,
+                              ),
+                            ],
                           ),
                           Text(
                             'Tarefa: ${task.tarefa}',

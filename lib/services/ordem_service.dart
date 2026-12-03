@@ -441,7 +441,7 @@ class OrdemService {
         }
 
         if (filtroLocal != null && filtroLocal.isNotEmpty) {
-          query = query.or('local.ilike.%$filtroLocal%,local_instalacao.ilike.%$filtroLocal%');
+          query = query.ilike('local_instalacao', '%$filtroLocal%');
         }
 
         if (filtroTipo != null && filtroTipo.isNotEmpty) {
@@ -635,10 +635,13 @@ class OrdemService {
       };
     }
 
-    Future<List<dynamic>> fetchFrom(String table) {
+    Future<List<dynamic>> fetchFrom(String table, {required bool includeLocal}) {
+      final columns = includeLocal
+          ? 'status_sistema, local, local_instalacao, tipo'
+          : 'status_sistema, local_instalacao, tipo';
       return _supabase
           .from(table)
-          .select('status_sistema, local, local_instalacao, tipo')
+          .select(columns)
           .limit(20000)
           .timeout(timeout);
     }
@@ -648,11 +651,11 @@ class OrdemService {
       try {
         // Tentar view primeiro, depois fallback para tabela
         try {
-          final viewResp = await fetchFrom('ordens_com_local');
+          final viewResp = await fetchFrom('ordens_com_local', includeLocal: true);
           return buildResult(viewResp);
         } catch (e) {
           print('⚠️ Falha na view ordens_com_local (tentativa ${attempt + 1}): $e');
-          final tableResp = await fetchFrom('ordens');
+          final tableResp = await fetchFrom('ordens', includeLocal: false);
           return buildResult(tableResp);
         }
       } catch (e) {

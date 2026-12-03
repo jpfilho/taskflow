@@ -17,6 +17,9 @@ class OrdemVisaoMensalView extends StatefulWidget {
   final void Function(String taskId)? onVisualizarTarefa;
   final void Function(String taskId)? onEditarTarefa;
   final bool canEdit;
+  final Set<String> selectedOrdemIds;
+  final void Function(String ordemId, bool selected)? onToggleOrdemSelection;
+  final void Function(List<String> ordemIds, bool selected)? onToggleAllSelection;
 
   const OrdemVisaoMensalView({
     super.key,
@@ -28,6 +31,9 @@ class OrdemVisaoMensalView extends StatefulWidget {
     this.onVisualizarTarefa,
     this.onEditarTarefa,
     this.canEdit = true,
+    this.selectedOrdemIds = const {},
+    this.onToggleOrdemSelection,
+    this.onToggleAllSelection,
   });
 
   @override
@@ -55,6 +61,9 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
 
   late int _anoSelecionado;
   int? _mesFiltrado; // 1..12 ou null para todo o ano
+  bool _apenasExcedeTolerancia = false;
+  _ColunaOrdenacaoMensal _sortColumn = _ColunaOrdenacaoMensal.periodo;
+  bool _sortAscending = true;
   final ScrollController _horizontalCtrl = ScrollController();
 
   @override
@@ -155,6 +164,95 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
     return !p.fim.isBefore(inicioMes) && !p.inicio.isAfter(fimMes);
   }
 
+  void _alternarOrdenacao(_ColunaOrdenacaoMensal col) {
+    setState(() {
+      if (_sortColumn == col) {
+        _sortAscending = !_sortAscending;
+      } else {
+        _sortColumn = col;
+        _sortAscending = true;
+      }
+    });
+  }
+
+  void _ordenarItens(List<_OrdemComPeriodo> itens) {
+    itens.sort((a, b) {
+      int cmp = 0;
+      switch (_sortColumn) {
+        case _ColunaOrdenacaoMensal.ordem:
+          cmp = a.ordem.ordem
+              .toLowerCase()
+              .compareTo(b.ordem.ordem.toLowerCase());
+          break;
+        case _ColunaOrdenacaoMensal.local:
+          final la = (a.ordem.local ?? a.ordem.localInstalacao ?? '').trim();
+          final lb = (b.ordem.local ?? b.ordem.localInstalacao ?? '').trim();
+          if (la.isEmpty && lb.isEmpty) {
+            cmp = 0;
+          } else if (la.isEmpty) {
+            return 1; // vazios sempre no fim
+          } else if (lb.isEmpty) {
+            return -1;
+          } else {
+            cmp = la.toLowerCase().compareTo(lb.toLowerCase());
+          }
+          break;
+        case _ColunaOrdenacaoMensal.sala:
+          final sa = (a.ordem.sala ?? '').trim();
+          final sb = (b.ordem.sala ?? '').trim();
+          if (sa.isEmpty && sb.isEmpty) {
+            cmp = 0;
+          } else if (sa.isEmpty) {
+            return 1; // vazios sempre no fim
+          } else if (sb.isEmpty) {
+            return -1;
+          } else {
+            cmp = sa.toLowerCase().compareTo(sb.toLowerCase());
+          }
+          break;
+        case _ColunaOrdenacaoMensal.status:
+          final sa = a.periodo.programadaEmTarefa ? 0 : 1;
+          final sb = b.periodo.programadaEmTarefa ? 0 : 1;
+          cmp = sa.compareTo(sb);
+          break;
+        case _ColunaOrdenacaoMensal.periodo:
+          cmp = a.periodo.inicio.compareTo(b.periodo.inicio);
+          if (cmp == 0) {
+            cmp = a.periodo.fim.compareTo(b.periodo.fim);
+          }
+          break;
+        case _ColunaOrdenacaoMensal.tolerancia:
+          final ta = a.ordem.tolerancia;
+          final tb = b.ordem.tolerancia;
+          if (ta == null && tb == null) {
+            cmp = 0;
+          } else if (ta == null) {
+            return 1; // sem tolerância sempre no fim
+          } else if (tb == null) {
+            return -1;
+          } else {
+            cmp = ta.compareTo(tb);
+          }
+          break;
+      }
+      if (cmp == 0) {
+        cmp = a.periodo.inicio.compareTo(b.periodo.inicio);
+      }
+      return _sortAscending ? cmp : -cmp;
+    });
+  }
+
+  /// Retorna quantos dias o período (tarefa programada ou início/fim base)
+  /// ultrapassa a data de tolerância da ordem, ou 0 se não ultrapassar / concluída.
+  int _diasExcedendoTolerancia(Ordem o, _OrdemPeriodo p) {
+    if (_isConcluida(o) || o.tolerancia == null) return 0;
+    final tol =
+        DateTime(o.tolerancia!.year, o.tolerancia!.month, o.tolerancia!.day);
+    final fim = DateTime(p.fim.year, p.fim.month, p.fim.day);
+    if (!fim.isAfter(tol)) return 0;
+    return fim.difference(tol).inDays;
+  }
+
   bool _isConcluida(Ordem o) {
     final st = (o.statusSistema ?? '').toUpperCase();
     return st.contains('ENCE') || st.contains('ENTE');
@@ -181,12 +279,16 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
       itensComPeriodo.add(_OrdemComPeriodo(ordem: o, periodo: p));
     }
 
-    itensComPeriodo.sort((a, b) => a.periodo.inicio.compareTo(b.periodo.inicio));
+    _ordenarItens(itensComPeriodo);
 
     // Contadores mensais (Jan..Dez)
     final totalPorMes = List<int>.filled(12, 0);
     final progPorMes = List<int>.filled(12, 0);
+    int totalExcedeTolerancia = 0;
     for (final item in itensComPeriodo) {
+      if (_diasExcedendoTolerancia(item.ordem, item.periodo) > 0) {
+        totalExcedeTolerancia++;
+      }
       for (int m = 1; m <= 12; m++) {
         if (_interceptaMes(item.periodo, _anoSelecionado, m)) {
           totalPorMes[m - 1]++;
@@ -197,11 +299,16 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
       }
     }
 
-    final itensVisiveis = _mesFiltrado == null
+    var itensVisiveis = _mesFiltrado == null
         ? itensComPeriodo
         : itensComPeriodo
             .where((i) => _interceptaMes(i.periodo, _anoSelecionado, _mesFiltrado!))
             .toList();
+    if (_apenasExcedeTolerancia) {
+      itensVisiveis = itensVisiveis
+          .where((i) => _diasExcedendoTolerancia(i.ordem, i.periodo) > 0)
+          .toList();
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -211,6 +318,8 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
           typo,
           totalAno: itensComPeriodo.length,
           semData: semData,
+          totalExcedeTolerancia: totalExcedeTolerancia,
+          itensVisiveis: itensVisiveis,
         ),
         _buildResumoMensal(colors, typo, totalPorMes, progPorMes),
         const Divider(height: 1),
@@ -246,72 +355,204 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
     TFTypography typo, {
     required int totalAno,
     required int semData,
+    required int totalExcedeTolerancia,
+    required List<_OrdemComPeriodo> itensVisiveis,
   }) {
+    final primeiraSelecionada = widget.selectedOrdemIds.isNotEmpty &&
+            itensVisiveis.isNotEmpty
+        ? itensVisiveis
+            .firstWhere(
+              (e) => widget.selectedOrdemIds.contains(e.ordem.id),
+              orElse: () => itensVisiveis.first,
+            )
+            .ordem
+        : (widget.ordens.isNotEmpty && widget.selectedOrdemIds.isNotEmpty
+            ? widget.ordens.firstWhere(
+                (o) => widget.selectedOrdemIds.contains(o.id),
+                orElse: () => widget.ordens.first,
+              )
+            : null);
+
     return Container(
       color: colors.surface,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        alignment: WrapAlignment.spaceBetween,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                tooltip: 'Ano anterior',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: () => setState(() {
-                  _anoSelecionado--;
-                  _mesFiltrado = null;
-                }),
-              ),
-              Text(
-                'Programação Global — $_anoSelecionado',
-                style: typo.cardTitle.copyWith(color: colors.textPrimary),
-              ),
-              IconButton(
-                tooltip: 'Próximo ano',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: () => setState(() {
-                  _anoSelecionado++;
-                  _mesFiltrado = null;
-                }),
-              ),
-              if (_mesFiltrado != null) ...[
-                const SizedBox(width: 8),
-                InputChip(
-                  label: Text('Mês: ${_mesesCurtos[_mesFiltrado! - 1]}'),
-                  onDeleted: () => setState(() => _mesFiltrado = null),
-                ),
-              ],
-            ],
-          ),
           Wrap(
-            spacing: 10,
-            runSpacing: 6,
+            spacing: 12,
+            runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              _LegendaCor(color: colors.primary, label: 'Programada (tarefa)'),
-              _LegendaCor(color: colors.warning, label: 'Planejada (início/fim base)'),
-              _LegendaCor(color: colors.success, label: 'Concluída'),
-              TFStatusBadge(
-                label: '$totalAno em $_anoSelecionado',
-                severity: TFStatusSeverity.info,
-                compact: true,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Ano anterior',
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: () => setState(() {
+                      _anoSelecionado--;
+                      _mesFiltrado = null;
+                    }),
+                  ),
+                  Text(
+                    'Programação Global — $_anoSelecionado',
+                    style: typo.cardTitle.copyWith(color: colors.textPrimary),
+                  ),
+                  IconButton(
+                    tooltip: 'Próximo ano',
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: () => setState(() {
+                      _anoSelecionado++;
+                      _mesFiltrado = null;
+                    }),
+                  ),
+                  if (_mesFiltrado != null) ...[
+                    const SizedBox(width: 8),
+                    InputChip(
+                      label: Text('Mês: ${_mesesCurtos[_mesFiltrado! - 1]}'),
+                      onDeleted: () => setState(() => _mesFiltrado = null),
+                    ),
+                  ],
+                ],
               ),
-              if (semData > 0)
-                TFStatusBadge(
-                  label: '$semData sem início/fim',
-                  severity: TFStatusSeverity.neutral,
-                  compact: true,
-                ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _LegendaCor(
+                      color: colors.primary, label: 'Programada (tarefa)'),
+                  _LegendaCor(
+                      color: colors.warning,
+                      label: 'Planejada (início/fim base)'),
+                  _LegendaCor(color: colors.success, label: 'Concluída'),
+                  TFStatusBadge(
+                    label: '$totalAno em $_anoSelecionado',
+                    severity: TFStatusSeverity.info,
+                    compact: true,
+                  ),
+                  if (semData > 0)
+                    TFStatusBadge(
+                      label: '$semData sem início/fim',
+                      severity: TFStatusSeverity.neutral,
+                      compact: true,
+                    ),
+                  if (totalExcedeTolerancia > 0)
+                    Tooltip(
+                      message:
+                          'Filtrar ordens com tarefa programada ou período maior que a tolerância',
+                      child: FilterChip(
+                        selected: _apenasExcedeTolerancia,
+                        avatar: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: _apenasExcedeTolerancia
+                              ? Colors.white
+                              : colors.danger,
+                        ),
+                        label: Text(
+                          '$totalExcedeTolerancia acima da tolerância',
+                          style: typo.labelSmall.copyWith(
+                            color: _apenasExcedeTolerancia
+                                ? Colors.white
+                                : colors.danger,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: colors.danger.withValues(alpha: 0.1),
+                        selectedColor: colors.danger,
+                        checkmarkColor: Colors.white,
+                        showCheckmark: false,
+                        side: BorderSide(
+                          color: colors.danger.withValues(alpha: 0.4),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (v) => setState(
+                          () => _apenasExcedeTolerancia = v,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
+          if (widget.selectedOrdemIds.isNotEmpty &&
+              widget.canEdit &&
+              primeiraSelecionada != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                border:
+                    Border.all(color: colors.primary.withValues(alpha: 0.25)),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Icon(Icons.check_circle, size: 16, color: colors.primary),
+                  Text(
+                    '${widget.selectedOrdemIds.length} ordem${widget.selectedOrdemIds.length > 1 ? 's' : ''} selecionada${widget.selectedOrdemIds.length > 1 ? 's' : ''}',
+                    style: typo.labelMedium.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
+                    ),
+                  ),
+                  if (widget.onCriarTarefa != null)
+                    FilledButton.icon(
+                      onPressed: () =>
+                          widget.onCriarTarefa!(primeiraSelecionada),
+                      icon: const Icon(Icons.add_task_outlined, size: 16),
+                      label: const Text('Criar Tarefa'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  if (widget.onVincularTarefa != null)
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          widget.onVincularTarefa!(primeiraSelecionada),
+                      icon: const Icon(Icons.link, size: 16),
+                      label: const Text('Vincular a Tarefa'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  if (widget.onToggleAllSelection != null)
+                    TextButton.icon(
+                      onPressed: () => widget.onToggleAllSelection!(
+                        widget.selectedOrdemIds.toList(),
+                        false,
+                      ),
+                      icon: const Icon(Icons.close, size: 16),
+                      label: const Text('Limpar'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  Color _corMapaCalor(TFSemanticColors colors, double ratio, int total) {
+    if (total <= 0) return colors.surface;
+    if (ratio <= 0.35) {
+      return colors.info;
+    } else if (ratio <= 0.70) {
+      return colors.warning;
+    } else {
+      return colors.danger;
+    }
   }
 
   Widget _buildResumoMensal(
@@ -320,78 +561,201 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
     List<int> totalPorMes,
     List<int> progPorMes,
   ) {
-    return Container(
-      color: colors.surfaceSecondary.withValues(alpha: 0.45),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: List.generate(12, (idx) {
-            final mes = idx + 1;
-            final total = totalPorMes[idx];
-            final prog = progPorMes[idx];
-            final selecionado = _mesFiltrado == mes;
+    final maxTotal = totalPorMes.fold<int>(0, (m, v) => v > m ? v : m);
+    final somaMensal = totalPorMes.fold<int>(0, (s, v) => s + v);
+    final mesesAtivos = totalPorMes.where((v) => v > 0).length;
+    final picoIdx = maxTotal > 0 ? totalPorMes.indexOf(maxTotal) : -1;
 
-            return Padding(
-              padding: EdgeInsets.only(right: idx < 11 ? 8 : 0),
-              child: InkWell(
+    Widget buildMesCard(int idx, {double? fixedWidth}) {
+      final mes = idx + 1;
+      final total = totalPorMes[idx];
+      final prog = progPorMes[idx];
+      final selecionado = _mesFiltrado == mes;
+      final ratio = maxTotal > 0 ? (total / maxTotal).clamp(0.0, 1.0) : 0.0;
+      final heatColor = _corMapaCalor(colors, ratio, total);
+      final bgColor = selecionado
+          ? colors.primary.withValues(alpha: 0.14)
+          : (total > 0
+              ? heatColor.withValues(alpha: 0.08 + ratio * 0.16)
+              : colors.surface);
+      final borderColor = selecionado
+          ? colors.primary
+          : (total > 0
+              ? heatColor.withValues(alpha: 0.35 + ratio * 0.35)
+              : colors.borderSubtle);
+
+      final esmaecido = _mesFiltrado != null && !selecionado;
+      final card = AnimatedOpacity(
+        duration: const Duration(milliseconds: 180),
+        opacity: esmaecido ? 0.38 : 1.0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() {
+            _mesFiltrado = selecionado ? null : mes;
+          }),
+          child: Tooltip(
+            message:
+                '${_mesesCurtos[idx]}: $total ordem(ns) ($prog programada(s))'
+                '${somaMensal > 0 ? '\nParticipação: ${(total * 100 / somaMensal).toStringAsFixed(0)}% dos lançamentos mensais' : ''}',
+            child: Container(
+              width: fixedWidth,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: bgColor,
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => setState(() {
-                  _mesFiltrado = selecionado ? null : mes;
-                }),
-                child: Container(
-                  width: 92,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selecionado
-                        ? colors.primary.withValues(alpha: 0.12)
-                        : colors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: selecionado ? colors.primary : colors.borderSubtle,
-                      width: selecionado ? 1.5 : 1,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                border: Border.all(
+                  color: borderColor,
+                  width: selecionado ? 2 : 1,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         _mesesCurtos[idx],
                         style: typo.labelMedium.copyWith(
                           color: selecionado
                               ? colors.primary
-                              : colors.textSecondary,
+                              : (total > 0 ? heatColor : colors.textSecondary),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$total',
-                        style: typo.cardTitle.copyWith(
-                          color: total > 0
-                              ? colors.textPrimary
-                              : colors.textSecondary,
+                      if (total > 0)
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: heatColor,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '$prog prog.',
-                        style: typo.labelSmall.copyWith(
-                          color: prog > 0
-                              ? colors.primary
-                              : colors.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$total',
+                    style: typo.cardTitle.copyWith(
+                      color: total > 0 ? colors.textPrimary : colors.textSecondary,
+                    ),
+                  ),
+                  Text(
+                    '$prog prog.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.labelSmall.copyWith(
+                      color: prog > 0 ? colors.primary : colors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: Container(
+                      height: 4,
+                      width: double.infinity,
+                      color: colors.borderSubtle.withValues(alpha: 0.45),
+                      child: total > 0
+                          ? FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: ratio.clamp(0.08, 1.0),
+                              child: Container(color: heatColor),
+                            )
+                          : null,
+                    ),
+                  ),
+                ],
               ),
-            );
-          }),
+            ),
+          ),
         ),
+      );
+
+      if (fixedWidth != null) return card;
+      return Expanded(child: card);
+    }
+
+    return Container(
+      color: colors.surfaceSecondary.withValues(alpha: 0.45),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.local_fire_department_outlined,
+                      size: 15,
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Mapa de Calor Mensal',
+                      style: typo.labelSmall.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '• $mesesAtivos/12 meses ativos'
+                      '${picoIdx >= 0 ? ' • Pico: ${_mesesCurtos[picoIdx]} ($maxTotal)' : ''}',
+                      style: typo.labelSmall.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _LegendaCor(color: colors.info, label: 'Baixa'),
+                    const SizedBox(width: 8),
+                    _LegendaCor(color: colors.warning, label: 'Média'),
+                    const SizedBox(width: 8),
+                    _LegendaCor(color: colors.danger, label: 'Alta concentração'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 900) {
+                return Row(
+                  children: [
+                    for (int idx = 0; idx < 12; idx++) ...[
+                      buildMesCard(idx),
+                      if (idx < 11) const SizedBox(width: 8),
+                    ],
+                  ],
+                );
+              }
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (int idx = 0; idx < 12; idx++) ...[
+                      buildMesCard(idx, fixedWidth: 92),
+                      if (idx < 11) const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -403,9 +767,92 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const leftWidth = 475.0;
-        final mesesAreaWidth = (constraints.maxWidth - leftWidth).clamp(600.0, 2400.0);
+        final hasSelection = widget.onToggleOrdemSelection != null;
+        const colCheckWidth = 44.0;
+        const colOrdemWidth = 230.0;
+        const colLocalWidth = 105.0;
+        const colSalaWidth = 90.0;
+        const colStatusWidth = 120.0;
+        const colPeriodoWidth = 120.0;
+        const colToleranciaWidth = 95.0;
+        const colAcoesWidth = 105.0;
+        final leftWidth = (hasSelection ? colCheckWidth : 0.0) +
+            colOrdemWidth +
+            colLocalWidth +
+            colSalaWidth +
+            colStatusWidth +
+            colPeriodoWidth +
+            colToleranciaWidth +
+            colAcoesWidth;
+        final allVisibleSelected = itens.isNotEmpty &&
+            itens.every((e) => widget.selectedOrdemIds.contains(e.ordem.id));
+        final mesesAreaWidth =
+            (constraints.maxWidth - leftWidth).clamp(540.0, 2400.0);
         final colWidth = mesesAreaWidth / 12;
+        final now = DateTime.now();
+        final hoje = DateTime(now.year, now.month, now.day);
+
+        Widget buildHeaderCell(
+          String title,
+          double width, {
+          Alignment alignment = Alignment.centerLeft,
+          bool borderLeft = true,
+          _ColunaOrdenacaoMensal? sortKey,
+        }) {
+          final isSorted = sortKey != null && _sortColumn == sortKey;
+          final content = Container(
+            width: width,
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            alignment: alignment,
+            decoration: BoxDecoration(
+              color: isSorted ? colors.primary.withValues(alpha: 0.08) : null,
+              border: borderLeft
+                  ? Border(
+                      left: BorderSide(color: colors.borderSubtle),
+                    )
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.labelMedium.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isSorted ? colors.primary : colors.textPrimary,
+                    ),
+                  ),
+                ),
+                if (sortKey != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    isSorted
+                        ? (_sortAscending
+                            ? Icons.arrow_upward_rounded
+                            : Icons.arrow_downward_rounded)
+                        : Icons.unfold_more_rounded,
+                    size: 14,
+                    color: isSorted
+                        ? colors.primary
+                        : colors.textSecondary.withValues(alpha: 0.5),
+                  ),
+                ],
+              ],
+            ),
+          );
+          if (sortKey == null) return content;
+          return Tooltip(
+            message: 'Ordenar por $title',
+            child: InkWell(
+              onTap: () => _alternarOrdenacao(sortKey),
+              child: content,
+            ),
+          );
+        }
 
         return Scrollbar(
           controller: _horizontalCtrl,
@@ -428,17 +875,58 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                     ),
                     child: Row(
                       children: [
-                        Container(
-                          width: leftWidth,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Ordem / Período (Início → Fim)',
-                            style: typo.labelMedium.copyWith(
-                              fontWeight: FontWeight.w700,
+                        if (hasSelection)
+                          Container(
+                            width: colCheckWidth,
+                            alignment: Alignment.center,
+                            child: Checkbox(
+                              value: allVisibleSelected,
+                              onChanged: (value) {
+                                widget.onToggleAllSelection?.call(
+                                  itens.map((e) => e.ordem.id).toList(),
+                                  value == true,
+                                );
+                              },
                             ),
                           ),
+                        buildHeaderCell(
+                          'Ordem / Descrição',
+                          colOrdemWidth,
+                          borderLeft: hasSelection,
+                          sortKey: _ColunaOrdenacaoMensal.ordem,
                         ),
+                        buildHeaderCell(
+                          'Local',
+                          colLocalWidth,
+                          alignment: Alignment.center,
+                          sortKey: _ColunaOrdenacaoMensal.local,
+                        ),
+                        buildHeaderCell(
+                          'Sala',
+                          colSalaWidth,
+                          alignment: Alignment.center,
+                          sortKey: _ColunaOrdenacaoMensal.sala,
+                        ),
+                        buildHeaderCell(
+                          'Status',
+                          colStatusWidth,
+                          alignment: Alignment.center,
+                          sortKey: _ColunaOrdenacaoMensal.status,
+                        ),
+                        buildHeaderCell(
+                          'Período',
+                          colPeriodoWidth,
+                          alignment: Alignment.center,
+                          sortKey: _ColunaOrdenacaoMensal.periodo,
+                        ),
+                        buildHeaderCell(
+                          'Tolerância',
+                          colToleranciaWidth,
+                          alignment: Alignment.center,
+                          sortKey: _ColunaOrdenacaoMensal.tolerancia,
+                        ),
+                        buildHeaderCell('Ações', colAcoesWidth,
+                            alignment: Alignment.center),
                         for (int idx = 0; idx < 12; idx++)
                           Container(
                             width: colWidth,
@@ -481,6 +969,32 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                         final periodoLabel = p.inicio.year == p.fim.year
                             ? '${_fmtDiaMes.format(p.inicio)} a ${_fmtDiaMes.format(p.fim)}'
                             : '${_fmtDiaMesAno.format(p.inicio)} a ${_fmtDiaMesAno.format(p.fim)}';
+                        final localLabel = (o.local != null && o.local!.isNotEmpty)
+                            ? o.local!
+                            : (o.localInstalacao != null &&
+                                    o.localInstalacao!.isNotEmpty
+                                ? o.localInstalacao!
+                                : '-');
+                        final tolerancia = o.tolerancia;
+                        final toleranciaDate = tolerancia != null
+                            ? DateTime(tolerancia.year, tolerancia.month,
+                                tolerancia.day)
+                            : null;
+                        final toleranciaVencida = !concluida &&
+                            toleranciaDate != null &&
+                            toleranciaDate.isBefore(hoje);
+                        final toleranciaProxima = !concluida &&
+                            toleranciaDate != null &&
+                            !toleranciaVencida &&
+                            toleranciaDate.difference(hoje).inDays <= 7;
+                        final diasExcedidos = _diasExcedendoTolerancia(o, p);
+                        final excedeTolerancia = diasExcedidos > 0;
+                        final alertaToleranciaMsg = excedeTolerancia
+                            ? '${p.programadaEmTarefa ? 'Tarefa programada' : 'Período base'} ultrapassa a tolerância em +$diasExcedidos dia${diasExcedidos > 1 ? 's' : ''}'
+                            : null;
+
+                        final isSelected =
+                            widget.selectedOrdemIds.contains(o.id);
 
                         return InkWell(
                           onTap: widget.onOrdemTap != null
@@ -489,10 +1003,12 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                           child: Container(
                             height: 68,
                             decoration: BoxDecoration(
-                              color: index.isEven
-                                  ? colors.surface
-                                  : colors.surfaceSecondary
-                                      .withValues(alpha: 0.25),
+                              color: isSelected
+                                  ? colors.primary.withValues(alpha: 0.08)
+                                  : (index.isEven
+                                      ? colors.surface
+                                      : colors.surfaceSecondary
+                                          .withValues(alpha: 0.25)),
                               border: Border(
                                 bottom: BorderSide(
                                   color: colors.borderSubtle.withValues(alpha: 0.6),
@@ -501,99 +1017,330 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                             ),
                             child: Row(
                               children: [
+                                if (hasSelection)
+                                  Container(
+                                    width: colCheckWidth,
+                                    height: 68,
+                                    alignment: Alignment.center,
+                                    child: Checkbox(
+                                      value: isSelected,
+                                      onChanged: (value) {
+                                        widget.onToggleOrdemSelection?.call(
+                                          o.id,
+                                          value == true,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                // Coluna: Ordem / Descrição / Atividade
                                 Container(
-                                  width: leftWidth,
+                                  width: colOrdemWidth,
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
+                                    horizontal: 10,
                                     vertical: 6,
                                   ),
-                                  child: Row(
+                                  decoration: hasSelection
+                                      ? BoxDecoration(
+                                          border: Border(
+                                            left: BorderSide(
+                                              color: colors.borderSubtle
+                                                  .withValues(alpha: 0.5),
+                                            ),
+                                          ),
+                                        )
+                                      : null,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Expanded(
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
+                                      Text(
+                                        o.ordem,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: typo.labelMedium.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        o.textoBreve ?? '-',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: typo.bodySmall.copyWith(
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
+                                      if (p.tarefasVinculadas.isNotEmpty)
+                                        Text(
+                                          'Atividade: ${p.tarefasVinculadas.join(', ')}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: typo.labelSmall.copyWith(
+                                            color: colors.primary,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                // Coluna: Local
+                                Container(
+                                  width: colLocalWidth,
+                                  height: 68,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: colors.borderSubtle
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Tooltip(
+                                    message: [
+                                      if (o.local != null &&
+                                          o.local!.isNotEmpty)
+                                        'Local: ${o.local}',
+                                      if (o.localInstalacao != null &&
+                                          o.localInstalacao!.isNotEmpty)
+                                        'Instalação: ${o.localInstalacao}',
+                                      if (o.sala != null && o.sala!.isNotEmpty)
+                                        'Sala: ${o.sala}',
+                                    ].join('\n'),
+                                    child: (o.local != null &&
+                                            o.local!.isNotEmpty)
+                                        ? TFStatusBadge(
+                                            label: o.local!,
+                                            severity: TFStatusSeverity.neutral,
+                                            compact: true,
+                                          )
+                                        : Text(
+                                            localLabel,
+                                            maxLines: 2,
+                                            textAlign: TextAlign.center,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: typo.labelSmall.copyWith(
+                                              color: colors.textSecondary,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                                // Coluna: Sala
+                                Container(
+                                  width: colSalaWidth,
+                                  height: 68,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: colors.borderSubtle
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    (o.sala != null && o.sala!.isNotEmpty)
+                                        ? o.sala!
+                                        : '-',
+                                    maxLines: 2,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typo.labelSmall.copyWith(
+                                      color: (o.sala != null &&
+                                              o.sala!.isNotEmpty)
+                                          ? colors.textPrimary
+                                          : colors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                // Coluna: Status
+                                Container(
+                                  width: colStatusWidth,
+                                  height: 68,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: colors.borderSubtle
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                  child: TFStatusBadge(
+                                    label: p.programadaEmTarefa
+                                        ? 'Programada'
+                                        : 'Não programada',
+                                    severity: p.programadaEmTarefa
+                                        ? TFStatusSeverity.success
+                                        : TFStatusSeverity.warning,
+                                    icon: p.programadaEmTarefa
+                                        ? Icons.event_available_outlined
+                                        : Icons.schedule_outlined,
+                                    compact: true,
+                                  ),
+                                ),
+                                // Coluna: Período
+                                Container(
+                                  width: colPeriodoWidth,
+                                  height: 68,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: colors.borderSubtle
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    periodoLabel,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typo.labelSmall.copyWith(
+                                      color: excedeTolerancia
+                                          ? colors.danger
+                                          : colors.textSecondary,
+                                      fontWeight: excedeTolerancia
+                                          ? FontWeight.w700
+                                          : FontWeight.normal,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                                // Coluna: Tolerância
+                                Container(
+                                  width: colToleranciaWidth,
+                                  height: 68,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: colors.borderSubtle
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                  child: tolerancia != null
+                                      ? Tooltip(
+                                          message: alertaToleranciaMsg ??
+                                              'Tolerância: ${_fmtDiaMesAno.format(tolerancia)}',
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 3,
+                                            ),
+                                            decoration: (excedeTolerancia ||
+                                                    toleranciaVencida ||
+                                                    toleranciaProxima)
+                                                ? BoxDecoration(
+                                                    color: ((excedeTolerancia ||
+                                                                toleranciaVencida)
+                                                            ? colors.danger
+                                                            : colors.warning)
+                                                        .withValues(alpha: 0.12),
+                                                    borderRadius:
+                                                        BorderRadius.circular(4),
+                                                    border: excedeTolerancia
+                                                        ? Border.all(
+                                                            color: colors.danger
+                                                                .withValues(
+                                                                    alpha: 0.4),
+                                                          )
+                                                        : null,
+                                                  )
+                                                : null,
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
                                               children: [
-                                                Text(
-                                                  o.ordem,
-                                                  style: typo.labelMedium
-                                                      .copyWith(
-                                                    fontWeight: FontWeight.w700,
-                                                    color: colors.primary,
+                                                if (excedeTolerancia) ...[
+                                                  Icon(
+                                                    Icons.warning_amber_rounded,
+                                                    size: 13,
+                                                    color: colors.danger,
                                                   ),
-                                                ),
-                                                const SizedBox(width: 6),
-                                                if (o.local != null &&
-                                                    o.local!.isNotEmpty)
-                                                  TFStatusBadge(
-                                                    label: o.local!,
-                                                    severity:
-                                                        TFStatusSeverity.neutral,
-                                                    compact: true,
-                                                  ),
-                                                const SizedBox(width: 6),
-                                                TFStatusBadge(
-                                                  label: p.programadaEmTarefa
-                                                      ? 'Programada'
-                                                      : 'Não programada',
-                                                  severity: p.programadaEmTarefa
-                                                      ? TFStatusSeverity.success
-                                                      : TFStatusSeverity.warning,
-                                                  icon: p.programadaEmTarefa
-                                                      ? Icons
-                                                          .event_available_outlined
-                                                      : Icons.schedule_outlined,
-                                                  compact: true,
-                                                ),
-                                                const SizedBox(width: 6),
-                                                Expanded(
+                                                  const SizedBox(width: 3),
+                                                ],
+                                                Flexible(
                                                   child: Text(
-                                                    periodoLabel,
-                                                    textAlign: TextAlign.right,
-                                                    maxLines: 1,
+                                                    _fmtDiaMesAno
+                                                        .format(tolerancia),
+                                                    textAlign: TextAlign.center,
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: typo.labelSmall
                                                         .copyWith(
-                                                      color:
-                                                          colors.textSecondary,
+                                                      color: (excedeTolerancia ||
+                                                              toleranciaVencida)
+                                                          ? colors.danger
+                                                          : (toleranciaProxima
+                                                              ? colors.warning
+                                                              : colors
+                                                                  .textPrimary),
+                                                      fontWeight:
+                                                          (excedeTolerancia ||
+                                                                  toleranciaVencida ||
+                                                                  toleranciaProxima)
+                                                              ? FontWeight.w700
+                                                              : FontWeight.w500,
                                                       fontSize: 11,
                                                     ),
                                                   ),
                                                 ),
                                               ],
                                             ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              o.textoBreve ?? '-',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: typo.bodySmall.copyWith(
-                                                color: colors.textPrimary,
-                                              ),
-                                            ),
-                                            if (p.tarefasVinculadas.isNotEmpty)
-                                              Text(
-                                                'Atividade: ${p.tarefasVinculadas.join(', ')}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: typo.labelSmall.copyWith(
-                                                  color: colors.primary,
-                                                  fontSize: 11,
-                                                ),
-                                              ),
-                                          ],
+                                          ),
+                                        )
+                                      : Text(
+                                          '-',
+                                          style: typo.labelSmall.copyWith(
+                                            color: colors.textSecondary,
+                                          ),
                                         ),
+                                ),
+                                // Coluna: Ações
+                                Container(
+                                  width: colAcoesWidth,
+                                  height: 68,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 4),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: colors.borderSubtle
+                                            .withValues(alpha: 0.5),
                                       ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
                                       if (p.tarefaIds.isNotEmpty &&
                                           widget.onVisualizarTarefa != null)
                                         IconButton(
                                           tooltip: 'Visualizar tarefa',
                                           visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
+                                          ),
+                                          padding: EdgeInsets.zero,
                                           iconSize: 18,
                                           color: colors.success,
                                           icon: const Icon(
@@ -608,6 +1355,11 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                                         IconButton(
                                           tooltip: 'Editar tarefa',
                                           visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
+                                          ),
+                                          padding: EdgeInsets.zero,
                                           iconSize: 18,
                                           color: colors.primary,
                                           icon: const Icon(Icons.edit_outlined),
@@ -616,35 +1368,39 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                                                   p.tarefaIds.first),
                                         ),
                                       if (widget.canEdit &&
-                                          (widget.onCriarTarefa != null ||
-                                              widget.onVincularTarefa !=
-                                                  null)) ...[
-                                        const SizedBox(width: 4),
-                                        if (widget.onCriarTarefa != null)
-                                          IconButton(
-                                            tooltip: 'Criar tarefa',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            iconSize: 18,
-                                            color: colors.primary,
-                                            icon: const Icon(
-                                                Icons.add_task_outlined),
-                                            onPressed: () =>
-                                                widget.onCriarTarefa!(o),
+                                          widget.onCriarTarefa != null)
+                                        IconButton(
+                                          tooltip: 'Criar tarefa',
+                                          visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
                                           ),
-                                        if (widget.onVincularTarefa != null)
-                                          IconButton(
-                                            tooltip:
-                                                'Vincular a tarefa existente',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            iconSize: 18,
-                                            color: colors.info,
-                                            icon: const Icon(Icons.link),
-                                            onPressed: () =>
-                                                widget.onVincularTarefa!(o),
+                                          padding: EdgeInsets.zero,
+                                          iconSize: 18,
+                                          color: colors.primary,
+                                          icon: const Icon(
+                                              Icons.add_task_outlined),
+                                          onPressed: () =>
+                                              widget.onCriarTarefa!(o),
+                                        ),
+                                      if (widget.canEdit &&
+                                          widget.onVincularTarefa != null)
+                                        IconButton(
+                                          tooltip:
+                                              'Vincular a tarefa existente',
+                                          visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
                                           ),
-                                      ],
+                                          padding: EdgeInsets.zero,
+                                          iconSize: 18,
+                                          color: colors.info,
+                                          icon: const Icon(Icons.link),
+                                          onPressed: () =>
+                                              widget.onVincularTarefa!(o),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -664,7 +1420,7 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                                         ? Center(
                                             child: Tooltip(
                                               message:
-                                                  '${o.ordem} • $periodoLabel\n${p.programadaEmTarefa ? 'Programada em tarefa' : 'Planejada (Início/Fim base)'}',
+                                                  '${o.ordem} • $periodoLabel${tolerancia != null ? '\nTolerância: ${_fmtDiaMesAno.format(tolerancia)}' : ''}${alertaToleranciaMsg != null ? '\n⚠️ $alertaToleranciaMsg' : ''}\n${p.programadaEmTarefa ? 'Programada em tarefa' : 'Planejada (Início/Fim base)'}',
                                               child: Container(
                                                 height: 20,
                                                 margin: const EdgeInsets.symmetric(
@@ -719,6 +1475,9 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
         final periodoLabel =
             '${_fmtDiaMesAno.format(p.inicio)} a ${_fmtDiaMesAno.format(p.fim)}';
 
+        final isSelected = widget.selectedOrdemIds.contains(o.id);
+        final diasExcedidos = _diasExcedendoTolerancia(o, p);
+
         return TFCard(
           onTap: widget.onOrdemTap != null ? () => widget.onOrdemTap!(o) : null,
           padding: const EdgeInsets.all(12),
@@ -727,6 +1486,21 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
             children: [
               Row(
                 children: [
+                  if (widget.onToggleOrdemSelection != null) ...[
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Checkbox(
+                        value: isSelected,
+                        visualDensity: VisualDensity.compact,
+                        onChanged: (value) => widget.onToggleOrdemSelection!(
+                          o.id,
+                          value == true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Text(
                     o.ordem,
                     style: typo.labelMedium.copyWith(
@@ -763,10 +1537,42 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                 style: typo.bodySmall,
               ),
               const SizedBox(height: 6),
-              Text(
-                'Período: $periodoLabel',
-                style: typo.labelSmall.copyWith(color: colors.textSecondary),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    'Período: $periodoLabel',
+                    style: typo.labelSmall.copyWith(color: colors.textSecondary),
+                  ),
+                  Text(
+                    'Tolerância: ${o.tolerancia != null ? _fmtDiaMesAno.format(o.tolerancia!) : '-'}',
+                    style: typo.labelSmall.copyWith(
+                      color: (!concluida &&
+                              o.tolerancia != null &&
+                              DateTime(o.tolerancia!.year, o.tolerancia!.month,
+                                      o.tolerancia!.day)
+                                  .isBefore(DateTime(DateTime.now().year,
+                                      DateTime.now().month, DateTime.now().day)))
+                          ? colors.danger
+                          : colors.textSecondary,
+                      fontWeight: o.tolerancia != null
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
+                ],
               ),
+              if (diasExcedidos > 0) ...[
+                const SizedBox(height: 6),
+                TFStatusBadge(
+                  label:
+                      '${p.programadaEmTarefa ? 'Tarefa' : 'Período'} +${diasExcedidos}d após tolerância',
+                  severity: TFStatusSeverity.danger,
+                  icon: Icons.warning_amber_rounded,
+                  compact: true,
+                ),
+              ],
               if (p.tarefasVinculadas.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
@@ -902,5 +1708,14 @@ class _LegendaCor extends StatelessWidget {
       ],
     );
   }
+}
+
+enum _ColunaOrdenacaoMensal {
+  ordem,
+  local,
+  sala,
+  status,
+  periodo,
+  tolerancia,
 }
 
