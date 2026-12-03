@@ -486,16 +486,70 @@ class _OrdemViewState extends State<OrdemView> {
 
   /// Atualiza as opções de cada filtro com base na lista ATUALMENTE FILTRADA (_todasOrdens),
   /// para que os demais filtros só mostrem valores que existem na junção dos filtros já aplicados.
-  void _atualizarOpcoesFiltros() {
-    if (!mounted) return;
-    // Usar a lista original (sem os filtros multi-seleção aplicados) para manter
-    // todas as opções sempre visíveis ao marcar uma ou mais opções.
-    final base = _todasOrdensOriginais.isNotEmpty
+  List<Ordem> _ordensFiltradasExceto(String campoExcluir) {
+    final source = _todasOrdensOriginais.isNotEmpty
         ? _todasOrdensOriginais
         : _todasOrdens;
+    return source.where((ordem) {
+      final concluida = _isOrdemConcluida(ordem);
+      if (_filtroTipoOrdem == 'abertas' && concluida) return false;
+      if (_filtroTipoOrdem == 'concluidas' && !concluida) return false;
 
+      final programada = _ordensProgramadasIds.contains(ordem.id);
+      final aguardandoProgramadas = !_ordensProgramadasCarregadas;
+      if (_filtroProgramacao == 'programadas' &&
+          !programada &&
+          !aguardandoProgramadas) {
+        return false;
+      }
+      if (_filtroProgramacao == 'nao_programadas' &&
+          programada &&
+          !aguardandoProgramadas) {
+        return false;
+      }
+
+      if (campoExcluir != 'local' && _filtroLocais.isNotEmpty) {
+        if (ordem.local == null || !_filtroLocais.contains(ordem.local)) {
+          return false;
+        }
+      }
+      if (campoExcluir != 'sala' && _filtroSalas.isNotEmpty) {
+        if (ordem.sala == null || !_filtroSalas.contains(ordem.sala)) {
+          return false;
+        }
+      }
+      if (campoExcluir != 'tipo' && _filtroTipos.isNotEmpty) {
+        if (ordem.tipo == null || !_filtroTipos.contains(ordem.tipo)) {
+          return false;
+        }
+      }
+      if (campoExcluir != 'ordem' && _filtroOrdens.isNotEmpty) {
+        if (!_filtroOrdens.contains(ordem.ordem)) return false;
+      }
+      if (campoExcluir != 'gpm' && _filtroGPMs.isNotEmpty) {
+        if (ordem.gpm == null || !_filtroGPMs.contains(ordem.gpm)) {
+          return false;
+        }
+      }
+      if (campoExcluir != 'statusTarefa' && _filtroStatusTarefa.isNotEmpty) {
+        final lista = _ordensProgramadasInfo[ordem.id] ?? const [];
+        final temStatus = lista.any((v) {
+          final st = (v['tarefa'] as Map<String, dynamic>?)?['status'] as String?;
+          return st != null && _filtroStatusTarefa.contains(st);
+        });
+        if (!temStatus) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void _atualizarOpcoesFiltros() {
+    if (!mounted) return;
+    // Lógica exclude-self: cada filtro mostra todas as opções possíveis dados
+    // os demais filtros selecionados, sem restringir pelas próprias opções já marcadas.
+    final baseStatusTarefa = _ordensFiltradasExceto('statusTarefa');
     final statusTarefaSet = <String>{};
-    for (final ordem in base) {
+    for (final ordem in baseStatusTarefa) {
       final lista = _ordensProgramadasInfo[ordem.id];
       if (lista == null) continue;
       for (final vinculo in lista) {
@@ -510,29 +564,31 @@ class _OrdemViewState extends State<OrdemView> {
     setState(() {
       _statusTarefaDisponiveis = _ordenarOpcoes(statusTarefaSet);
       _locaisDisponiveisFiltro = _ordenarOpcoes(
-        base
+        _ordensFiltradasExceto('local')
             .map((o) => o.local)
             .where((v) => (v ?? '').isNotEmpty)
             .cast<String>()
             .toSet(),
       );
       _salasDisponiveis = _ordenarOpcoes(
-        base
+        _ordensFiltradasExceto('sala')
             .map((o) => o.sala)
             .where((v) => (v ?? '').isNotEmpty)
             .cast<String>()
             .toSet(),
       );
       _tiposDisponiveisFiltro = _ordenarOpcoes(
-        base
+        _ordensFiltradasExceto('tipo')
             .map((o) => o.tipo)
             .where((v) => (v ?? '').isNotEmpty)
             .cast<String>()
             .toSet(),
       );
-      _ordensDisponiveis = _ordenarOpcoes(base.map((o) => o.ordem).toSet());
+      _ordensDisponiveis = _ordenarOpcoes(
+        _ordensFiltradasExceto('ordem').map((o) => o.ordem).toSet(),
+      );
       _gpmsDisponiveis = _ordenarOpcoes(
-        base
+        _ordensFiltradasExceto('gpm')
             .map((o) => o.gpm)
             .where((v) => (v ?? '').isNotEmpty)
             .cast<String>()
@@ -1369,6 +1425,7 @@ class _OrdemViewState extends State<OrdemView> {
                       (values) {
                         setState(() => _filtroStatusTarefa = values);
                         _saveSavedFilters();
+                        _atualizarOpcoesFiltros();
                       },
                       searchHint: 'Pesquisar status...',
                     ),
@@ -1382,6 +1439,7 @@ class _OrdemViewState extends State<OrdemView> {
                       (values) {
                         setState(() => _filtroLocais = values);
                         _saveSavedFilters();
+                        _atualizarOpcoesFiltros();
                       },
                       searchHint: 'Pesquisar local...',
                     ),
@@ -1395,6 +1453,7 @@ class _OrdemViewState extends State<OrdemView> {
                       (values) {
                         setState(() => _filtroSalas = values);
                         _saveSavedFilters();
+                        _atualizarOpcoesFiltros();
                       },
                       searchHint: 'Pesquisar sala...',
                     ),
@@ -1408,6 +1467,7 @@ class _OrdemViewState extends State<OrdemView> {
                       (values) {
                         setState(() => _filtroTipos = values);
                         _saveSavedFilters();
+                        _atualizarOpcoesFiltros();
                       },
                       searchHint: 'Pesquisar tipo...',
                     ),
@@ -1421,6 +1481,7 @@ class _OrdemViewState extends State<OrdemView> {
                       (values) {
                         setState(() => _filtroOrdens = values);
                         _saveSavedFilters();
+                        _atualizarOpcoesFiltros();
                       },
                       searchHint: 'Pesquisar ordem...',
                     ),
@@ -1434,6 +1495,7 @@ class _OrdemViewState extends State<OrdemView> {
                       (values) {
                         setState(() => _filtroGPMs = values);
                         _saveSavedFilters();
+                        _atualizarOpcoesFiltros();
                       },
                       searchHint: 'Pesquisar GPM...',
                     ),

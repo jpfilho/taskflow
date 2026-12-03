@@ -823,24 +823,27 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     }
   }
 
-  String? _cachedFiltrosTipoNota;
-  bool _filtrosOpcoesCarregadas = false;
-
   Future<void> _loadFiltros({bool forceRefresh = false}) async {
-    // Carregar todas as opções disponíveis para o tipo de nota atual (sem restringir
-    // pelos filtros multi-seleção ativos), garantindo que ao selecionar uma opção as
-    // demais continuem visíveis para seleção múltipla.
-    if (!forceRefresh &&
-        _filtrosOpcoesCarregadas &&
-        _cachedFiltrosTipoNota == _filtroTipoNota &&
-        _locaisDisponiveis.isNotEmpty) {
-      _atualizarTagsDisponiveisFiltro();
-      return;
-    }
-
+    // Usa getValoresFiltros com lógica exclude-self (atendeFiltrosExceto):
+    // cada filtro mantém todas as suas próprias opções disponíveis para seleção
+    // múltipla, enquanto os demais filtros exibem apenas combinações possíveis
+    // com os filtros já escolhidos.
     try {
       final valores = await _service.getValoresFiltros(
         filtroTipoNota: _filtroTipoNota,
+        filtroLocais: _filtroLocais.isNotEmpty ? _filtroLocais.toList() : null,
+        filtroSalas: _filtroSalas.isNotEmpty ? _filtroSalas.toList() : null,
+        filtroTipos: _filtroTipos.isNotEmpty ? _filtroTipos.toList() : null,
+        filtroNotas: _filtroNotas.isNotEmpty ? _filtroNotas.toList() : null,
+        filtroPrioridades:
+            _filtroPrioridades.isNotEmpty ? _filtroPrioridades.toList() : null,
+        filtroStatusUsuario: _filtroStatusUsuario.isNotEmpty
+            ? _filtroStatusUsuario.toList()
+            : null,
+        filtroResponsaveis: _filtroResponsaveis.isNotEmpty
+            ? _filtroResponsaveis.toList()
+            : null,
+        filtroGPMs: _filtroGPMs.isNotEmpty ? _filtroGPMs.toList() : null,
       );
       if (!mounted) return;
 
@@ -873,8 +876,6 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         _responsaveisDisponiveis = valores['responsavel'] ?? [];
         _gpmsDisponiveis = valores['gpm'] ?? [];
         _statusTarefaDisponiveis = statusTarefaSet.toList()..sort();
-        _cachedFiltrosTipoNota = _filtroTipoNota;
-        _filtrosOpcoesCarregadas = true;
       });
     } catch (e, st) {
       debugPrint('❌ [NotasSAPView] Erro ao carregar opções dos filtros: $e');
