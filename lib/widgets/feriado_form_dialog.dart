@@ -335,6 +335,55 @@ class _FeriadoFormDialogState extends State<FeriadoFormDialog> {
               hint: 'Buscar local por nome, regional ou divisão...',
             ),
             SizedBox(height: spacing.xs),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: filteredLocais.isEmpty ||
+                          filteredLocais.every(
+                            (l) => _locaisSelecionados.contains(l.id),
+                          )
+                      ? null
+                      : () {
+                          setState(() {
+                            for (final l in filteredLocais) {
+                              _locaisSelecionados.add(l.id);
+                            }
+                          });
+                        },
+                  icon: const Icon(Icons.done_all, size: 17),
+                  label: const Text('Selecionar Todos'),
+                ),
+                const SizedBox(width: 4),
+                TextButton.icon(
+                  onPressed: _locaisSelecionados.isEmpty
+                      ? null
+                      : () {
+                          setState(() {
+                            if (_searchController.text.trim().isEmpty) {
+                              _locaisSelecionados.clear();
+                            } else {
+                              final removedAny = filteredLocais.any(
+                                (l) => _locaisSelecionados.contains(l.id),
+                              );
+                              if (removedAny) {
+                                for (final l in filteredLocais) {
+                                  _locaisSelecionados.remove(l.id);
+                                }
+                              } else {
+                                _locaisSelecionados.clear();
+                              }
+                            }
+                          });
+                        },
+                  icon: Icon(Icons.remove_done, size: 17, color: Colors.red.shade700),
+                  label: Text(
+                    'Desmarcar Todos',
+                    style: TextStyle(color: Colors.red.shade700),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: spacing.xs),
             Container(
               constraints: const BoxConstraints(maxHeight: 200),
               decoration: BoxDecoration(
