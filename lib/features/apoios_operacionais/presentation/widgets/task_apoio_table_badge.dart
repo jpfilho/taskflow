@@ -4,6 +4,7 @@ import '../../../../models/task.dart';
 import '../../domain/models/task_apoio_situacao.dart';
 import '../task_apoio_status_mapper.dart';
 import '../task_apoio_ui_controller.dart';
+import 'apoios_reauth_dialog.dart';
 import 'task_apoio_view_section.dart';
 
 /// Indicador compacto exibido na coluna configurável "Apoios" da `TaskTable` (Itens 19 e 20).
@@ -30,11 +31,18 @@ class TaskApoioTableBadge extends StatelessWidget {
 
     if (controller.isBackendProtegido && r == null) {
       return Tooltip(
-        message: 'Apoios protegidos (aguardando autenticação)',
-        child: Icon(
-          Icons.lock_outline_rounded,
-          size: 16,
-          color: colors.textSecondary,
+        message: 'Apoios protegidos — clique para autenticar',
+        child: InkWell(
+          borderRadius: TFRadius.borderRadiusSm,
+          onTap: () => ApoiosReauthDialog.show(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            child: Icon(
+              Icons.lock_outline_rounded,
+              size: 16,
+              color: colors.warning,
+            ),
+          ),
         ),
       );
     }

@@ -125,6 +125,9 @@ class TaskApoioUiController extends ChangeNotifier {
       _resumosCache.clear();
       _ultimoErroLote = null;
       notifyListeners();
+      if (_tasksConhecidas.isNotEmpty) {
+        await carregarResumosEmLote(_tasksConhecidas.keys.toList(), forcar: true);
+      }
     } else if (!isModoDemonstracao) {
       if (!forcar &&
           _disponibilidade ==
