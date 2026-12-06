@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../design_system/taskflow_design_system.dart';
 import 'package:task2026/features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
+import 'apoios_reauth_dialog.dart';
 
 /// Banner explícito de estado para Apoios Operacionais (Demonstração,
 /// Autenticação Pendente, Backend Indisponível ou Erro de Consulta).
@@ -107,6 +108,20 @@ class TaskApoioBannerEstado extends StatelessWidget {
             spacing: 8,
             runSpacing: 6,
             children: [
+              if (estado ==
+                  TaskApoioDisponibilidadeEstado.autenticacaoPendente)
+                TFButton(
+                  label: 'Autenticar nos Apoios',
+                  variant: TFButtonVariant.primary,
+                  size: TFButtonSize.small,
+                  leadingIcon: Icons.lock_open_outlined,
+                  onPressed: () async {
+                    final ok = await ApoiosReauthDialog.show(context);
+                    if (ok) {
+                      onTentarNovamente?.call();
+                    }
+                  },
+                ),
               if (onAtivarDemo != null &&
                   estado != TaskApoioDisponibilidadeEstado.modoDemonstracao)
                 TFButton(

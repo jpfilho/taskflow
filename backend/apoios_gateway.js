@@ -4,7 +4,7 @@ const {
   enqueueOutboxEvent,
 } = require('./apoios_notificacoes_worker');
 
-const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12 horas
+const TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 dias
 const _loginAttempts = new Map();
 const _revokedJtis = new Map(); // jti -> expiresAtMs
 const _jwksCache = new Map(); // tenantId -> { keys, fetchedAt }
@@ -630,6 +630,21 @@ function registerApoiosGateway(app, supabase, options = {}) {
         expiresIn: TOKEN_TTL_SECONDS,
         usuario: perfil,
         entraOid: claims.oid || claims.sub || null,
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // 2d. Renovar token de sessão de Apoios ainda válido (evita expiração inesperada)
+  app.post('/auth/apoios-refresh', requireApoiosAuth, (req, res) => {
+    try {
+      const novoToken = signApoiosToken(req.apoiosUser);
+      return res.json({
+        ok: true,
+        token: novoToken,
+        expiresIn: TOKEN_TTL_SECONDS,
+        usuario: req.apoiosUser,
       });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err.message });

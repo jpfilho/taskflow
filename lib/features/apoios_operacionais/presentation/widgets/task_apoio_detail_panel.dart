@@ -387,6 +387,10 @@ class _TaskApoioDetailPanelState extends State<TaskApoioDetailPanel> {
                               );
                               return;
                             }
+                            if (widget.onAbrirAtividade != null) {
+                              widget.onAbrirAtividade!(loaded);
+                              return;
+                            }
                             await showDialog(
                               context: context,
                               builder: (_) => TaskViewDialog(

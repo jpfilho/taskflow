@@ -51,13 +51,19 @@ class TaskApoioUiController extends ChangeNotifier {
   List<TaskApoioUnidadeOpcao> _catalogoSegmentos = const [];
   List<TaskApoioTipo> _tiposAtivos = const [];
   bool _catalogoUnidadesCarregado = false;
+  final ApoiosAuthSessionService _sessionService;
+  final bool _gerenciaSessaoAutomaticamente;
 
   TaskApoioUiController({
     ITaskApoioRepository? repository,
     TaskApoioOfflineStore? offlineStore,
     TaskApoioDisponibilidadeEstado? disponibilidadeInicial,
     ApoiosAuthSessionService? sessionService,
-  })  : _repository = repository ??
+  })  : _sessionService = sessionService ?? ApoiosAuthSessionService(),
+        _gerenciaSessaoAutomaticamente = repository == null ||
+            repository is ProtectedBackendTaskApoioAdapter ||
+            repository is SupabaseApoiosGatewayRepository,
+        _repository = repository ??
             ((sessionService ?? ApoiosAuthSessionService()).hasValidToken
                 ? SupabaseApoiosGatewayRepository(
                     sessionService: sessionService,
@@ -77,6 +83,21 @@ class TaskApoioUiController extends ChangeNotifier {
       repository: _repository,
       service: _service,
     );
+    if (_gerenciaSessaoAutomaticamente) {
+      _sessionService.addListener(_onAuthSessionChanged);
+    }
+  }
+
+  void _onAuthSessionChanged() {
+    sincronizarSessaoAutenticada(sessionService: _sessionService);
+  }
+
+  @override
+  void dispose() {
+    if (_gerenciaSessaoAutomaticamente) {
+      _sessionService.removeListener(_onAuthSessionChanged);
+    }
+    super.dispose();
   }
 
   /// Sincroniza automaticamente o repositório do controller com o estado atual
@@ -87,8 +108,13 @@ class TaskApoioUiController extends ChangeNotifier {
     bool forcar = false,
   }) async {
     if (!forcar && isModoDemonstracao) return;
-    final auth = sessionService ?? ApoiosAuthSessionService();
+    final auth = sessionService ?? _sessionService;
     if (auth.hasValidToken) {
+      if (!forcar &&
+          _disponibilidade == TaskApoioDisponibilidadeEstado.disponivel &&
+          _repository is SupabaseApoiosGatewayRepository) {
+        return;
+      }
       _repository = SupabaseApoiosGatewayRepository(sessionService: auth);
       _service = TaskApoioService(repository: _repository);
       _watcher = TaskApoioReprogramacaoWatcher(
@@ -100,6 +126,12 @@ class TaskApoioUiController extends ChangeNotifier {
       _ultimoErroLote = null;
       notifyListeners();
     } else if (!isModoDemonstracao) {
+      if (!forcar &&
+          _disponibilidade ==
+              TaskApoioDisponibilidadeEstado.autenticacaoPendente &&
+          _repository is ProtectedBackendTaskApoioAdapter) {
+        return;
+      }
       _repository = const ProtectedBackendTaskApoioAdapter();
       _service = TaskApoioService(repository: _repository);
       _watcher = TaskApoioReprogramacaoWatcher(

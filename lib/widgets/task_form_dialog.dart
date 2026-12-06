@@ -6399,6 +6399,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   foregroundColor: Colors.white,
                 ),
               ),
+              if (_notasSAPVinculadas.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _removerTodasNotasSAP(),
+                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),
@@ -6646,6 +6657,110 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       }
     }
   }
+
+  Future<void> _removerTodosVinculos<T>({
+    required String tituloPlural,
+    required List<T> itens,
+    required Future<void> Function(T item) desvincular,
+    required Future<void> Function() recarregar,
+    required VoidCallback limparLocal,
+  }) async {
+    if (itens.isEmpty) return;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Confirmar Remoção em Massa'),
+        content: Text(
+          'Deseja remover todas as ${itens.length} $tituloPlural vinculadas a esta tarefa?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Remover Todas'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true) return;
+
+    if (widget.task == null) {
+      setState(limparLocal);
+      return;
+    }
+
+    int removidas = 0;
+    int erros = 0;
+    for (final item in List<T>.from(itens)) {
+      try {
+        await desvincular(item);
+        removidas++;
+      } catch (e) {
+        erros++;
+        debugPrint('⚠️ Erro ao desvincular item ($tituloPlural): $e');
+      }
+    }
+
+    await recarregar();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            erros == 0
+                ? '$removidas $tituloPlural removidas com sucesso'
+                : '$removidas $tituloPlural removidas ($erros com erro)',
+          ),
+          backgroundColor: erros == 0 ? Colors.green : Colors.orange,
+        ),
+      );
+    }
+  }
+
+  Future<void> _removerTodasNotasSAP() => _removerTodosVinculos<NotaSAP>(
+        tituloPlural: 'notas SAP',
+        itens: _notasSAPVinculadas,
+        desvincular: (n) =>
+            _notaSAPService.desvincularNotaDeTarefa(widget.task!.id, n.id),
+        recarregar: _loadNotasSAP,
+        limparLocal: () {
+          _notasSAPVinculadas.clear();
+          _selectedNotasGrupoIds.clear();
+        },
+      );
+
+  Future<void> _removerTodasOrdens() => _removerTodosVinculos<Ordem>(
+        tituloPlural: 'ordens',
+        itens: _ordensVinculadas,
+        desvincular: (o) =>
+            _ordemService.desvincularOrdemDeTarefa(widget.task!.id, o.id),
+        recarregar: _loadOrdens,
+        limparLocal: () => _ordensVinculadas.clear(),
+      );
+
+  Future<void> _removerTodasATs() => _removerTodosVinculos<AT>(
+        tituloPlural: 'ATs',
+        itens: _atsVinculadas,
+        desvincular: (a) =>
+            _atService.desvincularATDeTarefa(widget.task!.id, a.id),
+        recarregar: _loadATs,
+        limparLocal: () => _atsVinculadas.clear(),
+      );
+
+  Future<void> _removerTodasSIs() => _removerTodosVinculos<SI>(
+        tituloPlural: 'SIs',
+        itens: _sisVinculadas,
+        desvincular: (s) =>
+            _siService.desvincularSITarefa(widget.task!.id, s.id),
+        recarregar: _loadSIs,
+        limparLocal: () => _sisVinculadas.clear(),
+      );
 
   Future<void> _removerNotaSAP(NotaSAP nota) async {
     if (widget.task == null) return;
@@ -6959,6 +7074,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   foregroundColor: Colors.white,
                 ),
               ),
+              if (_ordensVinculadas.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _removerTodasOrdens(),
+                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),
@@ -7059,11 +7185,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                               style: const TextStyle(fontSize: 12),
                             ),
                           ),
-                        if (ordem.inicioBase != null)
+                        if (ordem.tolerancia != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Text(
-                              'Início: ${_formatDateOrdem(ordem.inicioBase!)}',
+                              'Tolerância: ${_formatDateOrdem(ordem.tolerancia!)}',
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: Colors.grey,
@@ -7328,6 +7454,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   foregroundColor: Colors.white,
                 ),
               ),
+              if (_atsVinculadas.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _removerTodasATs(),
+                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),
@@ -7686,6 +7823,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   foregroundColor: Colors.white,
                 ),
               ),
+              if (_sisVinculadas.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _removerTodasSIs(),
+                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),

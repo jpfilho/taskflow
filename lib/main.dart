@@ -3414,7 +3414,7 @@ class _MainScreenState extends State<MainScreen> {
     if (!await _ensureCanEditTasks()) return;
     // Normalizar as datas dos segmentos do Gantt ao duplicar
     final normalizedSegments = task.ganttSegments.map((segment) {
-      return GanttSegment(
+      return segment.copyWith(
         dataInicio: DateTime(
           segment.dataInicio.year,
           segment.dataInicio.month,
@@ -3425,8 +3425,6 @@ class _MainScreenState extends State<MainScreen> {
           segment.dataFim.month,
           segment.dataFim.day,
         ),
-        label: segment.label,
-        tipo: segment.tipo,
       );
     }).toList();
     

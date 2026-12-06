@@ -641,6 +641,10 @@ class _TaskApoioViewSectionState extends State<TaskApoioViewSection> {
       );
       return;
     }
+    if (widget.onAbrirAtividade != null) {
+      widget.onAbrirAtividade!(task);
+      return;
+    }
     await showDialog(
       context: context,
       builder: (_) => TaskViewDialog(

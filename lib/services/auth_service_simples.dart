@@ -85,10 +85,14 @@ class AuthServiceSimples {
       // Garantir credencial local para login offline
       await _usuarioService.salvarUsuarioLocalComSenha(usuario, password);
       // Obter token assinado para o gateway de Apoios Operacionais (sem bloquear login se offline)
-      await ApoiosAuthSessionService().authenticateWithPassword(
+      final apoiosAuth = ApoiosAuthSessionService();
+      final okApoios = await apoiosAuth.authenticateWithPassword(
         email: email,
         password: password,
       );
+      if (!okApoios && !apoiosAuth.hasValidToken) {
+        await apoiosAuth.exchangeSupabaseSession();
+      }
       return AuthResponse(
         usuario: usuario,
         sucesso: true,
@@ -273,6 +277,7 @@ class AuthServiceSimples {
         _usuarioAtual = existente;
         await _saveSession(existente);
         await _authCache.saveUser(existente);
+        await _restaurarSessaoApoios(existente);
         return AuthResponse(usuario: existente, sucesso: true);
       }
 
@@ -286,6 +291,7 @@ class AuthServiceSimples {
       _usuarioAtual = novo;
       await _saveSession(novo);
       await _authCache.saveUser(novo);
+      await _restaurarSessaoApoios(novo);
       return AuthResponse(usuario: novo, sucesso: true);
     } catch (e) {
       return AuthResponse(sucesso: false, erro: e.toString());
@@ -332,15 +338,23 @@ class AuthServiceSimples {
     } catch (_) {}
   }
 
+  Future<void> _restaurarSessaoApoios(Usuario usuario) async {
+    final apoiosAuth = ApoiosAuthSessionService();
+    if (usuario.id != null && usuario.id!.isNotEmpty) {
+      await apoiosAuth.restoreTokenForUser(usuario.id!);
+    }
+    if (!apoiosAuth.hasValidToken) {
+      await apoiosAuth.exchangeSupabaseSession();
+    }
+  }
+
   Future<bool> restoreSession() async {
     try {
       // 1) Tentar cache seguro (não depende de rede)
       final cached = await _authCache.loadUser();
       if (cached != null) {
         _usuarioAtual = cached;
-        if (cached.id != null) {
-          await ApoiosAuthSessionService().restoreTokenForUser(cached.id!);
-        }
+        await _restaurarSessaoApoios(cached);
         return true;
       }
 
@@ -353,9 +367,7 @@ class AuthServiceSimples {
       if (localUser != null) {
         _usuarioAtual = localUser;
         await _authCache.saveUser(localUser);
-        if (localUser.id != null) {
-          await ApoiosAuthSessionService().restoreTokenForUser(localUser.id!);
-        }
+        await _restaurarSessaoApoios(localUser);
         return true;
       }
 
@@ -368,9 +380,7 @@ class AuthServiceSimples {
       }
       _usuarioAtual = usuario;
       await _authCache.saveUser(usuario);
-      if (usuario.id != null) {
-        await ApoiosAuthSessionService().restoreTokenForUser(usuario.id!);
-      }
+      await _restaurarSessaoApoios(usuario);
       return true;
     } catch (e) {
       return false;

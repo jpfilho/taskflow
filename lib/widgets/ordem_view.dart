@@ -1642,7 +1642,7 @@ class _OrdemViewState extends State<OrdemView> {
                   },
                   onOrdemTap: (ordem) => _mostrarDetalhesOrdem(ordem),
                   onCriarTarefa: _criarTarefaDaOrdem,
-                  onVincularTarefa: _vincularOrdemATarefaExistente,
+                  onVincularTarefa: _vincularOrdensSelecionadas,
                   onVisualizarTarefa: (taskId) => _navegarParaTarefa(taskId),
                   onEditarTarefa: _canEditTasks ? _editarTarefaPorId : null,
                 );

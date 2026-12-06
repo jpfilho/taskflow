@@ -79,9 +79,55 @@ class ApoiosAuthSessionService extends ChangeNotifier {
       _currentUserId = usuarioId;
       _currentToken = saved;
       notifyListeners();
+      if (_isTokenExpiringSoon(saved)) {
+        // Renova silenciosamente em segundo plano antes de expirar
+        refreshToken();
+      }
       return saved;
     }
+    if (_currentUserId == usuarioId && _currentToken != null) {
+      _currentToken = null;
+      notifyListeners();
+    }
     return null;
+  }
+
+  Future<bool> refreshToken({http.Client? httpClient}) async {
+    final tokenAtual = _currentToken;
+    if (tokenAtual == null || tokenAtual.isEmpty || _isJwtExpired(tokenAtual)) {
+      return false;
+    }
+    final client = httpClient ?? http.Client();
+    try {
+      final url = Uri.parse('${SupabaseConfig.apiBaseUrl}/auth/apoios-refresh');
+      final response = await client
+          .post(
+            url,
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $tokenAtual',
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return false;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (data['ok'] != true) return false;
+      final novoToken = data['token']?.toString();
+      final userId =
+          (data['usuario'] as Map?)?['id']?.toString() ?? _currentUserId;
+      if (novoToken == null ||
+          novoToken.isEmpty ||
+          userId == null ||
+          userId.isEmpty) {
+        return false;
+      }
+      await setToken(usuarioId: userId, token: novoToken);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (httpClient == null) client.close();
+    }
   }
 
   Future<bool> authenticateWithPassword({
@@ -103,15 +149,45 @@ class ApoiosAuthSessionService extends ChangeNotifier {
           )
           .timeout(const Duration(seconds: 8));
 
-      if (response.statusCode != 200) return false;
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (data['ok'] != true) return false;
-      final token = data['token']?.toString();
-      final userId = (data['usuario'] as Map?)?['id']?.toString();
-      if (token == null || token.isEmpty || userId == null || userId.isEmpty) {
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (data['ok'] == true) {
+          final token = data['token']?.toString();
+          final userId = (data['usuario'] as Map?)?['id']?.toString();
+          if (token != null &&
+              token.isNotEmpty &&
+              userId != null &&
+              userId.isNotEmpty) {
+            await setToken(usuarioId: userId, token: token);
+            return true;
+          }
+        }
+      }
+
+      // Fallback para usuários autenticados via Active Directory
+      final adUrl = Uri.parse('${SupabaseConfig.apiBaseUrl}/auth/ad-login');
+      final adResponse = await client
+          .post(
+            adUrl,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'username': email.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (adResponse.statusCode != 200) return false;
+      final adData = jsonDecode(adResponse.body) as Map<String, dynamic>;
+      if (adData['ok'] != true) return false;
+      final adToken = adData['apoiosToken']?.toString();
+      final adUserId = (adData['usuario'] as Map?)?['id']?.toString();
+      if (adToken == null ||
+          adToken.isEmpty ||
+          adUserId == null ||
+          adUserId.isEmpty) {
         return false;
       }
-      await setToken(usuarioId: userId, token: token);
+      await setToken(usuarioId: adUserId, token: adToken);
       return true;
     } catch (_) {
       return false;
@@ -214,6 +290,25 @@ class ApoiosAuthSessionService extends ChangeNotifier {
       if (exp == null) return true;
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       return exp <= now + 30;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static bool _isTokenExpiringSoon(
+    String token, {
+    int thresholdSeconds = 7 * 24 * 60 * 60,
+  }) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return true;
+      final normalized = base64Url.normalize(parts[1]);
+      final payload =
+          jsonDecode(utf8.decode(base64Url.decode(normalized))) as Map;
+      final exp = (payload['exp'] as num?)?.toInt();
+      if (exp == null) return true;
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return exp <= now + thresholdSeconds;
     } catch (_) {
       return true;
     }

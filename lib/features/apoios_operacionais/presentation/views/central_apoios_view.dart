@@ -15,6 +15,7 @@ import '../task_apoio_demo_fixtures.dart';
 import '../task_apoio_status_mapper.dart';
 import '../task_apoio_ui_controller.dart';
 import '../utils/task_apoio_formatters.dart';
+import '../widgets/apoios_reauth_dialog.dart';
 import '../widgets/task_apoio_detail_panel.dart';
 import '../widgets/task_apoio_mensagens_dialog.dart';
 import '../widgets/task_apoio_negociacao_helper.dart';
@@ -271,8 +272,9 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
       return false;
     }
     if (!_divsUsuario.contains(s.divisaoDestinoId)) return false;
-    if (s.segmentoDestinoId == null ||
-        s.segmentoDestinoId!.isEmpty ||
+    if (_segsUsuario.isNotEmpty &&
+        s.segmentoDestinoId != null &&
+        s.segmentoDestinoId!.isNotEmpty &&
         !_segsUsuario.contains(s.segmentoDestinoId)) {
       return false;
     }
@@ -734,6 +736,10 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                   ),
                 ),
               );
+              return;
+            }
+            if (widget.onAbrirAtividade != null) {
+              widget.onAbrirAtividade!(task);
               return;
             }
             await showDialog(
@@ -1581,6 +1587,18 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
           Text(
             'Apoios Operacionais protegidos — autentique-se para consultar e gerenciar solicitações reais.',
             style: typo.bodySmall.copyWith(color: colors.textPrimary),
+          ),
+          TFButton(
+            label: 'Autenticar nos Apoios',
+            leadingIcon: Icons.lock_open_outlined,
+            variant: TFButtonVariant.primary,
+            size: TFButtonSize.small,
+            onPressed: () async {
+              final ok = await ApoiosReauthDialog.show(context);
+              if (ok && mounted) {
+                await _carregar();
+              }
+            },
           ),
           if (TaskApoioDemoFixtures.isDevDemoAllowed)
             TFButton(
