@@ -3730,8 +3730,17 @@ class _MainScreenState extends State<MainScreen> {
       if (hasFieldFilters) {
         filtered = filtered.where((task) {
           if (statusSet.isNotEmpty) {
-            final s = (task.statusNome.isNotEmpty ? task.statusNome : task.status).toLowerCase();
-            if (!statusSet.any((f) => s.contains(f.toLowerCase()))) return false;
+            // As opções do filtro são os CÓDIGOS (ex.: EMEL, RPGR). Comparar pelo
+            // código exato; o nome (ex.: "Em Elaboração") é aceito como alternativa
+            // para filtros salvos/antigos digitados por nome.
+            final codigo = task.status.trim().toLowerCase();
+            final nome = task.statusNome.trim().toLowerCase();
+            final match = statusSet.any((f) {
+              final fl = f.trim().toLowerCase();
+              if (fl.isEmpty) return false;
+              return codigo == fl || (nome.isNotEmpty && nome.contains(fl));
+            });
+            if (!match) return false;
           }
           if (regionalSet.isNotEmpty) {
             final r = task.regional.toLowerCase();

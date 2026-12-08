@@ -1007,6 +1007,78 @@ class OrdemService {
     }
   }
 
+  /// Retorna, para cada `taskId`, a menor data de tolerância entre as ordens vinculadas.
+  Future<Map<String, DateTime>> obterMenorToleranciaPorTarefas(
+    List<String> taskIds,
+  ) async {
+    try {
+      if (taskIds.isEmpty) return {};
+
+      if (taskIds.length > 100) {
+        final chunks = <List<String>>[];
+        for (var i = 0; i < taskIds.length; i += 100) {
+          chunks.add(
+            taskIds.sublist(i, i + 100 > taskIds.length ? taskIds.length : i + 100),
+          );
+        }
+        final results = await Future.wait<Map<String, DateTime>>(
+          chunks.map((c) => obterMenorToleranciaPorTarefas(c)),
+        );
+        final merged = <String, DateTime>{};
+        for (final r in results) {
+          r.forEach((taskId, dt) {
+            final atual = merged[taskId];
+            if (atual == null || dt.isBefore(atual)) {
+              merged[taskId] = dt;
+            }
+          });
+        }
+        return merged;
+      }
+
+      dynamic query = _supabase
+          .from('tasks_ordens')
+          .select('task_id, ordens(tolerancia, status_sistema)');
+      if (taskIds.length == 1) {
+        query = query.eq('task_id', taskIds[0]);
+      } else {
+        query = query.inFilter('task_id', taskIds);
+      }
+
+      final response = await query as List;
+      final menores = <String, DateTime>{};
+      for (final raw in response) {
+        if (raw is! Map) continue;
+        final taskId = raw['task_id']?.toString();
+        if (taskId == null || taskId.isEmpty) continue;
+        final ordemMap = raw['ordens'];
+        if (ordemMap is! Map) continue;
+        final statusSist =
+            (ordemMap['status_sistema']?.toString() ?? '').toUpperCase();
+        if (statusSist.contains('ENCE') ||
+            statusSist.contains('ENTE') ||
+            statusSist.contains('MSEN') ||
+            statusSist.contains('CONC') ||
+            statusSist.contains('CANC')) {
+          continue;
+        }
+        final rawData = ordemMap['tolerancia'];
+        if (rawData == null) continue;
+        final parsed = DateTime.tryParse(rawData.toString());
+        if (parsed == null) continue;
+        final dt = DateTime(parsed.year, parsed.month, parsed.day);
+        final atual = menores[taskId];
+        if (atual == null || dt.isBefore(atual)) {
+          menores[taskId] = dt;
+        }
+      }
+      return menores;
+    } catch (e) {
+      print('⚠️ Erro ao obter tolerâncias das ordens por tarefas: $e');
+      return {};
+    }
+  }
+
   // Buscar ordens vinculadas a uma tarefa
   Future<List<Ordem>> getOrdensPorTarefa(String taskId) async {
     try {

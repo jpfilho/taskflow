@@ -25,6 +25,7 @@ import '../utils/clipboard_helper.dart';
 import '../models/task_table_column.dart';
 import 'common/task_table_column_picker_dialog.dart';
 import 'notas_sap_vinculadas_dialog.dart';
+import 'sap_tolerancia_icon.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
 import '../features/apoios_operacionais/presentation/widgets/task_apoio_table_badge.dart';
 
@@ -125,6 +126,8 @@ class _TaskTableState extends State<TaskTable> {
       {}; // taskId -> qtd notas com status não encerrado
   Map<String, int> _ordensNaoEncerradas =
       {}; // taskId -> qtd ordens não encerradas
+  Map<String, DateTime> _notasMenorTolerancia = {};
+  Map<String, DateTime> _ordensMenorTolerancia = {};
   Map<String, int> _atsNaoEncerradas = {}; // taskId -> qtd ATs não encerradas
   Map<String, int> _frotasCount = {}; // Mapa de taskId -> quantidade de frotas
   Map<String, String> _frotasNomes = {}; // Mapa de taskId -> nome da frota
@@ -381,6 +384,13 @@ class _TaskTableState extends State<TaskTable> {
               atsNaoEncerradas: <String, int>{},
             ));
 
+      final notasToleranciaFuture = _notaSAPService
+          .obterMenorToleranciaPorTarefas(taskIds)
+          .catchError((_) => <String, DateTime>{});
+      final ordensToleranciaFuture = _ordemService
+          .obterMenorToleranciaPorTarefas(taskIds)
+          .catchError((_) => <String, DateTime>{});
+
       final results = await Future.wait([
         mensagensFuture,
         anexosFuture,
@@ -390,6 +400,8 @@ class _TaskTableState extends State<TaskTable> {
         sisFuture,
         frotasFuture,
         encerramentoFuture,
+        notasToleranciaFuture,
+        ordensToleranciaFuture,
       ]);
 
       // Carregar nomes das frotas (nome - placa - modelo): preferir task.frota das tasks já carregadas (inclui marca)
@@ -427,6 +439,8 @@ class _TaskTableState extends State<TaskTable> {
           _notasNaoEncerradas = notasNaoEnc;
           _ordensNaoEncerradas = ordensNaoEnc;
           _atsNaoEncerradas = atsNaoEnc;
+          _notasMenorTolerancia = results[8] as Map<String, DateTime>;
+          _ordensMenorTolerancia = results[9] as Map<String, DateTime>;
         });
         widget.onCountsLoaded?.call();
 
@@ -2177,10 +2191,14 @@ class _TaskTableState extends State<TaskTable> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.description,
+                SapToleranciaIcon(
+                  task: task,
+                  icon: Icons.description,
                   size: isMobile ? 12 : 14,
                   color: notaColor,
+                  menorTolerancia: _notasMenorTolerancia[task.id],
+                  hasVinculos: hasNotas,
+                  isMobile: isMobile,
                 ),
                 if (hasNotas)
                   Padding(
@@ -2238,7 +2256,15 @@ class _TaskTableState extends State<TaskTable> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.list_alt, size: isMobile ? 12 : 14, color: ordemColor),
+              SapToleranciaIcon(
+                task: task,
+                icon: Icons.list_alt,
+                size: isMobile ? 12 : 14,
+                color: ordemColor,
+                menorTolerancia: _ordensMenorTolerancia[task.id],
+                hasVinculos: hasOrdens,
+                isMobile: isMobile,
+              ),
               if (hasOrdens)
                 Padding(
                   padding: EdgeInsets.only(left: isMobile ? 2 : 4),
@@ -3278,7 +3304,7 @@ class _TaskTableState extends State<TaskTable> {
                   itemCount: ordens.length,
                   itemBuilder: (context, index) {
                     final ordem = ordens[index];
-                    return _buildOrdemCard(ordem, index);
+                    return _buildOrdemCard(ordem, index, task: task);
                   },
                 ),
               ),
@@ -3289,7 +3315,9 @@ class _TaskTableState extends State<TaskTable> {
     );
   }
 
-  Widget _buildOrdemCard(Ordem ordem, int index) {
+  Widget _buildOrdemCard(Ordem ordem, int index, {Task? task}) {
+    final foraTolerancia =
+        task != null && SapToleranciaRegras.ordemForaTolerancia(task, ordem);
     final statusSis = ordem.statusSistema?.trim();
     final statusUsu = ordem.statusUsuario?.trim();
     final sala = ordem.sala?.trim();
@@ -3314,7 +3342,9 @@ class _TaskTableState extends State<TaskTable> {
             offset: const Offset(0, 2),
           ),
         ],
-        border: Border.all(color: Colors.orange.withOpacity(0.25)),
+        border: foraTolerancia
+            ? Border.all(color: Colors.red.shade600, width: 1.5)
+            : Border.all(color: Colors.orange.withOpacity(0.25)),
       ),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -3347,6 +3377,11 @@ class _TaskTableState extends State<TaskTable> {
                         color: Color(0xFFE65100),
                       ),
                     ),
+                    if (foraTolerancia)
+                      ForaToleranciaBadge(
+                        tolerancia: ordem.tolerancia!,
+                        fimTarefa: task.dataFim,
+                      ),
                     if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

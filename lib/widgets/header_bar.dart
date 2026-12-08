@@ -6,7 +6,7 @@ import '../providers/theme_provider.dart';
 import 'perfil_usuario_view.dart';
 import 'sync_status_widget.dart';
 import 'gantt_chart.dart';
-import '../design_system/components/inputs/tf_date_range_picker.dart';
+import '../design_system/components/inputs/tf_periodo_picker.dart';
 import 'app_download_qr_dialog.dart';
 import 'dart:async';
 import '../services/unread_chat_manager.dart';
@@ -304,7 +304,7 @@ class _HeaderBarState extends State<HeaderBar> {
                   children: [
                     InkWell(
                       onTap: () async {
-                        final picked = await showTFDateRangePicker(
+                        final picked = await showTFPeriodoPicker(
                           context: context,
                           initialDateRange: DateTimeRange(start: widget.startDate, end: widget.endDate),
                           firstDate: DateTime(2020),
@@ -732,7 +732,7 @@ class _HeaderBarState extends State<HeaderBar> {
           InkWell(
             onTap: () async {
               // Mostrar date range picker
-              final DateTimeRange? picked = await showTFDateRangePicker(
+              final DateTimeRange? picked = await showTFPeriodoPicker(
                 context: context,
                 initialDateRange: DateTimeRange(start: widget.startDate, end: widget.endDate),
                 firstDate: DateTime(2020),

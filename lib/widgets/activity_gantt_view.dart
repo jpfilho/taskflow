@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import '../utils/clipboard_helper.dart';
 import '../models/task.dart';
 import 'conflict_acceptance_dialog.dart';
+import 'sap_tolerancia_icon.dart';
 import '../models/status.dart';
 import 'package:task2026/widgets/common/taskflow_calendar_marker_tooltip.dart';
 import '../models/feriado.dart';
@@ -171,6 +172,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   Map<String, int> _sisCount = {};
   Map<String, int> _notasNaoEncerradas = {};
   Map<String, int> _ordensNaoEncerradas = {};
+  Map<String, DateTime> _notasMenorTolerancia = {};
+  Map<String, DateTime> _ordensMenorTolerancia = {};
   Map<String, int> _atsNaoEncerradas = {};
   Map<String, int> _frotasCount = {};
   Map<String, String> _frotasNomes = {};
@@ -563,6 +566,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                 ordensNaoEncerradas: <String, int>{},
                 atsNaoEncerradas: <String, int>{},
               )),
+        _notaSAPService.obterMenorToleranciaPorTarefas(ids).catchError((_) => <String, DateTime>{}),
+        _ordemService.obterMenorToleranciaPorTarefas(ids).catchError((_) => <String, DateTime>{}),
       ]);
 
       final enc = results[7];
@@ -591,6 +596,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           _notasNaoEncerradas = notasNaoEnc;
           _ordensNaoEncerradas = ordensNaoEnc;
           _atsNaoEncerradas = atsNaoEnc;
+          _notasMenorTolerancia = results[8] as Map<String, DateTime>;
+          _ordensMenorTolerancia = results[9] as Map<String, DateTime>;
         });
       }
     } catch (e) {
@@ -3646,7 +3653,15 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
           decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.description, size: isMobile ? 12 : 14, color: color),
+            SapToleranciaIcon(
+              task: task,
+              icon: Icons.description,
+              size: isMobile ? 12 : 14,
+              color: color,
+              menorTolerancia: _notasMenorTolerancia[task.id],
+              hasVinculos: count > 0,
+              isMobile: isMobile,
+            ),
             if (count > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$count', style: TextStyle(fontSize: isMobile ? 9 : 10))),
           ]),
         ),
@@ -3667,7 +3682,15 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
           decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.list_alt, size: isMobile ? 12 : 14, color: color),
+            SapToleranciaIcon(
+              task: task,
+              icon: Icons.list_alt,
+              size: isMobile ? 12 : 14,
+              color: color,
+              menorTolerancia: _ordensMenorTolerancia[task.id],
+              hasVinculos: count > 0,
+              isMobile: isMobile,
+            ),
             if (count > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$count', style: TextStyle(fontSize: isMobile ? 9 : 10))),
           ]),
         ),
@@ -4661,7 +4684,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                   itemCount: ordens.length,
                   itemBuilder: (context, index) {
                     final ordem = ordens[index];
-                    return _buildOrdemCard(ordem, index);
+                    return _buildOrdemCard(ordem, index, task: task);
                   },
                 ),
               ),
@@ -4672,7 +4695,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     );
   }
 
-  Widget _buildOrdemCard(Ordem ordem, int index) {
+  Widget _buildOrdemCard(Ordem ordem, int index, {Task? task}) {
+    final foraTolerancia =
+        task != null && SapToleranciaRegras.ordemForaTolerancia(task, ordem);
     final statusSis = ordem.statusSistema?.trim();
     final statusUsu = ordem.statusUsuario?.trim();
     final sala = ordem.sala?.trim();
@@ -4697,7 +4722,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             offset: const Offset(0, 2),
           ),
         ],
-        border: Border.all(color: Colors.orange.withOpacity(0.25)),
+        border: foraTolerancia
+            ? Border.all(color: Colors.red.shade600, width: 1.5)
+            : Border.all(color: Colors.orange.withOpacity(0.25)),
       ),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -4730,6 +4757,11 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         color: Color(0xFFE65100),
                       ),
                     ),
+                    if (foraTolerancia)
+                      ForaToleranciaBadge(
+                        tolerancia: ordem.tolerancia!,
+                        fimTarefa: task.dataFim,
+                      ),
                     if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

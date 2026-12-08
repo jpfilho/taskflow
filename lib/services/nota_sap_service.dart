@@ -1887,6 +1887,78 @@ class NotaSAPService {
     }
   }
 
+  /// Retorna, para cada `taskId`, a menor data de tolerância/vencimento entre as notas SAP vinculadas.
+  Future<Map<String, DateTime>> obterMenorToleranciaPorTarefas(
+    List<String> taskIds,
+  ) async {
+    try {
+      if (taskIds.isEmpty) return {};
+
+      if (taskIds.length > 100) {
+        final chunks = <List<String>>[];
+        for (var i = 0; i < taskIds.length; i += 100) {
+          chunks.add(
+            taskIds.sublist(i, i + 100 > taskIds.length ? taskIds.length : i + 100),
+          );
+        }
+        final results = await Future.wait<Map<String, DateTime>>(
+          chunks.map((c) => obterMenorToleranciaPorTarefas(c)),
+        );
+        final merged = <String, DateTime>{};
+        for (final r in results) {
+          r.forEach((taskId, dt) {
+            final atual = merged[taskId];
+            if (atual == null || dt.isBefore(atual)) {
+              merged[taskId] = dt;
+            }
+          });
+        }
+        return merged;
+      }
+
+      dynamic query = _supabase
+          .from('tasks_notas_sap')
+          .select('task_id, notas_sap_com_prazo(data_vencimento, conclusao_desejada, status_sistema)');
+      if (taskIds.length == 1) {
+        query = query.eq('task_id', taskIds[0]);
+      } else {
+        query = query.inFilter('task_id', taskIds);
+      }
+
+      final response = await query as List;
+      final menores = <String, DateTime>{};
+      for (final raw in response) {
+        if (raw is! Map) continue;
+        final taskId = raw['task_id']?.toString();
+        if (taskId == null || taskId.isEmpty) continue;
+        final notaMap = raw['notas_sap_com_prazo'];
+        if (notaMap is! Map) continue;
+        final statusSist =
+            (notaMap['status_sistema']?.toString() ?? '').toUpperCase();
+        if (statusSist.contains('MSEN') ||
+            statusSist.contains('ENCE') ||
+            statusSist.contains('ENTE') ||
+            statusSist.contains('CONC') ||
+            statusSist.contains('CANC')) {
+          continue;
+        }
+        final rawData = notaMap['data_vencimento'] ?? notaMap['conclusao_desejada'];
+        if (rawData == null) continue;
+        final parsed = DateTime.tryParse(rawData.toString());
+        if (parsed == null) continue;
+        final dt = DateTime(parsed.year, parsed.month, parsed.day);
+        final atual = menores[taskId];
+        if (atual == null || dt.isBefore(atual)) {
+          menores[taskId] = dt;
+        }
+      }
+      return menores;
+    } catch (e) {
+      print('⚠️ Erro ao obter tolerâncias das notas por tarefas: $e');
+      return {};
+    }
+  }
+
   // Buscar notas programadas (vinculadas a tarefas) com informações das tarefas
   Future<List<Map<String, dynamic>>> getNotasProgramadas() async {
     try {

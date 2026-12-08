@@ -270,6 +270,58 @@ class TaskService {
     }
   }
 
+  // ------- Filtro de status por status_id (fonte de verdade) -------
+
+  Map<String, String>? _statusIdPorCodigoCache;
+  DateTime? _statusIdPorCodigoCacheEm;
+
+  /// Mapa `codigo -> id` da tabela `status` (cache de 5 min).
+  Future<Map<String, String>> _carregarStatusIdPorCodigo() async {
+    final agora = DateTime.now();
+    if (_statusIdPorCodigoCache != null &&
+        _statusIdPorCodigoCacheEm != null &&
+        agora.difference(_statusIdPorCodigoCacheEm!) <
+            const Duration(minutes: 5)) {
+      return _statusIdPorCodigoCache!;
+    }
+    final response = await _supabase.from('status').select('id, codigo');
+    final mapa = <String, String>{};
+    for (final item in response as List) {
+      final m = item as Map<String, dynamic>;
+      final codigo = (m['codigo'] as String?)?.toUpperCase().trim();
+      final id = m['id'] as String?;
+      if (codigo != null && codigo.isNotEmpty && id != null) {
+        mapa[codigo] = id;
+      }
+    }
+    _statusIdPorCodigoCache = mapa;
+    _statusIdPorCodigoCacheEm = agora;
+    return mapa;
+  }
+
+  /// Monta o filtro PostgREST de status usando `status_id` (vínculo real com a
+  /// tabela `status`). A coluna texto `tasks.status` só aceita os códigos da
+  /// constraint `tasks_status_check`, então status novos (ex.: EMEL) ficam
+  /// gravados com outro texto e só são encontrados pelo `status_id`.
+  /// Tarefas legadas sem `status_id` continuam sendo filtradas pelo texto.
+  /// Retorna `null` se não for possível resolver os IDs (usa o filtro antigo).
+  Future<String?> _montarFiltroStatusOr(List<String> codigos) async {
+    try {
+      final mapa = await _carregarStatusIdPorCodigo();
+      final ids = codigos
+          .map((c) => mapa[c.toUpperCase().trim()])
+          .whereType<String>()
+          .toList();
+      if (ids.isEmpty) return null;
+      final codigosTxt = codigos.map((c) => c.toUpperCase().trim()).join(',');
+      return 'status_id.in.(${ids.join(',')}),'
+          'and(status_id.is.null,status.in.($codigosTxt))';
+    } catch (e) {
+      _logDebug('⚠️ [_montarFiltroStatusOr] falha ao resolver status_id: $e');
+      return null;
+    }
+  }
+
   // ------- Batch helpers para otimizar filtros/Gantt -------
 
   static const int _ganttSegmentsChunkSize = 100;
@@ -3576,7 +3628,10 @@ class TaskService {
             ''');
 
         if (status != null && status.isNotEmpty) {
-          if (status.length == 1) {
+          final filtroStatusOr = await _montarFiltroStatusOr(status);
+          if (filtroStatusOr != null) {
+            query = query.or(filtroStatusOr);
+          } else if (status.length == 1) {
             query = query.eq('status', status.single);
           } else {
             query = query.inFilter('status', status);
@@ -3653,7 +3708,10 @@ class TaskService {
           ''');
 
         if (status != null && status.isNotEmpty) {
-          if (status.length == 1) {
+          final filtroStatusOr = await _montarFiltroStatusOr(status);
+          if (filtroStatusOr != null) {
+            query = query.or(filtroStatusOr);
+          } else if (status.length == 1) {
             query = query.eq('status', status.single);
           } else {
             query = query.inFilter('status', status);

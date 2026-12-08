@@ -8,6 +8,7 @@ import '../utils/clipboard_helper.dart';
 import '../utils/responsive.dart';
 import 'nota_analise_workspace.dart';
 import 'nota_workspace/nota_anexo_viewer_dialog.dart';
+import 'sap_tolerancia_icon.dart';
 
 /// Modal moderno exibido ao clicar na coluna de Notas SAP na tela de Atividades.
 /// Apresenta as notas SAP vinculadas à tarefa, suas miniaturas de anexos (com zoom)
@@ -61,6 +62,7 @@ class NotasSapVinculadasDialog extends StatelessWidget {
               child: NotasSapVinculadasList(
                 notas: notas,
                 analiseService: analiseService,
+                task: task,
               ),
             ),
           ],
@@ -229,6 +231,10 @@ class NotasSapVinculadasList extends StatefulWidget {
   final bool shrinkWrap;
   final EdgeInsetsGeometry padding;
 
+  /// Quando informada, destaca as notas não encerradas cuja tolerância
+  /// é anterior ao fim da tarefa.
+  final Task? task;
+
   const NotasSapVinculadasList({
     super.key,
     required this.notas,
@@ -236,6 +242,7 @@ class NotasSapVinculadasList extends StatefulWidget {
     this.onRemoverNota,
     this.shrinkWrap = false,
     this.padding = const EdgeInsets.all(16),
+    this.task,
   });
 
   @override
@@ -365,6 +372,9 @@ class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
   ) {
     final statusColor = _getStatusUsuarioColor(nota.statusUsuario);
     final statusTextColor = _getStatusUsuarioTextColor(nota.statusUsuario);
+    final task = widget.task;
+    final foraTolerancia =
+        task != null && SapToleranciaRegras.notaForaTolerancia(task, nota);
 
     // Botões de Ação
     final botoesAcao = Wrap(
@@ -434,7 +444,9 @@ class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
             offset: const Offset(0, 2),
           ),
         ],
-        border: Border.all(color: Colors.blue.withOpacity(0.2)),
+        border: foraTolerancia
+            ? Border.all(color: Colors.red.shade600, width: 1.5)
+            : Border.all(color: Colors.blue.withOpacity(0.2)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -568,6 +580,12 @@ class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
 
                 if (nota.dataVencimento != null && nota.diasRestantes != null)
                   _buildPrazoBadgeNota(nota),
+
+                if (foraTolerancia)
+                  ForaToleranciaBadge(
+                    tolerancia: SapToleranciaRegras.toleranciaNota(nota)!,
+                    fimTarefa: task.dataFim,
+                  ),
               ],
             ),
 
