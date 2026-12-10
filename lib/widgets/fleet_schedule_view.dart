@@ -26,6 +26,9 @@ import '../services/conflict_service.dart';
 import '../services/performance_monitor.dart';
 import '../utils/responsive.dart';
 import '../design_system/taskflow_design_system.dart';
+import 'common/activity_table_style.dart';
+import 'common/activity_split_layout.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FleetScheduleView extends StatefulWidget {
   final TaskService taskService;
@@ -92,6 +95,50 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   final ScrollController _ganttVerticalScrollController = ScrollController();
   final ScrollController _ganttHorizontalScrollController = ScrollController();
   final double _rowHeight = 28.0;
+  static const double _kFleetFullTableWidth = 720.0;
+  static const String _prefSplitWidthKey = 'fleet_split_table_width_v1';
+  static const String _prefGanttFitKey = 'fleet_gantt_fit_mode_v1';
+  double? _preferredTableWidth;
+  bool _isDraggingSplit = false;
+  String _ganttFitMode = 'standard'; // standard | fit | compact | expanded
+  final ValueNotifier<int?> _hoveredRowIndex = ValueNotifier<int?>(null);
+
+  Future<void> _loadSplitPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedWidth = prefs.getDouble(_prefSplitWidthKey);
+      final savedFit = prefs.getString(_prefGanttFitKey);
+      if (!mounted) return;
+      setState(() {
+        if (savedWidth != null && savedWidth >= ActivitySplitLayout.minTable) {
+          _preferredTableWidth = savedWidth;
+        }
+        if (savedFit != null && const {'standard', 'fit', 'compact', 'expanded'}.contains(savedFit)) {
+          _ganttFitMode = savedFit;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveSplitWidth(double? width) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (width == null) {
+        await prefs.remove(_prefSplitWidthKey);
+      } else {
+        await prefs.setDouble(_prefSplitWidthKey, width);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setGanttFitMode(String mode) async {
+    setState(() => _ganttFitMode = mode);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefGanttFitKey, mode);
+    } catch (_) {}
+  }
+
   bool _isScrolling = false;
   bool _showSegmentTexts = true; // agora exibe por padrão
   bool _showOnlyLocalText = true; // mostra apenas o local por padrão
@@ -130,6 +177,7 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   @override
   void initState() {
     super.initState();
+    _loadSplitPreferences();
     print('🚀 FleetScheduleView: initState');
     
     // Sincronizar scroll vertical (tabela e Gantt)
@@ -232,6 +280,7 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     _tableVerticalScrollController.dispose();
     _ganttVerticalScrollController.dispose();
     _ganttHorizontalScrollController.dispose();
+    _hoveredRowIndex.dispose();
     super.dispose();
   }
 
@@ -1291,24 +1340,88 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   Widget _buildCombinedView(List<DateTime> days) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Calcular largura disponível para o Gantt (60% da tela)
-        final ganttWidth = constraints.maxWidth * 0.6;
-        // Calcular largura dos dias para que o período completo caiba sem scroll
-        // Subtrair um pouco para margem de segurança
-        final calculatedDayWidth = ((ganttWidth - 20) / days.length).clamp(15.0, 100.0);
-        
+        const dividerW = 6.0;
+        final available = (constraints.maxWidth - dividerW).clamp(400.0, 10000.0);
+        final tableWidth = ActivitySplitLayout.resolve(
+          available: available,
+          fullTable: _kFleetFullTableWidth,
+          preferred: _preferredTableWidth,
+        );
+        final ganttWidth = (available - tableWidth).clamp(ActivitySplitLayout.minGantt, available);
+        final fitDayWidth = ((ganttWidth - 8) / days.length).clamp(16.0, 100.0);
+        final double calculatedDayWidth;
+        switch (_ganttFitMode) {
+          case 'fit':
+            calculatedDayWidth = fitDayWidth;
+            break;
+          case 'compact':
+            calculatedDayWidth = 28.0;
+            break;
+          case 'expanded':
+            calculatedDayWidth = 52.0;
+            break;
+          default:
+            calculatedDayWidth = ((ganttWidth - 16) / days.length).clamp(22.0, 100.0);
+        }
+
         return Row(
           children: [
-            // Tabela de frotas (40% da tela)
-            Expanded(
-              flex: 2,
-              child: _buildFleetTable(),
+            SizedBox(
+              width: tableWidth,
+              child: _buildFleetTable(
+                availableWidth: available,
+                currentTableWidth: tableWidth,
+              ),
             ),
-            // Gantt (60% da tela)
+            MouseRegion(
+              cursor: SystemMouseCursors.resizeColumn,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragStart: (_) => setState(() => _isDraggingSplit = true),
+                onHorizontalDragUpdate: (details) {
+                  final next = ActivitySplitLayout.resolve(
+                    available: available,
+                    fullTable: _kFleetFullTableWidth,
+                    preferred: tableWidth + details.delta.dx,
+                  );
+                  if (next != _preferredTableWidth) {
+                    setState(() => _preferredTableWidth = next);
+                  }
+                },
+                onHorizontalDragEnd: (_) {
+                  setState(() => _isDraggingSplit = false);
+                  _saveSplitWidth(_preferredTableWidth);
+                },
+                onDoubleTap: () {
+                  setState(() => _preferredTableWidth = null);
+                  _saveSplitWidth(null);
+                },
+                child: Tooltip(
+                  message: 'Arraste para ajustar Tabela | Gantt · duplo clique restaura o padrão',
+                  child: Container(
+                    width: dividerW,
+                    color: _isDraggingSplit
+                        ? colors.primary
+                        : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                    child: Center(
+                      child: Container(
+                        width: 2,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: _isDraggingSplit ? Colors.white : colors.textSecondary.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(1),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             Expanded(
-              flex: 3,
               child: _buildGanttView(days, calculatedDayWidth),
             ),
           ],
@@ -1317,8 +1430,9 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     );
   }
 
-  Widget _buildFleetTable() {
+  Widget _buildFleetTable({double? availableWidth, double? currentTableWidth}) {
     final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (_fleetRows.isEmpty) {
       return Center(
         child: Text(
@@ -1328,16 +1442,23 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      child: Column(
-        children: [
-          // Espaço equivalente à linha de meses do Gantt (25px)
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final needsHorizontalScroll = constraints.maxWidth.isFinite && constraints.maxWidth < _kFleetFullTableWidth;
+        final content = Container(
+          width: needsHorizontalScroll ? _kFleetFullTableWidth : null,
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              right: BorderSide(color: isDark ? colors.borderDefault : const Color(0xFFCBD5E1)),
+            ),
+          ),
+          child: Column(
+            children: [
+          // Barra de contexto (25px) alinhada à linha de meses do Gantt
           Container(
             height: 25,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: colors.surfaceSecondary,
               border: Border(
@@ -1347,27 +1468,89 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                 ),
               ),
             ),
-          ),
-          // Cabeçalho fixo
-          Container(
-            height: 50,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  colors.primary,
-                  colors.primaryHover,
-                ],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
-                  blurRadius: 2,
-                  offset: const Offset(0, 2),
+            child: Row(
+              children: [
+                Text(
+                  'FROTA',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                    color: colors.textSecondary,
+                  ),
                 ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : const Color(0xFF1E3A5F).withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${_fleetRows.length}',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : const Color(0xFF1E3A5F),
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                if (availableWidth != null) ...[
+                  Tooltip(
+                    message: 'Maximizar Gantt',
+                    child: InkWell(
+                      onTap: () {
+                        final next = ActivitySplitLayout.minTable;
+                        setState(() => _preferredTableWidth = next);
+                        _saveSplitWidth(next);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Icon(Icons.keyboard_double_arrow_left, size: 15, color: colors.textSecondary),
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: 'Restaurar divisão padrão',
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => _preferredTableWidth = null);
+                        _saveSplitWidth(null);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Icon(Icons.vertical_split_outlined, size: 14, color: colors.textSecondary),
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: 'Maximizar tabela',
+                    child: InkWell(
+                      onTap: () {
+                        final next = ActivitySplitLayout.resolve(
+                          available: availableWidth,
+                          fullTable: _kFleetFullTableWidth,
+                          preferred: _kFleetFullTableWidth,
+                        );
+                        setState(() => _preferredTableWidth = next);
+                        _saveSplitWidth(next);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Icon(Icons.keyboard_double_arrow_right, size: 15, color: colors.textSecondary),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
+          ),
+          // Cabeçalho fixo - padrão navy corporativo consolidado (ActivityTableStyle)
+          ActivityTableStyle.columnHeaderContainer(
+            height: 50,
             child: Row(
               children: [
                 _buildHeaderCell('REGIONAL', 100),
@@ -1394,28 +1577,35 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                 final mudouTipo = previousRow != null && 
                     previousRow.frota.tipoVeiculo != row.frota.tipoVeiculo;
                 
-                return Stack(
-                  children: [
-                    // Linha separadora se mudou o tipo (no topo)
-                    if (mudouTipo)
+                return MouseRegion(
+                  onEnter: (_) => _hoveredRowIndex.value = index,
+                  onExit: (_) {
+                    if (_hoveredRowIndex.value == index) _hoveredRowIndex.value = null;
+                  },
+                  child: Stack(
+                    children: [
+                      // Linha separadora se mudou o tipo (padrão ADD-09)
+                      if (mudouTipo)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: ActivityTableStyle.groupDivider(context),
+                        ),
+                      // Linha da tabela com hover sincronizado
                       Positioned(
-                        top: 0,
+                        top: mudouTipo ? 2 : 0,
                         left: 0,
                         right: 0,
-                        child: Container(
-                          height: 2,
-                          color: Colors.grey[400],
+                        bottom: 0,
+                        child: ValueListenableBuilder<int?>(
+                          valueListenable: _hoveredRowIndex,
+                          builder: (context, hoveredIdx, _) =>
+                              _buildFleetTableRow(row, index, isHovered: hoveredIdx == index),
                         ),
                       ),
-                    // Linha da tabela
-                    Positioned(
-                      top: mudouTipo ? 2 : 0,
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: _buildFleetTableRow(row, index),
-                    ),
-                  ],
+                    ],
+                  ),
                 );
               },
             ),
@@ -1423,18 +1613,39 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
         ],
       ),
     );
+        if (needsHorizontalScroll) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            child: content,
+          );
+        }
+        return content;
+      },
+    );
   }
 
-  Widget _buildFleetTableRow(FleetTaskRow row, int index) {
+  Widget _buildFleetTableRow(FleetTaskRow row, int index, {bool isHovered = false}) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final frota = row.frota;
     final hasConflict = _hasConflictForFrota(frota.id);
+    final baseBg = hasConflict
+        ? Colors.black87
+        : (row.tasks.isNotEmpty
+            ? colors.surface
+            : colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.40));
+    final bg = (!hasConflict && isHovered)
+        ? (isDark ? const Color(0xFF1E3A5F).withValues(alpha: 0.35) : const Color(0xFF1E3A5F).withValues(alpha: 0.06))
+        : baseBg;
 
     return Container(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-        color: hasConflict
-            ? Colors.black87
-            : (row.tasks.isNotEmpty ? Colors.white : Colors.grey[50]),
+        border: Border(
+          bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
+          left: hasConflict ? BorderSide(color: colors.danger, width: 3) : BorderSide.none,
+        ),
+        color: bg,
       ),
       child: Row(
         children: [
@@ -1476,6 +1687,8 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   Widget _buildGanttView(List<DateTime> days, double dayWidth) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalWidth = days.length * dayWidth;
@@ -1484,8 +1697,8 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
         final todayOffset = _getTodayOffset(days, dayWidth);
         
         return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
+          decoration: BoxDecoration(
+            color: colors.surface,
           ),
           child: Column(
             children: [
@@ -1496,10 +1709,10 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                   Container(
                     height: 25,
                     decoration: BoxDecoration(
-                      color: Colors.grey[100],
+                      color: colors.surfaceSecondary,
                       border: Border(
                         bottom: BorderSide(
-                          color: Colors.grey[300]!,
+                          color: colors.borderSubtle,
                           width: 1,
                         ),
                       ),
@@ -1529,7 +1742,7 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                             ),
                           ),
                         ),
-                        // Botões para mostrar/ocultar textos e alternar local/tarefa
+                        // Botões de escala temporal, atualizar, pin e Tt
                         Positioned(
                           right: 8,
                           top: 0,
@@ -1537,41 +1750,64 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Botão de atualizar (antes dos outros ícones)
+                              PopupMenuButton<String>(
+                                tooltip: 'Ajuste temporal do Gantt',
+                                padding: EdgeInsets.zero,
+                                initialValue: _ganttFitMode,
+                                onSelected: _setGanttFitMode,
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'standard', child: Text('Escala padrão')),
+                                  PopupMenuItem(value: 'fit', child: Text('Ajustar período à tela')),
+                                  PopupMenuItem(value: 'compact', child: Text('Visualização compacta')),
+                                  PopupMenuItem(value: 'expanded', child: Text('Visualização ampliada')),
+                                ],
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                                  child: Icon(
+                                    Icons.fit_screen_outlined,
+                                    size: 16,
+                                    color: _ganttFitMode == 'standard'
+                                        ? colors.textSecondary
+                                        : (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1E3A5F)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              // Botão de atualizar
                               Tooltip(
                                 message: 'Atualizar dados',
                                 child: _isRefreshing
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
-                                          valueColor: AlwaysStoppedAnimation<Color>(Colors.grey),
+                                          valueColor: AlwaysStoppedAnimation<Color>(colors.textSecondary),
                                         ),
                                       )
                                     : IconButton(
-                                        icon: const Icon(Icons.refresh, size: 18),
-                                        color: Colors.grey[700],
+                                        icon: const Icon(Icons.refresh, size: 17),
+                                        color: colors.textSecondary,
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(
-                                          minWidth: 32,
+                                          minWidth: 28,
                                           minHeight: 24,
                                         ),
                                         onPressed: _isRefreshing ? null : _manualRefresh,
                                       ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 4),
                               Tooltip(
                                 message: _showOnlyLocalText ? 'Mostrar local e tarefa' : 'Mostrar só local',
                                 child: IconButton(
                                   icon: Icon(
                                     _showOnlyLocalText ? Icons.location_on : Icons.location_on_outlined,
-                                    size: 18,
-                                    color: Colors.grey[700],
+                                    size: 17,
+                                    color: colors.textSecondary,
                                   ),
                                   padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(
-                                    minWidth: 32,
+                                    minWidth: 28,
                                     minHeight: 24,
                                   ),
                                   onPressed: () {
@@ -1581,18 +1817,18 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                                   },
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 4),
                               Tooltip(
                             message: _showSegmentTexts ? 'Ocultar textos' : 'Mostrar textos',
                             child: IconButton(
                               icon: Icon(
                                 _showSegmentTexts ? Icons.text_fields : Icons.text_fields_outlined,
-                                size: 18,
-                                color: Colors.grey[700],
+                                size: 17,
+                                color: colors.textSecondary,
                               ),
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
-                                minWidth: 32,
+                                minWidth: 28,
                                 minHeight: 24,
                               ),
                               onPressed: () {
@@ -1612,12 +1848,9 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                   Container(
                     height: 50,
                     decoration: BoxDecoration(
-                      color: Colors.grey[100],
+                      color: colors.surfaceSecondary,
                       border: Border(
-                        bottom: BorderSide(
-                          color: Colors.grey[300]!,
-                          width: 1,
-                        ),
+                        bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
                       ),
                     ),
                     child: Align(
@@ -1640,9 +1873,14 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: days.map((day) {
                                   final isWeekend = day.weekday == 6 || day.weekday == 7;
+                                  final isWeekEndBorder = day.weekday == 7;
                                   final holidayColor = _getHolidayColor(day);
                                   final tooltip = _getGlobalHolidayTooltip(day);
                                   final isFeriado = holidayColor != null;
+                                  final weekendBg = isDark ? const Color(0xFF162032) : const Color(0xFFF1F5F9);
+                                  final vBorderColor = isWeekEndBorder
+                                      ? (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1))
+                                      : (isDark ? const Color(0xFF263244) : const Color(0xFFE2E8F0));
 
                                   Widget cell = Container(
                                     width: dayWidth,
@@ -1651,26 +1889,23 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                                     margin: EdgeInsets.zero,
                                     decoration: BoxDecoration(
                                       color: holidayColor ??
-                                          (isWeekend ? Colors.grey[200] : Colors.white),
+                                          (isWeekend ? weekendBg : colors.surface),
                                       border: Border(
                                         right: BorderSide(
-                                          color: Colors.grey[300]!,
-                                          width: 1,
+                                          color: vBorderColor,
+                                          width: isWeekEndBorder ? 1.0 : 0.5,
                                         ),
                                       ),
                                     ),
-                                    alignment: Alignment.centerLeft,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(left: 2.0),
-                                      child: Text(
-                                        day.day.toString().padLeft(2, '0'),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: isFeriado ? FontWeight.bold : FontWeight.normal,
-                                          color: isFeriado
-                                              ? (holidayColor == Colors.orange[100] ? Colors.orange[900] : Colors.purple[800])
-                                              : (isWeekend ? Colors.grey[600] : Colors.black),
-                                        ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      day.day.toString().padLeft(2, '0'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: isFeriado ? FontWeight.bold : (isWeekend ? FontWeight.w500 : FontWeight.w600),
+                                        color: isFeriado
+                                            ? (holidayColor == Colors.orange[100] ? Colors.orange[900] : Colors.purple[800])
+                                            : (isWeekend ? colors.textSecondary : colors.textPrimary),
                                       ),
                                     ),
                                   );
@@ -1703,13 +1938,16 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                               ),
                               if (todayOffset >= 0)
                                 Positioned(
-                                  left: todayOffset + (dayWidth / 2) - 8,
-                                  top: 0,
+                                  left: todayOffset + (dayWidth / 2) - 4,
+                                  top: 3,
                                   child: Container(
-                                    width: 16,
-                                    height: 16,
-                                    decoration: BoxDecoration(color: Colors.red[500], shape: BoxShape.circle),
-                                    child: const Icon(Icons.circle, size: 12, color: Colors.white),
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white, width: 1.5),
+                                    ),
                                   ),
                                 ),
                             ],
@@ -1734,19 +1972,21 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                     final mudouTipo = previousRow != null && 
                         previousRow.frota.tipoVeiculo != row.frota.tipoVeiculo;
                     
-                    return Stack(
-                      children: [
-                        // Linha separadora se mudou o tipo (no topo)
-                        if (mudouTipo)
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            child: Container(
-                              height: 2,
-                              color: Colors.grey[400],
+                    return MouseRegion(
+                      onEnter: (_) => _hoveredRowIndex.value = index,
+                      onExit: (_) {
+                        if (_hoveredRowIndex.value == index) _hoveredRowIndex.value = null;
+                      },
+                      child: Stack(
+                        children: [
+                          // Linha separadora se mudou o tipo (padrão ADD-09)
+                          if (mudouTipo)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: ActivityTableStyle.groupDivider(context),
                             ),
-                          ),
                         // Linha do Gantt
                         Positioned(
                           top: mudouTipo ? 2 : 0,
@@ -1756,6 +1996,7 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                           child: _buildGanttRow(row, days, dayWidth, index, needsScroll, todayOffset),
                         ),
                       ],
+                    ),
                     );
                   },
                 ),
@@ -1879,14 +2120,31 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
 
 
   Widget _buildGanttRow(FleetTaskRow row, List<DateTime> days, double dayWidth, int index, bool needsScroll, [double todayOffset = -1.0]) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final totalWidth = days.length * dayWidth;
+    final rowHBorder = ActivityTableStyle.taskRowHorizontalBorder(context);
+    final weekendBg = isDark ? const Color(0xFF162032) : const Color(0xFFF1F5F9);
+    final baseRowBg = row.tasks.isEmpty
+        ? colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.35)
+        : colors.surface;
+
     return SizedBox(
       height: _rowHeight,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
-          color: row.tasks.isEmpty ? Colors.grey[50] : Colors.white,
-        ),
+      child: ValueListenableBuilder<int?>(
+        valueListenable: _hoveredRowIndex,
+        builder: (context, hoveredIdx, child) {
+          final isHovered = hoveredIdx == index;
+          return Container(
+            decoration: BoxDecoration(
+              border: Border(bottom: rowHBorder),
+              color: isHovered
+                  ? (isDark ? const Color(0xFF1E3A5F).withValues(alpha: 0.35) : const Color(0xFF1E3A5F).withValues(alpha: 0.06))
+                  : baseRowBg,
+            ),
+            child: child,
+          );
+        },
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
             // Sincronizar scroll horizontal de todas as linhas
@@ -1909,24 +2167,27 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
               width: totalWidth,
               child: Stack(
                 children: [
-                  // Grid de dias
+                  // Grid de dias (divisórias verticais suaves, semanais diferenciadas, horizontal GANTT-H06)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.start,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: days.map((day) {
                       final isWeekend = day.weekday == 6 || day.weekday == 7;
+                      final isWeekEndBorder = day.weekday == 7;
                       final ferColor = _getHolidayColorForTaskRow(day, row);
+                      final vBorderColor = isWeekEndBorder
+                          ? (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1))
+                          : (isDark ? const Color(0xFF263244) : const Color(0xFFE2E8F0));
                       return Container(
                         width: dayWidth,
                         height: _rowHeight,
                         decoration: BoxDecoration(
-                          color: ferColor ??
-                              (isWeekend ? Colors.grey[200] : Colors.white),
+                          color: ferColor ?? (isWeekend ? weekendBg : Colors.transparent),
                           border: Border(
                             right: BorderSide(
-                              color: Colors.grey[300]!,
-                              width: 1,
+                              color: vBorderColor,
+                              width: isWeekEndBorder ? 1.0 : 0.5,
                             ),
                           ),
                         ),
