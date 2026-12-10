@@ -6,6 +6,7 @@ import '../services/hora_sap_service.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'horas_metas_view.dart';
 import 'confirmacao_form_dialog.dart';
+import 'common/sap_table_style.dart';
 
 class HorasSAPView extends StatefulWidget {
   final String? searchQuery;
@@ -323,390 +324,146 @@ class HorasSAPViewState extends State<HorasSAPView> {
   }
 
   Widget _buildPagination() {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
-    final totalPages = (_totalHoras / _itensPorPagina).ceil();
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(top: BorderSide(color: colors.borderSubtle)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            onPressed: _paginaAtual > 0
-                ? () {
-                    setState(() {
-                      _paginaAtual--;
-                    });
-                    _loadHoras();
-                  }
-                : null,
-            icon: Icon(Icons.chevron_left, color: _paginaAtual > 0 ? colors.textPrimary : colors.textDisabled),
-          ),
-          const SizedBox(width: 16),
-          Text(
-            'Página ${_paginaAtual + 1} de $totalPages',
-            style: typography.bodyMedium.copyWith(color: colors.textSecondary),
-          ),
-          const SizedBox(width: 16),
-          IconButton(
-            onPressed: (_paginaAtual + 1) * _itensPorPagina < _totalHoras
-                ? () {
-                    setState(() {
-                      _paginaAtual++;
-                    });
-                    _loadHoras();
-                  }
-                : null,
-            icon: Icon(Icons.chevron_right, color: (_paginaAtual + 1) * _itensPorPagina < _totalHoras ? colors.textPrimary : colors.textDisabled),
-          ),
-        ],
-      ),
+    final totalPages = (_totalHoras / _itensPorPagina).ceil().clamp(1, 999999);
+    return SapTableStyle.compactPaginationBar(
+      context,
+      currentPage: _paginaAtual + 1,
+      totalPages: totalPages,
+      onPrevious: _paginaAtual > 0
+          ? () {
+              setState(() => _paginaAtual--);
+              _loadHoras();
+            }
+          : null,
+      onNext: (_paginaAtual + 1) * _itensPorPagina < _totalHoras
+          ? () {
+              setState(() => _paginaAtual++);
+              _loadHoras();
+            }
+          : null,
     );
   }
 
   Widget _buildTabelaView() {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    final isDesktop = MediaQuery.of(context).size.width >= 1100;
+    final headerStyle = SapTableStyle.headerTextStyle(context);
+    final totalPages = (_totalHoras / _itensPorPagina).ceil().clamp(1, 999999);
+
+    final dataTable = SapTableStyle.wrapDataTable(
+      context,
+      child: DataTable(
+        border: SapTableStyle.tableBorder(context),
+        headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+        headingRowHeight: SapTableStyle.headingRowHeight,
+        dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
+        dataRowMaxHeight: SapTableStyle.dataRowMaxHeight(context),
+        columnSpacing: SapTableStyle.columnSpacing,
+        horizontalMargin: SapTableStyle.horizontalMargin,
+        dividerThickness: SapTableStyle.dividerThickness,
+        columns: [
+          DataColumn(label: Text('Ações', style: headerStyle)),
+          DataColumn(label: Text('Data Lançamento', style: headerStyle)),
+          DataColumn(label: Text('Ordem', style: headerStyle)),
+          DataColumn(label: Text('Tipo Ordem', style: headerStyle)),
+          DataColumn(label: Text('Operação', style: headerStyle)),
+          DataColumn(numeric: true, label: Text('Trab. Real (h)', style: headerStyle)),
+          DataColumn(numeric: true, label: Text('Trab. Plan. (h)', style: headerStyle)),
+          DataColumn(numeric: true, label: Text('Trab. Rest. (h)', style: headerStyle)),
+          DataColumn(label: Text('Tipo Atividade', style: headerStyle)),
+          DataColumn(label: Text('Nome Empregado', style: headerStyle)),
+          DataColumn(label: Text('Número Pessoa', style: headerStyle)),
+          DataColumn(label: Text('Centro Trabalho', style: headerStyle)),
+          DataColumn(label: Text('Status Sistema', style: headerStyle)),
+          DataColumn(label: Text('Início Real', style: headerStyle)),
+          DataColumn(label: Text('Fim Real', style: headerStyle)),
+          DataColumn(label: Text('Hora Início', style: headerStyle)),
+        ],
+        rows: _horas.map((hora) {
+          return DataRow(
+            color: SapTableStyle.rowColor(context, isSelected: false, isProgramada: false),
+            cells: [
+              DataCell(
+                IconButton(
+                  icon: Icon(Icons.visibility, size: 17, color: SapTableStyle.linkColor(context)),
+                  onPressed: () => _mostrarDetalhesHora(hora),
+                  tooltip: 'Visualizar',
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+              DataCell(Text(_formatDate(hora.dataLancamento), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(hora.ordem ?? '-', style: typography.bodySmall.copyWith(color: SapTableStyle.linkColor(context), fontWeight: FontWeight.w600))),
+              DataCell(Text(hora.tipoOrdem ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(hora.operacao ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(_formatDouble(hora.trabalhoReal), style: typography.bodySmall.copyWith(color: colors.textPrimary, fontWeight: FontWeight.w600))),
+              DataCell(Text(_formatDouble(hora.trabalhoPlanejado), style: typography.bodySmall.copyWith(color: colors.textSecondary))),
+              DataCell(Text(_formatDouble(hora.trabalhoRestante), style: typography.bodySmall.copyWith(color: colors.textSecondary))),
+              DataCell(Text(hora.tipoAtividadeReal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(hora.nomeEmpregado ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(hora.numeroPessoa ?? '-', style: typography.bodySmall.copyWith(color: colors.textSecondary))),
+              DataCell(Text(hora.centroTrabalhoReal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(hora.statusSistema ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(_formatDate(hora.inicioReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(_formatDate(hora.dataFimReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+              DataCell(Text(_formatTime(hora.horaInicioReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+            ],
+          );
+        }).toList(),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Feedback Visual do Filtro
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: _searchQuery.isNotEmpty
-                ? colors.primary.withValues(alpha: 0.08)
-                : colors.warning.withValues(alpha: 0.08),
-            border: Border(
-              bottom: BorderSide(
-                color: _searchQuery.isNotEmpty
-                    ? colors.primary.withValues(alpha: 0.2)
-                    : colors.warning.withValues(alpha: 0.2),
+        // Barra de contexto unificada com contador e paginação rápida
+        SapTableStyle.contextBar(
+          context,
+          entityLabel: 'apontamentos',
+          totalCount: _totalHoras,
+          pageCount: _horas.length,
+          currentPage: _paginaAtual + 1,
+          totalPages: totalPages,
+          onPreviousPage: _totalHoras > _itensPorPagina && _paginaAtual > 0
+              ? () {
+                  setState(() => _paginaAtual--);
+                  _loadHoras();
+                }
+              : null,
+          onNextPage: _totalHoras > _itensPorPagina && (_paginaAtual + 1) * _itensPorPagina < _totalHoras
+              ? () {
+                  setState(() => _paginaAtual++);
+                  _loadHoras();
+                }
+              : null,
+          extraLeading: [
+            const SizedBox(width: 12),
+            Icon(
+              _searchQuery.isNotEmpty ? Icons.search : Icons.date_range,
+              size: 14,
+              color: _searchQuery.isNotEmpty ? SapTableStyle.linkColor(context) : colors.warning,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _searchQuery.isNotEmpty
+                  ? 'Busca: "$_searchQuery" (todo o histórico)'
+                  : 'Últimos 3 meses (use a busca para registros antigos)',
+              style: typography.caption.copyWith(
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+        Expanded(
+          child: Container(
+            color: colors.surface,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SingleChildScrollView(
+                child: dataTable,
               ),
             ),
           ),
-          child: Row(
-            children: [
-              Icon(
-                _searchQuery.isNotEmpty ? Icons.search : Icons.date_range,
-                size: 16,
-                color: _searchQuery.isNotEmpty ? colors.primary : colors.warning,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _searchQuery.isNotEmpty
-                      ? 'Buscando por "$_searchQuery" em todo o histórico'
-                      : 'Exibindo padrão: Últimos 3 meses (Use a busca para ver registros antigos)',
-                  style: typography.bodySmall.copyWith(
-                    color: _searchQuery.isNotEmpty ? colors.primary : colors.warning,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: isDesktop
-              ? SingleChildScrollView(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final dataTable = DataTable(
-                        headingRowColor: WidgetStateProperty.all(
-                          colors.surfaceSecondary,
-                        ),
-                        columns: [
-                          DataColumn(
-                            label: Text(
-                              'Ações',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Data Lançamento',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Ordem',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Tipo Ordem',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Operação',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Trabalho Real',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Trabalho Planejado',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Trabalho Restante',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Tipo Atividade',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Nome Empregado',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Número Pessoa',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Centro Trabalho',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Status Sistema',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Início Real',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Fim Real',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                          DataColumn(
-                            label: Text(
-                              'Hora Início',
-                              style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                            ),
-                          ),
-                        ],
-                        rows: _horas.map((hora) {
-                          return DataRow(
-                            cells: [
-                              DataCell(
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.visibility,
-                                    size: 18,
-                                    color: colors.primary,
-                                  ),
-                                  onPressed: () => _mostrarDetalhesHora(hora),
-                                  tooltip: 'Visualizar',
-                                ),
-                              ),
-                              DataCell(Text(_formatDate(hora.dataLancamento), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.ordem ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.tipoOrdem ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.operacao ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(_formatDouble(hora.trabalhoReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(_formatDouble(hora.trabalhoPlanejado), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(_formatDouble(hora.trabalhoRestante), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.tipoAtividadeReal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.nomeEmpregado ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.numeroPessoa ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.centroTrabalhoReal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(hora.statusSistema ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(_formatDate(hora.inicioReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(_formatDate(hora.dataFimReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                              DataCell(Text(_formatTime(hora.horaInicioReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            ],
-                          );
-                        }).toList(),
-                      );
-                      return Container(
-                        width: constraints.maxWidth,
-                        alignment: Alignment.topLeft,
-                        child: FittedBox(
-                          alignment: Alignment.topLeft,
-                          fit: BoxFit.scaleDown,
-                          child: dataTable,
-                        ),
-                      );
-                    },
-                  ),
-                )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SingleChildScrollView(
-                    child: DataTable(
-                      headingRowColor: WidgetStateProperty.all(
-                        colors.surfaceSecondary,
-                      ),
-                      columns: [
-                        DataColumn(
-                          label: Text(
-                            'Ações',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Data Lançamento',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Ordem',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Tipo Ordem',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Operação',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Trabalho Real',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Trabalho Planejado',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Trabalho Restante',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Tipo Atividade',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Nome Empregado',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Número Pessoa',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Centro Trabalho',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Status Sistema',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Início Real',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Fim Real',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                        DataColumn(
-                          label: Text(
-                            'Hora Início',
-                            style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary),
-                          ),
-                        ),
-                      ],
-                      rows: _horas.map((hora) {
-                        return DataRow(
-                          cells: [
-                            DataCell(
-                              IconButton(
-                                icon: Icon(
-                                  Icons.visibility,
-                                  size: 18,
-                                  color: colors.primary,
-                                ),
-                                onPressed: () => _mostrarDetalhesHora(hora),
-                                tooltip: 'Visualizar',
-                              ),
-                            ),
-                            DataCell(Text(_formatDate(hora.dataLancamento), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.ordem ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.tipoOrdem ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.operacao ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(_formatDouble(hora.trabalhoReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(_formatDouble(hora.trabalhoPlanejado), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(_formatDouble(hora.trabalhoRestante), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.tipoAtividadeReal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.nomeEmpregado ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.numeroPessoa ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.centroTrabalhoReal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(hora.statusSistema ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(_formatDate(hora.inicioReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(_formatDate(hora.dataFimReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                            DataCell(Text(_formatTime(hora.horaInicioReal), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                          ],
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
         ),
       ],
     );

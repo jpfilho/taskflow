@@ -8,6 +8,7 @@ import '../utils/responsive.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'confirmacao_form_dialog.dart';
 import 'confirmacao_sap_view.dart';
+import 'common/sap_table_style.dart';
 
 class ConfirmacaoOrdensView extends StatefulWidget {
   const ConfirmacaoOrdensView({super.key});
@@ -423,133 +424,99 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
     );
   }
 
+  Widget _buildSapStatusCell(String? rawStatus) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    if (rawStatus == null || rawStatus.trim().isEmpty) {
+      return Text('-', style: typography.bodySmall.copyWith(color: colors.textDisabled));
+    }
+    final upper = rawStatus.toUpperCase();
+    String? code;
+    TFStatusSeverity severity = TFStatusSeverity.neutral;
+    if (upper.startsWith('SAP_OK')) {
+      code = 'SAP_OK';
+      severity = TFStatusSeverity.success;
+    } else if (upper.startsWith('SAP_E')) {
+      code = 'SAP_E';
+      severity = TFStatusSeverity.danger;
+    } else if (upper.startsWith('SCRIPT_E')) {
+      code = 'SCRIPT_E';
+      severity = TFStatusSeverity.danger;
+    } else if (upper.startsWith('SAP_W')) {
+      code = 'SAP_W';
+      severity = TFStatusSeverity.warning;
+    } else if (upper.startsWith('SAP_I')) {
+      code = 'SAP_I';
+      severity = TFStatusSeverity.info;
+    }
+
+    if (code == null) {
+      return Text(rawStatus, style: typography.bodySmall.copyWith(color: colors.textPrimary));
+    }
+    final detail = rawStatus.replaceFirst(RegExp('^$code\\s*\\|?\\s*', caseSensitive: false), '').trim();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TFStatusBadge(label: code, severity: severity, compact: true),
+        if (detail.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Tooltip(
+              message: rawStatus,
+              child: Text(
+                detail,
+                style: typography.bodySmall.copyWith(color: colors.textPrimary),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildDesktopTable() {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final headerStyle = SapTableStyle.headerTextStyle(context);
 
     return Container(
       color: colors.surface,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SingleChildScrollView(
-          child: DataTable(
-            horizontalMargin: 12,
-            columnSpacing: 24,
-            headingRowColor: WidgetStateProperty.all(colors.surfaceSecondary),
+          child: SapTableStyle.wrapDataTable(
+            context,
+            child: DataTable(
+            border: SapTableStyle.tableBorder(context),
+            horizontalMargin: SapTableStyle.horizontalMargin,
+            columnSpacing: SapTableStyle.columnSpacing,
+            headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+            headingRowHeight: SapTableStyle.headingRowHeight,
+            dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
+            dataRowMaxHeight: SapTableStyle.dataRowMaxHeight(context),
+            dividerThickness: SapTableStyle.dividerThickness,
             columns: [
-              DataColumn(
-                label: Text(
-                  'Ações',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Ordem',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Operação',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Centro Trabalho',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Nome',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Matrícula',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Trab. Real',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Início',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Fim',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Data Lanç.',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Status',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              DataColumn(
-                label: Text(
-                  'Confirmação',
-                  style: typography.labelMedium.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
+              DataColumn(label: Text('Ações', style: headerStyle)),
+              DataColumn(label: Text('Ordem', style: headerStyle)),
+              DataColumn(label: Text('Operação', style: headerStyle)),
+              DataColumn(label: Text('Centro Trabalho', style: headerStyle)),
+              DataColumn(label: Text('Nome', style: headerStyle)),
+              DataColumn(label: Text('Matrícula', style: headerStyle)),
+              DataColumn(numeric: true, label: Text('Trab. Real', style: headerStyle)),
+              DataColumn(label: Text('Início', style: headerStyle)),
+              DataColumn(label: Text('Fim', style: headerStyle)),
+              DataColumn(label: Text('Data Lanç.', style: headerStyle)),
+              DataColumn(label: Text('Status', style: headerStyle)),
+              DataColumn(label: Text('Confirmação', style: headerStyle)),
             ],
             rows: _confirmacoes.map((conf) {
               final isConfirmed = conf.confirmacaoFinal == 'S' || conf.confirmacaoFinal == 'SIM';
 
               return DataRow(
+                color: SapTableStyle.rowColor(context, isSelected: false, isProgramada: false),
                 cells: [
                   DataCell(
                     Row(
@@ -558,38 +525,40 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
                         IconButton(
                           icon: Icon(
                             Icons.edit,
-                            size: 18,
-                            color: colors.primary,
+                            size: 17,
+                            color: SapTableStyle.linkColor(context),
                           ),
                           onPressed: () => _showFormDialog(confirmacao: conf),
                           tooltip: 'Editar',
+                          visualDensity: VisualDensity.compact,
                         ),
                         _deletingIds.contains(conf.id)
                             ? const SizedBox(
-                                width: 24,
-                                height: 24,
+                                width: 20,
+                                height: 20,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
                             : IconButton(
                                 icon: Icon(
                                   Icons.delete,
-                                  size: 18,
+                                  size: 17,
                                   color: colors.danger,
                                 ),
                                 onPressed: () => _deleteConfirmacao(conf),
                                 tooltip: 'Excluir',
+                                visualDensity: VisualDensity.compact,
                               ),
                       ],
                     ),
                   ),
-                  DataCell(Text(conf.ordem ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+                  DataCell(Text(conf.ordem ?? '-', style: typography.bodySmall.copyWith(color: SapTableStyle.linkColor(context), fontWeight: FontWeight.w600))),
                   DataCell(
                     Text('${conf.operacao2 ?? "-"} / ${conf.subOper ?? "-"}', style: typography.bodySmall.copyWith(color: colors.textPrimary)),
                   ),
                   DataCell(Text(conf.centroDeTrabalho ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
                   DataCell(Text(conf.nomes ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                  DataCell(Text(conf.nPessoal ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                  DataCell(Text('${conf.formatTrabReal()} ${conf.unid ?? ""}', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+                  DataCell(Text(conf.nPessoal ?? '-', style: typography.bodySmall.copyWith(color: colors.textSecondary))),
+                  DataCell(Text('${conf.formatTrabReal()} ${conf.unid ?? ""}', style: typography.bodySmall.copyWith(color: colors.textPrimary, fontWeight: FontWeight.w600))),
                   DataCell(
                     Text(
                       '${conf.formatDate(conf.datInicioExec)} ${conf.formatTime(conf.horaInicio)}',
@@ -603,7 +572,7 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
                     ),
                   ),
                   DataCell(Text(conf.formatDate(conf.dataLancamento), style: typography.bodySmall.copyWith(color: colors.textPrimary))),
-                  DataCell(Text(conf.status ?? '-', style: typography.bodySmall.copyWith(color: colors.textPrimary))),
+                  DataCell(_buildSapStatusCell(conf.status)),
                   DataCell(
                     conf.confirmacaoFinal != null
                         ? TFStatusBadge(
@@ -617,51 +586,30 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
               );
             }).toList(),
           ),
+          ),
         ),
       ),
     );
   }
 
   Widget _buildPagination() {
-    final totalPages = (_totalCount / _pageSize).ceil();
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(top: BorderSide(color: colors.borderSubtle)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            onPressed: _currentPage > 0
-                ? () {
-                    setState(() => _currentPage--);
-                    _loadData();
-                  }
-                : null,
-            icon: Icon(Icons.chevron_left, color: _currentPage > 0 ? colors.textPrimary : colors.textDisabled),
-          ),
-          const SizedBox(width: 16),
-          Text(
-            'Página ${_currentPage + 1} de $totalPages',
-            style: typography.bodyMedium.copyWith(color: colors.textSecondary),
-          ),
-          const SizedBox(width: 16),
-          IconButton(
-            onPressed: _currentPage < totalPages - 1
-                ? () {
-                    setState(() => _currentPage++);
-                    _loadData();
-                  }
-                : null,
-            icon: Icon(Icons.chevron_right, color: _currentPage < totalPages - 1 ? colors.textPrimary : colors.textDisabled),
-          ),
-        ],
-      ),
+    final totalPages = (_totalCount / _pageSize).ceil().clamp(1, 999999);
+    return SapTableStyle.compactPaginationBar(
+      context,
+      currentPage: _currentPage + 1,
+      totalPages: totalPages,
+      onPrevious: _currentPage > 0
+          ? () {
+              setState(() => _currentPage--);
+              _loadData();
+            }
+          : null,
+      onNext: _currentPage < totalPages - 1
+          ? () {
+              setState(() => _currentPage++);
+              _loadData();
+            }
+          : null,
     );
   }
 }

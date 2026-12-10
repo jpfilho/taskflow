@@ -12,6 +12,8 @@ import 'multi_select_filter_dialog.dart';
 import 'task_view_dialog.dart';
 import 'confirmacao_form_dialog.dart';
 import '../models/confirmacao.dart';
+import '../design_system/taskflow_design_system.dart';
+import 'common/sap_table_style.dart';
 
 // Axia Design System tokens (cores principais)
 class DSColors {
@@ -121,11 +123,13 @@ class _HorasMetasViewState extends State<HorasMetasView> {
         ), // Match year dropdown height
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.grey[50], // Match other inputs
+          color: context.tfColors.surface,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: Colors.grey[700]!,
-          ), // Standard InputBorder default color
+            color: _mesesSelecionados.isNotEmpty
+                ? SapTableStyle.toolbarAccent(context)
+                : SapTableStyle.enabledBorderColor(context),
+          ),
         ),
         alignment: Alignment.centerLeft,
         child: Row(
@@ -141,11 +145,11 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     : _mesesSelecionados
                           .map((m) => meses[m - 1].substring(0, 3))
                           .join(', '),
-                style: const TextStyle(fontSize: 13),
+                style: TextStyle(fontSize: 13, color: context.tfColors.textPrimary, fontWeight: FontWeight.w500),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const Icon(Icons.arrow_drop_down),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: context.tfColors.textPrimary),
           ],
         ),
       ),
@@ -1277,8 +1281,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final String scopeLabelAno = _anoSelecionado.toString();
     final String scopeLabelMeses = _formatMesesLabel(_mesesSelecionados);
 
+    final colors = context.tfColors;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: colors.background,
       body: SafeArea(
         child: SingleChildScrollView(
           primary: true,
@@ -1292,8 +1297,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   vertical: 12,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border(bottom: BorderSide(color: Colors.grey[300]!)),
+                  color: colors.surface,
+                  border: Border(bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context))),
                 ),
                 child: isMobile
                     ? Column(
@@ -1427,8 +1432,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                       ),
               ),
               Container(
-                padding: const EdgeInsets.all(16),
-                color: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                color: colors.background,
                 child: Column(
                   children: [
                     // No mobile: cards em coluna acima do gráfico
@@ -1501,8 +1506,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               TabBar(
-                                labelColor: Theme.of(context).primaryColor,
-                                unselectedLabelColor: Colors.grey[600],
+                                labelColor: SapTableStyle.linkColor(context),
+                                unselectedLabelColor: colors.textSecondary,
+                                indicatorColor: SapTableStyle.toolbarAccent(context),
                                 tabs: const [
                                   Tab(text: 'Horas acumuladas no mês'),
                                   Tab(text: 'Horas Extras'),
@@ -1659,148 +1665,43 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       }).toList();
     }
 
-    return SingleChildScrollView(
-      primary: false,
-      scrollDirection: Axis.horizontal,
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerStyle = SapTableStyle.headerTextStyle(context);
+
+    return Container(
+      color: colors.surface,
       child: SingleChildScrollView(
         primary: false,
-        child: DataTable(
-          headingRowHeight: 48,
-          dataRowMinHeight: 56,
-          dataRowMaxHeight: 72,
-          headingRowColor: WidgetStateProperty.all(DSColors.blue1),
-          columns: [
-            DataColumn(
-              label: Text(
-                'Empregado',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Matrícula',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Mês',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Gráficos',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'C/I',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Programado',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Alocado',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'HCOOM',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'HHE050',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'HHE100',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Horas Faltantes',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Status',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Ordens',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: isMobile ? 12 : 14,
-                ),
-              ),
-            ),
-          ],
+        scrollDirection: Axis.horizontal,
+        child: SingleChildScrollView(
+          primary: false,
+          child: SapTableStyle.wrapDataTable(
+            context,
+            child: DataTable(
+              border: SapTableStyle.tableBorder(context),
+              headingRowHeight: SapTableStyle.headingRowHeight,
+              dataRowMinHeight: 46,
+              dataRowMaxHeight: 58,
+              columnSpacing: SapTableStyle.columnSpacing,
+              horizontalMargin: SapTableStyle.horizontalMargin,
+              dividerThickness: SapTableStyle.dividerThickness,
+              headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+              columns: [
+                DataColumn(label: Text('Empregado', style: headerStyle)),
+                DataColumn(label: Text('Matrícula', style: headerStyle)),
+                DataColumn(label: Text('Mês', style: headerStyle)),
+                DataColumn(label: Text('Gráficos', style: headerStyle)),
+                DataColumn(label: Text('C/I', style: headerStyle)),
+                DataColumn(label: Text('Programado', style: headerStyle), numeric: true),
+                DataColumn(label: Text('Alocado', style: headerStyle), numeric: true),
+                DataColumn(label: Text('HCOOM', style: headerStyle), numeric: true),
+                DataColumn(label: Text('HHE050', style: headerStyle), numeric: true),
+                DataColumn(label: Text('HHE100', style: headerStyle), numeric: true),
+                DataColumn(label: Text('Horas Faltantes', style: headerStyle), numeric: true),
+                DataColumn(label: Text('Status', style: headerStyle)),
+                DataColumn(label: Text('Ordens', style: headerStyle)),
+              ],
           rows: fonteLinhas.map((dado) {
             final corStatus = _getCorStatus(
               dado.horasApontadas,
@@ -1824,8 +1725,13 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
             return DataRow(
               color: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.hovered)) {
+                  return SapTableStyle.toolbarAccent(context).withValues(alpha: isDark ? 0.18 : 0.06);
+                }
                 if (dado.semApontamento) {
-                  return corBackground;
+                  return isDark
+                      ? colors.danger.withValues(alpha: 0.14)
+                      : corBackground;
                 }
                 return null;
               }),
@@ -1836,8 +1742,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     children: [
                       Icon(
                         Icons.person,
-                        size: 18,
-                        color: DSColors.grey1.withValues(alpha: 0.7),
+                        size: 16,
+                        color: colors.textSecondary,
                       ),
                       const SizedBox(width: 8),
                       Flexible(
@@ -1846,9 +1752,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: dado.semApontamento
-                                ? Colors.red[900]
-                                : Colors.black87,
-                            fontSize: isMobile ? 12 : 14,
+                                ? (isDark ? const Color(0xFFFCA5A5) : Colors.red[900])
+                                : colors.textPrimary,
+                            fontSize: isMobile ? 12 : 13,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1860,8 +1766,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   Text(
                     dado.matricula,
                     style: TextStyle(
-                      fontSize: isMobile ? 12 : 14,
-                      color: DSColors.grey1.withValues(alpha: 0.7),
+                      fontSize: isMobile ? 12 : 13,
+                      color: colors.textSecondary,
                     ),
                   ),
                 ),
@@ -2346,6 +2252,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               ],
             );
           }).toList(),
+            ),
+          ),
         ),
       ),
     );
@@ -2477,17 +2385,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     const indiceBarraHoje =
         4; // 0=possível, 1=alocado, 2=custeio, 3=investimento, 4=hoje
 
+    final colors = context.tfColors;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
       padding: EdgeInsets.all(isMobile ? 8 : 12),
       child: Column(
@@ -2497,8 +2400,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
           Text(
             'Horas acumuladas no mês',
             style: TextStyle(
-              fontSize: isMobile ? 14 : 16,
-              fontWeight: FontWeight.w600,
+              fontSize: isMobile ? 13 : 15,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
             ),
           ),
           const SizedBox(height: 8),
@@ -3298,17 +3202,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
         .toList();
     final lineMaxX = maxMes > 1 ? (maxMes - 1).toDouble() : 1.0;
 
+    final colors = context.tfColors;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
       padding: EdgeInsets.all(isMobile ? 8 : 12),
       child: Column(
@@ -3318,8 +3217,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
           Text(
             'Acumulado no ano + Mês a mês',
             style: TextStyle(
-              fontSize: isMobile ? 12 : 14,
-              fontWeight: FontWeight.w600,
+              fontSize: isMobile ? 13 : 14,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
             ),
           ),
           const SizedBox(height: 8),
@@ -3522,156 +3422,52 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                         ),
                       ),
                     ),
-                    if (plotW > 0 && plotH > 0)
-                      ...List.generate(maxMes, (i) {
-                        final m = i + 1;
-                        final xNorm = maxMes > 1 ? (m - 1) / (maxMes - 1) : 0.5;
-                        final xPixel = plotLeft + xNorm * plotW;
-                        final spotP = spotsPossivel[i];
-                        final spotA = spotsAlocado[i];
-                        final yP = plotH - (spotsPossivelNorm[i].y * plotH);
-                        final yA = plotH - (spotsAlocadoNorm[i].y * plotH);
-                        final yBarP =
-                            plotH -
-                            (scaleMonth <= 0
-                                    ? 0.0
-                                    : ((horasPossivelPorMes[m] ?? 0) /
-                                              scaleMonth)
-                                          .clamp(0.0, 1.0)) *
-                                plotH;
-                        final yBarA =
-                            plotH -
-                            (scaleMonth <= 0
-                                    ? 0.0
-                                    : ((horasAlocadoPorMes[m] ?? 0) /
-                                              scaleMonth)
-                                          .clamp(0.0, 1.0)) *
-                                plotH;
-                        return Stack(
-                          key: ValueKey('rotulo_ano_$m'),
-                          clipBehavior: Clip.none,
-                          children: [
-                            Positioned(
-                              left: xPixel - 18,
-                              top: yP - 12,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.indigo.withOpacity(0.95),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 1,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  '${spotP.y.toStringAsFixed(0)} h',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
+                    // Rótulos limpos apenas nos pontos finais das linhas acumuladas (evita sobreposição das 48 pílulas; demais meses via tooltip)
+                    if (plotW > 0 && plotH > 0 && maxMes > 0)
+                      Builder(
+                        builder: (context) {
+                          final lastIdx = maxMes - 1;
+                          final spotP = spotsPossivel[lastIdx];
+                          final spotA = spotsAlocado[lastIdx];
+                          final yP = (plotH - (spotsPossivelNorm[lastIdx].y * plotH)).clamp(4.0, plotH - 22.0);
+                          final yA = (plotH - (spotsAlocadoNorm[lastIdx].y * plotH)).clamp(24.0, plotH - 18.0);
+                          return Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                right: 44,
+                                top: yP,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.indigo.withValues(alpha: 0.92),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'Meta: ${spotP.y.toStringAsFixed(0)} h',
+                                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
                                   ),
                                 ),
                               ),
-                            ),
-                            Positioned(
-                              left: xPixel - 18,
-                              top: yA + 2,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.teal.withOpacity(0.95),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 1,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  '${spotA.y.toStringAsFixed(0)} h',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
+                              Positioned(
+                                right: 44,
+                                top: (yA - yP).abs() < 20 ? yP + 20 : yA - 10,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.teal.withValues(alpha: 0.95),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'Aloc.: ${spotA.y.toStringAsFixed(0)} h',
+                                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
                                   ),
                                 ),
                               ),
-                            ),
-                            // Rótulo barra Possíveis: logo acima do topo da barra, alinhado à primeira barra
-                            Positioned(
-                              left: xPixel - 24,
-                              top: yBarP - 7,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.indigo.withOpacity(0.85),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 1,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  '${(horasPossivelPorMes[m] ?? 0).toStringAsFixed(0)} h',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 8,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            // Rótulo barra Alocadas: logo acima do topo da barra, alinhado à segunda barra
-                            Positioned(
-                              left: xPixel - 8,
-                              top: yBarA - 7,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.teal.withOpacity(0.85),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 1,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  '${(horasAlocadoPorMes[m] ?? 0).toStringAsFixed(0)} h',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 8,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      }),
+                            ],
+                          );
+                        },
+                      ),
                   ],
                 );
               },
@@ -3774,17 +3570,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       'Dez',
     ];
 
+    final colors = context.tfColors;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
       padding: EdgeInsets.all(isMobile ? 8 : 12),
       child: Column(
@@ -3795,6 +3586,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
             style: TextStyle(
               fontSize: isMobile ? 12 : 14,
               fontWeight: FontWeight.w600,
+              color: colors.textPrimary,
             ),
           ),
           const SizedBox(height: 16),
@@ -4258,20 +4050,31 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   Widget _buildAnoDropdown() {
+    final colors = context.tfColors;
     return DropdownButtonFormField<int>(
       initialValue: _anoSelecionado,
+      dropdownColor: colors.surface,
+      style: TextStyle(fontSize: 13, color: colors.textPrimary, fontWeight: FontWeight.w500),
+      iconEnabledColor: colors.textPrimary,
       decoration: InputDecoration(
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+        ),
         filled: true,
-        fillColor: Colors.grey[50],
+        fillColor: colors.surface,
         isDense: true,
       ),
       items: List.generate(5, (i) {
         final ano = DateTime.now().year - 2 + i;
         return DropdownMenuItem(
           value: ano,
-          child: Text(ano.toString(), style: const TextStyle(fontSize: 13)),
+          child: Text(ano.toString(), style: TextStyle(fontSize: 13, color: colors.textPrimary)),
         );
       }),
       onChanged: (v) {
@@ -4284,6 +4087,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   Widget _buildEmpregadosDropdown() {
+    final colors = context.tfColors;
+    final hasSelection = _filtroEmpregados.isNotEmpty;
     return GestureDetector(
       onTap: () async {
         final selecionados = await showDialog<Set<String>>(
@@ -4312,24 +4117,30 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.grey[50],
+          color: hasSelection
+              ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
+              : colors.surface,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey[300]!),
+          border: Border.all(
+            color: hasSelection
+                ? SapTableStyle.toolbarAccent(context)
+                : SapTableStyle.enabledBorderColor(context),
+          ),
         ),
         child: Row(
           children: [
-            Icon(Icons.people_outline, size: 18, color: Colors.grey[600]),
+            Icon(Icons.people_outline, size: 17, color: colors.textSecondary),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _filtroEmpregados.isEmpty
                     ? 'Todos os Colaboradores'
                     : '${_filtroEmpregados.length} selecionado(s)',
-                style: TextStyle(fontSize: 13, color: Colors.grey[800]),
+                style: TextStyle(fontSize: 13, color: colors.textPrimary, fontWeight: hasSelection ? FontWeight.w600 : FontWeight.w500),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Icon(Icons.arrow_drop_down, color: Colors.grey[600]),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: colors.textPrimary),
           ],
         ),
       ),
@@ -4337,6 +4148,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   Widget _buildStatusDropdown() {
+    final colors = context.tfColors;
+    final hasSelection = _filtroStatus.isNotEmpty;
     return GestureDetector(
       onTap: () async {
         final selecionados = await showDialog<Set<String>>(
@@ -4362,24 +4175,30 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.grey[50],
+          color: hasSelection
+              ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
+              : colors.surface,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey[300]!),
+          border: Border.all(
+            color: hasSelection
+                ? SapTableStyle.toolbarAccent(context)
+                : SapTableStyle.enabledBorderColor(context),
+          ),
         ),
         child: Row(
           children: [
-            Icon(Icons.check_circle_outline, size: 18, color: Colors.grey[600]),
-            const SizedBox(width: 8),
+            Icon(Icons.check_circle_outline, size: 17, color: colors.textSecondary),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 _filtroStatus.isEmpty
-                    ? 'Todos os Status'
-                    : '${_filtroStatus.length} selecionado(s)',
-                style: TextStyle(fontSize: 13, color: Colors.grey[800]),
+                    ? 'Todos'
+                    : '${_filtroStatus.length} sel.',
+                style: TextStyle(fontSize: 13, color: colors.textPrimary, fontWeight: hasSelection ? FontWeight.w600 : FontWeight.w500),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Icon(Icons.arrow_drop_down, color: Colors.grey[600]),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: colors.textPrimary),
           ],
         ),
       ),
@@ -4396,6 +4215,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     required Color backgroundColor,
     bool compact = false,
   }) {
+    final colors = context.tfColors;
     final padding = compact ? 8.0 : 16.0;
     final valueSize = compact ? 18.0 : 26.0;
     final iconSize = compact ? 16.0 : 22.0;
@@ -4403,16 +4223,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[300]!),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -4423,8 +4236,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
             title,
             style: TextStyle(
               fontSize: compact ? 10 : 11,
-              color: Colors.grey[600],
-              fontWeight: FontWeight.w500,
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w600,
             ),
           ),
           SizedBox(height: compact ? 6 : 12),
@@ -4442,7 +4255,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                       style: TextStyle(
                         fontSize: valueSize,
                         fontWeight: FontWeight.bold,
-                        color: Colors.black87,
+                        color: colors.textPrimary,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -4452,7 +4265,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                       const SizedBox(height: 4),
                       Text(
                         subtitle,
-                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                        style: TextStyle(fontSize: 11, color: colors.textSecondary),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -4462,7 +4275,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                       const SizedBox(height: 2),
                       Text(
                         subtitle,
-                        style: TextStyle(fontSize: 9, color: Colors.grey[600]),
+                        style: TextStyle(fontSize: 9, color: colors.textSecondary),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -5030,12 +4843,13 @@ class _HorasMetasViewState extends State<HorasMetasView> {
           (m) => '${m[1]}.',
         );
 
+    final colors = context.tfColors;
     Widget metric(String title, String value, {Color? color}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: TextStyle(fontSize: labelSize, color: Colors.grey[600]),
+          style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
         ),
         const SizedBox(height: 2),
         Row(
@@ -5046,14 +4860,14 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               style: TextStyle(
                 fontSize: valueSize,
                 fontWeight: FontWeight.w700,
-                color: color ?? Colors.black87,
+                color: color ?? colors.textPrimary,
               ),
             ),
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 2),
               child: Text(
                 'h',
-                style: TextStyle(fontSize: labelSize, color: Colors.grey[600]),
+                style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
               ),
             ),
           ],
@@ -5075,7 +4889,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   fontSize: headerSize,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
-                  color: Colors.grey[600],
+                  color: colors.textSecondary,
                 ),
               ),
               if ((scopeLabel ?? '').isNotEmpty) ...[
@@ -5084,8 +4898,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   scopeLabel!,
                   style: TextStyle(
                     fontSize: headerSize - 1,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -5094,7 +4908,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
           const SizedBox(height: 2),
           Text(
             'Dados atualizados hoje às ${_horaAgoraStr()}',
-            style: TextStyle(fontSize: subSize, color: Colors.grey[500]),
+            style: TextStyle(fontSize: subSize, color: colors.textSecondary),
           ),
           SizedBox(height: compact ? 8 : 14),
           Row(
@@ -5105,7 +4919,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               metric(
                 'Horas Pendentes (Gap)',
                 fmt0(gap),
-                color: Colors.red[700],
+                color: colors.danger,
               ),
             ],
           ),
@@ -5117,7 +4931,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 'PROGRESSO DA META',
                 style: TextStyle(
                   fontSize: labelSize,
-                  color: Colors.grey[700],
+                  color: colors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -5125,8 +4939,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 '${pct.toStringAsFixed(1)}%',
                 style: TextStyle(
                   fontSize: labelSize,
-                  color: Colors.grey[700],
-                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -5138,12 +4952,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               height: barHeight,
               child: Stack(
                 children: [
-                  Container(color: Colors.grey[200]),
+                  Container(color: colors.surfaceSecondary),
                   FractionallySizedBox(
                     widthFactor: (total <= 0)
                         ? 0
                         : (aloc / total).clamp(0.0, 1.0),
-                    child: Container(color: Colors.green[600]!),
+                    child: Container(color: colors.success),
                   ),
                 ],
               ),
@@ -5179,7 +4993,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 'Investimento (${fmt1(horasInvestimento)} h)',
                 style: TextStyle(
                   fontSize: labelSize,
-                  color: Colors.grey.shade700,
+                  color: colors.textSecondary,
                 ),
               ),
             ],
@@ -5213,7 +5027,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                   valueColor: AlwaysStoppedAnimation<Color>(
                                     Colors.purple.shade700,
                                   ),
-                                  backgroundColor: Colors.grey.shade200,
+                                  backgroundColor: colors.surfaceSecondary,
                                 ),
                               ),
                               Text(
@@ -5221,7 +5035,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                 style: TextStyle(
                                   fontSize: fontSize,
                                   fontWeight: FontWeight.w800,
-                                  color: Colors.grey.shade900,
+                                  color: colors.textPrimary,
                                   height: 1.0,
                                 ),
                               ),
@@ -5255,7 +5069,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                   valueColor: AlwaysStoppedAnimation<Color>(
                                     Colors.purple.shade700,
                                   ),
-                                  backgroundColor: Colors.grey.shade200,
+                                  backgroundColor: colors.surfaceSecondary,
                                 ),
                               ),
                               Text(
@@ -5263,7 +5077,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                 style: TextStyle(
                                   fontSize: fontSize,
                                   fontWeight: FontWeight.w800,
-                                  color: Colors.grey.shade900,
+                                  color: colors.textPrimary,
                                   height: 1.0,
                                 ),
                               ),
@@ -5295,7 +5109,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 'Custeio (${fmt1(horasCusteio)} h)',
                 style: TextStyle(
                   fontSize: labelSize,
-                  color: Colors.grey.shade700,
+                  color: colors.textSecondary,
                 ),
               ),
             ],
@@ -5306,16 +5120,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[300]!),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
       child: stacked
           ? Column(
@@ -5331,7 +5138,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     vertical: compact ? 4 : 6,
                     horizontal: 12,
                   ),
-                  child: Container(width: 1, color: Colors.grey[200]),
+                  child: Container(width: 1, color: colors.borderSubtle),
                 ),
                 investRight,
               ],
@@ -5352,6 +5159,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final fontSize = compact ? 11.0 : 16.0;
     final padding = compact ? 8.0 : 16.0;
     final textSize = compact ? 9.0 : 11.0;
+    final colors = context.tfColors;
     final gaugeValue = (percentualFeitoAteHoje / 100).clamp(0.0, 1.0);
     final color = percentualFeitoAteHoje >= 100
         ? Colors.green[600]!
@@ -5361,16 +5169,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[300]!),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -5381,8 +5182,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
             'ATÉ HOJE',
             style: TextStyle(
               fontSize: compact ? 10 : 11,
-              color: Colors.grey[600],
-              fontWeight: FontWeight.w500,
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w600,
             ),
           ),
           SizedBox(height: compact ? 8 : 16),
@@ -5401,7 +5202,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                       child: CircularProgressIndicator(
                         value: gaugeValue,
                         strokeWidth: strokeWidth,
-                        backgroundColor: Colors.grey[200],
+                        backgroundColor: colors.surfaceSecondary,
                         valueColor: AlwaysStoppedAnimation<Color>(color),
                       ),
                     ),
@@ -5413,7 +5214,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                           style: TextStyle(
                             fontSize: fontSize,
                             fontWeight: FontWeight.bold,
-                            color: Colors.black87,
+                            color: colors.textPrimary,
                           ),
                         ),
                         if (!compact)
@@ -5421,7 +5222,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                             'feito',
                             style: TextStyle(
                               fontSize: 9,
-                              color: Colors.grey[600],
+                              color: colors.textSecondary,
                             ),
                           ),
                       ],
