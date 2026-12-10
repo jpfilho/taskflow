@@ -1,104 +1,85 @@
-# 17 — Evolução Visual e Experiência Gerencial: Módulo de Gestão de Horas
+# 17 — Evolução Visual e Refinamento Final: Módulo de Gestão de Horas
 
 **Branch:** `exp/atividades-visual-evolution` (worktree `task2026_exp_atividades`)  
 **Data:** 10/12/2026  
 **Escopo:** `HorasMetasView`, `HorasSAPView` (IW47) e `ConfirmacaoOrdensView` (IW41)  
+**Checkpoints preservados:** `b61cb30` (Atividades), `dee85d2` / `9446305` (SAP), `68564aa` (Equipes), `64e2a4d` / `725ebe7` (Frota), `c876e4b` (Evolução inicial Gestão de Horas).  
 **Ambiente validado:** DEV (Flutter Web `build/web_exp`, porta local `127.0.0.1:8780`) — **Produção intacta**.
 
 ---
 
-## 1. Resumo Executivo
+## 1. Resumo Executivo (Rodada 1 + Refinamento Final R2)
 
-A evolução visual do módulo de **Gestão de Horas** aplicou integralmente os padrões consolidados do TaskFlow (Atividades, Notas SAP, Ordens SAP, Equipes e Frota) diretamente nas interfaces reais em Flutter, **sem alterar nenhuma fórmula, meta, classificação de Custeio/Investimento ou regra de confirmação SAP (IW41/IW47)**.
+O módulo de **Gestão de Horas** passou pela evolução inicial (`c876e4b`) e por uma rodada final objetiva de refinamento focada em **hierarquia gerencial, aproveitamento de tela, clareza da tabela de colaboradores e precisão semântica no SAP IW41**, **sem alterar nenhuma fórmula, meta, classificação de Custeio/Investimento ou regra de confirmação SAP**.
 
-### Principais entregas comprovadas visualmente
-1. **Correção completa do Tema Escuro (Dark Mode):** `HorasMetasView` e `ConfirmacaoOrdensView` substituíram superfícies hardcoded (`Colors.white`, `Colors.grey[50]`, `Colors.black87`) por tokens semânticos TFDS (`context.tfColors`), eliminando textos brancos invisíveis em fundos brancos nos cards, filtros, abas, gráficos e tabela.
-2. **Eliminação da poluição visual no gráfico anual ("Acumulado no ano + Mês a mês"):** substituídas as 48 pílulas sobrepostas (4 por mês × 12 meses) por rótulos limpos de encerramento de série (`Meta: ... h` e `Aloc.: ... h`), mantendo tooltips interativos completos por mês ao passar o mouse.
-3. **Padronização das tabelas via `SapTableStyle`:** cabeçalho navy corporativo (`#1E3A5F` / `#1E293B`), divisórias horizontais nítidas (`GANTT-H06`), alinhamento numérico (`numeric: true`) nas colunas de horas, hover suave e paginação compacta de `36px` (`compactPaginationBar`) em `HorasSAPView` e `ConfirmacaoOrdensView`.
-4. **Clareza semântica nos estados SAP IW41:** adição de `TFStatusBadge` compacto na coluna `Status` de `ConfirmacaoOrdensView` destacando imediatamente `SAP_OK` (verde), `SAP_E` / `SCRIPT_E` (vermelho), `SAP_W` (âmbar) e `SAP_I` (azul) ao lado da mensagem integral do SAP com tooltip.
-5. **Filtros `ADD-02B2` sem truncamento:** `ANO`, `MÊS`, `STATUS` e `EMPREGADOS` com bordas semânticas, estado ativo destacado e eliminação do truncamento `"Todos o..."` → `"Todos"`.
-6. **Densidade operacional ampliada:** redução controlada da altura das linhas em `_buildTabelaCompacta` (de 56–72px para 46–58px), elevando de **5 para 7 colaboradores** visíveis já no primeiro viewport em `1920×1080` (e **17 linhas** no scroll) sem perder nenhuma coluna ou informação.
-
----
-
-## 2. Mapa de Regras de Negócio e Indicadores (Preservados 100%)
-
-Nenhuma fórmula ou classificação foi alterada. Referência auditada no código real:
-
-| Indicador / Conceito | Origem no Código | Definição Preservada |
-|---|---|---|
-| **Horas Meta (Possíveis)** | `HorasMetasView` / `HorasService` | Dias úteis do período × jornada diária por colaborador ativo (considerando feriados, férias e afastamentos conforme base). |
-| **Horas Programadas** | `HorasEmpregadoMes.horasProgramadas` | Horas planejadas nas atividades/ordens alocadas ao colaborador (quebradas em Custeio e Investimento). |
-| **Horas Alocadas / Apontadas** | `HorasEmpregadoMes.horasApontadas` | Horas efetivamente lançadas/importadas do SAP (IW47) no período. |
-| **Horas Pendentes (Gap)** | `(metaTotal - horasAlocadas).clamp(0, ∞)` | Diferença positiva entre meta e realizado no escopo (Ano ou Mês selecionado). |
-| **Custeio vs Investimento** | `horasCusteio` / `horasInvestimento` | Classificação por tipo de ordem (ex.: ordens `PROJ` / investimentos vs manutenção de custeio), preservando cores laranja (Custeio) e roxo (Investimento). |
-| **HCOOM / HHE050 / HHE100** | `HorasEmpregadoMes` | Horas comuns (sem extras) e horas extras 50% e 100%, quebradas por Custeio/Investimento. |
-| **Status de Meta Individual** | `_buildTabelaCompacta` | `Meta Atingida` (≥ 100%), `Em Risco` (75%–99%), `Abaixo da Meta` (< 75%), `Não alocou nada ainda` (0h). |
-| **Estados IW41 (SAP)** | `ConfirmacaoOrdensView` | `SAP_OK` (sucesso), `SAP_E` (erro SAP), `SCRIPT_E` (erro script), `SAP_W` (aviso), `SAP_I` (info) — sem reprocessamento automático nem alteração de fluxo. |
+### Entregas comprovadas visualmente (incluindo dados reais de Abril/2026)
+1. **Bloco superior 100% responsivo (`LayoutBuilder`):**
+   - Em `1920×1080` (`>= 1560px`): `[Resumo Anual | Filtros | Resumo Mensal]` ocupando **100% da largura** sem áreas vazias.
+   - Em `1440×900`, `1366×768` e `Zoom 125%`: **Linha 1** com os 4 filtros `ADD-02B2` horizontais alinhados + **Linha 2** com Resumo Anual e Resumo Mensal **lado a lado (50%/50%)**, eliminando completamente a grande área vazia à direita.
+   - Corrigido overflow de 14px no filtro `ANO` e de 35px nos cards em `1366×768` (detectados e validados pelos novos testes automatizados).
+2. **Cards de Resumo + Mix Alocado (Investimento × Custeio):**
+   - Maior destaque tipográfico nos valores principais (`19.5px–26px` bold com `tabularFigures`), badge destacado para o período (`2026`, `Abr`, `Dez`).
+   - Bloco direito de **Investimento vs Custeio** agora exibe percentuais explícitos de ambos (`Investimento: 21% (850.0 h)` e `Custeio: 79% (3.178.6 h)`), donut bicolor + **barra proporcional compacta (`Mix Alocado`)** com total alocado.
+   - Quando não há horas alocadas no período (`totalIC == 0`, ex.: Dezembro/2026), exibe **`—` + `"Sem base alocada"` / `"Aguardando apontamentos"`** em vez de `0%` enganoso (sem alterar nenhuma fórmula).
+3. **Tabela de Colaboradores com padrão `ADD-08C` + `GANTT-H06`:**
+   - Substituído o preenchimento rosa/vermelho intenso em todas as linhas por **fundo semântico muito suave** (`alpha 0.035` Light / `0.07` Dark) + **indicador lateral discreto de `3px`** na cor do status (`Meta Atingida`, `Em Risco`, `Abaixo da Meta`, `Não alocou nada ainda`).
+   - Nome do colaborador em `colors.textPrimary` nos 3 temas; status destacado separadamente no indicador lateral e no badge.
+   - **Coluna `Gráficos` (indicadores individuais):** contraste totalmente corrigido nos 3 temas (especialmente `/ 176h Prog.` e `/ 176h Aloc.` no Dark Mode), barras com trilha `colors.surfaceSecondary` e tooltip detalhado com meta individual.
+   - **Zeros repetidos em estilo secundário:** nas 5 colunas numéricas (`Programado`, `Alocado`, `HCOOM`, `HHE050`, `HHE100`), o dígito `0` é mantido mas renderizado em cinza suave (`alpha 0.55`), fazendo saltar aos olhos os valores reais (`> 0`) em laranja (Custeio) e roxo (Investimento).
+4. **Área gerencial recolhível com persistência:**
+   - Botão discreto **`Recolher gráficos` / `Expandir gráficos`** ao lado das abas, persistido em `SharedPreferences` (`horas_metas_hide_charts`, padrão `false` = gráficos visíveis). Quando recolhido, exibe **13 colaboradores simultaneamente** no viewport `1920×1080`!
+5. **Gráficos refinados e aba Horas Extras corrigida:**
+   - Preservada a eliminação das 48 pílulas sobrepostas no gráfico anual; legenda reforçada deixando explícito `Meta (Possível)` vs `Alocadas` e `Linha = acumulado (esq., h) · Barra = mês (dir., h)`.
+   - Corrigido corte vertical na aba **Horas Extras** (`AspectRatio(2.5)` → `Expanded`), exibindo todas as barras empilhadas (`HE Custeio` e `HE Investimento`) de `Jan` a `Dez` com base em `0` nos temas Claro e Escuro.
+6. **Confirmação de Ordens (IW41) — Clareza entre `Status SAP` e `Conf. Final`:**
+   - Diagnóstico rigoroso documentado na Seção 2 abaixo.
+   - Cabeçalhos refinados para **`Status SAP`** e **`Conf. Final`** com tooltips explicativos; badge `NAO` alterado de amarelo-alerta para neutro (`TFStatusSeverity.neutral`) com tooltip `"Confirmação Parcial (NAO)"`; badge mobile ajustado de `'NÃO CONFIRMADO (NAO)'` para `'Conf. Parcial (NAO)'`.
 
 ---
 
-## 3. Auditoria sob a Perspectiva do Gestor
+## 2. Diagnóstico Rigoroso: `SAP_OK` × `Confirmação = NÃO` (IW41)
 
-| Pergunta Gerencial | Respondida na Tela Atual? | Onde Visualizar |
-|---|---|---|
-| 1. Quantas horas foram programadas / realizadas / pendentes? | Sim | Cards `RESUMO DE ALOCAÇÃO` (Ano e Mês) + coluna `Gráficos` e `Programado`/`Alocado` na tabela. |
-| 2. Qual o percentual de Investimento vs Custeio? | Sim | Donut de Investimento (%) nos cards superiores + detalhe em horas (`Investimento` / `Custeio`). |
-| 3. Qual o ritmo diário e anual em relação à meta? | Sim | Gráfico `Horas acumuladas no mês` (esquerda) e `Acumulado no ano + Mês a mês` (direita, agora sem sobreposição). |
-| 4. Quais colaboradores precisam de acompanhamento? | Sim | Tabela de colaboradores com filtro `STATUS` (`Não alocou nada ainda`, `Abaixo da Meta`, `Em Risco`) e coluna `Horas Faltantes`. |
-| 5. Há erros ou pendências de confirmação no SAP (IW41)? | Sim | Tela `Confirmação de Ordens (IW41)` com badges `SAP_E`/`SAP_OK` e coluna `Confirmação` (`SIM`/`NAO`). |
-| 6. Comparativo consolidado por Equipe/Divisão no topo? | Parcial (oportunidade futura) | Hoje o filtro atua por Colaborador/Ano/Mês/Status; agregação por Equipe/Divisão mapeada como evolução futura (Seção 6). |
+Investigação direta em `lib/models/confirmacao.dart`, `lib/services/confirmacao_service.dart`, `lib/widgets/confirmacao_form_dialog.dart` e `lib/widgets/confirmacao_ordens_view.dart`:
 
----
+| Coluna na Tabela | Campo no Banco / Modelo | Significado Real no SAP IW41 | Momento de Atualização |
+|---|---|---|---|
+| **Status SAP** (antes `Status`) | `confirmacao.status` (`String?`) | Retorno do processamento da integração/script SAP IW41: `SAP_OK` (gravado com sucesso no SAP), `SAP_E` (erro SAP), `SCRIPT_E` (erro de script), `SAP_W` (aviso), `SAP_I` (info). | Atualizado pelo robô/script SAP ao processar o registro na IW41. |
+| **Conf. Final** (antes `Confirmação`) | `confirmacao.confirmacao_final` (`'SIM'` / `'NAO'`) | Flag **Confirmação Final** da transação SAP IW41: `SIM` encerra definitivamente a operação da ordem no SAP; `NAO` indica **Confirmação Parcial** (a operação continua aberta para receber novos apontamentos). | Definido pelo usuário no `ConfirmacaoFormDialog` antes do envio ao SAP. |
 
-## 4. Arquivos Alterados
-
-- `lib/widgets/horas_sap_view.dart`: migração completa da tabela IW47 para `SapTableStyle`, `contextBar` com contagem/paginação, `compactPaginationBar` (36px), remoção de ~240 linhas duplicadas.
-- `lib/widgets/confirmacao_ordens_view.dart`: tabela desktop migrada para `SapTableStyle` + `compactPaginationBar` + `_buildSapStatusCell` com `TFStatusBadge` semântico para `SAP_OK`/`SAP_E`/`SCRIPT_E`/`SAP_W`/`SAP_I`.
-- `lib/widgets/horas_metas_view.dart`: suporte completo a Dark Mode via `context.tfColors` (cards, filtros, abas, gráficos, tabela), cabeçalho navy + divisórias `GANTT-H06`, remoção das 48 pílulas sobrepostas no gráfico anual, filtro `STATUS` sem truncamento.
+### Conclusão Técnica
+- **Não há erro de negócio nem inconsistência:** `SAP_OK` e `confirmacao_final = 'NAO'` **coexistem legitimamente** sempre que uma **confirmação parcial** foi gravada com sucesso no SAP!
+- **Causa da ambiguidade anterior:** o título genérico `"Confirmação"` (e o badge mobile antigo `"NÃO CONFIRMADO (NAO)"` em amarelo) induzia o gestor a achar que o registro não havia sido confirmado no SAP.
+- **Solução aplicada (zero impacto na lógica):** títulos **`Status SAP`** e **`Conf. Final`** com tooltips completos + severidade neutra para `NAO` (parcial) e verde para `SIM` (final). Proteção contra reprocessamento de `SAP_OK` integralmente preservada.
 
 ---
 
-## 5. Validação Técnica e Visual
+## 3. Validação Técnica e Testes Automatizados
 
-- **`flutter analyze --no-pub`** nos 3 arquivos alterados: **0 erros** (apenas warnings/infos pré-existentes no arquivo legado `horas_metas_view.dart`; nenhum novo warning introduzido).
-- **Testes automatizados (wrapper seguro `sqlite3: source: system`, sem desabilitar TLS):** **94/94 testes aprovados**, incluindo:
-  - `test/features/horas_sap/horas_sap_test.dart`
-  - `test/widgets/common/sap_table_style_test.dart`
-  - `test/widgets/fleet_schedule_view_full_render_test.dart`
-  - `test/features/notas_sap/notas_sap_view_test.dart` & `notas_sap_filtros_tarefa_test.dart`
-  - `test/design_system/` (toda a suíte TFDS)
-- **Build Web DEV:** `flutter build web --no-pub --no-tree-shake-icons --no-wasm-dry-run --pwa-strategy=none --dart-define=ENVIRONMENT=dev -o build/web_exp` — concluído em 33s.
-- **Validação ao vivo (Chrome CDP anti-cache):** capturados e inspecionados 10 PNGs "Depois" cobrindo Light, Dark, AXIA, `1920×1080`, `1440×900`, `1366×768`, Zoom `125%`, scroll da tabela e Confirmação IW41.
-- **Galeria Portátil e ZIP:**
-  - `docs/design/taskflow-design-2.0/live_audit/galeria_gestao_horas_portatil.html` (5,03 MB, 24 imagens Base64, 0 URLs externas, 100% offline).
-  - `docs/design/taskflow-design-2.0/live_audit/galeria_gestao_horas.zip` (3,56 MB).
+- **`flutter analyze --no-pub`** em `horas_metas_view.dart`, `horas_sap_view.dart`, `confirmacao_ordens_view.dart` e `test/widgets/gestao_horas_views_test.dart`: **0 erros** (nenhum novo warning introduzido).
+- **Testes automatizados (wrapper seguro `sqlite3: source: system`, sem desabilitar TLS):** **98/98 testes aprovados** (zero overflow):
+  - **Novo teste dedicado:** `test/widgets/gestao_horas_views_test.dart` (4 testes cobrindo `HorasMetasView` nos 3 temas em `1920×1080`, responsividade `1440×900` e `1366×768`, indicador `"Sem base alocada"`, toggle `Recolher gráficos`/`Expandir gráficos` com persistência em `SharedPreferences`, e `ConfirmacaoOrdensView` nos 3 temas).
+  - **Suíte de regressão preservada (94 testes):** `horas_sap_test.dart`, `sap_table_style_test.dart`, `fleet_schedule_view_full_render_test.dart`, `notas_sap_view_test.dart`, `notas_sap_filtros_tarefa_test.dart` e toda a suíte `test/design_system/`.
+- **Build Web DEV:** `flutter build web --no-pub --no-tree-shake-icons --no-wasm-dry-run --pwa-strategy=none --dart-define=ENVIRONMENT=dev -o build/web_exp` — sucesso em 33,8s.
+- **Validação visual ao vivo (Chrome CDP anti-cache):**
+  - Mês representativo com dados reais (**Abril/2026**: `4.048 h` Meta, `4.029 h` Alocadas, `99.5%`, `21%` Investimento / `79%` Custeio, colaboradores `Meta Atingida` e `Abaixo da Meta`) em Light e Dark.
+  - Mês atual (**Dezembro/2026**: `Sem base alocada`) em Light, Dark, AXIA, `1440×900`, `1366×768`, `Zoom 125%` e modo **Gráficos Recolhidos**.
+  - Aba **Horas Extras** corrigida (Light e Dark), **Horas SAP IW47** (Light e Dark) e **Confirmação IW41** (Light e Dark).
 
 ---
 
-## 6. Oportunidades Estratégicas Futuras (Sem Alterar Regras Agora)
+## 4. Limitações Encontradas e Itens para Auditoria Final
 
-Identificadas via `taskflow-strategic-intelligence` para avaliação posterior de produto:
-1. **Visão agregada por Equipe/Divisão no topo de `HorasMetasView`:** permitir alternar entre visão individual e visão consolidada por equipe/regional para priorização gerencial rápida.
-2. **Filtro rápido de pendências críticas em IW41:** chip rápido para isolar apenas registros `SAP_E` / `SCRIPT_E` ou `Confirmação = NAO` sem alterar o fluxo de envio.
-3. **Destaque de desvio Programado × Alocado por ordem:** link direto da coluna `Ordens (Ver)` para conciliar horas programadas no TaskFlow vs confirmadas no SAP IW47.
-
----
-
-## 7. Itens Registrados para Auditoria Final (Backlog de Polimento Global)
-
-Conforme definido na consolidação anterior + observação visual desta rodada:
-1. Validação visual de **Frota** com atividades reais vinculadas em período com alocações ativas.
-2. Padronização fina do **marcador da data atual** entre os três Gantts (`ActivityGanttView`, `TeamScheduleView`, `FleetScheduleView`).
-3. Contraste do **título do mês no tema escuro de Equipes**.
-4. Ajuste fino de contraste no texto secundário `/ 184 Programado` / `/ 184 Alocado` na coluna `Gráficos` da tabela de `HorasMetasView` no Tema Escuro.
+1. **Modal `MultiSelectFilterDialog` no Tema Escuro:** durante a seleção do mês em Dark Mode, observou-se que o componente compartilhado `MultiSelectFilterDialog` ainda usa fundo branco hardcoded (texto claro em fundo branco). Como é um componente transversal usado em vários módulos, foi registrado para correção dedicada na auditoria global sem alterar outros módulos fora do escopo agora.
+2. **Horas SAP (IW47) no DEV:** a tabela `horas_sap` no ambiente DEV não retornou registros na janela padrão dos últimos 3 meses (out–dez/2026), validando visualmente o `TFEmptyState` em Light/Dark/AXIA; o `DataTable` + `SapTableStyle` da `HorasSAPView` permanece coberto pelos testes automatizados.
+3. **Itens anteriores preservados no backlog da auditoria final:**
+   - Validação visual de Frota com atividades reais vinculadas.
+   - Padronização fina do marcador da data atual entre os três Gantts.
+   - Contraste do título do mês no tema escuro de Equipes.
 
 ---
 
-## 8. Rollback
+## 5. Artefatos Entregues e Rollback
 
-Todas as alterações residem isoladas em commits dedicados na branch `exp/atividades-visual-evolution` (worktree `task2026_exp_atividades`). Para reverter apenas Gestão de Horas preservando Atividades, Notas/Ordens SAP, Equipes e Frota:
-
-```bash
-git revert <hash_commit_gestao_horas>
-```
+- **Galeria Portátil Final (100% offline, 28 imagens Base64, 6,18 MB, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_gestao_horas_final_portatil.html`
+- **Pacote ZIP Final (4,83 MB):** `docs/design/taskflow-design-2.0/live_audit/galeria_gestao_horas_final.zip`
+- **Rollback:** cada etapa está isolada em commit próprio na branch `exp/atividades-visual-evolution` (`git revert <hash>` reverte exclusivamente este refinamento sem afetar `c876e4b` ou módulos anteriores).

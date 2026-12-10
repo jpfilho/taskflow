@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'dart:math' as math;
 import '../models/horas_empregado_mes.dart';
 import '../models/ordem_programada_empregado_mes.dart';
 import '../models/horas_apontadas_ordem_mes.dart';
@@ -73,6 +73,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   List<HorasEmpregadoMes> _dados = [];
   List<HorasEmpregadoMes> _dadosFiltrados = [];
   bool _isLoading = false;
+  bool _ocultarGraficos = false;
+  static const String _prefHideChartsKey = 'horas_metas_hide_charts';
   int _anoSelecionado = DateTime.now().year;
   Set<int> _mesesSelecionados = {DateTime.now().month};
 
@@ -171,7 +173,27 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   @override
   void initState() {
     super.initState();
+    _carregarPreferenciaGraficos();
     _carregarDados();
+  }
+
+  Future<void> _carregarPreferenciaGraficos() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hidden = prefs.getBool(_prefHideChartsKey) ?? false;
+      if (mounted && hidden != _ocultarGraficos) {
+        setState(() => _ocultarGraficos = hidden);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleOcultarGraficos() async {
+    final next = !_ocultarGraficos;
+    setState(() => _ocultarGraficos = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefHideChartsKey, next);
+    } catch (_) {}
   }
 
   Future<void> _carregarDados() async {
@@ -1336,99 +1358,108 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                           ),
                         ],
                       )
-                    : Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Wrap(
-                          spacing: 16,
-                          runSpacing: 16,
-                          alignment: WrapAlignment.start,
-                          crossAxisAlignment: WrapCrossAlignment.start,
-                          children: [
-                            // Card combinado (Ano)
-                            SizedBox(
-                              width: 600,
-                              height: 148,
-                              child: _buildResumoInvestCombinadoCard(
-                                metaTotal:
-                                    (statsAno['metaTotalMes'] as num? ?? 0)
-                                        .toDouble(),
-                                horasAlocadas:
-                                    (statsAno['horasTotais'] as num? ?? 0)
-                                        .toDouble(),
-                                horasInvestimento:
-                                    (statsAno['horasInvestimento'] as num? ??
-                                            0)
-                                        .toDouble(),
-                                horasCusteio:
-                                    (statsAno['horasCusteio'] as num? ?? 0)
-                                        .toDouble(),
-                                scopeLabel: scopeLabelAno,
-                                compact: true,
-                              ),
-                            ),
-                            // Filtros (ANO, MÊS, STATUS, EMPREGADOS)
-                            SizedBox(
-                              width: 384, // 92 + 16 + 130 + 16 + 130
-                              height: 148,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final maxW = constraints.maxWidth;
+                          final cardAno = _buildResumoInvestCombinadoCard(
+                            metaTotal: (statsAno['metaTotalMes'] as num? ?? 0).toDouble(),
+                            horasAlocadas: (statsAno['horasTotais'] as num? ?? 0).toDouble(),
+                            horasInvestimento: (statsAno['horasInvestimento'] as num? ?? 0).toDouble(),
+                            horasCusteio: (statsAno['horasCusteio'] as num? ?? 0).toDouble(),
+                            scopeLabel: scopeLabelAno,
+                            compact: true,
+                          );
+                          final cardMes = _buildResumoInvestCombinadoCard(
+                            metaTotal: (statsMes['metaTotalMes'] as num? ?? 0).toDouble(),
+                            horasAlocadas: (statsMes['horasTotais'] as num? ?? 0).toDouble(),
+                            horasInvestimento: (statsMes['horasInvestimento'] as num? ?? 0).toDouble(),
+                            horasCusteio: (statsMes['horasCusteio'] as num? ?? 0).toDouble(),
+                            scopeLabel: scopeLabelMeses,
+                            compact: true,
+                          );
+
+                          // Em monitores amplos (>= 1560px): Ano | Filtros | Mês em 100% da largura
+                          if (maxW >= 1560) {
+                            return SizedBox(
+                              height: 152,
+                              child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Row(
-                                    children: [
-                                      _buildFilterDropdown(
-                                        label: 'ANO',
-                                        width: 92,
-                                        child: _buildAnoDropdown(),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      _buildFilterDropdown(
-                                        label: 'MÊS',
-                                        width: 130,
-                                        child: _buildMesesFilter(),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      _buildFilterDropdown(
-                                        label: 'STATUS',
-                                        width: 130,
-                                        child: _buildStatusDropdown(),
-                                      ),
-                                    ],
+                                  Expanded(flex: 5, child: cardAno),
+                                  const SizedBox(width: 12),
+                                  SizedBox(
+                                    width: 392,
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            _buildFilterDropdown(label: 'ANO', width: 104, child: _buildAnoDropdown()),
+                                            const SizedBox(width: 10),
+                                            Expanded(child: _buildFilterDropdown(label: 'MÊS', width: double.infinity, child: _buildMesesFilter())),
+                                            const SizedBox(width: 10),
+                                            Expanded(child: _buildFilterDropdown(label: 'STATUS', width: double.infinity, child: _buildStatusDropdown())),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _buildFilterDropdown(label: 'EMPREGADOS', width: double.infinity, child: _buildEmpregadosDropdown()),
+                                      ],
+                                    ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  _buildFilterDropdown(
-                                    label: 'EMPREGADOS',
-                                    width: double.infinity,
-                                    child: _buildEmpregadosDropdown(),
+                                  const SizedBox(width: 12),
+                                  Expanded(flex: 5, child: cardMes),
+                                ],
+                              ),
+                            );
+                          }
+
+                          // Em 1440x900, 1366x768 e Zoom 125%: Filtros em 1 faixa horizontal + Cards lado a lado (50%/50%)
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  _buildFilterDropdown(label: 'ANO', width: 104, child: _buildAnoDropdown()),
+                                  const SizedBox(width: 10),
+                                  _buildFilterDropdown(label: 'MÊS', width: 144, child: _buildMesesFilter()),
+                                  const SizedBox(width: 10),
+                                  _buildFilterDropdown(label: 'STATUS', width: 150, child: _buildStatusDropdown()),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _buildFilterDropdown(
+                                      label: 'EMPREGADOS',
+                                      width: double.infinity,
+                                      child: _buildEmpregadosDropdown(),
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
-                            // Card combinado (Meses Selecionados)
-                            SizedBox(
-                              width: 600,
-                              height: 148,
-                              child: _buildResumoInvestCombinadoCard(
-                                metaTotal:
-                                    (statsMes['metaTotalMes'] as num? ?? 0)
-                                        .toDouble(),
-                                horasAlocadas:
-                                    (statsMes['horasTotais'] as num? ?? 0)
-                                        .toDouble(),
-                                horasInvestimento:
-                                    (statsMes['horasInvestimento'] as num? ??
-                                            0)
-                                        .toDouble(),
-                                horasCusteio:
-                                    (statsMes['horasCusteio'] as num? ?? 0)
-                                        .toDouble(),
-                                scopeLabel: scopeLabelMeses,
-                                compact: true,
-                              ),
-                            ),
-                          ],
-                        ),
+                              const SizedBox(height: 10),
+                              if (maxW >= 880)
+                                SizedBox(
+                                  height: 150,
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(child: cardAno),
+                                      const SizedBox(width: 12),
+                                      Expanded(child: cardMes),
+                                    ],
+                                  ),
+                                )
+                              else
+                                Column(
+                                  children: [
+                                    SizedBox(height: 150, child: cardAno),
+                                    const SizedBox(height: 10),
+                                    SizedBox(height: 150, child: cardMes),
+                                  ],
+                                ),
+                            ],
+                          );
+                        },
                       ),
               ),
               Container(
@@ -1497,54 +1528,111 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                         ],
                       ),
                     if (_mesesSelecionados.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        height: isMobile ? 320.0 : 380.0,
-                        child: DefaultTabController(
-                          length: 2,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                      const SizedBox(height: 6),
+                      if (_ocultarGraficos)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
+                          ),
+                          child: Row(
                             children: [
-                              TabBar(
-                                labelColor: SapTableStyle.linkColor(context),
-                                unselectedLabelColor: colors.textSecondary,
-                                indicatorColor: SapTableStyle.toolbarAccent(context),
-                                tabs: const [
-                                  Tab(text: 'Horas acumuladas no mês'),
-                                  Tab(text: 'Horas Extras'),
-                                ],
+                              Icon(Icons.insert_chart_outlined, size: 16, color: colors.textSecondary),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Gráficos gerenciais recolhidos (${_dadosTabelaMetas.length} colaboradores exibidos abaixo)',
+                                style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w500),
                               ),
-                              const SizedBox(height: 8),
-                              Expanded(
-                                child: TabBarView(
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Expanded(
-                                          flex: 7,
-                                          child: _buildGraficoAcumuladoMes(
-                                            isMobile,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          flex: 3,
-                                          child: _buildGraficoAnoCombinado(
-                                            isMobile,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    _buildGraficoHoraExtra(isMobile),
-                                  ],
+                              const Spacer(),
+                              TextButton.icon(
+                                onPressed: _toggleOcultarGraficos,
+                                icon: Icon(Icons.unfold_more, size: 16, color: SapTableStyle.linkColor(context)),
+                                label: Text(
+                                  'Expandir gráficos',
+                                  style: TextStyle(fontSize: 12, color: SapTableStyle.linkColor(context), fontWeight: FontWeight.w600),
+                                ),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 ),
                               ),
                             ],
                           ),
+                        )
+                      else
+                        SizedBox(
+                          height: isMobile ? 320.0 : 372.0,
+                          child: DefaultTabController(
+                            length: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TabBar(
+                                        labelColor: SapTableStyle.linkColor(context),
+                                        unselectedLabelColor: colors.textSecondary,
+                                        indicatorColor: SapTableStyle.toolbarAccent(context),
+                                        tabs: const [
+                                          Tab(text: 'Horas acumuladas no mês'),
+                                          Tab(text: 'Horas Extras'),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Tooltip(
+                                      message: 'Recolher gráficos para ampliar a área da tabela de colaboradores',
+                                      child: TextButton.icon(
+                                        onPressed: _toggleOcultarGraficos,
+                                        icon: Icon(Icons.unfold_less, size: 16, color: colors.textSecondary),
+                                        label: Text(
+                                          'Recolher gráficos',
+                                          style: TextStyle(fontSize: 11.5, color: colors.textSecondary, fontWeight: FontWeight.w600),
+                                        ),
+                                        style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Expanded(
+                                  child: TabBarView(
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Expanded(
+                                            flex: 7,
+                                            child: _buildGraficoAcumuladoMes(
+                                              isMobile,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            flex: 3,
+                                            child: _buildGraficoAnoCombinado(
+                                              isMobile,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      _buildGraficoHoraExtra(isMobile),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
                     ],
                   ],
                 ),
@@ -1708,11 +1796,6 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               dado.metaMensal,
               dado.semApontamento,
             );
-            final corBackground = _getCorBackgroundStatus(
-              dado.horasApontadas,
-              dado.metaMensal,
-              dado.semApontamento,
-            );
             final statusText = dado.semApontamento
                 ? (dado.horasApontadas == 0
                       ? 'Não alocou nada ainda'
@@ -1723,15 +1806,31 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 ? 'Em Risco'
                 : 'Abaixo da Meta';
 
+            final custeioColor = isDark ? const Color(0xFFFB923C) : Colors.orange[800]!;
+            final investColor = isDark ? const Color(0xFFC084FC) : Colors.purple[600]!;
+            final linkBlue = SapTableStyle.linkColor(context);
+
+            TextStyle numStyle(double v, Color semantic) {
+              final isZero = v.abs() < 0.005;
+              return TextStyle(
+                fontWeight: isZero ? FontWeight.w500 : FontWeight.w700,
+                color: isZero ? colors.textSecondary.withValues(alpha: 0.55) : semantic,
+                fontSize: isMobile ? 11 : 12,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              );
+            }
+
             return DataRow(
+              // ADD-08C: fundo semântico suave + indicador lateral discreto (evita cansaço visual do fundo rosa forte)
               color: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.hovered)) {
                   return SapTableStyle.toolbarAccent(context).withValues(alpha: isDark ? 0.18 : 0.06);
                 }
                 if (dado.semApontamento) {
-                  return isDark
-                      ? colors.danger.withValues(alpha: 0.14)
-                      : corBackground;
+                  return colors.danger.withValues(alpha: isDark ? 0.07 : 0.035);
+                }
+                if (dado.horasApontadas >= dado.metaMensal && dado.metaMensal > 0) {
+                  return colors.success.withValues(alpha: isDark ? 0.06 : 0.03);
                 }
                 return null;
               }),
@@ -1740,20 +1839,28 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Indicador lateral semântico ADD-08C (3px)
+                      Container(
+                        width: 3,
+                        height: 32,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: corStatus,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
                       Icon(
-                        Icons.person,
+                        Icons.person_outline,
                         size: 16,
                         color: colors.textSecondary,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Flexible(
                         child: Text(
                           dado.nomeEmpregado,
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            color: dado.semApontamento
-                                ? (isDark ? const Color(0xFFFCA5A5) : Colors.red[900])
-                                : colors.textPrimary,
+                            color: colors.textPrimary,
                             fontSize: isMobile ? 12 : 13,
                           ),
                           overflow: TextOverflow.ellipsis,
@@ -1794,214 +1901,182 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   ),
                 ),
                 DataCell(
-                  SizedBox(
-                    width: isMobile ? 140 : 180,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Topo: horas programadas / meta do mês
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              dado.horasProgramadas.toStringAsFixed(0),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: DSColors.blue1,
-                                fontSize: isMobile ? 13 : 14,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '/ ${dado.metaMensal.toStringAsFixed(0)}',
-                              style: TextStyle(
-                                fontSize: isMobile ? 11 : 12,
-                                color: DSColors.grey1.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Programado',
-                              style: TextStyle(
-                                fontSize: isMobile ? 11 : 12,
-                                color: DSColors.grey1.withValues(alpha: 0.6),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        // Barra de horas programadas (azul) - primeira barra
-                        SizedBox(
-                          height: 5,
-                          width: double.infinity,
-                          child: Stack(
-                            clipBehavior: Clip.hardEdge,
+                  Tooltip(
+                    message:
+                        'Meta individual: ${dado.metaMensal.toStringAsFixed(0)} h\n'
+                        'Programado: ${dado.horasProgramadas.toStringAsFixed(1)} h\n'
+                        'Alocado: ${dado.horasApontadas.toStringAsFixed(2)} h'
+                        '${dado.horasExtras > 0 ? '\nHoras Extras: ${dado.horasExtras.toStringAsFixed(1)} h' : ''}',
+                    child: SizedBox(
+                      width: isMobile ? 148 : 192,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Topo: horas programadas / meta do mês
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Fundo cinza
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: Container(
-                                  width: double.infinity,
-                                  height: 5,
-                                  color: DSColors.neutral,
+                              Text(
+                                dado.horasProgramadas.toStringAsFixed(0),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: linkBlue,
+                                  fontSize: isMobile ? 12 : 13,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
                               ),
-                              // Barra de horas programadas (azul) - proporcional às horas programadas
-                              if (dado.horasProgramadas > 0)
-                                Positioned(
-                                  left: 0,
-                                  child: SizedBox(
-                                    width:
-                                        ((dado.horasProgramadas /
-                                                dado.metaMensal)
-                                            .clamp(0.0, 1.0) *
-                                        (isMobile ? 140 : 180)),
-                                    height: 5,
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.only(
-                                        topLeft: const Radius.circular(3),
-                                        bottomLeft: const Radius.circular(3),
-                                        topRight:
-                                            dado.horasProgramadas >=
-                                                dado.metaMensal
-                                            ? Radius.zero
-                                            : const Radius.circular(3),
-                                        bottomRight:
-                                            dado.horasProgramadas >=
-                                                dado.metaMensal
-                                            ? Radius.zero
-                                            : const Radius.circular(3),
-                                      ),
-                                      child: Container(color: DSColors.blue1),
-                                    ),
-                                  ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '/ ${dado.metaMensal.toStringAsFixed(0)}h',
+                                style: TextStyle(
+                                  fontSize: isMobile ? 10.5 : 11.5,
+                                  color: colors.textSecondary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                'Prog.',
+                                style: TextStyle(
+                                  fontSize: isMobile ? 10 : 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        // Barra de horas apontadas (verde/vermelha/laranja) - segunda barra
-                        SizedBox(
-                          height: 5,
-                          width: double.infinity,
-                          child: Stack(
-                            clipBehavior: Clip.hardEdge,
-                            children: [
-                              // Fundo cinza
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: Container(
-                                  width: double.infinity,
-                                  height: 5,
-                                  color: DSColors.neutral,
+                          const SizedBox(height: 2),
+                          // Barra de horas programadas (azul)
+                          SizedBox(
+                            height: 5,
+                            width: double.infinity,
+                            child: Stack(
+                              clipBehavior: Clip.hardEdge,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(3),
+                                  child: Container(
+                                    width: double.infinity,
+                                    height: 5,
+                                    color: colors.surfaceSecondary,
+                                  ),
                                 ),
-                              ),
-                              // Barra de horas normais (até a meta)
-                              if (dado.horasApontadas > 0)
-                                Positioned(
-                                  left: 0,
-                                  child: SizedBox(
-                                    width:
+                                if (dado.horasProgramadas > 0 && dado.metaMensal > 0)
+                                  Positioned(
+                                    left: 0,
+                                    child: SizedBox(
+                                      width:
+                                          ((dado.horasProgramadas /
+                                                  dado.metaMensal)
+                                              .clamp(0.0, 1.0) *
+                                          (isMobile ? 148 : 192)),
+                                      height: 5,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(3),
+                                        child: Container(color: linkBlue),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          // Barra de horas alocadas (apontadas)
+                          SizedBox(
+                            height: 5,
+                            width: double.infinity,
+                            child: Stack(
+                              clipBehavior: Clip.hardEdge,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(3),
+                                  child: Container(
+                                    width: double.infinity,
+                                    height: 5,
+                                    color: colors.surfaceSecondary,
+                                  ),
+                                ),
+                                if (dado.horasApontadas > 0 && dado.metaMensal > 0)
+                                  Positioned(
+                                    left: 0,
+                                    child: SizedBox(
+                                      width:
+                                          (dado.horasApontadas / dado.metaMensal)
+                                              .clamp(0.0, 1.0) *
+                                          (isMobile ? 148 : 192),
+                                      height: 5,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(3),
+                                        child: Container(color: corStatus),
+                                      ),
+                                    ),
+                                  ),
+                                if (dado.horasExtras > 0 && dado.metaMensal > 0)
+                                  Positioned(
+                                    left:
                                         (dado.horasApontadas / dado.metaMensal)
                                             .clamp(0.0, 1.0) *
-                                        (isMobile ? 140 : 180),
-                                    height: 5,
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.only(
-                                        topLeft: const Radius.circular(3),
-                                        bottomLeft: const Radius.circular(3),
-                                        topRight:
-                                            dado.horasApontadas >=
-                                                dado.metaMensal
-                                            ? Radius.zero
-                                            : const Radius.circular(3),
-                                        bottomRight:
-                                            dado.horasApontadas >=
-                                                dado.metaMensal
-                                            ? Radius.zero
-                                            : const Radius.circular(3),
+                                        (isMobile ? 148 : 192),
+                                    child: SizedBox(
+                                      width:
+                                          (dado.horasExtras / dado.metaMensal)
+                                              .clamp(0.0, 1.0) *
+                                          (isMobile ? 148 : 192),
+                                      height: 5,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(3),
+                                        child: Container(color: DSColors.warning),
                                       ),
-                                      child: Container(color: corStatus),
                                     ),
                                   ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          // Base: horas alocadas (apontadas) do mês
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                dado.horasApontadas.toStringAsFixed(2),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: corStatus,
+                                  fontSize: isMobile ? 11.5 : 12.5,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
-                              // Barra de horas extras (HHE) em laranja, continuando após as horas normais
-                              if (dado.horasExtras > 0)
-                                Positioned(
-                                  left:
-                                      (dado.horasApontadas / dado.metaMensal)
-                                          .clamp(0.0, 1.0) *
-                                      (isMobile ? 140 : 180),
-                                  child: SizedBox(
-                                    width:
-                                        (dado.horasExtras / dado.metaMensal)
-                                            .clamp(0.0, 1.0) *
-                                        (isMobile ? 140 : 180),
-                                    height: 5,
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.only(
-                                        topRight: const Radius.circular(3),
-                                        bottomRight: const Radius.circular(3),
-                                        topLeft:
-                                            dado.horasApontadas >=
-                                                dado.metaMensal
-                                            ? const Radius.circular(3)
-                                            : Radius.zero,
-                                        bottomLeft:
-                                            dado.horasApontadas >=
-                                                dado.metaMensal
-                                            ? const Radius.circular(3)
-                                            : Radius.zero,
-                                      ),
-                                      child: Container(color: DSColors.warning),
-                                    ),
-                                  ),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '/ ${dado.metaMensal.toStringAsFixed(0)}h',
+                                style: TextStyle(
+                                  fontSize: isMobile ? 10.5 : 11.5,
+                                  color: colors.textSecondary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                'Aloc.',
+                                style: TextStyle(
+                                  fontSize: isMobile ? 10 : 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        // Base: horas alocadas (apontadas) do mês
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              dado.horasApontadas.toStringAsFixed(2),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: corStatus,
-                                fontSize: isMobile ? 12 : 13,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '/ ${dado.metaMensal.toStringAsFixed(0)}',
-                              style: TextStyle(
-                                fontSize: isMobile ? 11 : 12,
-                                color: DSColors.grey1.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Alocado',
-                              style: TextStyle(
-                                fontSize: isMobile ? 11 : 12,
-                                color: DSColors.grey1.withValues(alpha: 0.6),
-                              ),
-                            ),
-                          ],
-                        ),
-                        // Observação: removido bloco de informações textuais abaixo dos gráficos
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
                 // Coluna C/I (Custeio / Investimento)
                 DataCell(
                   SizedBox(
-                    width: isMobile ? 70 : 90,
+                    width: isMobile ? 70 : 88,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -2011,16 +2086,16 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                           'Custeio',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            color: Colors.orange[800],
+                            color: custeioColor,
                             fontSize: isMobile ? 10 : 11,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           'Investimento',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            color: Colors.purple[600],
+                            color: investColor,
                             fontSize: isMobile ? 10 : 11,
                           ),
                         ),
@@ -2031,28 +2106,20 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 // Coluna Programado (duas linhas: Custeio e Investimento)
                 DataCell(
                   SizedBox(
-                    width: isMobile ? 60 : 80,
+                    width: isMobile ? 60 : 76,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           dado.horasProgramadasCusteio.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[800],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasProgramadasCusteio, custeioColor),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           dado.horasProgramadasInvestimento.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.purple[600],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasProgramadasInvestimento, investColor),
                         ),
                       ],
                     ),
@@ -2061,28 +2128,20 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 // Coluna Alocado (duas linhas: Custeio e Investimento)
                 DataCell(
                   SizedBox(
-                    width: isMobile ? 60 : 80,
+                    width: isMobile ? 60 : 76,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           dado.horasCusteio.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[800],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasCusteio, custeioColor),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           dado.horasInvestimento.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.purple[600],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasInvestimento, investColor),
                         ),
                       ],
                     ),
@@ -2091,34 +2150,20 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 // Coluna HCOOM (horas comuns = sem HHE)
                 DataCell(
                   SizedBox(
-                    width: isMobile ? 60 : 80,
+                    width: isMobile ? 60 : 76,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          ((dado.horasCusteio - dado.horasExtrasCusteio).clamp(
-                            0.0,
-                            double.infinity,
-                          )).toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[800],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          ((dado.horasCusteio - dado.horasExtrasCusteio).clamp(0.0, double.infinity)).toStringAsFixed(0),
+                          style: numStyle((dado.horasCusteio - dado.horasExtrasCusteio).clamp(0.0, double.infinity), custeioColor),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
-                          ((dado.horasInvestimento -
-                                      dado.horasExtrasInvestimento)
-                                  .clamp(0.0, double.infinity))
-                              .toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.purple[600],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          ((dado.horasInvestimento - dado.horasExtrasInvestimento).clamp(0.0, double.infinity)).toStringAsFixed(0),
+                          style: numStyle((dado.horasInvestimento - dado.horasExtrasInvestimento).clamp(0.0, double.infinity), investColor),
                         ),
                       ],
                     ),
@@ -2127,28 +2172,20 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 // Coluna HHE050
                 DataCell(
                   SizedBox(
-                    width: isMobile ? 60 : 80,
+                    width: isMobile ? 60 : 76,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           dado.horasExtras50Custeio.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[800],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasExtras50Custeio, custeioColor),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           dado.horasExtras50Investimento.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.purple[600],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasExtras50Investimento, investColor),
                         ),
                       ],
                     ),
@@ -2157,28 +2194,20 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 // Coluna HHE100
                 DataCell(
                   SizedBox(
-                    width: isMobile ? 60 : 80,
+                    width: isMobile ? 60 : 76,
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           dado.horasExtras100Custeio.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[800],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasExtras100Custeio, custeioColor),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           dado.horasExtras100Investimento.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.purple[600],
-                            fontSize: isMobile ? 11 : 12,
-                          ),
+                          style: numStyle(dado.horasExtras100Investimento, investColor),
                         ),
                       ],
                     ),
@@ -3473,9 +3502,11 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               },
             ),
           ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 6),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 4,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -3483,37 +3514,35 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   Container(
                     width: 8,
                     height: 8,
-                    color: Colors.indigo,
-                    margin: const EdgeInsets.only(right: 2),
+                    decoration: BoxDecoration(color: Colors.indigo, borderRadius: BorderRadius.circular(2)),
+                    margin: const EdgeInsets.only(right: 4),
                   ),
                   Text(
-                    'Possíveis',
-                    style: TextStyle(fontSize: isMobile ? 8 : 9),
+                    'Meta (Possível)',
+                    style: TextStyle(fontSize: isMobile ? 9.5 : 10.5, fontWeight: FontWeight.w600, color: colors.textPrimary),
                   ),
                 ],
               ),
-              const SizedBox(width: 8),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
                     width: 8,
                     height: 8,
-                    color: Colors.teal,
-                    margin: const EdgeInsets.only(right: 2),
+                    decoration: BoxDecoration(color: Colors.teal, borderRadius: BorderRadius.circular(2)),
+                    margin: const EdgeInsets.only(right: 4),
                   ),
                   Text(
                     'Alocadas',
-                    style: TextStyle(fontSize: isMobile ? 8 : 9),
+                    style: TextStyle(fontSize: isMobile ? 9.5 : 10.5, fontWeight: FontWeight.w600, color: colors.textPrimary),
                   ),
                 ],
               ),
-              const SizedBox(width: 8),
               Text(
-                '— linha = acumulado  ·  barra = mês',
+                'Linha = acumulado (esq., h) · Barra = mês (dir., h)',
                 style: TextStyle(
-                  fontSize: isMobile ? 7 : 8,
-                  color: Colors.grey,
+                  fontSize: isMobile ? 9 : 10,
+                  color: colors.textSecondary,
                 ),
               ),
             ],
@@ -3589,9 +3618,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               color: colors.textPrimary,
             ),
           ),
-          const SizedBox(height: 16),
-          AspectRatio(
-            aspectRatio: isMobile ? 1.5 : 2.5,
+          const SizedBox(height: 12),
+          Expanded(
             child: BarChart(
               BarChartData(
                 alignment: BarChartAlignment.spaceAround,
@@ -4053,11 +4081,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final colors = context.tfColors;
     return DropdownButtonFormField<int>(
       initialValue: _anoSelecionado,
+      isExpanded: true,
       dropdownColor: colors.surface,
       style: TextStyle(fontSize: 13, color: colors.textPrimary, fontWeight: FontWeight.w500),
       iconEnabledColor: colors.textPrimary,
       decoration: InputDecoration(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
@@ -4813,12 +4842,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     bool compact = true,
     bool stacked = false,
   }) {
-    final padding = compact ? 8.0 : 16.0;
-    final headerSize = compact ? 10.0 : 12.0;
-    final subSize = compact ? 9.0 : 11.0;
-    final valueSize = compact ? 16.0 : 26.0;
-    final labelSize = compact ? 9.0 : 12.0;
-    final barHeight = compact ? 6.0 : 10.0;
+    final padding = compact ? 10.0 : 16.0;
+    final headerSize = compact ? 10.5 : 12.0;
+    final subSize = compact ? 9.5 : 11.0;
+    final valueSize = compact ? 19.5 : 26.0;
+    final labelSize = compact ? 10.0 : 12.0;
+    final barHeight = compact ? 7.0 : 10.0;
 
     final total = metaTotal.clamp(0.0, double.infinity);
     final aloc = horasAlocadas.clamp(0.0, double.infinity);
@@ -4846,25 +4875,31 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final colors = context.tfColors;
     Widget metric(String title, String value, {Color? color}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           title,
           style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
+          overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 2),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: valueSize,
-                fontWeight: FontWeight.w700,
-                color: color ?? colors.textPrimary,
+            Flexible(
+              child: Text(
+                value,
+                style: TextStyle(
+                  fontSize: valueSize,
+                  fontWeight: FontWeight.w700,
+                  color: color ?? colors.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 2),
+              padding: const EdgeInsets.only(left: 3, bottom: 2),
               child: Text(
                 'h',
                 style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
@@ -4893,13 +4928,23 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 ),
               ),
               if ((scopeLabel ?? '').isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Text(
-                  scopeLabel!,
-                  style: TextStyle(
-                    fontSize: headerSize - 1,
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.30),
+                    ),
+                  ),
+                  child: Text(
+                    scopeLabel!,
+                    style: TextStyle(
+                      fontSize: headerSize,
+                      color: SapTableStyle.linkColor(context),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -4910,20 +4955,23 @@ class _HorasMetasViewState extends State<HorasMetasView> {
             'Dados atualizados hoje às ${_horaAgoraStr()}',
             style: TextStyle(fontSize: subSize, color: colors.textSecondary),
           ),
-          SizedBox(height: compact ? 8 : 14),
+          SizedBox(height: compact ? 6 : 12),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              metric('Horas Meta', fmt0(total)),
-              metric('Horas Alocadas', fmt0(aloc)),
-              metric(
-                'Horas Pendentes (Gap)',
-                fmt0(gap),
-                color: colors.danger,
+              Expanded(child: metric('Horas Meta', fmt0(total))),
+              const SizedBox(width: 6),
+              Expanded(child: metric('Horas Alocadas', fmt0(aloc))),
+              const SizedBox(width: 6),
+              Expanded(
+                child: metric(
+                  'Pendentes (Gap)',
+                  fmt0(gap),
+                  color: colors.danger,
+                ),
               ),
             ],
           ),
-          SizedBox(height: compact ? 6 : 12),
+          SizedBox(height: compact ? 6 : 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -4971,10 +5019,14 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final double donutSz = isDesktopCompact ? 52.0 : (compact ? 36.0 : 44.0);
     final double donutStroke = isDesktopCompact ? 8.0 : (compact ? 6.0 : 7.0);
 
+    final hasBaseIC = totalIC > 0;
+    final pctInvInt = hasBaseIC ? (pctInv * 100).round() : 0;
+    final pctCusInt = hasBaseIC ? (100 - pctInvInt) : 0;
     final investRight = SizedBox(
-      width: isDesktopCompact ? 260 : (compact ? 240 : 260),
+      width: isDesktopCompact ? 214 : (compact ? 210 : 250),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           /// 🔹 Investimento (topo)
           Row(
@@ -4984,16 +5036,22 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: Colors.purple.shade700,
+                  color: Colors.purple.shade600,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                'Investimento (${fmt1(horasInvestimento)} h)',
-                style: TextStyle(
-                  fontSize: labelSize,
-                  color: colors.textSecondary,
+              Flexible(
+                child: Text(
+                  hasBaseIC
+                      ? 'Investimento: $pctInvInt% (${fmt1(horasInvestimento)} h)'
+                      : 'Investimento (${fmt1(horasInvestimento)} h)',
+                  style: TextStyle(
+                    fontSize: labelSize,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -5001,95 +5059,122 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
           const SizedBox(height: 6),
 
-          /// 🔹 Donut centralizado e responsivo
-          stacked
-              ? SizedBox(
-                  height: 180,
-                  child: Center(
-                    child: LayoutBuilder(
-                      builder: (context, c) {
-                        final minSide = math.min(c.maxWidth, c.maxHeight);
-                        final donutSize = (minSide * 0.95).clamp(96.0, 180.0);
-                        final stroke = (donutSize * 0.14).clamp(10.0, 18.0);
-                        final fontSize = (donutSize * 0.34).clamp(18.0, 34.0);
-                        return SizedBox(
-                          width: donutSize,
-                          height: donutSize,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              SizedBox(
-                                width: donutSize,
-                                height: donutSize,
-                                child: CircularProgressIndicator(
-                                  value: pctInv.clamp(0.0, 1.0),
-                                  strokeWidth: stroke,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    Colors.purple.shade700,
-                                  ),
-                                  backgroundColor: colors.surfaceSecondary,
-                                ),
-                              ),
-                              Text(
-                                '${(pctInv * 100).round()}%',
-                                style: TextStyle(
-                                  fontSize: fontSize,
-                                  fontWeight: FontWeight.w800,
-                                  color: colors.textPrimary,
-                                  height: 1.0,
-                                ),
-                              ),
-                            ],
+          /// 🔹 Barra proporcional compacta + Donut (ou indicador "Sem base")
+          if (!stacked)
+            Expanded(
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 62,
+                    height: 62,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 62,
+                          height: 62,
+                          child: CircularProgressIndicator(
+                            value: hasBaseIC ? pctInv.clamp(0.0, 1.0) : 0,
+                            strokeWidth: 8,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.purple.shade600),
+                            backgroundColor: hasBaseIC ? Colors.orange.shade600.withValues(alpha: 0.35) : colors.surfaceSecondary,
                           ),
-                        );
-                      },
+                        ),
+                        Text(
+                          hasBaseIC ? '$pctInvInt%' : '—',
+                          style: TextStyle(
+                            fontSize: hasBaseIC ? 16 : 15,
+                            fontWeight: FontWeight.w800,
+                            color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
+                            height: 1.0,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                )
-              : Expanded(
-                  child: Center(
-                    child: LayoutBuilder(
-                      builder: (context, c) {
-                        final minSide = math.min(c.maxWidth, c.maxHeight);
-                        final donutSize = (minSide * 0.95).clamp(96.0, 180.0);
-                        final stroke = (donutSize * 0.14).clamp(10.0, 18.0);
-                        final fontSize = (donutSize * 0.34).clamp(18.0, 34.0);
-                        return SizedBox(
-                          width: donutSize,
-                          height: donutSize,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              SizedBox(
-                                width: donutSize,
-                                height: donutSize,
-                                child: CircularProgressIndicator(
-                                  value: pctInv.clamp(0.0, 1.0),
-                                  strokeWidth: stroke,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    Colors.purple.shade700,
-                                  ),
-                                  backgroundColor: colors.surfaceSecondary,
-                                ),
-                              ),
-                              Text(
-                                '${(pctInv * 100).round()}%',
-                                style: TextStyle(
-                                  fontSize: fontSize,
-                                  fontWeight: FontWeight.w800,
-                                  color: colors.textPrimary,
-                                  height: 1.0,
-                                ),
-                              ),
-                            ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          hasBaseIC ? 'Mix Alocado' : 'Sem base alocada',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textSecondary,
                           ),
-                        );
-                      },
+                        ),
+                        const SizedBox(height: 5),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: SizedBox(
+                            height: 8,
+                            child: hasBaseIC
+                                ? Row(
+                                    children: [
+                                      if (pctInv > 0)
+                                        Expanded(
+                                          flex: (pctInv * 1000).round().clamp(1, 1000),
+                                          child: Container(color: Colors.purple.shade600),
+                                        ),
+                                      if (pctInv < 1)
+                                        Expanded(
+                                          flex: ((1 - pctInv) * 1000).round().clamp(1, 1000),
+                                          child: Container(color: Colors.orange.shade600),
+                                        ),
+                                    ],
+                                  )
+                                : Container(color: colors.surfaceSecondary),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          hasBaseIC ? 'Total: ${fmt1(totalIC)} h' : 'Aguardando apontamentos',
+                          style: TextStyle(fontSize: 9.5, color: colors.textSecondary),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
+                  ),
+                ],
+              ),
+            )
+          else
+            SizedBox(
+              height: 140,
+              child: Center(
+                child: SizedBox(
+                  width: 112,
+                  height: 112,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox(
+                        width: 112,
+                        height: 112,
+                        child: CircularProgressIndicator(
+                          value: hasBaseIC ? pctInv.clamp(0.0, 1.0) : 0,
+                          strokeWidth: 12,
+                          valueColor: AlwaysStoppedAnimation<Color>(Colors.purple.shade600),
+                          backgroundColor: hasBaseIC ? Colors.orange.shade600.withValues(alpha: 0.35) : colors.surfaceSecondary,
+                        ),
+                      ),
+                      Text(
+                        hasBaseIC ? '$pctInvInt%' : '—',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
+            ),
 
-          /// 🔹 Pequeno espaço inferior
           const SizedBox(height: 6),
 
           /// 🔹 Custeio (bottom)
@@ -5100,16 +5185,22 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: Colors.orange.shade700,
+                  color: Colors.orange.shade600,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                'Custeio (${fmt1(horasCusteio)} h)',
-                style: TextStyle(
-                  fontSize: labelSize,
-                  color: colors.textSecondary,
+              Flexible(
+                child: Text(
+                  hasBaseIC
+                      ? 'Custeio: $pctCusInt% (${fmt1(horasCusteio)} h)'
+                      : 'Custeio (${fmt1(horasCusteio)} h)',
+                  style: TextStyle(
+                    fontSize: labelSize,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],

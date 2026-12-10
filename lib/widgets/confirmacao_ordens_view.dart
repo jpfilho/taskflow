@@ -382,7 +382,9 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: TFStatusBadge(
-                        label: isConfirmed ? 'CONFIRMADO (${conf.confirmacaoFinal})' : 'NÃO CONFIRMADO (${conf.confirmacaoFinal})',
+                        label: isConfirmed
+                            ? 'Conf. Final: ${conf.confirmacaoFinal}'
+                            : 'Conf. Parcial (${conf.confirmacaoFinal})',
                         severity: isConfirmed ? TFStatusSeverity.success : TFStatusSeverity.warning,
                         compact: true,
                       ),
@@ -509,8 +511,19 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
               DataColumn(label: Text('Início', style: headerStyle)),
               DataColumn(label: Text('Fim', style: headerStyle)),
               DataColumn(label: Text('Data Lanç.', style: headerStyle)),
-              DataColumn(label: Text('Status', style: headerStyle)),
-              DataColumn(label: Text('Confirmação', style: headerStyle)),
+              DataColumn(
+                label: Tooltip(
+                  message: 'Retorno do processamento SAP IW41 (SAP_OK, SAP_E, SCRIPT_E, SAP_W, SAP_I)',
+                  child: Text('Status SAP', style: headerStyle),
+                ),
+              ),
+              DataColumn(
+                label: Tooltip(
+                  message:
+                      'Flag Confirmação Final da IW41 (campo confirmacao_final): SIM encerra a operação no SAP; NAO indica confirmação parcial (pode coexistir com SAP_OK).',
+                  child: Text('Conf. Final', style: headerStyle),
+                ),
+              ),
             ],
             rows: _confirmacoes.map((conf) {
               final isConfirmed = conf.confirmacaoFinal == 'S' || conf.confirmacaoFinal == 'SIM';
@@ -575,10 +588,15 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
                   DataCell(_buildSapStatusCell(conf.status)),
                   DataCell(
                     conf.confirmacaoFinal != null
-                        ? TFStatusBadge(
-                            label: conf.confirmacaoFinal!,
-                            severity: isConfirmed ? TFStatusSeverity.success : TFStatusSeverity.warning,
-                            compact: true,
+                        ? Tooltip(
+                            message: isConfirmed
+                                ? 'Confirmação Final (SIM): encerra a operação no SAP IW41'
+                                : 'Confirmação Parcial (NAO): operação permanece aberta para novos apontamentos no SAP IW41',
+                            child: TFStatusBadge(
+                              label: conf.confirmacaoFinal!,
+                              severity: isConfirmed ? TFStatusSeverity.success : TFStatusSeverity.neutral,
+                              compact: true,
+                            ),
                           )
                         : Text('-', style: typography.bodySmall.copyWith(color: colors.textSecondary)),
                   ),
