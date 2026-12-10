@@ -23,6 +23,7 @@ import 'notas_sap_calendar_view.dart';
 import 'notas_sap_dashboard_view.dart';
 import 'gantt_chart.dart';
 import 'resizable_panel.dart';
+import 'common/sap_table_style.dart';
 import 'nota_analise_workspace.dart';
 import 'planejamento_macro/planejamento_macro_view.dart';
 import '../models/nota_sap_analise.dart';
@@ -1734,20 +1735,24 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         children: [
           // Header com filtros principais (visualização controlada pelo footbar no mobile)
           Container(
-            padding: EdgeInsets.all(isCompact ? spacing.sm : spacing.md),
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? spacing.sm : 14,
+              vertical: isCompact ? 6 : 8,
+            ),
             decoration: BoxDecoration(
               color: colors.surface,
-              border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+              border: Border(bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context))),
             ),
             child: Wrap(
-              spacing: spacing.sm,
-              runSpacing: spacing.sm,
+              spacing: 8,
+              runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (!isCompact)
                   Text(
                     'Notas SAP',
-                    style: typography.sectionTitle,
+                    style: typography.sectionTitle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                 if (_modoVisualizacao != 'planejamento_macro' && _modoVisualizacao != 'dashboard') ...[
                   SegmentedButton<String?>(
@@ -1762,16 +1767,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
-                    style: SegmentedButton.styleFrom(
-                      backgroundColor: colors.surfaceSecondary,
-                      selectedBackgroundColor: colors.primary,
-                      selectedForegroundColor: Colors.white,
-                      foregroundColor: colors.textSecondary,
-                      side: BorderSide(color: colors.borderSubtle, width: 1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                    ),
+                    style: SapTableStyle.quickFilterSegmentedStyle(context),
                   ),
                   SegmentedButton<String?>(
                     segments: programacaoSegments,
@@ -1785,16 +1781,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _loadNotas();
                       _loadTodasNotasParaEstatisticas();
                     },
-                    style: SegmentedButton.styleFrom(
-                      backgroundColor: colors.surfaceSecondary,
-                      selectedBackgroundColor: colors.primary,
-                      selectedForegroundColor: Colors.white,
-                      foregroundColor: colors.textSecondary,
-                      side: BorderSide(color: colors.borderSubtle, width: 1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                    ),
+                    style: SapTableStyle.quickFilterSegmentedStyle(context),
                   ),
                   if (!isCompact) _buildTipoToggle(),
                 ],
@@ -1803,7 +1790,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     segments: viewOptions.map((opt) {
                       return ButtonSegment<String>(
                         value: opt.$1,
-                        icon: Icon(opt.$2),
+                        icon: Icon(opt.$2, size: 16),
                         label: Text(opt.$3),
                         tooltip: opt.$1 == 'planejamento_macro'
                             ? 'Planejamento mensal dos grupos de Notas SAP'
@@ -1825,16 +1812,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       }
                     },
                     showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      backgroundColor: colors.surface,
-                      selectedBackgroundColor: colors.primary.withValues(alpha: 0.12),
-                      selectedForegroundColor: colors.primary,
-                      foregroundColor: colors.textSecondary,
-                      side: BorderSide(color: colors.borderSubtle, width: 1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                    ),
+                    style: SapTableStyle.viewModeSegmentedStyle(context),
                   )
                 else
                   DropdownButtonHideUnderline(
@@ -1910,15 +1888,16 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       await _loadNotas(forceRefreshResumos: true);
                       _loadTodasNotasParaEstatisticas();
                     },
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: isCompact ? const SizedBox.shrink() : const Text('Atualizar'),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: isCompact ? const SizedBox.shrink() : const Text('Atualizar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: colors.primary,
+                      backgroundColor: SapTableStyle.toolbarAccent(context),
                       foregroundColor: Colors.white,
-                      minimumSize: Size(isCompact ? 40 : 0, 36),
+                      elevation: 0,
+                      minimumSize: Size(isCompact ? 36 : 0, 34),
                       padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 10 : 16,
-                        vertical: 10,
+                        horizontal: isCompact ? 8 : 12,
+                        vertical: 6,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -1926,19 +1905,34 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     ),
                   ),
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.filter_list, size: 18),
+                    icon: Icon(
+                      Icons.filter_list,
+                      size: 16,
+                      color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                          ? SapTableStyle.toolbarAccent(context)
+                          : colors.textPrimary,
+                    ),
                     label: isCompact
                         ? const SizedBox.shrink()
                         : Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text('Filtros'),
+                              Text(
+                                'Filtros',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                                      ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
+                                      : colors.textPrimary,
+                                ),
+                              ),
                               if (_totalFiltrosAtivos() > 0) ...[
                                 const SizedBox(width: 6),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                   decoration: BoxDecoration(
-                                    color: colors.primary,
+                                    color: SapTableStyle.toolbarAccent(context),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
@@ -1950,12 +1944,19 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             ],
                           ),
                     style: OutlinedButton.styleFrom(
+                      backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                          ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
+                          : colors.surface,
                       foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderDefault),
-                      minimumSize: Size(isCompact ? 40 : 0, 36),
+                      side: BorderSide(
+                        color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                            ? SapTableStyle.toolbarAccent(context)
+                            : SapTableStyle.enabledBorderColor(context),
+                      ),
+                      minimumSize: Size(isCompact ? 36 : 0, 34),
                       padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 10 : 16,
-                        vertical: 10,
+                        horizontal: isCompact ? 8 : 12,
+                        vertical: 6,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -1973,20 +1974,25 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     },
                   ),
                   OutlinedButton.icon(
-                    icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                    icon: Icon(Icons.file_download_outlined, size: 16, color: SapTableStyle.toolbarAccent(context)),
                     label: isCompact
                         ? const SizedBox.shrink()
                         : Text(
                             'Exportar',
-                            style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.primary,
-                      side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
-                      minimumSize: Size(isCompact ? 40 : 0, 36),
+                      backgroundColor: colors.surface,
+                      foregroundColor: SapTableStyle.toolbarAccent(context),
+                      side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+                      minimumSize: Size(isCompact ? 36 : 0, 34),
                       padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 10 : 16,
-                        vertical: 10,
+                        horizontal: isCompact ? 8 : 12,
+                        vertical: 6,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -1996,15 +2002,16 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                   ),
                   if (_authService.currentUser?.isRoot == true) ...[
                     OutlinedButton.icon(
-                      icon: const Icon(Icons.sell_outlined, size: 18),
-                      label: isCompact ? const SizedBox.shrink() : const Text('Tags'),
+                      icon: const Icon(Icons.sell_outlined, size: 16),
+                      label: isCompact ? const SizedBox.shrink() : const Text('Tags', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: colors.surface,
                         foregroundColor: colors.textPrimary,
-                        side: BorderSide(color: colors.borderDefault),
-                        minimumSize: Size(isCompact ? 40 : 0, 36),
+                        side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+                        minimumSize: Size(isCompact ? 36 : 0, 34),
                         padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 10 : 16,
-                          vertical: 10,
+                          horizontal: isCompact ? 8 : 12,
+                          vertical: 6,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -2018,11 +2025,6 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     ),
                   ],
                 ],
-                if (!isCompact && _modoVisualizacao != 'planejamento_macro')
-                  Text(
-                    _filtrosExpandidos ? 'Ocultar' : 'Mostrar',
-                    style: typography.caption.copyWith(color: colors.textSecondary),
-                  ),
               ],
             ),
           ),
@@ -2370,85 +2372,65 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         duration: const Duration(milliseconds: 200),
           ),
 
-          // Contador de resultados (não mostrar no dashboard nem no planejamento macro; ocultar no mobile)
+          // Barra de contexto unificada (ADD-03)
           if (_modoVisualizacao != 'dashboard' && _modoVisualizacao != 'planejamento_macro' && !Responsive.isMobile(context))
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: colors.surfaceSecondary,
-                border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Row(
+            SapTableStyle.contextBar(
+              context,
+              entityLabel: 'notas',
+              totalCount: _totalNotas,
+              pageCount: _notas.length,
+              currentPage: _paginaAtual + 1,
+              totalPages: (_totalNotas / _itensPorPagina).ceil(),
+              extraLeading: [
+                if (_notasSelecionadas.isNotEmpty) ...[
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                      border: Border.all(color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
+                        Icon(Icons.check_circle, size: 14, color: SapTableStyle.toolbarAccent(context)),
+                        const SizedBox(width: 6),
                         Text(
-                          'Total: $_totalNotas notas (${_notas.length} nesta página)',
-                          style: typography.bodyMedium.copyWith(
+                          '${_notasSelecionadas.length} selecionada${_notasSelecionadas.length > 1 ? 's' : ''}',
+                          style: typography.caption.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: colors.primary,
+                            color: Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context),
                           ),
                         ),
-                        if (_notasSelecionadas.isNotEmpty) ...[
-                          const SizedBox(width: 16),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: colors.primary.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(TFRadius.r8),
-                              border: Border.all(color: colors.primary.withOpacity(0.3)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.check_circle, size: 16, color: colors.primary),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '${_notasSelecionadas.length} selecionada${_notasSelecionadas.length > 1 ? 's' : ''}',
-                                  style: typography.caption.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: colors.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      _notasSelecionadas.clear();
-                                    });
-                                  },
-                                  child: Icon(Icons.close, size: 16, color: colors.primary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            onPressed: _abrirPrevisaoEmLote,
-                            icon: const Icon(Icons.calendar_month, size: 14),
-                            label: const Text('Definir Previsão', style: TextStyle(fontSize: 12)),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: colors.primary,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                            ),
-                          ),
-                        ],
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () {
+                            setState(() {
+                              _notasSelecionadas.clear();
+                            });
+                          },
+                          child: Icon(Icons.close, size: 14, color: SapTableStyle.toolbarAccent(context)),
+                        ),
                       ],
                     ),
-                  const Spacer(),
-                  Text(
-                    'Página ${_paginaAtual + 1} de ${(_totalNotas / _itensPorPagina).ceil()}',
-                    style: typography.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: _abrirPrevisaoEmLote,
+                    icon: const Icon(Icons.calendar_month, size: 14),
+                    label: const Text('Definir Previsão', style: TextStyle(fontSize: 12)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: SapTableStyle.toolbarAccent(context),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      minimumSize: const Size(0, 28),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
 
           // Lista de notas (Cards ou Tabela)
@@ -3294,25 +3276,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         );
       },
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: typography.caption.copyWith(color: colors.textSecondary),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TFRadius.r8),
-            borderSide: BorderSide(color: colors.borderSubtle),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TFRadius.r8),
-            borderSide: BorderSide(color: colors.borderSubtle),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TFRadius.r8),
-            borderSide: BorderSide(color: colors.primary),
-          ),
-          filled: true,
-          fillColor: colors.surface,
-          suffixIcon: Icon(Icons.arrow_drop_down, color: colors.textSecondary),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        decoration: SapTableStyle.filterFieldDecoration(
+          context,
+          label: label,
+          isActive: selectedValues.isNotEmpty,
         ),
         child: Text(
           selectedValues.isEmpty
@@ -3321,8 +3288,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                   ? selectedValues.first
                   : '${selectedValues.length} selecionado(s)',
           style: typography.bodyMedium.copyWith(
-            color: selectedValues.isEmpty ? colors.textSecondary : colors.textPrimary,
+            fontSize: 12.5,
+            fontWeight: selectedValues.isEmpty ? FontWeight.w500 : FontWeight.w600,
+            color: colors.textPrimary,
           ),
+          overflow: TextOverflow.ellipsis,
         ),
       ),
     );
@@ -3660,6 +3630,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   Widget _buildTabelaView() {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final headerStyle = SapTableStyle.headerTextStyle(context);
 
     return Scrollbar(
       controller: _tableHorizontalScrollController,
@@ -3683,99 +3654,108 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             controller: _tableVerticalScrollController,
             scrollDirection: Axis.vertical,
             physics: const AlwaysScrollableScrollPhysics(),
-            child: DataTable(
+            child: SapTableStyle.wrapDataTable(
+              context,
+              child: DataTable(
           sortColumnIndex: _sortColumnIndex,
           sortAscending: _ordenacaoAscendente,
-          headingRowColor: WidgetStateProperty.all(colors.surfaceSecondary),
-          dataRowMinHeight: 48,
-          dataRowMaxHeight: 68,
+          headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+          headingRowHeight: SapTableStyle.headingRowHeight,
+          dataRowMinHeight: SapTableStyle.dataRowMinHeight,
+          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight,
+          columnSpacing: SapTableStyle.columnSpacing,
+          horizontalMargin: SapTableStyle.horizontalMargin,
+          dividerThickness: SapTableStyle.dividerThickness,
           columns: [
             DataColumn( // 0. Checkbox "selecionar todos" — sem onSort
-              label: Checkbox(
-                value: _notasSelecionadas.length == _notas.length && _notas.isNotEmpty,
-                onChanged: (value) {
-                  setState(() {
-                    if (value == true) {
-                      _notasSelecionadas = _notas.map((n) => n.id).toSet();
-                    } else {
-                      _notasSelecionadas.clear();
-                    }
-                  });
-                },
+              label: Theme(
+                data: Theme.of(context).copyWith(checkboxTheme: SapTableStyle.headerCheckboxTheme()),
+                child: Checkbox(
+                  value: _notasSelecionadas.length == _notas.length && _notas.isNotEmpty,
+                  onChanged: (value) {
+                    setState(() {
+                      if (value == true) {
+                        _notasSelecionadas = _notas.map((n) => n.id).toSet();
+                      } else {
+                        _notasSelecionadas.clear();
+                      }
+                    });
+                  },
+                ),
               ),
             ),
-            DataColumn(label: Text('Ações', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary))), // 1. Ações (não ordena)
+            DataColumn(label: Text('Ações', style: headerStyle)), // 1. Ações (não ordena)
             DataColumn( // 2. Análise técnica e Tags
-              label: Text('Análise / Tags', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Análise / Tags', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 3. Status tarefa
-              label: Text('Status', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Status', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
-            DataColumn(label: Text('Tarefa Vinculada', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary))), // 3. não ordena
+            DataColumn(label: Text('Tarefa Vinculada', style: headerStyle)), // 3. não ordena
             DataColumn( // 4. Local
-              label: Text('Local', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Local', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 5. Sala
-              label: Text('Sala', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Sala', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 6. Descrição
-              label: Text('Descrição', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Descrição', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 7. Tipo
-              label: Text('Tipo', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Tipo', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 8. Prazo
-              label: Text('Prazo', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Prazo', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 9. Nota
-              label: Text('Nota', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Nota', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 10. Criado em
-              label: Text('Criado em', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Criado em', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 11. Prioridade
-              label: Text('Prioridade', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Prioridade', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 12. Status Usuário
-              label: Text('Status Usuário', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Status Usuário', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 13. Responsável
-              label: Text('Responsável', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Responsável', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 14. Local da Instalação
-              label: Text('Local da Instalação', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Local da Instalação', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 15. Ordem
-              label: Text('Ordem', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Ordem', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 16. Centro Trabalho
-              label: Text('Centro Trabalho', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Centro Trabalho', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 17. GPM
-              label: Text('GPM', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('GPM', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
             DataColumn( // 18. Status do Sistema
-              label: Text('Status do Sistema', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary)),
+              label: Text('Status do Sistema', style: headerStyle),
               onSort: (col, asc) => setState(() { _sortColumnIndex = col; _ordenacaoAscendente = asc; _paginaAtual = 0; _aplicarOrdenacaoEPaginacao(); }),
             ),
-            DataColumn(label: Text('Detalhes', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary))), // 19. Detalhes (não ordena)
-            DataColumn(label: Text('Tags', style: typography.labelMedium.copyWith(fontWeight: FontWeight.bold, color: colors.textPrimary))), // 20. Tags (não ordena)
+            DataColumn(label: Text('Detalhes', style: headerStyle)), // 19. Detalhes (não ordena)
+            DataColumn(label: Text('Tags', style: headerStyle)), // 20. Tags (não ordena)
           ],
           rows: _notas.map((nota) {
             final isProgramada = _notasProgramadasIds.contains(nota.id);
@@ -3790,9 +3770,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             final isSelected = _notasSelecionadas.contains(nota.id);
             return DataRow(
               selected: isSelected,
-              color: isProgramada && statusColor != null
-                  ? WidgetStateProperty.all(statusColor.withOpacity(0.08))
-                  : null,
+              color: SapTableStyle.rowColor(
+                context,
+                isSelected: isSelected,
+                isProgramada: isProgramada,
+                statusColor: statusColor,
+              ),
               cells: [
                 // 0. CHECKBOX DE SELEÇÃO
                 DataCell(
@@ -4258,6 +4241,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             );
           }).toList(),
         ),
+            ),
       ),
     ),
   ),

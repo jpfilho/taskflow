@@ -23,6 +23,7 @@ import 'ordem_visao_mensal_view.dart';
 import 'ordem_dashboard_view.dart';
 import 'gantt_chart.dart';
 import 'resizable_panel.dart';
+import 'common/sap_table_style.dart';
 import '../services/local_service.dart';
 import '../features/media_albums/data/models/room.dart';
 import '../features/media_albums/data/repositories/supabase_media_repository.dart';
@@ -705,25 +706,10 @@ class _OrdemViewState extends State<OrdemView> {
         );
       },
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: typography.labelMedium.copyWith(color: colors.textSecondary),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TFRadius.r8),
-            borderSide: BorderSide(color: colors.borderSubtle),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TFRadius.r8),
-            borderSide: BorderSide(color: colors.borderSubtle),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TFRadius.r8),
-            borderSide: BorderSide(color: colors.primary, width: 1.5),
-          ),
-          filled: true,
-          fillColor: colors.surface,
-          suffixIcon: Icon(Icons.arrow_drop_down, color: colors.textSecondary),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: SapTableStyle.filterFieldDecoration(
+          context,
+          label: label,
+          isActive: selectedValues.isNotEmpty,
         ),
         child: Text(
           selectedValues.isEmpty
@@ -732,8 +718,11 @@ class _OrdemViewState extends State<OrdemView> {
                   ? selectedValues.first
                   : '${selectedValues.length} selecionado(s)',
           style: typography.bodyMedium.copyWith(
-            color: selectedValues.isEmpty ? colors.textSecondary : colors.textPrimary,
+            fontSize: 12.5,
+            fontWeight: selectedValues.isEmpty ? FontWeight.w500 : FontWeight.w600,
+            color: colors.textPrimary,
           ),
+          overflow: TextOverflow.ellipsis,
         ),
       ),
     );
@@ -1119,22 +1108,26 @@ class _OrdemViewState extends State<OrdemView> {
         children: [
           // Header com botões responsivos
           Container(
-            padding: EdgeInsets.all(isCompact ? 8 : 12),
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 8 : 14,
+              vertical: isCompact ? 6 : 8,
+            ),
             decoration: BoxDecoration(
               color: colors.surface,
               border: Border(
-                bottom: BorderSide(color: colors.borderSubtle),
+                bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
               ),
             ),
             child: Wrap(
-              spacing: 12,
-              runSpacing: 8,
+              spacing: 8,
+              runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (!isCompact)
                   Text(
                     'Ordens',
-                    style: typography.sectionTitle,
+                    style: typography.sectionTitle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                 // Filtros rápidos
                 SegmentedButton<String?>(
@@ -1147,16 +1140,7 @@ class _OrdemViewState extends State<OrdemView> {
                     _saveSavedFilters();
                     _reaplicarFiltrosLocais();
                   },
-                  style: SegmentedButton.styleFrom(
-                    backgroundColor: colors.surfaceSecondary,
-                    selectedBackgroundColor: colors.primary,
-                    selectedForegroundColor: Colors.white,
-                    foregroundColor: colors.textSecondary,
-                    side: BorderSide(color: colors.borderSubtle, width: 1),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                  ),
+                  style: SapTableStyle.quickFilterSegmentedStyle(context),
                 ),
                 SegmentedButton<String?>(
                   segments: programacaoSegments,
@@ -1168,16 +1152,7 @@ class _OrdemViewState extends State<OrdemView> {
                     _saveSavedFilters();
                     _reaplicarFiltrosLocais();
                   },
-                  style: SegmentedButton.styleFrom(
-                    backgroundColor: colors.surfaceSecondary,
-                    selectedBackgroundColor: colors.primary,
-                    selectedForegroundColor: Colors.white,
-                    foregroundColor: colors.textSecondary,
-                    side: BorderSide(color: colors.borderSubtle, width: 1),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                  ),
+                  style: SapTableStyle.quickFilterSegmentedStyle(context),
                 ),
                 // Seletor de modo de visualização (SegmentedButton no desktop)
                 if (!isCompact)
@@ -1185,7 +1160,7 @@ class _OrdemViewState extends State<OrdemView> {
                     segments: viewOptions.map((opt) {
                       return ButtonSegment<String>(
                         value: opt.$1,
-                        icon: Icon(opt.$2),
+                        icon: Icon(opt.$2, size: 16),
                         label: Text(opt.$3),
                       );
                     }).toList(),
@@ -1196,16 +1171,7 @@ class _OrdemViewState extends State<OrdemView> {
                       });
                     },
                     showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      backgroundColor: colors.surface,
-                      selectedBackgroundColor: colors.primary.withValues(alpha: 0.12),
-                      selectedForegroundColor: colors.primary,
-                      foregroundColor: colors.textSecondary,
-                      side: BorderSide(color: colors.borderSubtle, width: 1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                    ),
+                    style: SapTableStyle.viewModeSegmentedStyle(context),
                   )
                 else
                   DropdownButtonHideUnderline(
@@ -1273,15 +1239,16 @@ class _OrdemViewState extends State<OrdemView> {
                     _loadOrdens();
                     _loadTodasOrdensParaEstatisticas();
                   },
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: isCompact ? const SizedBox.shrink() : const Text('Atualizar'),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: isCompact ? const SizedBox.shrink() : const Text('Atualizar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.primary,
+                    backgroundColor: SapTableStyle.toolbarAccent(context),
                     foregroundColor: Colors.white,
-                    minimumSize: Size(isCompact ? 40 : 0, 36),
+                    elevation: 0,
+                    minimumSize: Size(isCompact ? 36 : 0, 34),
                     padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 10 : 16,
-                      vertical: 10,
+                      horizontal: isCompact ? 8 : 12,
+                      vertical: 6,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -1290,7 +1257,13 @@ class _OrdemViewState extends State<OrdemView> {
                 ),
                 // Botão de filtros na barra
                 OutlinedButton.icon(
-                  icon: Icon(Icons.filter_list, size: 18, color: _filtrosExpandidos ? colors.primary : colors.textSecondary),
+                  icon: Icon(
+                    Icons.filter_list,
+                    size: 16,
+                    color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                        ? SapTableStyle.toolbarAccent(context)
+                        : colors.textPrimary,
+                  ),
                   label: isCompact
                       ? const SizedBox.shrink()
                       : Row(
@@ -1298,17 +1271,20 @@ class _OrdemViewState extends State<OrdemView> {
                           children: [
                             Text(
                               'Filtros',
-                              style: typography.labelMedium.copyWith(
-                                color: _filtrosExpandidos ? colors.primary : colors.textPrimary,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                                    ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
+                                    : colors.textPrimary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             if (_totalFiltrosAtivos() > 0) ...[
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: colors.primary,
+                                  color: SapTableStyle.toolbarAccent(context),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
@@ -1320,17 +1296,21 @@ class _OrdemViewState extends State<OrdemView> {
                           ],
                         ),
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: _filtrosExpandidos ? colors.primary.withValues(alpha: 0.08) : colors.surface,
+                    backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                        ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
+                        : colors.surface,
                     side: BorderSide(
-                      color: _filtrosExpandidos ? colors.primary : colors.borderDefault,
+                      color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                          ? SapTableStyle.toolbarAccent(context)
+                          : SapTableStyle.enabledBorderColor(context),
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
-                    minimumSize: Size(isCompact ? 40 : 0, 36),
+                    minimumSize: Size(isCompact ? 36 : 0, 34),
                     padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 10 : 16,
-                      vertical: 10,
+                      horizontal: isCompact ? 8 : 12,
+                      vertical: 6,
                     ),
                   ),
                   onPressed: () {
@@ -1342,26 +1322,27 @@ class _OrdemViewState extends State<OrdemView> {
                 ),
                 // Botão Exportar (Excel / CSV)
                 OutlinedButton.icon(
-                  icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                  icon: Icon(Icons.file_download_outlined, size: 16, color: SapTableStyle.toolbarAccent(context)),
                   label: isCompact
                       ? const SizedBox.shrink()
                       : Text(
                           'Exportar',
-                          style: typography.labelMedium.copyWith(
-                            color: colors.primary,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: colors.surface,
-                    side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
+                    side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
-                    minimumSize: Size(isCompact ? 40 : 0, 36),
+                    minimumSize: Size(isCompact ? 36 : 0, 34),
                     padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 10 : 16,
-                      vertical: 10,
+                      horizontal: isCompact ? 8 : 12,
+                      vertical: 6,
                     ),
                   ),
                   onPressed: _exportarOrdens,
@@ -1535,39 +1516,15 @@ class _OrdemViewState extends State<OrdemView> {
             duration: const Duration(milliseconds: 200),
           ),
 
-          // Contador de resultados (não exibir no dashboard)
+          // Barra de contexto unificada (ADD-03)
           if (_modoVisualizacao != 'dashboard')
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Total: $_totalOrdens ordens (${_ordens.length} nesta página)',
-                      style: typography.labelMedium.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colors.primary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Página ${_paginaAtual + 1} de ${(_totalOrdens / _itensPorPagina).ceil()}',
-                    style: typography.labelMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+            SapTableStyle.contextBar(
+              context,
+              entityLabel: 'ordens',
+              totalCount: _totalOrdens,
+              pageCount: _ordens.length,
+              currentPage: _paginaAtual + 1,
+              totalPages: (_totalOrdens / _itensPorPagina).ceil(),
             ),
 
           // Lista de ordens (Cards, Tabela, Calendário ou Dashboard)
@@ -3124,7 +3081,6 @@ class _OrdemViewState extends State<OrdemView> {
   static const double _wLocalInstalacao = 170;
 
   DataColumn _sortableColumn(String title, String columnKey, TextStyle headerStyle) {
-    final colors = context.tfColors;
     final isActive = _sortColumn == columnKey || (_sortColumn == null && columnKey == 'Tolerância');
     return DataColumn(
       tooltip: 'Clique para ordenar por $title',
@@ -3138,7 +3094,7 @@ class _OrdemViewState extends State<OrdemView> {
                 ? (_ordenacaoAscendente ? Icons.arrow_upward : Icons.arrow_downward)
                 : Icons.unfold_more,
             size: 14,
-            color: isActive ? colors.primary : colors.textSecondary.withValues(alpha: 0.5),
+            color: isActive ? Colors.white : Colors.white.withValues(alpha: 0.55),
           ),
         ],
       ),
@@ -3263,11 +3219,7 @@ class _OrdemViewState extends State<OrdemView> {
   Widget _buildTabelaView() {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    final headerStyle = typography.labelMedium.copyWith(
-      fontWeight: FontWeight.bold,
-      fontSize: _kTableHeaderFontSize,
-      color: colors.textPrimary,
-    );
+    final headerStyle = SapTableStyle.headerTextStyle(context);
     final dataStyle = typography.bodySmall.copyWith(
       fontSize: _kTableDataFontSize,
       color: colors.textPrimary,
@@ -3295,21 +3247,32 @@ class _OrdemViewState extends State<OrdemView> {
             controller: _tableVerticalScrollController,
             scrollDirection: Axis.vertical,
             physics: const AlwaysScrollableScrollPhysics(),
-            child: DataTable(
-          headingRowColor: WidgetStateProperty.all(colors.surfaceSecondary),
+            child: SapTableStyle.wrapDataTable(
+              context,
+              child: DataTable(
+          headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+          headingRowHeight: SapTableStyle.headingRowHeight,
+          dataRowMinHeight: SapTableStyle.dataRowMinHeight,
+          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight,
+          columnSpacing: SapTableStyle.columnSpacing,
+          horizontalMargin: SapTableStyle.horizontalMargin,
+          dividerThickness: SapTableStyle.dividerThickness,
           columns: [
             DataColumn(
-              label: Checkbox(
-                value: _ordensSelecionadas.length == _ordens.length && _ordens.isNotEmpty,
-                onChanged: (value) {
-                  setState(() {
-                    if (value == true) {
-                      _ordensSelecionadas = _ordens.map((o) => o.id).toSet();
-                    } else {
-                      _ordensSelecionadas.clear();
-                    }
-                  });
-                },
+              label: Theme(
+                data: Theme.of(context).copyWith(checkboxTheme: SapTableStyle.headerCheckboxTheme()),
+                child: Checkbox(
+                  value: _ordensSelecionadas.length == _ordens.length && _ordens.isNotEmpty,
+                  onChanged: (value) {
+                    setState(() {
+                      if (value == true) {
+                        _ordensSelecionadas = _ordens.map((o) => o.id).toSet();
+                      } else {
+                        _ordensSelecionadas.clear();
+                      }
+                    });
+                  },
+                ),
               ),
             ),
             DataColumn(label: Text('Ações', style: headerStyle)),
@@ -3335,14 +3298,18 @@ class _OrdemViewState extends State<OrdemView> {
             final programadaInfo = programadasList?.isNotEmpty == true ? programadasList!.first : null;
             final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
             final tarefaStatus = tarefa?['status'] as String?;
+            final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
             final totalVinculacoes = programadasList?.length ?? 0;
             final isSelected = _ordensSelecionadas.contains(ordem.id);
 
             return DataRow(
               selected: isSelected,
-              color: isProgramada
-                  ? WidgetStateProperty.all(colors.primary.withValues(alpha: 0.04))
-                  : null,
+              color: SapTableStyle.rowColor(
+                context,
+                isSelected: isSelected,
+                isProgramada: isProgramada,
+                statusColor: statusColor,
+              ),
               cells: [
                 DataCell(
                   Checkbox(
@@ -3639,6 +3606,7 @@ class _OrdemViewState extends State<OrdemView> {
             );
           }).toList(),
         ),
+            ),
       ),
     ),
   ),
