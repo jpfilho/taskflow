@@ -1733,64 +1733,75 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       backgroundColor: colors.background,
       body: Column(
         children: [
-          // Header com filtros principais (visualização controlada pelo footbar no mobile)
+          // Header com filtros principais organizados em 3 grupos responsivos
           Container(
             width: double.infinity,
             padding: EdgeInsets.symmetric(
               horizontal: isCompact ? spacing.sm : 14,
-              vertical: isCompact ? 6 : 8,
+              vertical: isCompact ? 6 : 7,
             ),
             decoration: BoxDecoration(
               color: colors.surface,
               border: Border(bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context))),
             ),
             child: Wrap(
-              spacing: 8,
+              spacing: 10,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (!isCompact)
-                  Text(
-                    'Notas SAP',
-                    style: typography.sectionTitle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                if (_modoVisualizacao != 'planejamento_macro' && _modoVisualizacao != 'dashboard') ...[
-                  SegmentedButton<String?>(
-                    segments: tipoNotaSegments,
-                    selected: {_filtroTipoNota},
-                    onSelectionChanged: (Set<String?> newSelection) {
-                      setState(() {
-                        _filtroTipoNota = newSelection.first;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    style: SapTableStyle.quickFilterSegmentedStyle(context),
-                  ),
-                  SegmentedButton<String?>(
-                    segments: programacaoSegments,
-                    selected: {_filtroProgramacao},
-                    onSelectionChanged: (Set<String?> newSelection) {
-                      setState(() {
-                        _filtroProgramacao = newSelection.first;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    style: SapTableStyle.quickFilterSegmentedStyle(context),
-                  ),
-                  if (!isCompact) _buildTipoToggle(),
-                ],
+                // Grupo 1 — Situação dos registros
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (!isCompact)
+                      Text(
+                        'Notas SAP',
+                        style: typography.sectionTitle.copyWith(fontSize: 14.5, fontWeight: FontWeight.w700),
+                      ),
+                    if (_modoVisualizacao != 'planejamento_macro' && _modoVisualizacao != 'dashboard') ...[
+                      SegmentedButton<String?>(
+                        segments: tipoNotaSegments,
+                        selected: {_filtroTipoNota},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (Set<String?> newSelection) {
+                          setState(() {
+                            _filtroTipoNota = newSelection.first;
+                            _paginaAtual = 0;
+                          });
+                          _saveSavedFilters();
+                          _loadNotas();
+                          _loadTodasNotasParaEstatisticas();
+                        },
+                        style: SapTableStyle.quickFilterSegmentedStyle(context),
+                      ),
+                      SegmentedButton<String?>(
+                        segments: programacaoSegments,
+                        selected: {_filtroProgramacao},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (Set<String?> newSelection) {
+                          setState(() {
+                            _filtroProgramacao = newSelection.first;
+                            _paginaAtual = 0;
+                          });
+                          _saveSavedFilters();
+                          _loadNotas();
+                          _loadTodasNotasParaEstatisticas();
+                        },
+                        style: SapTableStyle.quickFilterSegmentedStyle(context),
+                      ),
+                      if (!isCompact) _buildTipoToggle(),
+                    ],
+                  ],
+                ),
+                // Grupo 2 — Modos de visualização
                 if (!isCompact)
                   SegmentedButton<String>(
                     segments: viewOptions.map((opt) {
                       return ButtonSegment<String>(
                         value: opt.$1,
-                        icon: Icon(opt.$2, size: 16),
+                        icon: Icon(opt.$2, size: 15),
                         label: Text(opt.$3),
                         tooltip: opt.$1 == 'planejamento_macro'
                             ? 'Planejamento mensal dos grupos de Notas SAP'
@@ -1878,7 +1889,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     },
                   ),
                 */
-                if (_modoVisualizacao != 'planejamento_macro') ...[
+                // Grupo 3 — Comandos (sempre juntos ao quebrar linha)
+                if (_modoVisualizacao != 'planejamento_macro')
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                   ElevatedButton.icon(
                     onPressed: () async {
                       setState(() {
@@ -1888,26 +1903,28 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       await _loadNotas(forceRefreshResumos: true);
                       _loadTodasNotasParaEstatisticas();
                     },
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: isCompact ? const SizedBox.shrink() : const Text('Atualizar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    icon: const Icon(Icons.refresh, size: 15),
+                    label: isCompact ? const SizedBox.shrink() : const Text('Atualizar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: SapTableStyle.toolbarAccent(context),
                       foregroundColor: Colors.white,
                       elevation: 0,
-                      minimumSize: Size(isCompact ? 36 : 0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: Size(isCompact ? 34 : 0, 32),
                       padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 8 : 12,
-                        vertical: 6,
+                        horizontal: isCompact ? 8 : 10,
+                        vertical: 5,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(TFRadius.r8),
                       ),
                     ),
                   ),
+                  const SizedBox(width: 6),
                   OutlinedButton.icon(
                     icon: Icon(
                       Icons.filter_list,
-                      size: 16,
+                      size: 15,
                       color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                           ? SapTableStyle.toolbarAccent(context)
                           : colors.textPrimary,
@@ -1920,7 +1937,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                               Text(
                                 'Filtros',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                                       ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
@@ -1928,9 +1945,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                 ),
                               ),
                               if (_totalFiltrosAtivos() > 0) ...[
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 5),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                   decoration: BoxDecoration(
                                     color: SapTableStyle.toolbarAccent(context),
                                     borderRadius: BorderRadius.circular(10),
@@ -1948,15 +1965,16 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
                           : colors.surface,
                       foregroundColor: colors.textPrimary,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide(
                         color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                             ? SapTableStyle.toolbarAccent(context)
                             : SapTableStyle.enabledBorderColor(context),
                       ),
-                      minimumSize: Size(isCompact ? 36 : 0, 34),
+                      minimumSize: Size(isCompact ? 34 : 0, 32),
                       padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 8 : 12,
-                        vertical: 6,
+                        horizontal: isCompact ? 8 : 10,
+                        vertical: 5,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -1973,14 +1991,15 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       }
                     },
                   ),
+                  const SizedBox(width: 6),
                   OutlinedButton.icon(
-                    icon: Icon(Icons.file_download_outlined, size: 16, color: SapTableStyle.toolbarAccent(context)),
+                    icon: Icon(Icons.file_download_outlined, size: 15, color: SapTableStyle.linkColor(context)),
                     label: isCompact
                         ? const SizedBox.shrink()
                         : Text(
                             'Exportar',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               color: Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context),
                               fontWeight: FontWeight.w600,
                             ),
@@ -1988,11 +2007,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     style: OutlinedButton.styleFrom(
                       backgroundColor: colors.surface,
                       foregroundColor: SapTableStyle.toolbarAccent(context),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
-                      minimumSize: Size(isCompact ? 36 : 0, 34),
+                      minimumSize: Size(isCompact ? 34 : 0, 32),
                       padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 8 : 12,
-                        vertical: 6,
+                        horizontal: isCompact ? 8 : 10,
+                        vertical: 5,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -2001,17 +2021,19 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     onPressed: _exportarNotas,
                   ),
                   if (_authService.currentUser?.isRoot == true) ...[
+                    const SizedBox(width: 6),
                     OutlinedButton.icon(
-                      icon: const Icon(Icons.sell_outlined, size: 16),
-                      label: isCompact ? const SizedBox.shrink() : const Text('Tags', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      icon: const Icon(Icons.sell_outlined, size: 15),
+                      label: isCompact ? const SizedBox.shrink() : const Text('Tags', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: colors.surface,
                         foregroundColor: colors.textPrimary,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
-                        minimumSize: Size(isCompact ? 36 : 0, 34),
+                        minimumSize: Size(isCompact ? 34 : 0, 32),
                         padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 8 : 12,
-                          vertical: 6,
+                          horizontal: isCompact ? 8 : 10,
+                          vertical: 5,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -2024,7 +2046,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       },
                     ),
                   ],
-                ],
+                    ],
+                  ),
               ],
             ),
           ),
@@ -2372,7 +2395,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         duration: const Duration(milliseconds: 200),
           ),
 
-          // Barra de contexto unificada (ADD-03)
+          // Barra de contexto unificada (ADD-03) com paginação rápida
           if (_modoVisualizacao != 'dashboard' && _modoVisualizacao != 'planejamento_macro' && !Responsive.isMobile(context))
             SapTableStyle.contextBar(
               context,
@@ -2381,6 +2404,26 @@ class _NotasSAPViewState extends State<NotasSAPView> {
               pageCount: _notas.length,
               currentPage: _paginaAtual + 1,
               totalPages: (_totalNotas / _itensPorPagina).ceil(),
+              onPreviousPage: _totalNotas > _itensPorPagina && _paginaAtual > 0
+                  ? () {
+                      setState(() => _paginaAtual--);
+                      if (_todasNotasOrdenadas.isNotEmpty) {
+                        _aplicarOrdenacaoEPaginacao();
+                      } else {
+                        _loadNotas();
+                      }
+                    }
+                  : null,
+              onNextPage: _totalNotas > _itensPorPagina && (_paginaAtual + 1) * _itensPorPagina < _totalNotas
+                  ? () {
+                      setState(() => _paginaAtual++);
+                      if (_todasNotasOrdenadas.isNotEmpty) {
+                        _aplicarOrdenacaoEPaginacao();
+                      } else {
+                        _loadNotas();
+                      }
+                    }
+                  : null,
               extraLeading: [
                 if (_notasSelecionadas.isNotEmpty) ...[
                   const SizedBox(width: 12),
@@ -2555,63 +2598,32 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                               ),
           ),
 
-          // Paginação (não mostrar no dashboard nem no planejamento macro)
+          // Paginação inferior compacta (36px)
           if (_modoVisualizacao != 'dashboard' && _modoVisualizacao != 'planejamento_macro' && _totalNotas > _itensPorPagina)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(
-                  top: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: _paginaAtual > 0
-                        ? () {
-                            setState(() {
-                              _paginaAtual--;
-                            });
-                            // Se já temos notas carregadas, apenas aplicar paginação
-                            if (_todasNotasOrdenadas.isNotEmpty) {
-                              _aplicarOrdenacaoEPaginacao();
-                            } else {
-                              _loadNotas();
-                            }
-                          }
-                        : null,
-                    icon: Icon(Icons.chevron_left, color: _paginaAtual > 0 ? colors.textPrimary : colors.textDisabled),
-                  ),
-                  Text(
-                    'Página ${_paginaAtual + 1} de ${(_totalNotas / _itensPorPagina).ceil()}',
-                    style: typography.bodyMedium.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: (_paginaAtual + 1) * _itensPorPagina < _totalNotas
-                        ? () {
-                            setState(() {
-                              _paginaAtual++;
-                            });
-                            // Se já temos notas carregadas, apenas aplicar paginação
-                            if (_todasNotasOrdenadas.isNotEmpty) {
-                              _aplicarOrdenacaoEPaginacao();
-                            } else {
-                              _loadNotas();
-                            }
-                          }
-                        : null,
-                    icon: Icon(
-                      Icons.chevron_right,
-                      color: (_paginaAtual + 1) * _itensPorPagina < _totalNotas ? colors.textPrimary : colors.textDisabled,
-                    ),
-                  ),
-                ],
-              ),
+            SapTableStyle.compactPaginationBar(
+              context,
+              currentPage: _paginaAtual + 1,
+              totalPages: (_totalNotas / _itensPorPagina).ceil(),
+              onPrevious: _paginaAtual > 0
+                  ? () {
+                      setState(() => _paginaAtual--);
+                      if (_todasNotasOrdenadas.isNotEmpty) {
+                        _aplicarOrdenacaoEPaginacao();
+                      } else {
+                        _loadNotas();
+                      }
+                    }
+                  : null,
+              onNext: (_paginaAtual + 1) * _itensPorPagina < _totalNotas
+                  ? () {
+                      setState(() => _paginaAtual++);
+                      if (_todasNotasOrdenadas.isNotEmpty) {
+                        _aplicarOrdenacaoEPaginacao();
+                      } else {
+                        _loadNotas();
+                      }
+                    }
+                  : null,
             ),
         ],
       ),
@@ -3659,10 +3671,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
               child: DataTable(
           sortColumnIndex: _sortColumnIndex,
           sortAscending: _ordenacaoAscendente,
+          border: SapTableStyle.tableBorder(context),
           headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
           headingRowHeight: SapTableStyle.headingRowHeight,
-          dataRowMinHeight: SapTableStyle.dataRowMinHeight,
-          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight,
+          dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
+          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight(context),
           columnSpacing: SapTableStyle.columnSpacing,
           horizontalMargin: SapTableStyle.horizontalMargin,
           dividerThickness: SapTableStyle.dividerThickness,
@@ -3974,7 +3987,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                     tarefa['tarefa']?.toString() ?? '-',
                                     style: typography.bodyMedium.copyWith(
                                       fontWeight: FontWeight.w500,
-                                      color: totalVinculacoes > 1 ? colors.warning : colors.primary,
+                                      color: totalVinculacoes > 1 ? colors.warning : SapTableStyle.linkColor(context),
                                       decoration: TextDecoration.underline,
                                     ),
                                     maxLines: 1,
@@ -4248,7 +4261,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 );
   }
 
-  // Construir badge de prazo
+  // Construir badge de prazo (sem alterar fórmula ou limiares de negócio)
   Widget _buildPrazoBadge(NotaSAP nota) {
     final colors = context.tfColors;
 
@@ -4258,38 +4271,56 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
     final diasRestantes = nota.diasRestantes!;
     final dataVencimento = nota.dataVencimento!;
-    
-    // Determinar severidade sem alterar cálculo de prazo
+    final dataFmt = _formatDate(dataVencimento);
+
+    // Registro encerrado no SAP: exibir data histórica em tom neutro (nunca alerta de atraso ativo)
+    if (nota.estaConcluida) {
+      return Tooltip(
+        message: 'Nota encerrada no SAP • Prazo histórico: $dataFmt',
+        child: TFStatusBadge(
+          label: '$dataFmt (Encerrada)',
+          severity: TFStatusSeverity.neutral,
+          icon: Icons.event_available_outlined,
+          compact: true,
+        ),
+      );
+    }
+
+    // Registro aberto: preserva exatamente os limiares existentes (<=0, <=30, <=90, >90)
     final TFStatusSeverity severity;
-    if (diasRestantes <= 0) {
+    final IconData icon;
+    if (diasRestantes < 0) {
       severity = TFStatusSeverity.danger;
+      icon = Icons.warning_amber_rounded;
     } else if (diasRestantes <= 30) {
       severity = TFStatusSeverity.danger;
+      icon = Icons.schedule;
     } else if (diasRestantes <= 90) {
       severity = TFStatusSeverity.warning;
+      icon = Icons.schedule;
     } else {
       severity = TFStatusSeverity.info;
+      icon = Icons.calendar_today;
     }
 
     final label = diasRestantes < 0
-        ? '${_formatDate(dataVencimento)} ($diasRestantes d)'
+        ? '$dataFmt (${diasRestantes.abs()}d atraso)'
         : diasRestantes == 0
-            ? '${_formatDate(dataVencimento)} (Hoje)'
-            : '${_formatDate(dataVencimento)} ($diasRestantes d)';
+            ? '$dataFmt (Hoje)'
+            : '$dataFmt ($diasRestantes d)';
 
-    final bool isAtrasada = diasRestantes < 0;
-    final Color? customColor = isAtrasada
-        ? (Theme.of(context).brightness == Brightness.dark
-            ? Colors.grey.shade200
-            : Colors.black)
-        : null;
-
-    return TFStatusBadge(
-      label: label,
-      severity: severity,
-      customColor: customColor,
-      icon: Icons.calendar_today,
-      compact: true,
+    return Tooltip(
+      message: diasRestantes < 0
+          ? 'Prazo ultrapassado há ${diasRestantes.abs()} dia(s)'
+          : diasRestantes == 0
+              ? 'Vence hoje'
+              : 'Restam $diasRestantes dia(s) para o prazo',
+      child: TFStatusBadge(
+        label: label,
+        severity: severity,
+        icon: icon,
+        compact: true,
+      ),
     );
   }
 

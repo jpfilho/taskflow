@@ -1106,12 +1106,12 @@ class _OrdemViewState extends State<OrdemView> {
       backgroundColor: colors.background,
       body: Column(
         children: [
-          // Header com botões responsivos
+          // Header com botões responsivos organizados em 3 grupos
           Container(
             width: double.infinity,
             padding: EdgeInsets.symmetric(
               horizontal: isCompact ? 8 : 14,
-              vertical: isCompact ? 6 : 8,
+              vertical: isCompact ? 6 : 7,
             ),
             decoration: BoxDecoration(
               color: colors.surface,
@@ -1120,47 +1120,56 @@ class _OrdemViewState extends State<OrdemView> {
               ),
             ),
             child: Wrap(
-              spacing: 8,
+              spacing: 10,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (!isCompact)
-                  Text(
-                    'Ordens',
-                    style: typography.sectionTitle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                // Filtros rápidos
-                SegmentedButton<String?>(
-                  segments: tipoOrdemSegments,
-                  selected: {_filtroTipoOrdem},
-                  onSelectionChanged: (Set<String?> newSelection) {
-                    setState(() {
-                      _filtroTipoOrdem = newSelection.first;
-                    });
-                    _saveSavedFilters();
-                    _reaplicarFiltrosLocais();
-                  },
-                  style: SapTableStyle.quickFilterSegmentedStyle(context),
+                // Grupo 1 — Situação dos registros
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (!isCompact)
+                      Text(
+                        'Ordens',
+                        style: typography.sectionTitle.copyWith(fontSize: 14.5, fontWeight: FontWeight.w700),
+                      ),
+                    SegmentedButton<String?>(
+                      segments: tipoOrdemSegments,
+                      selected: {_filtroTipoOrdem},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (Set<String?> newSelection) {
+                        setState(() {
+                          _filtroTipoOrdem = newSelection.first;
+                        });
+                        _saveSavedFilters();
+                        _reaplicarFiltrosLocais();
+                      },
+                      style: SapTableStyle.quickFilterSegmentedStyle(context),
+                    ),
+                    SegmentedButton<String?>(
+                      segments: programacaoSegments,
+                      selected: {_filtroProgramacao},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (Set<String?> newSelection) {
+                        setState(() {
+                          _filtroProgramacao = newSelection.first;
+                        });
+                        _saveSavedFilters();
+                        _reaplicarFiltrosLocais();
+                      },
+                      style: SapTableStyle.quickFilterSegmentedStyle(context),
+                    ),
+                  ],
                 ),
-                SegmentedButton<String?>(
-                  segments: programacaoSegments,
-                  selected: {_filtroProgramacao},
-                  onSelectionChanged: (Set<String?> newSelection) {
-                    setState(() {
-                      _filtroProgramacao = newSelection.first;
-                    });
-                    _saveSavedFilters();
-                    _reaplicarFiltrosLocais();
-                  },
-                  style: SapTableStyle.quickFilterSegmentedStyle(context),
-                ),
-                // Seletor de modo de visualização (SegmentedButton no desktop)
+                // Grupo 2 — Modos de visualização
                 if (!isCompact)
                   SegmentedButton<String>(
                     segments: viewOptions.map((opt) {
                       return ButtonSegment<String>(
                         value: opt.$1,
-                        icon: Icon(opt.$2, size: 16),
+                        icon: Icon(opt.$2, size: 15),
                         label: Text(opt.$3),
                       );
                     }).toList(),
@@ -1230,6 +1239,10 @@ class _OrdemViewState extends State<OrdemView> {
                     },
                   ),
                 */
+                // Grupo 3 — Comandos (sempre juntos ao quebrar linha)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                 // Botão Atualizar
                 ElevatedButton.icon(
                   onPressed: () {
@@ -1239,27 +1252,29 @@ class _OrdemViewState extends State<OrdemView> {
                     _loadOrdens();
                     _loadTodasOrdensParaEstatisticas();
                   },
-                  icon: const Icon(Icons.refresh, size: 16),
-                  label: isCompact ? const SizedBox.shrink() : const Text('Atualizar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  icon: const Icon(Icons.refresh, size: 15),
+                  label: isCompact ? const SizedBox.shrink() : const Text('Atualizar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: SapTableStyle.toolbarAccent(context),
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    minimumSize: Size(isCompact ? 36 : 0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: Size(isCompact ? 34 : 0, 32),
                     padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 8 : 12,
-                      vertical: 6,
+                      horizontal: isCompact ? 8 : 10,
+                      vertical: 5,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
                   ),
                 ),
+                const SizedBox(width: 6),
                 // Botão de filtros na barra
                 OutlinedButton.icon(
                   icon: Icon(
                     Icons.filter_list,
-                    size: 16,
+                    size: 15,
                     color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                         ? SapTableStyle.toolbarAccent(context)
                         : colors.textPrimary,
@@ -1272,7 +1287,7 @@ class _OrdemViewState extends State<OrdemView> {
                             Text(
                               'Filtros',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                                     ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
                                     : colors.textPrimary,
@@ -1280,9 +1295,9 @@ class _OrdemViewState extends State<OrdemView> {
                               ),
                             ),
                             if (_totalFiltrosAtivos() > 0) ...[
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 5),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
                                   color: SapTableStyle.toolbarAccent(context),
                                   borderRadius: BorderRadius.circular(10),
@@ -1299,6 +1314,7 @@ class _OrdemViewState extends State<OrdemView> {
                     backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                         ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
                         : colors.surface,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide(
                       color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
                           ? SapTableStyle.toolbarAccent(context)
@@ -1307,10 +1323,10 @@ class _OrdemViewState extends State<OrdemView> {
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
-                    minimumSize: Size(isCompact ? 36 : 0, 34),
+                    minimumSize: Size(isCompact ? 34 : 0, 32),
                     padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 8 : 12,
-                      vertical: 6,
+                      horizontal: isCompact ? 8 : 10,
+                      vertical: 5,
                     ),
                   ),
                   onPressed: () {
@@ -1320,32 +1336,36 @@ class _OrdemViewState extends State<OrdemView> {
                     _saveSavedFilters();
                   },
                 ),
+                const SizedBox(width: 6),
                 // Botão Exportar (Excel / CSV)
                 OutlinedButton.icon(
-                  icon: Icon(Icons.file_download_outlined, size: 16, color: SapTableStyle.toolbarAccent(context)),
+                  icon: Icon(Icons.file_download_outlined, size: 15, color: SapTableStyle.linkColor(context)),
                   label: isCompact
                       ? const SizedBox.shrink()
                       : Text(
                           'Exportar',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 12,
                             color: Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: colors.surface,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
-                    minimumSize: Size(isCompact ? 36 : 0, 34),
+                    minimumSize: Size(isCompact ? 34 : 0, 32),
                     padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 8 : 12,
-                      vertical: 6,
+                      horizontal: isCompact ? 8 : 10,
+                      vertical: 5,
                     ),
                   ),
                   onPressed: _exportarOrdens,
+                ),
+                  ],
                 ),
                 if (_ordensSelecionadas.isNotEmpty)
                   Container(
@@ -1516,7 +1536,7 @@ class _OrdemViewState extends State<OrdemView> {
             duration: const Duration(milliseconds: 200),
           ),
 
-          // Barra de contexto unificada (ADD-03)
+          // Barra de contexto unificada (ADD-03) com paginação rápida
           if (_modoVisualizacao != 'dashboard')
             SapTableStyle.contextBar(
               context,
@@ -1525,6 +1545,26 @@ class _OrdemViewState extends State<OrdemView> {
               pageCount: _ordens.length,
               currentPage: _paginaAtual + 1,
               totalPages: (_totalOrdens / _itensPorPagina).ceil(),
+              onPreviousPage: _totalOrdens > _itensPorPagina && _paginaAtual > 0
+                  ? () {
+                      setState(() {
+                        _paginaAtual--;
+                        final start = _paginaAtual * _itensPorPagina;
+                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
+                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
+                      });
+                    }
+                  : null,
+              onNextPage: _totalOrdens > _itensPorPagina && (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
+                  ? () {
+                      setState(() {
+                        _paginaAtual++;
+                        final start = _paginaAtual * _itensPorPagina;
+                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
+                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
+                      });
+                    }
+                  : null,
             ),
 
           // Lista de ordens (Cards, Tabela, Calendário ou Dashboard)
@@ -1621,54 +1661,35 @@ class _OrdemViewState extends State<OrdemView> {
             })(),
           ),
 
-          // Paginação (não mostrar no dashboard, mensal nem no calendário)
+          // Paginação inferior compacta (36px)
           if (_modoVisualizacao != 'dashboard' &&
               _modoVisualizacao != 'calendario' &&
               _modoVisualizacao != 'mensal' &&
               _totalOrdens > _itensPorPagina)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(
-                  top: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: _paginaAtual > 0
-                        ? () {
-                            setState(() {
-                              _paginaAtual--;
-                              final start = _paginaAtual * _itensPorPagina;
-                              final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
-                              _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
-                            });
-                          }
-                        : null,
-                    icon: Icon(Icons.chevron_left, color: _paginaAtual > 0 ? colors.primary : colors.textSecondary.withValues(alpha: 0.4)),
-                  ),
-                  Text(
-                    'Página ${_paginaAtual + 1} de ${(_totalOrdens / _itensPorPagina).ceil()}',
-                    style: typography.bodyMedium,
-                  ),
-                  IconButton(
-                    onPressed: (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
-                        ? () {
-                            setState(() {
-                              _paginaAtual++;
-                              final start = _paginaAtual * _itensPorPagina;
-                              final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
-                              _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
-                            });
-                          }
-                        : null,
-                    icon: Icon(Icons.chevron_right, color: (_paginaAtual + 1) * _itensPorPagina < _totalOrdens ? colors.primary : colors.textSecondary.withValues(alpha: 0.4)),
-                  ),
-                ],
-              ),
+            SapTableStyle.compactPaginationBar(
+              context,
+              currentPage: _paginaAtual + 1,
+              totalPages: (_totalOrdens / _itensPorPagina).ceil(),
+              onPrevious: _paginaAtual > 0
+                  ? () {
+                      setState(() {
+                        _paginaAtual--;
+                        final start = _paginaAtual * _itensPorPagina;
+                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
+                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
+                      });
+                    }
+                  : null,
+              onNext: (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
+                  ? () {
+                      setState(() {
+                        _paginaAtual++;
+                        final start = _paginaAtual * _itensPorPagina;
+                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
+                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
+                      });
+                    }
+                  : null,
             ),
         ],
       ),
@@ -2544,7 +2565,7 @@ class _OrdemViewState extends State<OrdemView> {
                           tarefa['tarefa']?.toString() ?? '-',
                           style: typography.labelMedium.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: colors.primary,
+                            color: SapTableStyle.linkColor(context),
                             decoration: TextDecoration.underline,
                           ),
                           maxLines: 1,
@@ -3034,41 +3055,61 @@ class _OrdemViewState extends State<OrdemView> {
   }
 
   Widget _buildPrazoBadge(Ordem ordem) {
+    final colors = context.tfColors;
     if (ordem.tolerancia == null) {
-      return const Text('-', style: TextStyle(color: Colors.grey));
+      return Text('-', style: TextStyle(color: colors.textDisabled));
     }
 
     final hoje = DateTime.now();
     final hojeSemHora = DateTime(hoje.year, hoje.month, hoje.day);
     final prazo = ordem.tolerancia!;
     final prazoSemHora = DateTime(prazo.year, prazo.month, prazo.day);
+    final dataFmt = _formatDate(prazoSemHora);
+
+    // Registro encerrado no SAP (ENCE/ENTE): data histórica em tom neutro (sem alerta de atraso ativo)
+    if (ordem.estaConcluida) {
+      return Tooltip(
+        message: 'Ordem encerrada no SAP • Tolerância histórica: $dataFmt',
+        child: TFStatusBadge(
+          label: '$dataFmt (Encerrada)',
+          severity: TFStatusSeverity.neutral,
+          icon: Icons.event_available_outlined,
+          compact: true,
+        ),
+      );
+    }
 
     final diasRestantes = prazoSemHora.difference(hojeSemHora).inDays;
     final severity = _getPrazoSeverity(prazo);
 
     String diasLabel;
+    IconData icon;
     if (diasRestantes < 0) {
-      diasLabel = '${diasRestantes.abs()}d atrasada';
+      diasLabel = '${diasRestantes.abs()}d atraso';
+      icon = Icons.warning_amber_rounded;
     } else if (diasRestantes == 0) {
       diasLabel = 'Vence hoje';
+      icon = Icons.schedule;
     } else if (diasRestantes == 1) {
       diasLabel = '1 dia';
+      icon = Icons.schedule;
     } else {
       diasLabel = '$diasRestantes dias';
+      icon = diasRestantes <= 90 ? Icons.schedule : Icons.calendar_today;
     }
 
-    final bool isAtrasada = diasRestantes < 0;
-    final Color? customColor = isAtrasada
-        ? (Theme.of(context).brightness == Brightness.dark
-            ? Colors.grey.shade200
-            : Colors.black)
-        : null;
-
-    return TFStatusBadge(
-      label: '${_formatDate(prazoSemHora)} ($diasLabel)',
-      severity: severity,
-      customColor: customColor,
-      icon: Icons.calendar_today,
+    return Tooltip(
+      message: diasRestantes < 0
+          ? 'Tolerância ultrapassada há ${diasRestantes.abs()} dia(s)'
+          : diasRestantes == 0
+              ? 'Tolerância vence hoje'
+              : 'Restam $diasRestantes dia(s) de tolerância',
+      child: TFStatusBadge(
+        label: '$dataFmt ($diasLabel)',
+        severity: severity,
+        icon: icon,
+        compact: true,
+      ),
     );
   }
 
@@ -3250,10 +3291,11 @@ class _OrdemViewState extends State<OrdemView> {
             child: SapTableStyle.wrapDataTable(
               context,
               child: DataTable(
+          border: SapTableStyle.tableBorder(context),
           headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
           headingRowHeight: SapTableStyle.headingRowHeight,
-          dataRowMinHeight: SapTableStyle.dataRowMinHeight,
-          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight,
+          dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
+          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight(context),
           columnSpacing: SapTableStyle.columnSpacing,
           horizontalMargin: SapTableStyle.horizontalMargin,
           dividerThickness: SapTableStyle.dividerThickness,
@@ -3452,7 +3494,7 @@ class _OrdemViewState extends State<OrdemView> {
                                     tarefa['tarefa']?.toString() ?? '-',
                                     style: typography.labelMedium.copyWith(
                                       fontWeight: FontWeight.w600,
-                                      color: colors.primary,
+                                      color: SapTableStyle.linkColor(context),
                                       decoration: TextDecoration.underline,
                                     ),
                                     maxLines: 1,
@@ -3532,7 +3574,7 @@ class _OrdemViewState extends State<OrdemView> {
                           ordem.ordem,
                           style: dataStyle.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: colors.primary,
+                            color: SapTableStyle.linkColor(context),
                             decoration: TextDecoration.underline,
                           ),
                         ),
