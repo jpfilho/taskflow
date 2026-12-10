@@ -276,22 +276,23 @@ class _FilterBarState extends State<FilterBar> {
       _selectedCoordenador.isNotEmpty,
     ].where((f) => f).length;
     
-    const double barHeight = 72.0;
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const double barHeight = 56.0;
     
     return Container(
       width: double.infinity,
       height: barHeight,
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            offset: const Offset(0, 2),
-            blurRadius: 4,
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? colors.borderDefault : const Color(0xFFCBD5E1),
+            width: 1,
           ),
-        ],
+        ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isNarrow = constraints.maxWidth < 1450;
@@ -467,45 +468,48 @@ class _FilterBarState extends State<FilterBar> {
       _selectedCoordenador.isNotEmpty,
     ].where((f) => f).length;
     
-    const double barHeight = 72.0;
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const double barHeight = 56.0;
     
     return Container(
       width: double.infinity,
       height: barHeight,
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            offset: const Offset(0, 2),
-            blurRadius: 4,
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? colors.borderDefault : const Color(0xFFCBD5E1),
+            width: 1,
           ),
-        ],
+        ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isNarrow = constraints.maxWidth < 1250;
           final searchWidget = Container(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: Colors.grey[100],
+              color: colors.surfaceSecondary,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey[300]!),
+              border: Border.all(
+                color: isDark ? colors.borderDefault : const Color(0xFFCBD5E1),
+              ),
             ),
             child: Row(
               children: [
-                Icon(Icons.search, color: Colors.grey[600], size: 18),
+                Icon(Icons.search, color: colors.textSecondary, size: 16),
                 const SizedBox(width: 6),
                 Expanded(
                   child: TextField(
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'Buscar...',
                       border: InputBorder.none,
                       isDense: true,
-                      hintStyle: TextStyle(fontSize: 12),
+                      hintStyle: TextStyle(fontSize: 12, color: colors.textSecondary),
                     ),
-                    style: const TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: 12, color: colors.textPrimary),
                     onChanged: (v) {
                       setState(() {
                         _selectedNome = v.trim().isEmpty ? {} : {v.trim()};
@@ -646,14 +650,23 @@ class _FilterBarState extends State<FilterBar> {
     Set<String> selectedValues, 
     ValueChanged<Set<String>> onChanged
   ) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasSelection = selectedValues.isNotEmpty;
+    final accent = isDark ? const Color(0xFF60A5FA) : const Color(0xFF1E3A5F);
+    final borderColor = hasSelection
+        ? accent
+        : (isDark ? colors.borderDefault : const Color(0xFFCBD5E1));
+
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: hasSelection
+            ? accent.withValues(alpha: isDark ? 0.16 : 0.07)
+            : colors.surface,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: hasSelection ? Colors.blue[600]! : Colors.grey[300]!,
-          width: hasSelection ? 1.5 : 1,
+          color: borderColor,
+          width: hasSelection ? 1.4 : 1.0,
         ),
       ),
       child: InkWell(
@@ -682,10 +695,10 @@ class _FilterBarState extends State<FilterBar> {
                     Text(
                       label,
                       style: TextStyle(
-                        fontSize: 9,
-                        color: Colors.grey[500],
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
+                        fontSize: 9.5,
+                        color: hasSelection ? accent : colors.textSecondary,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -696,16 +709,20 @@ class _FilterBarState extends State<FilterBar> {
                               ? selectedValues.first
                               : '${selectedValues.length} itens',
                       style: TextStyle(
-                        fontSize: 11,
-                        color: hasSelection ? Colors.blue[800] : Colors.black87,
-                        fontWeight: hasSelection ? FontWeight.bold : FontWeight.normal,
+                        fontSize: 11.5,
+                        color: hasSelection ? (isDark ? Colors.white : accent) : colors.textPrimary,
+                        fontWeight: hasSelection ? FontWeight.w700 : FontWeight.w500,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.arrow_drop_down, size: 16, color: Colors.grey[400]),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: hasSelection ? accent : colors.textPrimary,
+              ),
             ],
           ),
         ),
