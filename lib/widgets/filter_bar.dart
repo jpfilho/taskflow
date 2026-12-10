@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../utils/responsive.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../models/task.dart';
 import 'multi_select_filter_dialog.dart';
 import '../models/task_sort_rule.dart';
@@ -1117,9 +1118,14 @@ class _FilterBarState extends State<FilterBar> {
 
       return Container(
         width: double.infinity,
-        height: 72,
-        color: Colors.grey[200],
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        height: 56,
+        decoration: BoxDecoration(
+          color: context.tfColors.surface,
+          border: Border(
+            bottom: BorderSide(color: context.tfColors.borderDefault, width: 1),
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         child: Stack(
               children: [
                 if (widget.isFiltering)
@@ -1375,72 +1381,129 @@ class _FilterBarState extends State<FilterBar> {
     bool isMobile = false,
   }) {
     final hasSelection = selectedValues.isNotEmpty;
-    final horizontalPad = isMobile ? 6.0 : 12.0;
-    // Desktop: padding vertical menor para caber na barra (evitar overflow)
-    final verticalPad = isMobile ? 6.0 : 6.0;
-    final fontSize = isMobile ? 9.0 : 11.0;
-    final labelSize = isMobile ? 7.0 : 9.0;
-    final iconSize = isMobile ? 14.0 : 20.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tf = context.tfColors;
+    final activeAccent = isDark ? tf.primary : const Color(0xFF1E3A5F);
+    final horizontalPad = isMobile ? 6.0 : 10.0;
+    final verticalPad = isMobile ? 6.0 : 4.0;
+    final fontSize = isMobile ? 9.0 : 11.5;
+    final labelSize = isMobile ? 7.0 : 9.5;
+    final iconSize = isMobile ? 14.0 : 18.0;
+    final bgColor = hasSelection
+        ? activeAccent.withValues(alpha: isDark ? 0.24 : 0.09)
+        : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC));
+    final borderColor = hasSelection
+        ? activeAccent
+        : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1));
     return Container(
       constraints: isMobile ? null : const BoxConstraints(minWidth: 56),
-      padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: verticalPad),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: bgColor,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: hasSelection ? Colors.blue : Colors.grey[300]!, width: isMobile ? 1 : 1.2),
+        border: Border.all(
+          color: borderColor,
+          width: isMobile ? 1 : (hasSelection ? 1.6 : 1.0),
+        ),
       ),
-      child: InkWell(
-        onTap: () {
-          showDialog(
-            context: context,
-            builder: (ctx) => MultiSelectFilterDialog(
-              title: label,
-              options: options,
-              selectedValues: selectedValues,
-              onSelectionChanged: (newValues) {
-                onChanged(newValues);
-              },
-              searchHint: 'Pesquisar...',
-            ),
-          );
-        },
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: labelSize,
-                      color: Colors.grey[700],
-                      fontWeight: FontWeight.w600,
-                      height: 1.1,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  SizedBox(height: isMobile ? 2 : 3),
-                  Text(
-                    selectedValues.isEmpty
-                        ? 'Todos'
-                        : selectedValues.length == 1
-                            ? selectedValues.first
-                            : '${selectedValues.length} selecionado(s)',
-                    style: TextStyle(
-                      fontSize: fontSize,
-                      color: selectedValues.isEmpty ? Colors.grey[600] : Colors.black,
-                      height: 1.2,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          hoverColor: tf.hover,
+          onTap: () {
+            showDialog(
+              context: context,
+              builder: (ctx) => MultiSelectFilterDialog(
+                title: label,
+                options: options,
+                selectedValues: selectedValues,
+                onSelectionChanged: (newValues) {
+                  onChanged(newValues);
+                },
+                searchHint: 'Pesquisar...',
               ),
+            );
+          },
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: verticalPad),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (hasSelection)
+                            Container(
+                              width: 6,
+                              height: 6,
+                              margin: const EdgeInsets.only(right: 4),
+                              decoration: BoxDecoration(
+                                color: activeAccent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          Expanded(
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: labelSize,
+                                color: hasSelection ? activeAccent : tf.textSecondary,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.4,
+                                height: 1.1,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (selectedValues.length > 1)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                              decoration: BoxDecoration(
+                                color: activeAccent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${selectedValues.length}',
+                                style: const TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        selectedValues.isEmpty
+                            ? 'Todos'
+                            : selectedValues.length == 1
+                                ? selectedValues.first
+                                : '${selectedValues.length} selecionado(s)',
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          color: selectedValues.isEmpty ? tf.textPrimary : activeAccent,
+                          fontWeight: hasSelection ? FontWeight.w700 : FontWeight.w500,
+                          height: 1.15,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: iconSize,
+                  color: hasSelection ? activeAccent : tf.textSecondary,
+                ),
+              ],
             ),
-            Icon(Icons.arrow_drop_down, size: iconSize, color: Colors.grey[700]),
-          ],
+          ),
         ),
       ),
     );
@@ -1621,27 +1684,43 @@ class _FilterBarState extends State<FilterBar> {
 
   Widget _buildMinhasTarefasToggle({bool label = true}) {
     final isCompact = Responsive.isMobile(context);
-    final padH = isCompact ? 6.0 : 10.0;
-    final padV = isCompact ? 3.0 : 6.0;
-    final iconSz = isCompact ? 14.0 : 18.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tf = context.tfColors;
+    final padH = isCompact ? 6.0 : 8.0;
+    final padV = isCompact ? 3.0 : 2.0;
+    final iconSz = isCompact ? 14.0 : 16.0;
     final fontSz = isCompact ? 10.0 : 11.0;
+    final sw = Switch(
+      value: _minhasTarefas,
+      onChanged: (value) {
+        setState(() {
+          _minhasTarefas = value;
+          _updateFilters();
+        });
+      },
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return Container(
       padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
       decoration: BoxDecoration(
-        color: _minhasTarefas ? Colors.blue[100] : Colors.white,
+        color: _minhasTarefas
+            ? tf.primary.withValues(alpha: 0.14)
+            : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC)),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: _minhasTarefas ? Colors.blue : Colors.grey[300]!,
-          width: _minhasTarefas ? 2 : 1.2,
+          color: _minhasTarefas
+              ? tf.primary
+              : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1)),
+          width: _minhasTarefas ? 1.5 : 1.0,
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.person,
+            Icons.person_outline_rounded,
             size: iconSz,
-            color: _minhasTarefas ? Colors.blue[700] : Colors.grey[600],
+            color: _minhasTarefas ? tf.primary : tf.textSecondary,
           ),
           if (label) ...[
             SizedBox(width: isCompact ? 6 : 8),
@@ -1649,23 +1728,14 @@ class _FilterBarState extends State<FilterBar> {
               'Minhas Tarefas',
               style: TextStyle(
                 fontSize: fontSz,
-                fontWeight: _minhasTarefas ? FontWeight.bold : FontWeight.normal,
-                color: _minhasTarefas ? Colors.blue[700] : Colors.grey[700],
+                fontWeight: _minhasTarefas ? FontWeight.bold : FontWeight.w500,
+                color: _minhasTarefas ? tf.primary : tf.textSecondary,
               ),
             ),
             SizedBox(width: isCompact ? 6 : 8),
           ] else
-            SizedBox(width: isCompact ? 4 : 6),
-          Switch(
-            value: _minhasTarefas,
-            onChanged: (value) {
-              setState(() {
-                _minhasTarefas = value;
-                _updateFilters();
-              });
-            },
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
+            SizedBox(width: isCompact ? 4 : 2),
+          isCompact ? sw : Transform.scale(scale: 0.78, child: sw),
         ],
       ),
     );
@@ -1674,29 +1744,41 @@ class _FilterBarState extends State<FilterBar> {
   /// Apenas a quantidade (número) de tarefas com alerta na tabela.
   Widget _buildAlertasCountText({required bool value, required double fontSz}) {
     final count = widget.warningsCountInTable ?? 0;
+    final tf = context.tfColors;
     final textStyle = TextStyle(
       fontSize: fontSz,
-      fontWeight: value ? FontWeight.bold : FontWeight.normal,
-      color: value ? Colors.orange[700] : Colors.grey[700],
+      fontWeight: FontWeight.w700,
+      color: value ? tf.warning : tf.textPrimary,
     );
     return Text('$count', style: textStyle);
   }
 
   Widget _buildAlertasToggle({bool label = true}) {
     final isCompact = Responsive.isMobile(context);
-    final padH = isCompact ? 6.0 : 10.0;
-    final padV = isCompact ? 3.0 : 6.0;
-    final iconSz = isCompact ? 14.0 : 18.0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tf = context.tfColors;
+    final padH = isCompact ? 6.0 : 8.0;
+    final padV = isCompact ? 3.0 : 2.0;
+    final iconSz = isCompact ? 14.0 : 16.0;
     final fontSz = isCompact ? 10.0 : 11.0;
     final value = widget.filterOnlyWithWarnings ?? false;
+    final sw = Switch(
+      value: value,
+      onChanged: (v) => widget.onFilterOnlyWithWarnings?.call(v),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return Container(
       padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
       decoration: BoxDecoration(
-        color: value ? Colors.orange[100] : Colors.white,
+        color: value
+            ? tf.warningBackground
+            : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC)),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: value ? Colors.orange : Colors.grey[300]!,
-          width: value ? 2 : 1.2,
+          color: value
+              ? tf.warning
+              : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1)),
+          width: value ? 1.5 : 1.0,
         ),
       ),
       child: Row(
@@ -1705,16 +1787,12 @@ class _FilterBarState extends State<FilterBar> {
           Icon(
             Icons.warning_amber_rounded,
             size: iconSz,
-            color: value ? Colors.orange[700] : Colors.grey[600],
+            color: value ? tf.warning : tf.textSecondary,
           ),
-          SizedBox(width: isCompact ? 4 : 6),
+          SizedBox(width: isCompact ? 4 : 5),
           _buildAlertasCountText(value: value, fontSz: fontSz),
-          SizedBox(width: isCompact ? 6 : 8),
-          Switch(
-            value: value,
-            onChanged: (v) => widget.onFilterOnlyWithWarnings?.call(v),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
+          SizedBox(width: isCompact ? 6 : 2),
+          isCompact ? sw : Transform.scale(scale: 0.78, child: sw),
         ],
       ),
     );

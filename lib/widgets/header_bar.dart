@@ -7,6 +7,7 @@ import 'perfil_usuario_view.dart';
 import 'sync_status_widget.dart';
 import 'gantt_chart.dart';
 import '../design_system/components/inputs/tf_periodo_picker.dart';
+import '../design_system/taskflow_design_system.dart';
 import 'app_download_qr_dialog.dart';
 import 'dart:async';
 import '../services/unread_chat_manager.dart';
@@ -742,23 +743,38 @@ class _HeaderBarState extends State<HeaderBar> {
                 widget.onDateRangeChanged(picked.start, picked.end);
               }
             },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${_formatDate(widget.startDate)} a ${_formatDate(widget.endDate)}',
-                    style: const TextStyle(fontSize: 12),
+            child: Builder(
+              builder: (context) {
+                final isDark = Theme.of(context).brightness == Brightness.dark;
+                final tf = context.tfColors;
+                final pillBg = isDark ? tf.surfaceElevated : Colors.white;
+                final pillFg = isDark ? tf.textPrimary : const Color(0xFF111827);
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: pillBg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: isDark
+                        ? Border.all(color: tf.borderDefault, width: 1)
+                        : null,
                   ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.calendar_today, size: 16),
-                ],
-              ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${_formatDate(widget.startDate)} a ${_formatDate(widget.endDate)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: pillFg,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.calendar_today, size: 15, color: pillFg),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
           const SizedBox(width: 8),

@@ -24,6 +24,7 @@ import '../design_system/taskflow_design_system.dart';
 import '../utils/clipboard_helper.dart';
 import '../models/task_table_column.dart';
 import 'common/task_table_column_picker_dialog.dart';
+import 'common/activity_table_style.dart';
 import 'notas_sap_vinculadas_dialog.dart';
 import 'sap_tolerancia_icon.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
@@ -985,22 +986,8 @@ class _TaskTableState extends State<TaskTable> {
             ),
           ),
           // Cabeçalho da tabela: mesma altura que a linha de dias do Gantt (kActivitiesHeaderRowHeight)
-          Container(
+          ActivityTableStyle.columnHeaderContainer(
             height: Responsive.kActivitiesHeaderRowHeight,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [colors.primary, colors.primary.withValues(alpha: 0.85)],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 2,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               physics: const AlwaysScrollableScrollPhysics(),
@@ -1365,14 +1352,10 @@ class _TaskTableState extends State<TaskTable> {
     } else {
       content = Text(
         task.tarefa,
-        style: TextStyle(
-          fontSize: isMobile ? 10 : 11.5,
-          fontWeight: (task.status == 'PROG' || task.status == 'ANDA') ? FontWeight.w600 : FontWeight.normal,
-          color: Colors.black87,
-        ),
+        style: ActivityTableStyle.taskTitleStyle(context, isMobile: isMobile, status: task.status),
         maxLines: 2,
         softWrap: true,
-        overflow: TextOverflow.fade,
+        overflow: ActivityTableStyle.taskTitleOverflow,
       );
     }
 
@@ -1410,22 +1393,22 @@ class _TaskTableState extends State<TaskTable> {
     final baseTaskId = task.id.split('_executor_').first.split('_frota_').first;
     final taskWarnings = effectiveWarnings[baseTaskId] ?? const <TaskWarning>[];
 
-    // Usar as mesmas larguras fixas do cabeçalho
-    final acoesWidth = isMobile ? 50.0 : 60.0;
-    final statusWidth = isMobile ? 60.0 : 70.0;
-    final localWidth = isMobile ? 80.0 : 90.0;
-    final tipoWidth = isMobile ? 90.0 : 100.0;
-    final tarefaWidth = isMobile ? 150.0 : 184.0;
-    final executorWidth = isMobile ? 120.0 : 150.0;
-    final coordenadorWidth = isMobile ? 85.0 : 110.0;
-    final frotaWidth = isMobile ? 45.0 : 50.0;
-    final chatWidth = isMobile ? 45.0 : 50.0;
-    final anexosWidth = isMobile ? 45.0 : 50.0;
-    final notasSAPWidth = isMobile ? 45.0 : 50.0;
-    final ordensWidth = isMobile ? 45.0 : 50.0;
-    final atsWidth = isMobile ? 38.0 : 42.0;
-    final sisWidth = isMobile ? 38.0 : 42.0;
-    final alertasWidth = isMobile ? 45.0 : 50.0;
+    // Usar as mesmas larguras do cabeçalho (fonte única: TaskTableColumn)
+    final acoesWidth = TaskTableColumn.acoes.width(isMobile);
+    final statusWidth = TaskTableColumn.status.width(isMobile);
+    final localWidth = TaskTableColumn.local.width(isMobile);
+    final tipoWidth = TaskTableColumn.tipo.width(isMobile);
+    final tarefaWidth = TaskTableColumn.tarefa.width(isMobile);
+    final executorWidth = TaskTableColumn.executor.width(isMobile);
+    final coordenadorWidth = TaskTableColumn.coordenador.width(isMobile);
+    final frotaWidth = TaskTableColumn.frota.width(isMobile);
+    final chatWidth = TaskTableColumn.chat.width(isMobile);
+    final anexosWidth = TaskTableColumn.anexos.width(isMobile);
+    final notasSAPWidth = TaskTableColumn.nota.width(isMobile);
+    final ordensWidth = TaskTableColumn.ordem.width(isMobile);
+    final atsWidth = TaskTableColumn.at.width(isMobile);
+    final sisWidth = TaskTableColumn.si.width(isMobile);
+    final alertasWidth = TaskTableColumn.alertas.width(isMobile);
     final apoiosWidth = TaskTableColumn.apoios.width(isMobile);
 
     final visibleCols = TaskTableColumnService.instance.visibleColumns;
@@ -1471,6 +1454,7 @@ class _TaskTableState extends State<TaskTable> {
                 isMobile,
                 hasColoredBackground: statusBackgroundColor != Colors.white,
                 isSubtask: isExecutorRow || isFrotaRow,
+                secondary: true,
               ),
             // Coluna TAREFA com largura fixa e apresentação limpa
             if (visibleCols.contains(TaskTableColumn.tarefa))
@@ -1524,6 +1508,7 @@ class _TaskTableState extends State<TaskTable> {
                   isMobile,
                   hasColoredBackground: statusBackgroundColor != Colors.white,
                   isSubtask: isExecutorRow || isFrotaRow,
+                  secondary: true,
                 ),
               ),
             // Coluna de FROTA (clicável)
@@ -1546,7 +1531,7 @@ class _TaskTableState extends State<TaskTable> {
                 iconColor:
                     _anexosCount[task.id] != null && _anexosCount[task.id]! > 0
                     ? Colors.green
-                    : Colors.grey[400],
+                    : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!),
                 hasColoredBackground: statusBackgroundColor != Colors.white,
               ),
             // Coluna de NOTAS SAP (clicável)
@@ -1797,25 +1782,13 @@ class _TaskTableState extends State<TaskTable> {
 
   Widget _buildHeaderCell(String text, double width, bool isMobile) {
     final cellWidget = Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 3 : 6,
-        vertical: 4,
-      ), // Padding vertical reduzido para caber em 25px
+      padding: ActivityTableStyle.headerCellPadding(isMobile),
       decoration: BoxDecoration(
         border: Border(
           right: BorderSide(color: Colors.white.withOpacity(0.2), width: 1),
         ),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: isMobile ? 9 : 11,
-          color: Colors.white,
-          letterSpacing: 0.5,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: ActivityTableStyle.headerLabel(text, isMobile),
     );
 
     if (width > 0) {
@@ -2052,7 +2025,7 @@ class _TaskTableState extends State<TaskTable> {
         ? frotasCountService
         : (frotaIdsFallback > 0 ? frotaIdsFallback : frotaTextFallback);
     final hasFrota = computedCount > 0;
-    final frotaColor = hasFrota ? Colors.green : Colors.grey[400];
+    final frotaColor = hasFrota ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
 
     return SizedBox(
       width: width,
@@ -2108,7 +2081,7 @@ class _TaskTableState extends State<TaskTable> {
   ) {
     final mensagensCount = _mensagensCount[task.id] ?? 0;
     final hasMessages = mensagensCount > 0;
-    final chatColor = hasMessages ? Colors.green : Colors.grey[400];
+    final chatColor = hasMessages ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
 
     return SizedBox(
       width: width,
@@ -2161,10 +2134,11 @@ class _TaskTableState extends State<TaskTable> {
     final hasNotas = notasCount > 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
     final notasNaoEnc = _notasNaoEncerradas[task.id] ?? 0;
+    final notaOff = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
     final notaColor = !isConc
-        ? (hasNotas ? Colors.black87 : Colors.grey[400]!)
+        ? (hasNotas ? Colors.black87 : notaOff)
         : (!hasNotas
-              ? Colors.grey[400]!
+              ? notaOff
               : notasNaoEnc > 0
               ? Colors.red
               : Colors.green);
@@ -2231,10 +2205,11 @@ class _TaskTableState extends State<TaskTable> {
     final hasOrdens = ordensCount > 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
     final ordensNaoEnc = _ordensNaoEncerradas[task.id] ?? 0;
+    final ordemOff = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
     final ordemColor = !isConc
-        ? (hasOrdens ? Colors.black87 : Colors.grey[400]!)
+        ? (hasOrdens ? Colors.black87 : ordemOff)
         : (!hasOrdens
-              ? Colors.grey[400]!
+              ? ordemOff
               : ordensNaoEnc > 0
               ? Colors.red
               : Colors.green);
@@ -2295,10 +2270,11 @@ class _TaskTableState extends State<TaskTable> {
     final hasATs = atsCount > 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
     final atsNaoEnc = _atsNaoEncerradas[task.id] ?? 0;
+    final atOff = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
     final atColor = !isConc
-        ? (hasATs ? Colors.black87 : Colors.grey[400]!)
+        ? (hasATs ? Colors.black87 : atOff)
         : (!hasATs
-              ? Colors.grey[400]!
+              ? atOff
               : atsNaoEnc > 0
               ? Colors.red
               : Colors.green);
@@ -2356,7 +2332,7 @@ class _TaskTableState extends State<TaskTable> {
         ? Colors.redAccent
         : hasAnySi
         ? Colors.teal
-        : Colors.grey[400];
+        : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
 
     return SizedBox(
       width: width,
@@ -4256,6 +4232,7 @@ class _TaskTableState extends State<TaskTable> {
     bool softWrap = false,
     TextOverflow overflow = TextOverflow.ellipsis,
     FontWeight? fontWeight,
+    bool secondary = false,
   }) {
     final colors = context.tfColors;
 
@@ -4284,8 +4261,8 @@ class _TaskTableState extends State<TaskTable> {
               text,
               style: TextStyle(
                 fontSize: isMobile ? 9 : 10,
-                color: hasColoredBackground
-                    ? (isSubtask ? colors.textSecondary : colors.textPrimary)
+                color: secondary
+                    ? ActivityTableStyle.secondaryMetaColor(context)
                     : (isSubtask ? colors.textSecondary : colors.textPrimary),
                 fontStyle: isSubtask ? FontStyle.italic : FontStyle.normal,
                 fontWeight: fontWeight,

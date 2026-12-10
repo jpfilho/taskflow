@@ -59,6 +59,11 @@ import 'chat_view.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../models/task_table_column.dart';
 import 'common/task_table_column_picker_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'common/activity_table_style.dart';
+import 'common/activity_split_layout.dart';
+import '../services/theme_service.dart';
+import '../providers/theme_provider.dart';
 import 'notas_sap_vinculadas_dialog.dart';
 
 /// Widget unificado: tabela de atividades + Gantt numa única rolagem vertical.
@@ -137,6 +142,25 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   final ScrollController _ganttBottomHorizController = ScrollController();
   final ScrollController _ganttHeaderHorizController = ScrollController();
   final ScrollController _tableHeaderHorizController = ScrollController();
+
+  // ── ADD-01: divisão redimensionável Tabela | Gantt ──────────────────────────
+  /// Largura preferida da tabela salva pelo usuário (null = padrão).
+  double? _splitPreferred;
+  /// Largura visível da tabela calculada no último build.
+  double _tableViewportWidth = 0;
+  /// Largura disponível (Tabela + Gantt) no último build.
+  double _splitAvailable = 0;
+  /// Posição-fantasma do divisor durante o arraste (null = sem arraste).
+  final ValueNotifier<double?> _splitDragX = ValueNotifier<double?>(null);
+  /// Deslocamento horizontal das colunas quando a tabela está mais estreita
+  /// que o conjunto de colunas.
+  final ValueNotifier<double> _tableHOffset = ValueNotifier<double>(0);
+  final ScrollController _tableBottomHorizController = ScrollController();
+  // ADD-06: hover sincronizado Tabela ↔ Gantt (sem rebuild global).
+  final ValueNotifier<String?> _hoveredTaskId = ValueNotifier<String?>(null);
+  // Modo opcional de ajuste temporal do Gantt (standard | fit | compact | expanded)
+  String _ganttFitMode = 'standard';
+  static const String _ganttFitPrefsKey = 'atividades_gantt_fit_mode_v1';
 
   final List<ScrollController> _rowScrollControllers = [];
   bool _isHorizScrolling = false;
@@ -264,6 +288,17 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     _loadFeriados();
     _prefillLocalConflicts();
 
+    _tableBottomHorizController.addListener(_onTableHorizScroll);
+    ActivitySplitLayout.loadPreferred().then((value) {
+      if (mounted && value != null) setState(() => _splitPreferred = value);
+    });
+    SharedPreferences.getInstance().then((prefs) {
+      final saved = prefs.getString(_ganttFitPrefsKey);
+      if (mounted && saved != null && const {'standard', 'fit', 'compact', 'expanded'}.contains(saved)) {
+        setState(() => _ganttFitMode = saved);
+      }
+    });
+
     if (widget.conflictService != null) {
       _loadBackendConflicts();
       _syncStreamSub = SyncService().syncingStream.listen((syncing) {
@@ -384,11 +419,170 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     _ganttHeaderHorizController.dispose();
     _tableHeaderHorizController.dispose();
     _ganttBottomHorizController.dispose();
+    _tableBottomHorizController.removeListener(_onTableHorizScroll);
+    _tableBottomHorizController.dispose();
+    _splitDragX.dispose();
+    _tableHOffset.dispose();
+    _hoveredTaskId.dispose();
 
     for (var ctrl in _rowScrollControllers) {
       ctrl.dispose();
     }
     super.dispose();
+  }
+
+  // =========================================================================
+  // ADD-01 — Divisão redimensionável Tabela | Gantt
+  // =========================================================================
+
+  bool _splitEnabled(bool isMobile) => !isMobile;
+
+  void _onTableHorizScroll() {
+    if (!_tableBottomHorizController.hasClients) return;
+    final offset = _tableBottomHorizController.offset;
+    _tableHOffset.value = offset;
+    if (_tableHeaderHorizController.hasClients) {
+      _tableHeaderHorizController.jumpTo(
+        offset.clamp(0.0, _tableHeaderHorizController.position.maxScrollExtent),
+      );
+    }
+  }
+
+  /// Rolagem horizontal das colunas com trackpad ou Shift + roda do mouse.
+  void _onTablePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (!_tableBottomHorizController.hasClients) return;
+    final dx = event.scrollDelta.dx != 0
+        ? event.scrollDelta.dx
+        : (HardwareKeyboard.instance.isShiftPressed ? event.scrollDelta.dy : 0.0);
+    if (dx == 0) return;
+    final pos = _tableBottomHorizController.position;
+    _tableBottomHorizController.jumpTo(
+      (pos.pixels + dx).clamp(0.0, pos.maxScrollExtent),
+    );
+  }
+
+  /// Aplica nova largura (arraste, maximizar ou restaurar) e salva a preferência.
+  void _commitSplit(double? preferred) {
+    setState(() => _splitPreferred = preferred);
+    ActivitySplitLayout.savePreferred(preferred);
+    // Reajusta a rolagem horizontal das colunas ao novo espaço visível.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_tableBottomHorizController.hasClients) {
+        _tableHOffset.value = 0;
+        if (_tableHeaderHorizController.hasClients) _tableHeaderHorizController.jumpTo(0);
+        return;
+      }
+      final pos = _tableBottomHorizController.position;
+      _tableBottomHorizController.jumpTo(pos.pixels.clamp(0.0, pos.maxScrollExtent));
+      _onTableHorizScroll();
+    });
+  }
+
+  /// Envolve o conteúdo (largura total das colunas) numa janela com a
+  /// largura visível da tabela, deslocada conforme a rolagem horizontal.
+  Widget _tablePane(bool isMobile, Widget fullWidthChild) {
+    if (!_splitEnabled(isMobile)) return fullWidthChild;
+    final full = _calcTableWidth(isMobile);
+    if (_tableViewportWidth >= full - 0.5) {
+      return SizedBox(width: _tableViewportWidth, child: Align(alignment: Alignment.topLeft, child: fullWidthChild));
+    }
+    return Listener(
+      onPointerSignal: _onTablePointerSignal,
+      child: SizedBox(
+        width: _tableViewportWidth,
+        child: ClipRect(
+          child: ValueListenableBuilder<double>(
+            valueListenable: _tableHOffset,
+            child: fullWidthChild,
+            builder: (_, offset, child) => OverflowBox(
+              alignment: Alignment.topLeft,
+              minWidth: full,
+              maxWidth: full,
+              child: Transform.translate(offset: Offset(-offset, 0), child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Divisor arrastável + comandos compactos (maximizar Gantt, restaurar,
+  /// maximizar tabela). Durante o arraste só a linha-guia se move; a nova
+  /// largura é aplicada ao soltar (sem re-layout do Gantt a cada quadro).
+  List<Widget> _buildSplitOverlay(bool isMobile) {
+    if (!_splitEnabled(isMobile)) return const [];
+    final full = _calcTableWidth(isMobile);
+    final minW = ActivitySplitLayout.minTable;
+    final maxW = ActivitySplitLayout.maxTableWidth(available: _splitAvailable, fullTable: full);
+    final x = _tableViewportWidth;
+    return [
+      Positioned(
+        left: x - 5,
+        top: 0,
+        bottom: 0,
+        width: 11,
+        child: _SplitDividerHandle(
+          onDragStart: () => _splitDragX.value = x,
+          onDragUpdate: (dx) {
+            final cur = _splitDragX.value ?? x;
+            _splitDragX.value = (cur + dx).clamp(minW, maxW);
+          },
+          onDragEnd: () {
+            final v = _splitDragX.value;
+            _splitDragX.value = null;
+            if (v != null) _commitSplit(v);
+          },
+          onDoubleTap: () => _commitSplit(null),
+        ),
+      ),
+      ValueListenableBuilder<double?>(
+        valueListenable: _splitDragX,
+        builder: (context, dragX, _) {
+          if (dragX == null) return const SizedBox.shrink();
+          final barColor = ThemeService.getBarBackgroundColorSync(ThemeProvider().currentTheme);
+          return Positioned(
+            left: dragX - 1,
+            top: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(width: 2, color: barColor),
+                  Container(
+                    margin: const EdgeInsets.only(left: 6, top: 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(color: barColor, borderRadius: BorderRadius.circular(4)),
+                    child: Text(
+                      'Tabela ${dragX.round()} px · Gantt ${(_splitAvailable - dragX).round()} px',
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+      Positioned(
+        left: x + 6,
+        top: 3 + (Responsive.kActivitiesHeaderTopHeight - 20) / 2,
+        child: _SplitQuickActions(
+          canShrink: x > minW + 1,
+          canGrow: x < maxW - 1,
+          isCustom: _splitPreferred != null,
+          onMaximizeGantt: () => _commitSplit(minW),
+          onRestore: () => _commitSplit(null),
+          onMaximizeTable: () => _commitSplit(maxW),
+          fitMode: _ganttFitMode,
+          onFitModeChanged: (mode) {
+            setState(() => _ganttFitMode = mode);
+            SharedPreferences.getInstance().then((p) => p.setString(_ganttFitPrefsKey, mode));
+          },
+        ),
+      ),
+    ];
   }
 
   // =========================================================================
@@ -1268,22 +1462,24 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   // =========================================================================
 
   Color _getStatusBackgroundColor(String status) {
-    if (status == 'PROG') return Colors.white;
     final s = _statusMap[status];
-    if (s != null) {
-      if (s.codigo == 'PROG') return Colors.white;
-      return s.color.withValues(alpha: 0.15);
+    Color statusColor;
+    if (status == 'PROG' || s?.codigo == 'PROG') {
+      statusColor = s?.color ?? Colors.blue;
+    } else if (s != null) {
+      statusColor = s.color;
+    } else {
+      statusColor = switch (status) {
+        'CONC' => Colors.green,
+        'ANDA' => Colors.orange,
+        _ => Colors.grey,
+      };
     }
-    switch (status) {
-      case 'PROG':
-        return Colors.white;
-      case 'CONC':
-        return Colors.green.withValues(alpha: 0.15);
-      case 'ANDA':
-        return Colors.orange.withValues(alpha: 0.15);
-      default:
-        return Colors.white;
-    }
+    return ActivityTableStyle.statusRowBackground(
+      context,
+      status: status,
+      statusColor: statusColor,
+    );
   }
 
   Color _getStatusBadgeColor(String status) {
@@ -1881,10 +2077,11 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   // Builders de cabeçalho
   // =========================================================================
 
-  Widget _buildTableHeader(bool isMobile) {
+  Widget _buildTableHeader(bool isMobile, {int? visibleCount, int? totalCount}) {
     final colService = TaskTableColumnService.instance;
     final visibleCols = colService.visibleColumns;
     final w = _tableColWidths(isMobile);
+    final tf = context.tfColors;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1893,23 +2090,48 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         Container(
           height: Responsive.kActivitiesHeaderTopHeight,
           decoration: BoxDecoration(
-            color: Colors.grey[100],
-            border: Border(bottom: BorderSide(color: Colors.grey[300]!, width: 1)),
+            color: tf.surfaceSecondary,
+            border: Border(
+              bottom: BorderSide(color: tf.borderDefault, width: 1),
+            ),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             children: [
               Expanded(
-                child: Center(
-                  child: Text(
-                    'ATIVIDADES',
-                    style: TextStyle(
-                      fontSize: isMobile ? 9 : 10,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey[600],
-                      letterSpacing: 1.0,
+                child: Row(
+                  children: [
+                    Text(
+                      'ATIVIDADES',
+                      style: TextStyle(
+                        fontSize: isMobile ? 9 : 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: tf.textSecondary,
+                        letterSpacing: 0.8,
+                      ),
                     ),
-                  ),
+                    if (visibleCount != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: tf.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: tf.borderDefault),
+                        ),
+                        child: Text(
+                          (totalCount != null && totalCount != visibleCount)
+                              ? '$visibleCount de $totalCount'
+                              : '$visibleCount',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: tf.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (_scopedAcceptedConflicts.isNotEmpty)
@@ -1975,16 +2197,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           ),
         ),
         // Linha de colunas (alinhada com a linha de dias do Gantt)
-        Container(
+        ActivityTableStyle.columnHeaderContainer(
           height: Responsive.kActivitiesHeaderRowHeight,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Colors.blue[700]!, Colors.blue[600]!],
-            ),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 2, offset: const Offset(0, 2)),
-            ],
-          ),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             controller: _tableHeaderHorizController,
@@ -2038,25 +2252,18 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     return SizedBox(
       width: width,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: 4),
+        padding: ActivityTableStyle.headerCellPadding(isMobile),
         decoration: BoxDecoration(
           border: Border(right: BorderSide(color: Colors.white.withOpacity(0.2), width: 1)),
         ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: isMobile ? 9 : 11,
-            color: Colors.white,
-            letterSpacing: 0.5,
-          ),
-          overflow: TextOverflow.ellipsis,
-        ),
+        child: ActivityTableStyle.headerLabel(text, isMobile),
       ),
     );
   }
 
   Widget _buildGanttHeader(List<GanttPeriod> periods, double periodWidth, double totalWidth, double todayOffset) {
+    final tf = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2064,8 +2271,10 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         Container(
           height: Responsive.kActivitiesHeaderTopHeight,
           decoration: BoxDecoration(
-            color: Colors.grey[100],
-            border: Border(bottom: BorderSide(color: Colors.grey[300]!, width: 1)),
+            color: tf.surfaceSecondary,
+            border: Border(
+              bottom: BorderSide(color: tf.borderDefault, width: 1),
+            ),
           ),
           child: Scrollbar(
             controller: _ganttHeaderHorizController,
@@ -2132,18 +2341,35 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         final tooltip = isDay ? _getGlobalHolidayTooltip(p.start) : null;
                         final hasConflict = isDay && _hasAnyExecutorConflictOnDay(p.start);
 
+                        final isWeekStart = isDay && p.start.weekday == DateTime.monday;
+                        final dayBg = hasConflict
+                            ? (isDark ? tf.dangerBackground : Colors.red[100])
+                            : (holidayColor ?? (isWeekend ? tf.surfaceSecondary : tf.surface));
                         Widget cell = Container(
                           decoration: BoxDecoration(
-                            color: hasConflict ? Colors.red[100] : (holidayColor ?? (isWeekend ? Colors.grey[200] : Colors.white)),
-                            border: Border.all(color: Colors.grey[300]!, width: 1),
+                            color: dayBg,
+                            border: Border(
+                              right: BorderSide(
+                                color: tf.borderSubtle.withValues(alpha: isDark ? 0.65 : 0.8),
+                                width: 0.5,
+                              ),
+                              left: isWeekStart
+                                  ? BorderSide(color: tf.borderStrong, width: 1.0)
+                                  : BorderSide.none,
+                              bottom: BorderSide(color: tf.borderDefault, width: 1),
+                            ),
                           ),
                           alignment: Alignment.center,
                           child: Center(
                             child: Text(p.label, 
                               style: TextStyle(
                                 fontSize: 11,
-                                fontWeight: hasConflict ? FontWeight.bold : FontWeight.normal,
-                                color: hasConflict ? Colors.red[900] : Colors.black,
+                                fontWeight: hasConflict
+                                    ? FontWeight.bold
+                                    : (!isWeekend ? FontWeight.w600 : FontWeight.normal),
+                                color: hasConflict
+                                    ? (isDark ? tf.dangerForeground : Colors.red[900])
+                                    : (isWeekend ? tf.textMuted : tf.textPrimary),
                               ), 
                               overflow: TextOverflow.ellipsis
                             ),
@@ -2184,13 +2410,16 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                       ..._buildGroupSeparators(periods, periodWidth),
                       if (todayOffset >= 0)
                         Positioned(
-                          left: todayOffset + (periodWidth / 2) - 8,
-                          top: 0,
+                          left: todayOffset + (periodWidth / 2) - 4,
+                          top: 2,
                           child: Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(color: Colors.red[500], shape: BoxShape.circle),
-                            child: const Icon(Icons.circle, size: 12, color: Colors.white),
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: Colors.red[600],
+                              shape: BoxShape.circle,
+                              border: Border.all(color: tf.surface, width: 1.5),
+                            ),
                           ),
                         ),
                     ],
@@ -2353,16 +2582,18 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (mudouGrupo)
-          Container(height: 1, width: double.infinity, color: Colors.black),
+        if (mudouGrupo) ActivityTableStyle.groupDivider(context),
         SizedBox(
           height: 50,
           child: Row(
             children: [
               // ── Painel da tabela (largura fixa) ───────────────────────────
-              _buildTableRowPanel(
-                task, isMobile, isSubtask, hasSubtasks, isExecutorRow, isFrotaRow,
-                hasExecutorPeriods, hasFrotaPeriods, isExpanded, statusBg, subtasksCount, toggleExpansion,
+              _tablePane(
+                isMobile,
+                _buildTableRowPanel(
+                  task, isMobile, isSubtask, hasSubtasks, isExecutorRow, isFrotaRow,
+                  hasExecutorPeriods, hasFrotaPeriods, isExpanded, statusBg, subtasksCount, toggleExpansion,
+                ),
               ),
               // ── Divisor visual ────────────────────────────────────────────
               Container(width: 1, color: Colors.grey[300]),
@@ -2548,17 +2779,20 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         ],
       );
     } else {
-      content = Text(
+      final textWidget = Text(
         task.tarefa,
-        style: TextStyle(
-          fontSize: isMobile ? 10 : 11.5,
-          fontWeight: (task.status == 'PROG' || task.status == 'ANDA') ? FontWeight.w600 : FontWeight.normal,
-          color: Colors.black87,
-        ),
+        style: ActivityTableStyle.taskTitleStyle(context, isMobile: isMobile, status: task.status),
         maxLines: 2,
         softWrap: true,
-        overflow: TextOverflow.fade,
+        overflow: ActivityTableStyle.taskTitleOverflow,
       );
+      content = task.tarefa.length > 34
+          ? Tooltip(
+              message: task.tarefa,
+              waitDuration: const Duration(milliseconds: 550),
+              child: textWidget,
+            )
+          : textWidget;
     }
 
     return Container(
@@ -2597,28 +2831,39 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final baseId = task.id.split('_executor_').first.split('_frota_').first;
     final taskWarnings = (widget.warningsByTaskId ?? {})[baseId] ?? [];
 
-    return SizedBox(
-      width: _calcTableWidth(isMobile),
-      child: Material(
+    final statusAccent = !isExecutorRow && !isFrotaRow && !isSubtask
+        ? ActivityTableStyle.statusAccentLeftBorder(_getStatusBadgeColor(task.status))
+        : null;
+    final rowBox = Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: () => widget.onTaskSelected?.call(task),
-          hoverColor: Colors.blue[100]!.withOpacity(0.3),
-          child: Container(
-            height: 50,
-            decoration: BoxDecoration(
-              color: statusBg,
-              border: Border(
-                bottom: BorderSide(color: Colors.grey[200]!, width: 0.5),
-                left: isExecutorRow
-                    ? BorderSide(color: Colors.orange[400]!, width: 4)
-                    : isFrotaRow
-                    ? BorderSide(color: Colors.green[500]!, width: 4)
-                    : isSubtask
-                    ? BorderSide(color: Colors.blue[400]!, width: 4)
-                    : BorderSide.none,
-              ),
-            ),
+          hoverColor: Colors.transparent,
+          child: ValueListenableBuilder<String?>(
+            valueListenable: _hoveredTaskId,
+            builder: (context, hoveredId, child) {
+              final isHovered = hoveredId == task.id;
+              final hoverTint = Theme.of(context).brightness == Brightness.dark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : const Color(0xFF1E3A5F).withValues(alpha: 0.07);
+              return Container(
+                height: 50,
+                decoration: BoxDecoration(
+                  color: isHovered ? Color.alphaBlend(hoverTint, statusBg) : statusBg,
+                  border: Border(
+                    bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
+                    left: isExecutorRow
+                        ? BorderSide(color: Colors.orange[400]!, width: 4)
+                        : isFrotaRow
+                        ? BorderSide(color: Colors.green[500]!, width: 4)
+                        : isSubtask
+                        ? BorderSide(color: Colors.blue[400]!, width: 4)
+                        : (statusAccent ?? BorderSide.none),
+                  ),
+                ),
+                child: child,
+              );
+            },
             child: SizedBox(
                 width: _calcTableWidth(isMobile),
                 child: Row(
@@ -2635,6 +2880,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         isMobile,
                         hasColoredBackground: statusBg != Colors.white,
                         isSubtask: isExecutorRow || isFrotaRow,
+                        fontWeight: FontWeight.w600,
                       ),
                     if (visibleCols.contains(TaskTableColumn.tipo))
                       _buildCell(
@@ -2643,6 +2889,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         isMobile,
                         hasColoredBackground: statusBg != Colors.white,
                         isSubtask: isExecutorRow || isFrotaRow,
+                        secondary: true,
                       ),
                     if (visibleCols.contains(TaskTableColumn.tarefa))
                       _buildTaskTitleCell(
@@ -2670,6 +2917,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         isMobile,
                         hasColoredBackground: statusBg != Colors.white,
                         isSubtask: isExecutorRow || isFrotaRow,
+                        secondary: true,
                       ),
                     if (visibleCols.contains(TaskTableColumn.frota))
                       isExecutorRow
@@ -2723,6 +2971,15 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
               ),
           ),
         ),
+      );
+    return SizedBox(
+      width: _calcTableWidth(isMobile),
+      child: MouseRegion(
+        onEnter: (_) => _hoveredTaskId.value = task.id,
+        onExit: (_) {
+          if (_hoveredTaskId.value == task.id) _hoveredTaskId.value = null;
+        },
+        child: rowBox,
       ),
     );
   }
@@ -3362,8 +3619,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       );
     }
 
-    final baseColor = statusBg != Colors.white ? Colors.grey[800]! : Colors.black87;
-    final fontSize = isMobile ? 10.0 : 11.0;
+    final baseColor = ActivityTableStyle.primaryCellColor(context);
+    final fontSize = isMobile ? 10.0 : 11.5;
 
     final conflictingEntries = <String>[];
     final normalEntries = <String>[];
@@ -3449,7 +3706,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     FontWeight? fontWeight,
     IconData? icon,
     Color? iconColor,
+    bool secondary = false,
   }) {
+    final baseTextColor = ActivityTableStyle.primaryCellColor(context);
     final cell = Container(
       padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 6),
       decoration: BoxDecoration(
@@ -3459,7 +3718,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: isMobile ? 12 : 14, color: iconColor ?? Colors.grey[400]),
+            Icon(icon, size: isMobile ? 12 : 14, color: iconColor ?? ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!)),
             if (text.isNotEmpty) SizedBox(width: isMobile ? 2 : 4),
           ],
           if (text.isNotEmpty)
@@ -3468,7 +3727,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                 text,
                 style: TextStyle(
                   fontSize: isMobile ? 10 : 11,
-                  color: hasColoredBackground ? Colors.grey[800] : Colors.black87,
+                  color: secondary
+                      ? ActivityTableStyle.secondaryMetaColor(context)
+                      : baseTextColor,
                   fontWeight: fontWeight,
                   fontStyle: isSubtask ? FontStyle.italic : FontStyle.normal,
                 ),
@@ -3493,7 +3754,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: isMobile ? 12 : 14, color: count > 0 ? Colors.green : Colors.grey[400]),
+            Icon(icon, size: isMobile ? 12 : 14, color: count > 0 ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!)),
             if (count > 0)
               Padding(
                 padding: EdgeInsets.only(left: isMobile ? 2 : 4),
@@ -3614,7 +3875,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
           decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.local_shipping, size: isMobile ? 12 : 14, color: computed > 0 ? Colors.green : Colors.grey[400]),
+            Icon(Icons.local_shipping, size: isMobile ? 12 : 14, color: computed > 0 ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!)),
             if (computed > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$computed', style: TextStyle(fontSize: isMobile ? 9 : 10))),
           ]),
         ),
@@ -3632,7 +3893,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
           decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.chat, size: isMobile ? 12 : 14, color: count > 0 ? Colors.green : Colors.grey[400]),
+            Icon(Icons.chat, size: isMobile ? 12 : 14, color: count > 0 ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!)),
             if (count > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$count', style: TextStyle(fontSize: isMobile ? 9 : 10))),
           ]),
         ),
@@ -3644,7 +3905,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final count = _notasSAPCount[task.id] ?? 0;
     final naoEnc = _notasNaoEncerradas[task.id] ?? 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
-    final color = !isConc ? (count > 0 ? Colors.black87 : Colors.grey[400]!) : (count == 0 ? Colors.grey[400]! : naoEnc > 0 ? Colors.red : Colors.green);
+    final off = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
+    final color = !isConc ? (count > 0 ? Colors.black87 : off) : (count == 0 ? off : naoEnc > 0 ? Colors.red : Colors.green);
     return SizedBox(
       width: width,
       child: InkWell(
@@ -3673,7 +3935,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final count = _ordensCount[task.id] ?? 0;
     final naoEnc = _ordensNaoEncerradas[task.id] ?? 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
-    final color = !isConc ? (count > 0 ? Colors.black87 : Colors.grey[400]!) : (count == 0 ? Colors.grey[400]! : naoEnc > 0 ? Colors.red : Colors.green);
+    final off = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
+    final color = !isConc ? (count > 0 ? Colors.black87 : off) : (count == 0 ? off : naoEnc > 0 ? Colors.red : Colors.green);
     return SizedBox(
       width: width,
       child: InkWell(
@@ -3702,7 +3965,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final count = _atsCount[task.id] ?? 0;
     final naoEnc = _atsNaoEncerradas[task.id] ?? 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
-    final color = !isConc ? (count > 0 ? Colors.black87 : Colors.grey[400]!) : (count == 0 ? Colors.grey[400]! : naoEnc > 0 ? Colors.red : Colors.green);
+    final off = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
+    final color = !isConc ? (count > 0 ? Colors.black87 : off) : (count == 0 ? off : naoEnc > 0 ? Colors.red : Colors.green);
     return SizedBox(
       width: width,
       child: InkWell(
@@ -3723,7 +3987,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final count = _sisCount[task.id] ?? 0;
     final hasSi = task.si.isNotEmpty && task.si != '-N/A-';
     final needs = task.precisaSi;
-    final color = needs && !hasSi && count == 0 ? Colors.redAccent : (count > 0 || hasSi) ? Colors.teal : Colors.grey[400];
+    final color = needs && !hasSi && count == 0 ? Colors.redAccent : (count > 0 || hasSi) ? Colors.teal : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
     return SizedBox(
       width: width,
       child: InkWell(
@@ -3789,7 +4053,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     VoidCallback toggleExpansion,
     List<Task> hierarchicalTasks,
   ) {
-    return SizedBox(
+    final ganttStack = SizedBox(
       height: 50,
       child: Stack(
         children: [
@@ -3801,9 +4065,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                   ? Colors.orange.withValues(alpha: 0.03)
                   : isFrotaRow
                   ? Colors.green.withValues(alpha: 0.03)
-                  : Colors.white,
+                  : context.tfColors.surface,
               border: Border(
-                bottom: BorderSide(color: Colors.grey[300]!, width: 1),
+                bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
                 left: isExecutorRow
                     ? BorderSide(color: Colors.orange[400]!, width: 4)
                     : isFrotaRow
@@ -3883,12 +4147,24 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         final p = periods[i];
                         final isDay = widget.scale == GanttScale.daily;
                         final isWknd = isDay && _isWeekend(p.start);
+                        final isWeekStart = isDay && p.start.weekday == DateTime.monday;
+                        final tf = context.tfColors;
+                        final isDark = Theme.of(context).brightness == Brightness.dark;
                         final ferColor = isDay ? _getHolidayColorForTask(p.start, task) : null;
                         final ferTooltip = isDay ? _getHolidayTooltipForTask(p.start, task) : null;
                         Widget dayCell = Container(
                           decoration: BoxDecoration(
-                            color: ferColor ?? (isWknd ? Colors.grey[200] : Colors.white),
-                            border: Border.all(color: Colors.grey[300]!, width: 1),
+                            color: ferColor ?? (isWknd ? tf.surfaceSecondary : tf.surface),
+                            border: Border(
+                              right: BorderSide(
+                                color: tf.borderSubtle.withValues(alpha: isDark ? 0.5 : 0.65),
+                                width: 0.5,
+                              ),
+                              left: isWeekStart
+                                  ? BorderSide(color: tf.borderStrong.withValues(alpha: 0.8), width: 1.0)
+                                  : BorderSide.none,
+                              bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
+                            ),
                           ),
                         );
                         if (ferTooltip != null) {
@@ -4059,6 +4335,17 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                           ),
                         );
                       }),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: IgnorePointer(
+                          child: Container(
+                            height: ActivityTableStyle.taskRowHorizontalBorder(context).width,
+                            color: ActivityTableStyle.taskRowHorizontalBorder(context).color,
+                          ),
+                        ),
+                      ),
                       // Linha do dia atual
                       if (todayOffset >= 0)
                         Positioned(
@@ -4067,15 +4354,25 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                           bottom: 0,
                           child: IgnorePointer(
                             ignoring: true,
-                            child: Container(
-                              width: 3,
-                              decoration: BoxDecoration(
-                                color: Colors.red[600],
-                                boxShadow: [BoxShadow(color: Colors.red.withOpacity(0.7), blurRadius: 4, spreadRadius: 1)],
-                              ),
-                            ),
+                            child: Container(width: 1.5, color: Colors.red[600]),
                           ),
                         ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ValueListenableBuilder<String?>(
+                            valueListenable: _hoveredTaskId,
+                            builder: (context, hoveredId, _) {
+                              if (hoveredId != task.id) return const SizedBox.shrink();
+                              final isDark = Theme.of(context).brightness == Brightness.dark;
+                              return Container(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : const Color(0xFF1E3A5F).withValues(alpha: 0.06),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -4084,6 +4381,13 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           ),
         ],
       ),
+    );
+    return MouseRegion(
+      onEnter: (_) => _hoveredTaskId.value = task.id,
+      onExit: (_) {
+        if (_hoveredTaskId.value == task.id) _hoveredTaskId.value = null;
+      },
+      child: ganttStack,
     );
   }
 
@@ -4274,7 +4578,32 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
 
     print('🚀 [DEBUG-GANTT-VIEW] Montando Column com Row (Header) e ListView (${hierarchicalTasks.length} linhas)...');
 
-    return Column(
+    return LayoutBuilder(builder: (context, constraints) {
+    // ADD-01: largura visível da tabela (preferência do usuário ou padrão).
+    final fullTableWidth = _calcTableWidth(isMobile);
+    _splitAvailable = constraints.maxWidth - 1; // 1px do divisor
+    _tableViewportWidth = _splitEnabled(isMobile)
+        ? ActivitySplitLayout.resolve(
+            available: _splitAvailable,
+            fullTable: fullTableWidth,
+            preferred: _splitPreferred,
+          )
+        : fullTableWidth;
+    final tableW = _tableViewportWidth;
+    final tableOverflows = _splitEnabled(isMobile) && tableW < fullTableWidth - 0.5;
+    final actualGanttW = (_splitAvailable - tableW).clamp(ActivitySplitLayout.minGantt, constraints.maxWidth);
+    final double effectivePeriodWidth = switch (_ganttFitMode) {
+      'fit' => periods.isEmpty ? periodWidth : (actualGanttW / periods.length).clamp(20.0, 96.0),
+      'compact' => 22.0,
+      'expanded' => 52.0,
+      _ => periodWidth,
+    };
+    final effectiveTotalWidth = periods.length * effectivePeriodWidth;
+    final effectiveTodayOffset = _getTodayOffset(periods, effectivePeriodWidth);
+
+    return Stack(
+      children: [
+    Column(
       children: [
         // ── Barra de progresso de carregamento ──────────────────────────────
         AnimatedSwitcher(
@@ -4300,12 +4629,16 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           children: [
             // Cabeçalho da tabela
             SizedBox(
-              width: _calcTableWidth(isMobile),
-              child: _buildTableHeader(isMobile),
+              width: tableW,
+              child: _buildTableHeader(
+                isMobile,
+                visibleCount: hierarchicalTasks.where((t) => t.parentId == null && !t.id.contains('_executor_') && !t.id.contains('_frota_')).length,
+                totalCount: widget.tasks.where((t) => t.parentId == null).length,
+              ),
             ),
             Container(width: 1, color: Colors.grey[300]),
             // Cabeçalho do Gantt
-            Expanded(child: _buildGanttHeader(periods, periodWidth, totalWidth, todayOffset)),
+            Expanded(child: _buildGanttHeader(periods, effectivePeriodWidth, effectiveTotalWidth, effectiveTodayOffset)),
           ],
         ),
         // ── Corpo: único ListView vertical ───────────────────────────────────
@@ -4320,7 +4653,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
               return RepaintBoundary(
                 child: _buildUnifiedRow(
                   ctx, hierarchicalTasks[index], index, hierarchicalTasks,
-                  periods, periodWidth, totalWidth, todayOffset, ganttWidth, isMobile,
+                  periods, effectivePeriodWidth, effectiveTotalWidth, effectiveTodayOffset, actualGanttW, isMobile,
                 ),
               );
             },
@@ -4335,7 +4668,31 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             ),
             child: Row(
               children: [
-                SizedBox(width: _calcTableWidth(isMobile)),
+                // ADD-01: rolagem horizontal própria da tabela quando ela está
+                // mais estreita que o conjunto de colunas.
+                tableOverflows
+                    ? SizedBox(
+                        width: tableW,
+                        height: 18,
+                        child: Container(
+                          color: Colors.grey[50],
+                          child: Scrollbar(
+                            controller: _tableBottomHorizController,
+                            thumbVisibility: true,
+                            thickness: 10,
+                            radius: const Radius.circular(5),
+                            child: SingleChildScrollView(
+                              controller: _tableBottomHorizController,
+                              scrollDirection: Axis.horizontal,
+                              physics: const ClampingScrollPhysics(),
+                              child: SizedBox(width: fullTableWidth, height: 18),
+                            ),
+                          ),
+                        ),
+                      )
+                    : SizedBox(width: tableW),
+                if (_splitEnabled(isMobile))
+                  Container(width: 1, height: 18, color: Colors.grey[300]),
                 Expanded(
                   child: Container(
                     height: 18,
@@ -4348,7 +4705,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         controller: _ganttBottomHorizController,
                         scrollDirection: Axis.horizontal,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        child: SizedBox(width: totalWidth, height: 18),
+                        child: SizedBox(width: effectiveTotalWidth, height: 18),
                       ),
                     ),
                   ),
@@ -4357,7 +4714,11 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             ),
           ),
       ],
+    ),
+        ..._buildSplitOverlay(isMobile),
+      ],
     );
+    });
   }
   void _mostrarDialogNotasSAP(List<NotaSAP> notas, Task task) {
     NotasSapVinculadasDialog.mostrar(context, notas: notas, task: task);
@@ -5323,3 +5684,158 @@ class _ActivityRenderSegment {
   });
 }
 
+
+// ===========================================================================
+// ADD-01 — Divisor Tabela | Gantt
+// ===========================================================================
+
+/// Faixa invisível de 11px sobre a linha divisória: cursor de redimensionar,
+/// destaque discreto ao passar o mouse, arraste e duplo clique (restaurar).
+class _SplitDividerHandle extends StatefulWidget {
+  final VoidCallback onDragStart;
+  final ValueChanged<double> onDragUpdate;
+  final VoidCallback onDragEnd;
+  final VoidCallback onDoubleTap;
+
+  const _SplitDividerHandle({
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+    required this.onDoubleTap,
+  });
+
+  @override
+  State<_SplitDividerHandle> createState() => _SplitDividerHandleState();
+}
+
+class _SplitDividerHandleState extends State<_SplitDividerHandle> {
+  bool _hover = false;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _hover || _dragging;
+    final barColor = ThemeService.getBarBackgroundColorSync(ThemeProvider().currentTheme);
+    return Tooltip(
+      message: 'Arraste para ajustar Tabela | Gantt · duplo clique restaura o padrão',
+      waitDuration: const Duration(milliseconds: 700),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) {
+            setState(() => _dragging = true);
+            widget.onDragStart();
+          },
+          onHorizontalDragUpdate: (d) => widget.onDragUpdate(d.delta.dx),
+          onHorizontalDragEnd: (_) {
+            setState(() => _dragging = false);
+            widget.onDragEnd();
+          },
+          onHorizontalDragCancel: () {
+            setState(() => _dragging = false);
+            widget.onDragEnd();
+          },
+          onDoubleTap: widget.onDoubleTap,
+          child: Center(
+            child: Container(
+              width: active ? 3 : 0,
+              color: active ? barColor.withValues(alpha: 0.85) : Colors.transparent,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Comandos compactos junto ao divisor, na faixa superior do Gantt:
+/// maximizar Gantt · restaurar padrão · maximizar tabela.
+class _SplitQuickActions extends StatelessWidget {
+  final bool canShrink;
+  final bool canGrow;
+  final bool isCustom;
+  final VoidCallback onMaximizeGantt;
+  final VoidCallback onRestore;
+  final VoidCallback onMaximizeTable;
+  final String fitMode;
+  final ValueChanged<String> onFitModeChanged;
+
+  const _SplitQuickActions({
+    required this.canShrink,
+    required this.canGrow,
+    required this.isCustom,
+    required this.onMaximizeGantt,
+    required this.onRestore,
+    required this.onMaximizeTable,
+    required this.fitMode,
+    required this.onFitModeChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    Widget btn(IconData icon, String tip, VoidCallback? onTap, {bool highlight = false}) {
+      final enabled = onTap != null;
+      return Tooltip(
+        message: tip,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(3),
+          child: SizedBox(
+            width: 22,
+            height: 20,
+            child: Icon(
+              icon,
+              size: 15,
+              color: !enabled
+                  ? colors.textDisabled
+                  : (highlight ? colors.primary : colors.textSecondary),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 20,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: colors.borderDefault),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          btn(Icons.keyboard_double_arrow_left, 'Maximizar Gantt', canShrink ? onMaximizeGantt : null),
+          btn(Icons.vertical_split_outlined, 'Restaurar divisão padrão', isCustom ? onRestore : null,
+              highlight: isCustom),
+          btn(Icons.keyboard_double_arrow_right, 'Maximizar tabela', canGrow ? onMaximizeTable : null),
+          Container(width: 1, height: 12, color: colors.borderDefault),
+          PopupMenuButton<String>(
+            tooltip: 'Ajuste temporal do Gantt',
+            padding: EdgeInsets.zero,
+            onSelected: onFitModeChanged,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'standard', child: Text('Escala padrão')),
+              PopupMenuItem(value: 'fit', child: Text('Ajustar período à tela')),
+              PopupMenuItem(value: 'compact', child: Text('Visualização compacta')),
+              PopupMenuItem(value: 'expanded', child: Text('Visualização ampliada')),
+            ],
+            child: SizedBox(
+              width: 22,
+              height: 20,
+              child: Icon(
+                Icons.fit_screen_outlined,
+                size: 14,
+                color: fitMode != 'standard' ? colors.primary : colors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
