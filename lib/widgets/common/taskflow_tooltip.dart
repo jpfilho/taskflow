@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import '../../design_system/taskflow_design_system.dart';
 
 enum TooltipSeverity { danger, warning, info, success }
 enum TooltipThemeStyle { corporateLight, darkGlass, compact }
@@ -41,13 +42,13 @@ class TaskFlowTooltip extends StatefulWidget {
   final double minWidth;
 
   const TaskFlowTooltip({
-    Key? key,
+    super.key,
     required this.child,
     required this.content,
     this.themeStyle = TooltipThemeStyle.corporateLight,
     this.maxWidth = 520.0,
     this.minWidth = 320.0,
-  }) : super(key: key);
+  });
 
   @override
   State<TaskFlowTooltip> createState() => _TaskFlowTooltipState();
@@ -61,16 +62,24 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
   
   final LayerLink _layerLink = LayerLink();
 
-  Color _getSeverityColor(TooltipSeverity severity) {
+  TFSemanticColors _resolveColors(BuildContext ctx) {
+    final ext = Theme.of(ctx).extension<TaskFlowThemeExtension>();
+    if (ext != null) return ext.colors;
+    return Theme.of(ctx).brightness == Brightness.dark
+        ? TFSemanticColors.dark()
+        : TFSemanticColors.light();
+  }
+
+  Color _getSeverityColor(TooltipSeverity severity, TFSemanticColors colors) {
     switch (severity) {
       case TooltipSeverity.danger:
-        return const Color(0xFFDC2626);
+        return colors.danger;
       case TooltipSeverity.warning:
-        return const Color(0xFFD97706);
+        return colors.warning;
       case TooltipSeverity.info:
-        return const Color(0xFF2563EB);
+        return colors.info;
       case TooltipSeverity.success:
-        return const Color(0xFF16A34A);
+        return colors.success;
     }
   }
 
@@ -163,7 +172,7 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                   onExit: (_) => _onTooltipExit(),
                   child: Material(
                     color: Colors.transparent,
-                    child: _buildTooltipContent(showAbove, alignLeft),
+                    child: _buildTooltipContent(context, showAbove, alignLeft),
                   ),
                 ),
               ),
@@ -174,21 +183,34 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
     );
   }
 
-  Widget _buildTooltipContent(bool showAbove, bool alignLeft) {
-    final severityColor = _getSeverityColor(widget.content.severity);
-    
-    Color bgColor = Colors.white;
-    Color textColor = const Color(0xFF1F2937); // Cinza escuro corporativo
-    Color subTextColor = const Color(0xFF4B5563);
-    Color borderColor = const Color(0xFFE5EAF2);
-    
-    if (widget.themeStyle == TooltipThemeStyle.darkGlass) {
-      bgColor = const Color(0xFF1E293B).withOpacity(0.95);
-      textColor = Colors.white;
-      subTextColor = const Color(0xFF94A3B8);
-      borderColor = const Color(0xFF334155);
-    }
-    
+  Widget _buildTooltipContent(BuildContext ctx, bool showAbove, bool alignLeft) {
+    final colors = _resolveColors(ctx);
+    final isDark = Theme.of(ctx).brightness == Brightness.dark;
+    final useDarkGlass = widget.themeStyle == TooltipThemeStyle.darkGlass;
+    final severityColor = _getSeverityColor(widget.content.severity, colors);
+
+    final Color bgColor = useDarkGlass
+        ? TFPrimitiveColors.slate800.withValues(alpha: 0.95)
+        : colors.surfaceElevated;
+    final Color textColor = useDarkGlass
+        ? TFPrimitiveColors.slate50
+        : colors.textPrimary;
+    final Color subTextColor = useDarkGlass
+        ? TFPrimitiveColors.slate400
+        : colors.textSecondary;
+    final Color borderColor = useDarkGlass
+        ? TFPrimitiveColors.slate700
+        : colors.borderDefault;
+    final Color taskBoxBg = useDarkGlass
+        ? Colors.black.withValues(alpha: 0.25)
+        : colors.surfaceSecondary;
+    final Color taskBoxBorder = useDarkGlass
+        ? Colors.white.withValues(alpha: 0.08)
+        : colors.borderSubtle;
+    final Color shadowColor = isDark || useDarkGlass
+        ? Colors.black.withValues(alpha: 0.35)
+        : Colors.black.withValues(alpha: 0.08);
+
     double arrowSize = 8.0;
 
     Widget cardContent = Container(
@@ -202,12 +224,12 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
         border: Border.all(color: borderColor, width: 1.0),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: shadowColor,
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: shadowColor.withValues(alpha: shadowColor.a * 0.5),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -253,7 +275,7 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: severityColor.withOpacity(0.1),
+                          color: severityColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -316,15 +338,9 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: widget.themeStyle == TooltipThemeStyle.darkGlass 
-                              ? Colors.black.withOpacity(0.2) 
-                              : const Color(0xFFF9FAFB),
+                          color: taskBoxBg,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: widget.themeStyle == TooltipThemeStyle.darkGlass
-                                ? Colors.white.withOpacity(0.05)
-                                : const Color(0xFFF3F4F6),
-                          ),
+                          border: Border.all(color: taskBoxBorder),
                         ),
                         child: SingleChildScrollView(
                           child: Column(
@@ -370,13 +386,13 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                         children: [
                           if (widget.content.secondaryActionLabel != null && widget.content.onSecondaryAction != null)
                             TextButton.icon(
-                              icon: const Icon(Icons.check_circle_outline, size: 16, color: Color(0xFF15803D)),
+                              icon: Icon(Icons.check_circle_outline, size: 16, color: colors.successForeground),
                               label: Text(
                                 widget.content.secondaryActionLabel!,
-                                style: const TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.bold),
+                                style: TextStyle(color: colors.successForeground, fontWeight: FontWeight.bold),
                               ),
                               style: TextButton.styleFrom(
-                                backgroundColor: const Color(0xFF16A34A).withOpacity(0.1),
+                                backgroundColor: colors.successBackground,
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                               ),
@@ -393,7 +409,7 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                                 style: TextStyle(color: severityColor, fontWeight: FontWeight.bold),
                               ),
                               style: TextButton.styleFrom(
-                                backgroundColor: severityColor.withOpacity(0.1),
+                                backgroundColor: severityColor.withValues(alpha: 0.1),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                               ),
@@ -553,7 +569,7 @@ class TooltipArrowPainter extends CustomPainter {
     
     path.close();
     
-    canvas.drawShadow(path, Colors.black.withOpacity(0.05), 4.0, false);
+    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.05), 4.0, false);
     canvas.drawPath(path, paint);
     
     // Desenha as duas linhas laterais do triângulo (para a borda)

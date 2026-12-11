@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../design_system/taskflow_design_system.dart';
 
 class MultiSelectFilterDialog extends StatefulWidget {
   final String title;
@@ -51,8 +52,17 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
         .toList();
   }
 
+  TFSemanticColors _resolveColors(BuildContext context) {
+    final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
+    if (ext != null) return ext.colors;
+    return Theme.of(context).brightness == Brightness.dark
+        ? TFSemanticColors.dark()
+        : TFSemanticColors.light();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colors = _resolveColors(context);
     final media = MediaQuery.of(context).size;
     final dialogWidth = media.width > 560 ? 560.0 : media.width * 0.94;
     final dialogHeight = media.height * 0.86;
@@ -63,8 +73,12 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.borderDefault),
+      ),
+      backgroundColor: colors.surfaceElevated,
+      surfaceTintColor: Colors.transparent,
       child: ConstrainedBox(
         constraints: BoxConstraints.tightFor(
           width: dialogWidth,
@@ -81,22 +95,23 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                   Expanded(
                     child: Text(
                       widget.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   IconButton(
                     tooltip: 'Fechar',
-                    icon: const Icon(Icons.close),
+                    icon: Icon(Icons.close, color: colors.textSecondary),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: colors.borderSubtle),
 
             // Search
             Padding(
@@ -104,13 +119,15 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
               child: TextField(
                 controller: _searchController,
                 autofocus: true,
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
                   hintText: widget.searchHint ?? 'Pesquisar empregado...',
-                  prefixIcon: const Icon(Icons.search),
+                  hintStyle: TextStyle(color: colors.textMuted),
+                  prefixIcon: Icon(Icons.search, color: colors.textSecondary),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
                           tooltip: 'Limpar',
-                          icon: const Icon(Icons.clear),
+                          icon: Icon(Icons.clear, color: colors.textSecondary),
                           onPressed: () {
                             setState(() {
                               _searchQuery = '';
@@ -121,14 +138,18 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                       : null,
                   isDense: true,
                   filled: true,
-                  fillColor: Colors.grey[50],
+                  fillColor: colors.surfaceSecondary,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.grey[300]!),
+                    borderSide: BorderSide(color: colors.borderDefault),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.grey[300]!),
+                    borderSide: BorderSide(color: colors.borderDefault),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: colors.borderFocus, width: 1.5),
                   ),
                 ),
                 onChanged: (value) => setState(() => _searchQuery = value),
@@ -137,71 +158,83 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
 
             // Selected count + Select All / Deselect All
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '${_selectedValues.length} selecionado(s)',
-                      style: const TextStyle(
-                        color: Color(0xFF1726C8),
-                        fontWeight: FontWeight.w700,
-                      ),
-                      overflow: TextOverflow.ellipsis,
+                  Text(
+                    '${_selectedValues.length} selecionado(s)',
+                    style: TextStyle(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w700,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFF1726C8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.primary,
+                          disabledForegroundColor: colors.textDisabled,
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.done_all, size: 18),
+                        onPressed:
+                            _filteredOptions.isEmpty || allFilteredSelected
+                            ? null
+                            : () {
+                                setState(() {
+                                  _selectedValues.addAll(_filteredOptions);
+                                });
+                              },
+                        label: const Text('Selecionar Todos'),
                       ),
-                    ),
-                    icon: const Icon(Icons.done_all, size: 18),
-                    onPressed: _filteredOptions.isEmpty || allFilteredSelected
-                        ? null
-                        : () {
-                            setState(() {
-                              _selectedValues.addAll(_filteredOptions);
-                            });
-                          },
-                    label: const Text('Selecionar Todos'),
-                  ),
-                  const SizedBox(width: 4),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.red.shade700,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.danger,
+                          disabledForegroundColor: colors.textDisabled,
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.remove_done, size: 18),
+                        onPressed: _selectedValues.isEmpty
+                            ? null
+                            : () {
+                                setState(() {
+                                  if (_searchQuery.isEmpty) {
+                                    _selectedValues.clear();
+                                  } else {
+                                    final removedAny = _filteredOptions.any(
+                                      _selectedValues.contains,
+                                    );
+                                    if (removedAny) {
+                                      _filteredOptions.forEach(
+                                        _selectedValues.remove,
+                                      );
+                                    } else {
+                                      _selectedValues.clear();
+                                    }
+                                  }
+                                });
+                              },
+                        label: const Text('Desmarcar Todos'),
                       ),
-                    ),
-                    icon: const Icon(Icons.remove_done, size: 18),
-                    onPressed: _selectedValues.isEmpty
-                        ? null
-                        : () {
-                            setState(() {
-                              if (_searchQuery.isEmpty) {
-                                _selectedValues.clear();
-                              } else {
-                                final removedAny = _filteredOptions.any(
-                                  _selectedValues.contains,
-                                );
-                                if (removedAny) {
-                                  _filteredOptions.forEach(
-                                    _selectedValues.remove,
-                                  );
-                                } else {
-                                  _selectedValues.clear();
-                                }
-                              }
-                            });
-                          },
-                    label: const Text('Desmarcar Todos'),
+                    ],
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: colors.borderSubtle),
 
             // Options list
             Expanded(
@@ -209,7 +242,7 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                   ? Center(
                       child: Text(
                         'Nenhum empregado encontrado',
-                        style: TextStyle(color: Colors.grey[600]),
+                        style: TextStyle(color: colors.textMuted),
                       ),
                     )
                   : Scrollbar(
@@ -219,7 +252,8 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                         controller: _scrollController,
                         padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                         itemCount: _filteredOptions.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        separatorBuilder: (_, __) =>
+                            Divider(height: 1, color: colors.borderSubtle),
                         itemBuilder: (context, index) {
                           final option = _filteredOptions[index];
                           final isSelected = _selectedValues.contains(option);
@@ -229,6 +263,13 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 8,
                             ),
+                            activeColor: colors.primary,
+                            checkColor: colors.primaryForeground,
+                            side: BorderSide(
+                              color: colors.borderStrong,
+                              width: 1.5,
+                            ),
+                            hoverColor: colors.hover,
                             value: isSelected,
                             onChanged: (value) {
                               setState(() {
@@ -241,7 +282,10 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                             },
                             title: Text(
                               option,
-                              style: const TextStyle(fontSize: 14),
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: colors.textPrimary,
+                              ),
                             ),
                           );
                         },
@@ -249,7 +293,7 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                     ),
             ),
 
-            const Divider(height: 1),
+            Divider(height: 1, color: colors.borderSubtle),
 
             // Footer actions
             SafeArea(
@@ -260,14 +304,17 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.textSecondary,
+                      ),
                       onPressed: () => Navigator.of(context).pop(),
                       child: const Text('Cancelar'),
                     ),
                     const SizedBox(width: 12),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1726C8),
-                        foregroundColor: Colors.white,
+                        backgroundColor: colors.primary,
+                        foregroundColor: colors.primaryForeground,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),

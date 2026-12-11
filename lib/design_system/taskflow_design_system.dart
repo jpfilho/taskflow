@@ -36,4 +36,6 @@ export 'components/tables/tf_data_table.dart';
 // Components (Fase 7 - Wave 2 Admin & Forms)
 export 'components/inputs/tf_dropdown.dart';
 export 'components/inputs/tf_multiselect_filter_field.dart';
+export 'components/inputs/tf_date_range_picker.dart';
+export 'components/inputs/tf_periodo_picker.dart';
 export 'components/dialogs/tf_form_dialog.dart';

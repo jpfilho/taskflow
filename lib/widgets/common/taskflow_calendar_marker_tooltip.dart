@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:intl/intl.dart';
+import '../../design_system/taskflow_design_system.dart';
 
 enum MarkerType { 
   nationalHoliday, 
@@ -31,11 +31,11 @@ class TaskFlowCalendarMarkerTooltip extends StatefulWidget {
   final double maxWidth;
 
   const TaskFlowCalendarMarkerTooltip({
-    Key? key,
+    super.key,
     required this.child,
     required this.data,
     this.maxWidth = 420.0,
-  }) : super(key: key);
+  });
 
   @override
   State<TaskFlowCalendarMarkerTooltip> createState() => _TaskFlowCalendarMarkerTooltipState();
@@ -47,18 +47,26 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
   Timer? _hideTimer;
   final LayerLink _layerLink = LayerLink();
 
-  Color _getMarkerColor(MarkerType type) {
+  TFSemanticColors _resolveColors(BuildContext ctx) {
+    final ext = Theme.of(ctx).extension<TaskFlowThemeExtension>();
+    if (ext != null) return ext.colors;
+    return Theme.of(ctx).brightness == Brightness.dark
+        ? TFSemanticColors.dark()
+        : TFSemanticColors.light();
+  }
+
+  Color _getMarkerColor(MarkerType type, TFSemanticColors colors, bool isDark) {
     switch (type) {
       case MarkerType.nationalHoliday:
-        return const Color(0xFF7C3AED);
+        return isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED);
       case MarkerType.stateHoliday:
-        return const Color(0xFF9333EA);
+        return isDark ? const Color(0xFFC084FC) : const Color(0xFF9333EA);
       case MarkerType.cityHoliday:
-        return const Color(0xFFA855F7);
+        return isDark ? const Color(0xFFD8B4FE) : const Color(0xFFA855F7);
       case MarkerType.specialEvent:
-        return const Color(0xFFD97706);
+        return colors.warning;
       case MarkerType.operationalEvent:
-        return const Color(0xFF2563EB);
+        return colors.info;
     }
   }
 
@@ -155,7 +163,7 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
                   onExit: (_) => _onExit(),
                   child: Material(
                     color: Colors.transparent,
-                    child: _buildTooltipContent(showAbove, alignLeft),
+                    child: _buildTooltipContent(context, showAbove, alignLeft),
                   ),
                 ),
               ),
@@ -166,14 +174,16 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
     );
   }
 
-  Widget _buildTooltipContent(bool showAbove, bool alignLeft) {
-    final color = _getMarkerColor(widget.data.type);
+  Widget _buildTooltipContent(BuildContext ctx, bool showAbove, bool alignLeft) {
+    final colors = _resolveColors(ctx);
+    final isDark = Theme.of(ctx).brightness == Brightness.dark;
+    final color = _getMarkerColor(widget.data.type, colors, isDark);
     final label = _getTypeLabel(widget.data.type);
     final icon = _getTypeIcon(widget.data.type);
-    
+
     final dateStr = DateFormat('EEE, dd/MM/yyyy', 'pt_BR').format(widget.data.date);
     final formattedDate = dateStr[0].toUpperCase() + dateStr.substring(1);
-    
+
     const double arrowSize = 8.0;
 
     Widget card = Container(
@@ -181,12 +191,12 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
         maxWidth: widget.maxWidth,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surfaceElevated,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE5EAF2), width: 1),
+        border: Border.all(color: colors.borderDefault, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
             blurRadius: 15,
             offset: const Offset(0, 5),
           ),
@@ -217,7 +227,7 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: color.withOpacity(0.08),
+                          color: color.withValues(alpha: isDark ? 0.18 : 0.08),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
@@ -236,7 +246,7 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
                           Container(
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: color.withOpacity(0.1),
+                              color: color.withValues(alpha: isDark ? 0.20 : 0.10),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(icon, size: 14, color: color),
@@ -245,10 +255,10 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
                           Expanded(
                             child: Text(
                               widget.data.title,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF1F2937),
+                                color: colors.textPrimary,
                               ),
                             ),
                           ),
@@ -257,9 +267,9 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
                       const SizedBox(height: 8),
                       Text(
                         '$formattedDate${widget.data.observation != null ? ' · ${widget.data.observation}' : ''}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF6B7280),
+                          color: colors.textSecondary,
                         ),
                       ),
                     ],
@@ -274,8 +284,8 @@ class _TaskFlowCalendarMarkerTooltipState extends State<TaskFlowCalendarMarkerTo
 
     return CustomPaint(
       painter: TooltipArrowPainter(
-        color: Colors.white,
-        borderColor: const Color(0xFFE5EAF2),
+        color: colors.surfaceElevated,
+        borderColor: colors.borderDefault,
         isTop: showAbove,
         alignLeft: alignLeft,
         arrowSize: arrowSize,
@@ -360,7 +370,7 @@ class TooltipArrowPainter extends CustomPainter {
     
     path.close();
     
-    canvas.drawShadow(path, Colors.black.withOpacity(0.05), 4.0, false);
+    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.05), 4.0, false);
     canvas.drawPath(path, paint);
     
     final borderPath = Path();

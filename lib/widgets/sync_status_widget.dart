@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
+import '../design_system/taskflow_design_system.dart';
 import '../services/sync_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/local_database_service.dart';
@@ -124,12 +125,21 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
     }
   }
   
+  TFSemanticColors _resolveColors(BuildContext context) {
+    final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
+    if (ext != null) return ext.colors;
+    return Theme.of(context).brightness == Brightness.dark
+        ? TFSemanticColors.dark()
+        : TFSemanticColors.light();
+  }
+
   Future<void> _syncNow() async {
+    final colors = _resolveColors(context);
     if (!_isConnected) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sem conexão com a internet'),
-          backgroundColor: Colors.orange,
+        SnackBar(
+          content: const Text('Sem conexão com a internet'),
+          backgroundColor: colors.warning,
         ),
       );
       return;
@@ -143,9 +153,9 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Sincronização concluída'),
-            backgroundColor: Colors.green,
+          SnackBar(
+            content: const Text('Sincronização concluída'),
+            backgroundColor: colors.success,
           ),
         );
       }
@@ -154,7 +164,7 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Erro na sincronização: $e'),
-            backgroundColor: Colors.red,
+            backgroundColor: colors.danger,
           ),
         );
       }
@@ -172,38 +182,53 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
     // Só mostrar se houver conexão ou pendências ou estiver sincronizando
     // E se o banco local estiver disponível (verificado pela ausência de erros)
     if ((!_isConnected || _pendingCount > 0 || _isSyncing) && _pendingCount >= 0) {
+      final colors = _resolveColors(context);
+      final Color bgColor = _isSyncing
+          ? colors.infoBackground
+          : _pendingCount > 0
+              ? colors.warningBackground
+              : colors.surfaceSecondary;
+      final Color fgColor = _isSyncing
+          ? colors.infoForeground
+          : _pendingCount > 0
+              ? colors.warningForeground
+              : colors.textSecondary;
+      final Color borderColor = _isSyncing
+          ? colors.info.withValues(alpha: 0.35)
+          : _pendingCount > 0
+              ? colors.warning.withValues(alpha: 0.35)
+              : colors.borderDefault;
+
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: _isSyncing 
-              ? Colors.blue[100]
-              : _pendingCount > 0
-                  ? Colors.orange[100]
-                  : Colors.grey[200],
+          color: bgColor,
           borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: borderColor),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_isSyncing)
-              const SizedBox(
+              SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
+                  color: fgColor,
                 ),
               )
             else if (!_isConnected)
               Icon(
                 Icons.cloud_off,
                 size: 16,
-                color: Colors.orange[800],
+                color: colors.warning,
               )
             else if (_pendingCount > 0)
               Icon(
                 Icons.sync_problem,
                 size: 16,
-                color: Colors.orange[800],
+                color: colors.warning,
               ),
             if (_isSyncing || _pendingCount > 0 || !_isConnected) ...[
               const SizedBox(width: 8),
@@ -215,11 +240,7 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
                         : '$_pendingCount pendente${_pendingCount > 1 ? 's' : ''}',
                 style: TextStyle(
                   fontSize: 12,
-                  color: _isSyncing
-                      ? Colors.blue[800]
-                      : _pendingCount > 0
-                          ? Colors.orange[800]
-                          : Colors.grey[800],
+                  color: fgColor,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -231,13 +252,13 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.blue,
+                      color: colors.primary,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Text(
+                    child: Text(
                       'Sincronizar',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: colors.primaryForeground,
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
