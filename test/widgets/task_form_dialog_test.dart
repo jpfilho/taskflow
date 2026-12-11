@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:task2026/config/supabase_config.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/models/anexo.dart';
 import 'package:task2026/models/nota_sap.dart';
@@ -15,6 +17,7 @@ import 'package:task2026/widgets/anexos_section.dart';
 import 'package:task2026/widgets/common/activity_table_style.dart';
 import 'package:task2026/widgets/common/sap_table_style.dart';
 import 'package:task2026/widgets/task/task_sap_notes_section.dart';
+import 'package:task2026/widgets/task_form_dialog.dart';
 import '../helpers/real_font_loader.dart';
 
 class _MockAnexoService implements AnexoService {
@@ -134,6 +137,13 @@ Future<void> _saveRepaintBoundaryPng(
 }
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    try {
+      await SupabaseConfig.initialize();
+    } catch (_) {}
+  });
   final fixtureTask = Task(
     id: 'task-2d-1',
     status: 'PRO',
@@ -400,6 +410,122 @@ void main() {
         );
       }
     });
+  });
+
+  group('Subetapa 2D R2 — TaskFormDialog Completo (Criação, Edição, Abas, Cancelamento e Temas)', () {
+    for (final entry in <String, ThemeData>{
+      'Claro': TaskFlowTheme.light(),
+      'Escuro': TaskFlowTheme.dark(),
+      'AXIA': TaskFlowTheme.axia(),
+    }.entries) {
+      testWidgets(
+        'Abre TaskFormDialog em modo Criação, navega entre abas e cancela sem overflow no tema ${entry.key} (1366x768)',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          tester.view.physicalSize = const Size(1366, 768);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: entry.value,
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        showDialog(
+                          context: ctx,
+                          builder: (_) => TaskFormDialog(
+                            startDate: DateTime(2026, 12, 10),
+                            endDate: DateTime(2026, 12, 12),
+                          ),
+                        );
+                      },
+                      child: const Text('Abrir Criação'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          await tester.tap(find.text('Abrir Criação'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+
+          expect(find.text('Criar Tarefa'), findsOneWidget);
+          expect(find.text('Básicas'), findsOneWidget);
+          expect(find.text('Respons.'), findsOneWidget);
+          expect(find.text('Frota'), findsOneWidget);
+          expect(find.text('Datas'), findsOneWidget);
+          expect(find.text('Obs.'), findsOneWidget);
+          expect(find.text('Anexos'), findsOneWidget);
+          expect(find.text('Cancelar'), findsOneWidget);
+          expect(find.text('Criar'), findsOneWidget);
+
+          // Navegar por todas as abas no modo Criação
+          for (final tab in ['Respons.', 'Frota', 'Datas', 'Obs.', 'Anexos']) {
+            await tester.tap(find.text(tab));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+          expect(find.text('Salve a tarefa primeiro'), findsOneWidget);
+
+          // Cancelar e confirmar fechamento
+          await tester.tap(find.text('Cancelar'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.text('Criar Tarefa'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'Abre TaskFormDialog em modo Edição, preserva observações entre abas e valida tema ${entry.key} (1920x1080)',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          tester.view.physicalSize = const Size(1920, 1080);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: entry.value,
+              home: Scaffold(
+                body: TaskFormDialog(
+                  task: fixtureTask,
+                  startDate: fixtureTask.dataInicio,
+                  endDate: fixtureTask.dataFim,
+                ),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+
+          expect(find.text('Editar Tarefa'), findsOneWidget);
+          expect(find.text('Salvar'), findsOneWidget);
+
+          await tester.tap(find.text('Obs.'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          final obsField = find.byType(TextFormField).first;
+          await tester.enterText(obsField, 'Observação preservada entre abas');
+          await tester.pump();
+
+          await tester.tap(find.text('Datas'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.text('Períodos de Execução'), findsOneWidget);
+
+          await tester.tap(find.text('Obs.'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.text('Observação preservada entre abas'), findsOneWidget);
+        },
+      );
+    }
   });
 }
 

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:task2026/config/supabase_config.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/models/anexo.dart';
 import 'package:task2026/models/nota_sap.dart';
@@ -11,6 +13,7 @@ import 'package:task2026/services/nota_sap_analise_service.dart';
 import 'package:task2026/widgets/anexos_section.dart';
 import 'package:task2026/widgets/common/sap_table_style.dart';
 import 'package:task2026/widgets/task/task_sap_notes_section.dart';
+import 'package:task2026/widgets/task_view_dialog.dart';
 
 class _FakeAnexoService implements AnexoService {
   @override
@@ -97,6 +100,13 @@ double _wcagContrastRatio(Color a, Color b) {
 }
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    try {
+      await SupabaseConfig.initialize();
+    } catch (_) {}
+  });
   final fixtureTask = Task(
     id: 'task-2a-1',
     status: 'PRO',
@@ -200,6 +210,37 @@ void main() {
             greaterThanOrEqualTo(4.5),
             reason: 'Texto branco sobre headerNavy (${entry.key})',
           );
+        },
+      );
+    }
+  });
+
+  group('Subetapa 2D R2 — TaskViewDialog Completo nos 3 temas e resoluções', () {
+    for (final entry in <String, ThemeData>{
+      'Claro': TaskFlowTheme.light(),
+      'Escuro': TaskFlowTheme.dark(),
+      'AXIA': TaskFlowTheme.axia(),
+    }.entries) {
+      testWidgets(
+        'TaskViewDialog completo renderiza cabeçalho, metadados e ações sem overflow no tema ${entry.key} (1440x900)',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          tester.view.physicalSize = const Size(1440, 900);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: entry.value,
+              home: Scaffold(
+                body: TaskViewDialog(task: fixtureTask),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+
+          expect(find.textContaining('TSD: PMM trafo 05T2/TSD'), findsWidgets);
         },
       );
     }

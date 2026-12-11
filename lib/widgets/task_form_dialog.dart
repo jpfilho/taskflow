@@ -705,6 +705,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       return;
     }
 
+    if (!mounted) return;
     print('📋 Carregando notas SAP para tarefa ${widget.task!.id}...');
     setState(() {
       _isLoadingNotasSAP = true;
@@ -713,6 +714,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     try {
       final notas = await _notaSAPService.getNotasPorTarefa(widget.task!.id);
       print('✅ Carregadas ${notas.length} notas SAP vinculadas');
+      if (!mounted) return;
       setState(() {
         _notasSAPVinculadas = notas;
         _isLoadingNotasSAP = false;
@@ -725,6 +727,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     } catch (e, stackTrace) {
       print('❌ Erro ao carregar notas SAP: $e');
       print('   Stack trace: $stackTrace');
+      if (!mounted) return;
       setState(() {
         _isLoadingNotasSAP = false;
       });
@@ -6704,6 +6707,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       return;
     }
 
+    if (!mounted) return;
     print('📋 Carregando ordens para tarefa ${widget.task!.id}...');
     setState(() {
       _isLoadingOrdens = true;
@@ -6712,6 +6716,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     try {
       final ordens = await _ordemService.getOrdensPorTarefa(widget.task!.id);
       print('✅ Carregadas ${ordens.length} ordens vinculadas');
+      if (!mounted) return;
       setState(() {
         _ordensVinculadas = ordens;
         _isLoadingOrdens = false;
@@ -6719,6 +6724,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     } catch (e, stackTrace) {
       print('❌ Erro ao carregar ordens: $e');
       print('   Stack trace: $stackTrace');
+      if (!mounted) return;
       setState(() {
         _isLoadingOrdens = false;
       });
@@ -7104,6 +7110,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       return;
     }
 
+    if (!mounted) return;
     print('📋 Carregando ATs para tarefa ${widget.task!.id}...');
     setState(() {
       _isLoadingATs = true;
@@ -7112,6 +7119,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     try {
       final ats = await _atService.getATsPorTarefa(widget.task!.id);
       print('✅ Carregadas ${ats.length} ATs vinculadas');
+      if (!mounted) return;
       setState(() {
         _atsVinculadas = ats;
         _isLoadingATs = false;
@@ -7119,6 +7127,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     } catch (e, stackTrace) {
       print('❌ Erro ao carregar ATs: $e');
       print('   Stack trace: $stackTrace');
+      if (!mounted) return;
       setState(() {
         _isLoadingATs = false;
       });
