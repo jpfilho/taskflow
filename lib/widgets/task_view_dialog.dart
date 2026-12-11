@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../design_system/taskflow_design_system.dart';
+import 'common/activity_table_style.dart';
+import 'common/sap_table_style.dart';
 import '../models/task.dart';
 import '../services/nota_sap_service.dart';
 import '../services/ordem_service.dart';
@@ -1947,7 +1949,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   void _mostrarDialogOrdens(List<Ordem> ordens, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (context) {
+        final colors = context.tfColors;
+        return Dialog(
+        backgroundColor: colors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Container(
           width: MediaQuery.of(context).size.width * 0.9,
@@ -1957,11 +1962,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.orange[600]!, Colors.orange[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  color: SapTableStyle.headerNavy(context),
                   borderRadius: const BorderRadius.only(
                     topLeft: Radius.circular(16),
                     topRight: Radius.circular(16),
@@ -2032,11 +2033,14 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             ],
           ),
         ),
-      ),
+      );
+      },
     );
   }
 
   Widget _buildOrdemCard(Ordem ordem, int index) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final statusSis = ordem.statusSistema?.trim();
     final statusUsu = ordem.statusUsuario?.trim();
     final sala = ordem.sala?.trim();
@@ -2052,18 +2056,20 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
-        border: Border.all(color: Colors.orange.withOpacity(0.25)),
+        border: Border.all(color: colors.borderDefault),
       ),
       child: ExpansionTile(
+        iconColor: colors.textSecondary,
+        collapsedIconColor: colors.textSecondary,
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         childrenPadding: EdgeInsets.zero,
         leading: Container(
@@ -2071,7 +2077,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           height: 36,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: Colors.orange.withOpacity(0.12),
+            color: Colors.orange.withOpacity(0.14),
             borderRadius: BorderRadius.circular(8),
           ),
           child: const Icon(Icons.receipt_long_outlined, color: Colors.orange, size: 20),
@@ -2088,25 +2094,26 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                   children: [
                     Text(
                       'Ordem: ${ordem.ordem}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
-                        color: Color(0xFFE65100),
+                        color: isDark ? Colors.orange[300] : const Color(0xFFE65100),
                       ),
                     ),
                     if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.grey[200],
+                          color: colors.surfaceSecondary,
                           borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: colors.borderDefault),
                         ),
                         child: Text(
                           ordem.tipo!,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: Colors.grey[800],
+                            color: colors.textPrimary,
                           ),
                         ),
                       ),
@@ -2114,10 +2121,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: _getStatusSistemaColor(statusSis).withOpacity(0.12),
+                          color: _getStatusSistemaColor(statusSis).withOpacity(0.14),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: _getStatusSistemaColor(statusSis).withOpacity(0.4),
+                            color: _getStatusSistemaColor(statusSis).withOpacity(0.45),
                           ),
                         ),
                         child: Text(
@@ -2149,21 +2156,21 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.indigo.withOpacity(0.08),
+                          color: colors.infoBackground,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.indigo.withOpacity(0.25)),
+                          border: Border.all(color: colors.info.withOpacity(0.35)),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.meeting_room_outlined, size: 13, color: Colors.indigo),
+                            Icon(Icons.meeting_room_outlined, size: 13, color: colors.info),
                             const SizedBox(width: 4),
                             Text(
                               'Sala: $sala',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.indigo,
+                                color: colors.info,
                               ),
                             ),
                           ],
@@ -2175,28 +2182,28 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[850],
+                          color: colors.textPrimary,
                         ),
                       ),
                     if (local != null && local.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.grey[100],
+                          color: colors.surfaceSecondary,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey[300]!),
+                          border: Border.all(color: colors.borderDefault),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.location_on_outlined, size: 13, color: Colors.grey[700]),
+                            Icon(Icons.location_on_outlined, size: 13, color: colors.textSecondary),
                             const SizedBox(width: 4),
                             Text(
                               local,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
-                                color: Colors.grey[700],
+                                color: colors.textSecondary,
                               ),
                             ),
                           ],
@@ -2206,7 +2213,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.copy_rounded, size: 18, color: Colors.blue),
+                icon: Icon(Icons.copy_rounded, size: 18, color: colors.info),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 onPressed: () => _copiarParaAreaTransferencia(ordem.ordem, 'Ordem copiada!'),
@@ -2221,7 +2228,11 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Divider(height: 1),
+                Divider(
+                  height: 1,
+                  thickness: ActivityTableStyle.taskRowHorizontalBorder(context).width,
+                  color: ActivityTableStyle.taskRowHorizontalBorder(context).color,
+                ),
                 const SizedBox(height: 12),
                 _buildInfoRowModern('Tipo', ordem.tipo),
                 _buildInfoRowModern('Status Sistema', ordem.statusSistema),
@@ -2251,7 +2262,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   void _mostrarDialogATs(List<AT> ats, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (context) {
+        final colors = context.tfColors;
+        return Dialog(
+        backgroundColor: colors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Container(
           width: MediaQuery.of(context).size.width * 0.9,
@@ -2261,11 +2275,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.purple[600]!, Colors.purple[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  color: SapTableStyle.headerNavy(context),
                   borderRadius: const BorderRadius.only(
                     topLeft: Radius.circular(16),
                     topRight: Radius.circular(16),
@@ -2324,30 +2334,34 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             ],
           ),
         ),
-      ),
+      );
+      },
     );
   }
 
   Widget _buildATCard(AT at, int index) {
+    final colors = context.tfColors;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
-        border: Border.all(color: Colors.purple.withOpacity(0.2)),
+        border: Border.all(color: colors.borderDefault),
       ),
       child: ExpansionTile(
+        iconColor: colors.textSecondary,
+        collapsedIconColor: colors.textSecondary,
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: Colors.purple.withOpacity(0.1),
+            color: Colors.purple.withOpacity(0.14),
             borderRadius: BorderRadius.circular(8),
           ),
           child: const Icon(Icons.assignment, color: Colors.purple, size: 20),
@@ -2357,11 +2371,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             Expanded(
               child: Text(
                 'AT: ${at.autorzTrab}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
+              icon: Icon(Icons.copy, size: 18, color: colors.info),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
               onPressed: () => _copiarParaAreaTransferencia(at.autorzTrab, 'AT copiada!'),
@@ -2369,7 +2387,12 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             ),
           ],
         ),
-        subtitle: at.statusSistema != null ? Text('Status: ${at.statusSistema}') : null,
+        subtitle: at.statusSistema != null
+            ? Text(
+                'Status: ${at.statusSistema}',
+                style: TextStyle(color: colors.textSecondary),
+              )
+            : null,
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
@@ -2399,7 +2422,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   void _mostrarDialogSIs(List<SI> sis, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (context) {
+        final colors = context.tfColors;
+        return Dialog(
+        backgroundColor: colors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Container(
           width: MediaQuery.of(context).size.width * 0.9,
@@ -2409,11 +2435,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.teal[600]!, Colors.teal[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  color: SapTableStyle.headerNavy(context),
                   borderRadius: const BorderRadius.only(
                     topLeft: Radius.circular(16),
                     topRight: Radius.circular(16),
@@ -2472,30 +2494,34 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             ],
           ),
         ),
-      ),
+      );
+      },
     );
   }
 
   Widget _buildSICard(SI si, int index) {
+    final colors = context.tfColors;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
-        border: Border.all(color: Colors.teal.withOpacity(0.2)),
+        border: Border.all(color: colors.borderDefault),
       ),
       child: ExpansionTile(
+        iconColor: colors.textSecondary,
+        collapsedIconColor: colors.textSecondary,
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: Colors.teal.withOpacity(0.1),
+            color: Colors.teal.withOpacity(0.14),
             borderRadius: BorderRadius.circular(8),
           ),
           child: const Icon(Icons.info, color: Colors.teal, size: 20),
@@ -2505,11 +2531,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             Expanded(
               child: Text(
                 'SI: ${si.solicitacao}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
+              icon: Icon(Icons.copy, size: 18, color: colors.info),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
               onPressed: () => _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
@@ -2523,6 +2553,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                   if (si.tipo != null) 'Tipo: ${si.tipo}',
                   if (si.resumoPeriodo != null) si.resumoPeriodo!,
                 ].join(' · '),
+                style: TextStyle(color: colors.textSecondary),
               )
             : null,
         children: [
@@ -2558,6 +2589,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
 
   Widget _buildInfoRowModern(String label, String? value) {
     if (value == null || value.isEmpty) return const SizedBox.shrink();
+    final colors = context.tfColors;
     
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -2571,16 +2603,16 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey[700],
+                color: colors.textSecondary,
               ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: Colors.black87,
+                color: colors.textPrimary,
                 height: 1.4,
               ),
               maxLines: label == 'Detalhes' ? null : 3,

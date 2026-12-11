@@ -8,6 +8,8 @@ import '../../services/nota_sap_analise_service.dart';
 import '../nota_workspace/nota_video_player_widget.dart';
 import '../nota_analise_workspace.dart';
 import '../nota_workspace/nota_analise_badge.dart';
+import '../../design_system/taskflow_design_system.dart';
+import '../common/activity_table_style.dart';
 
 /// Seção canônica para exibição e consulta das Notas SAP vinculadas e suas respectivas
 /// análises técnicas dentro da visualização da tarefa ([TaskViewDialog] / Mobile / Web).
@@ -44,7 +46,6 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   String? _erroGeral;
 
   static const Color _primaryNavy = Color(0xFF1E3A5F);
-  static const Color _accentBlue = Color(0xFF1E88E5);
 
   @override
   void initState() {
@@ -358,6 +359,9 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   }
 
   Widget _buildNotaCard(NotaSAP nota) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentColor = isDark ? colors.info : colors.primary;
     final resumo = _resumos[nota.id];
     final temAnalise = resumo != null &&
         resumo.status != NotaAnaliseStatus.naoIniciada;
@@ -366,21 +370,23 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: colors.borderDefault),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.05),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Material(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         child: Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
+          iconColor: colors.textSecondary,
+          collapsedIconColor: colors.textSecondary,
           onExpansionChanged: (expanded) {
             if (expanded) {
               _carregarDetalhesNota(nota.id);
@@ -392,11 +398,11 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: _primaryNavy.withValues(alpha: 0.08),
+              color: accentColor.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.assignment_outlined,
-                color: _primaryNavy, size: 20),
+            child: Icon(Icons.assignment_outlined,
+                color: accentColor, size: 20),
           ),
           title: Wrap(
             spacing: 8,
@@ -405,25 +411,25 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             children: [
               Text(
                 'Nota SAP ${nota.nota}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
-                  color: _primaryNavy,
+                  color: colors.textPrimary,
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
+                  color: colors.surfaceSecondary,
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: Colors.grey.shade300),
+                  border: Border.all(color: colors.borderDefault),
                 ),
                 child: Text(
                   'Origem: Nota SAP ${nota.nota}',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: Colors.grey.shade700,
+                    color: colors.textSecondary,
                   ),
                 ),
               ),
@@ -441,12 +447,13 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
+                    color: colors.surfaceSecondary,
                     borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: colors.borderDefault),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Análise técnica: Não iniciada',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
                   ),
                 ),
             ],
@@ -455,13 +462,17 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               nota.descricao ?? 'Sem descrição cadastrada',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+              style: TextStyle(fontSize: 13, color: colors.textSecondary),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
           children: [
-            const Divider(height: 1, color: Color(0xFFEEEEEE)),
+            Divider(
+              height: 1,
+              thickness: ActivityTableStyle.taskRowHorizontalBorder(context).width,
+              color: ActivityTableStyle.taskRowHorizontalBorder(context).color,
+            ),
             const SizedBox(height: 12),
             _buildDetalhesExpandidos(nota, temAnalise),
             const SizedBox(height: 12),
@@ -473,8 +484,8 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: Text(temAnalise ? 'Ver Nota e Análise' : 'Ver Nota SAP'),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: _accentBlue,
-                    side: const BorderSide(color: _accentBlue),
+                    foregroundColor: accentColor,
+                    side: BorderSide(color: accentColor),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 8),
                   ),
@@ -489,25 +500,27 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   }
 
   Widget _buildDetalhesExpandidos(NotaSAP nota, bool temAnalise) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isLoading = _loadingNota[nota.id] == true;
     final erro = _errosNota[nota.id];
 
     if (isLoading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
         child: Center(
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
+              const SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Text(
                 'Carregando dados da análise técnica...',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
             ],
           ),
@@ -519,10 +532,11 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
       return Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: Colors.red.shade50,
+          color: colors.dangerBackground,
           borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: colors.danger.withValues(alpha: 0.4)),
         ),
-        child: Text(erro, style: TextStyle(color: Colors.red.shade800, fontSize: 12)),
+        child: Text(erro, style: TextStyle(color: colors.danger, fontSize: 12)),
       );
     }
 
@@ -530,6 +544,12 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
     final materiais = _materiais[nota.id] ?? [];
     final anexos = _anexos[nota.id] ?? [];
     final comentarios = _comentarios[nota.id] ?? [];
+
+    final diagBg = isDark ? colors.surfaceSecondary : Colors.amber.shade50;
+    final diagBorder = isDark
+        ? colors.warning.withValues(alpha: 0.5)
+        : Colors.amber.shade300;
+    final diagTitleColor = isDark ? colors.warning : Colors.amber.shade900;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -540,23 +560,23 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.blue.shade50.withValues(alpha: 0.6),
+              color: colors.infoBackground,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.blue.shade200),
+              border: Border.all(color: colors.info.withValues(alpha: 0.35)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.psychology, size: 16, color: Colors.blue.shade800),
+                    Icon(Icons.psychology, size: 16, color: colors.info),
                     const SizedBox(width: 6),
                     Text(
                       'ESCOPO SUGERIDO NA ANÁLISE DA NOTA',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: Colors.blue.shade900,
+                        color: colors.info,
                         letterSpacing: 0.3,
                       ),
                     ),
@@ -565,7 +585,7 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.blue.shade100,
+                        color: colors.info.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -573,7 +593,7 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
-                          color: Colors.blue.shade900,
+                          color: colors.info,
                         ),
                       ),
                     ),
@@ -585,7 +605,11 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                           analise.escopoDetalhado!.trim().isNotEmpty)
                       ? analise.escopoDetalhado!
                       : 'Nenhum escopo detalhado registrado na análise.',
-                  style: const TextStyle(fontSize: 13, height: 1.4),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: colors.textPrimary,
+                  ),
                 ),
               ],
             ),
@@ -597,23 +621,23 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.amber.shade50.withValues(alpha: 0.6),
+              color: diagBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.amber.shade300),
+              border: Border.all(color: diagBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.notes, size: 16, color: Colors.amber.shade900),
+                    Icon(Icons.notes, size: 16, color: diagTitleColor),
                     const SizedBox(width: 6),
                     Text(
                       'DIAGNÓSTICO PRÉVIO DA NOTA',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: Colors.amber.shade900,
+                        color: diagTitleColor,
                         letterSpacing: 0.3,
                       ),
                     ),
@@ -625,7 +649,11 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                           analise.diagnosticoPrevio!.trim().isNotEmpty)
                       ? analise.diagnosticoPrevio!
                       : 'Nenhum diagnóstico registrado.',
-                  style: const TextStyle(fontSize: 13, height: 1.4),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: colors.textPrimary,
+                  ),
                 ),
               ],
             ),
@@ -682,18 +710,18 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.grey.shade50,
+              color: colors.surfaceSecondary,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey.shade200),
+              border: Border.all(color: colors.borderDefault),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.info_outline, size: 16, color: Colors.grey),
-                SizedBox(width: 8),
+                Icon(Icons.info_outline, size: 16, color: colors.textSecondary),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Esta Nota SAP ainda não possui análise técnica prévia cadastrada.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    style: TextStyle(fontSize: 12, color: colors.textSecondary),
                   ),
                 ),
               ],
@@ -722,13 +750,19 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
     required String value,
     bool highlight = false,
   }) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentColor = isDark ? colors.info : colors.primary;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: highlight ? Colors.red.shade50 : Colors.grey.shade100,
+        color: highlight ? colors.dangerBackground : colors.surfaceSecondary,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: highlight ? Colors.red.shade300 : Colors.grey.shade300,
+          color: highlight
+              ? colors.danger.withValues(alpha: 0.4)
+              : colors.borderDefault,
         ),
       ),
       child: Row(
@@ -737,14 +771,14 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
           Icon(
             icon,
             size: 15,
-            color: highlight ? Colors.red.shade700 : _primaryNavy,
+            color: highlight ? colors.danger : accentColor,
           ),
           const SizedBox(width: 6),
           Text(
             '$label: ',
             style: TextStyle(
               fontSize: 12,
-              color: highlight ? Colors.red.shade900 : Colors.grey.shade700,
+              color: highlight ? colors.danger : colors.textSecondary,
             ),
           ),
           Text(
@@ -752,7 +786,7 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
-              color: highlight ? Colors.red.shade900 : _primaryNavy,
+              color: highlight ? colors.danger : colors.textPrimary,
             ),
           ),
         ],
@@ -761,32 +795,48 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   }
 
   Widget _buildSubsecaoMateriais(NotaSAP nota, List<NotaSapMaterial> materiais) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentColor = isDark ? colors.info : colors.primary;
+
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey.shade200),
+        color: colors.surface,
+        border: Border.all(color: colors.borderDefault),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Material(
         color: Colors.transparent,
         child: ExpansionTile(
+        iconColor: colors.textSecondary,
+        collapsedIconColor: colors.textSecondary,
         title: Row(
           children: [
-            const Icon(Icons.inventory_2_outlined, size: 16, color: _primaryNavy),
+            Icon(Icons.inventory_2_outlined, size: 16, color: accentColor),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               'Materiais Levantados',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: colors.textPrimary,
+              ),
             ),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.grey.shade200,
+                color: colors.surfaceSecondary,
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.borderDefault),
               ),
               child: Text(
                 '${materiais.length}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
           ],
@@ -794,11 +844,11 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         children: [
           if (materiais.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 'Nenhum material levantado na análise técnica.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
             )
           else ...[
@@ -806,17 +856,18 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: Colors.blueGrey.shade50,
+                color: colors.surfaceSecondary,
                 borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: colors.borderDefault),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.info_outline, size: 14, color: Colors.blueGrey),
-                  SizedBox(width: 6),
+                  Icon(Icons.info_outline, size: 14, color: colors.textSecondary),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       'Materiais levantados no planejamento técnico (não implica reserva física).',
-                      style: TextStyle(fontSize: 11, color: Colors.blueGrey),
+                      style: TextStyle(fontSize: 11, color: colors.textSecondary),
                     ),
                   ),
                 ],
@@ -830,15 +881,16 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
+                          color: colors.surfaceSecondary,
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(color: colors.borderDefault),
                         ),
                         child: Text(
                           mat.codigoSap ?? 'S/ Cód.',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
                           ),
                         ),
                       ),
@@ -846,17 +898,17 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                       Expanded(
                         child: Text(
                           mat.descricao,
-                          style: const TextStyle(fontSize: 12),
+                          style: TextStyle(fontSize: 12, color: colors.textPrimary),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         '${mat.quantidade} ${mat.unidade}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: _primaryNavy,
+                          color: accentColor,
                         ),
                       ),
                     ],
@@ -870,32 +922,48 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   }
 
   Widget _buildSubsecaoAnexos(NotaSAP nota, List<NotaSapAnexo> anexos) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentColor = isDark ? colors.info : colors.primary;
+
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey.shade200),
+        color: colors.surface,
+        border: Border.all(color: colors.borderDefault),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Material(
         color: Colors.transparent,
         child: ExpansionTile(
+        iconColor: colors.textSecondary,
+        collapsedIconColor: colors.textSecondary,
         title: Row(
           children: [
-            const Icon(Icons.attach_file, size: 16, color: _primaryNavy),
+            Icon(Icons.attach_file, size: 16, color: accentColor),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               'Anexos da Nota SAP',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: colors.textPrimary,
+              ),
             ),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.grey.shade200,
+                color: colors.surfaceSecondary,
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.borderDefault),
               ),
               child: Text(
                 '${anexos.length}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
           ],
@@ -903,11 +971,11 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         children: [
           if (anexos.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 'Nenhum anexo registrado nesta Nota SAP.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
             )
           else
@@ -923,9 +991,9 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                     width: 140,
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
+                      color: colors.surfaceSecondary,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.grey.shade200),
+                      border: Border.all(color: colors.borderDefault),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -941,7 +1009,7 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                                 builder: (context, snapshot) {
                                   if (snapshot.connectionState == ConnectionState.waiting) {
                                     return Container(
-                                      color: Colors.grey.shade200,
+                                      color: colors.surfaceSecondary,
                                       child: const Center(
                                         child: SizedBox(
                                           width: 18,
@@ -953,15 +1021,15 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                                   }
                                   final thumbUrl = snapshot.data;
                                   if (thumbUrl == null || thumbUrl.isEmpty) {
-                                    return Icon(Icons.image_outlined, size: 28, color: Colors.teal);
+                                    return Icon(Icons.image_outlined, size: 28, color: colors.info);
                                   }
                                   return Image.network(
                                     thumbUrl,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, __, ___) => Container(
-                                      color: Colors.grey.shade200,
-                                      child: const Center(
-                                        child: Icon(Icons.broken_image_outlined, size: 24, color: Colors.grey),
+                                      color: colors.surfaceSecondary,
+                                      child: Center(
+                                        child: Icon(Icons.broken_image_outlined, size: 24, color: colors.textMuted),
                                       ),
                                     ),
                                   );
@@ -973,14 +1041,15 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                           Icon(
                             Icons.picture_as_pdf_outlined,
                             size: 28,
-                            color: Colors.red.shade700,
+                            color: colors.danger,
                           ),
                         const SizedBox(height: 6),
                         Text(
                           anexo.nomeArquivo,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
+                            color: colors.textPrimary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1000,32 +1069,48 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
 
   Widget _buildSubsecaoDiscussao(
       NotaSAP nota, List<NotaSapComentario> comentarios) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentColor = isDark ? colors.info : colors.primary;
+
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey.shade200),
+        color: colors.surface,
+        border: Border.all(color: colors.borderDefault),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Material(
         color: Colors.transparent,
         child: ExpansionTile(
+        iconColor: colors.textSecondary,
+        collapsedIconColor: colors.textSecondary,
         title: Row(
           children: [
-            const Icon(Icons.forum_outlined, size: 16, color: _primaryNavy),
+            Icon(Icons.forum_outlined, size: 16, color: accentColor),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               'Discussão Técnica da Nota SAP',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: colors.textPrimary,
+              ),
             ),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.grey.shade200,
+                color: colors.surfaceSecondary,
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.borderDefault),
               ),
               child: Text(
                 '${comentarios.length}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
           ],
@@ -1036,28 +1121,29 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
+              color: colors.surfaceSecondary,
               borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: colors.borderDefault),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.chat_bubble_outline, size: 14, color: Colors.grey),
-                SizedBox(width: 6),
+                Icon(Icons.chat_bubble_outline, size: 14, color: colors.textSecondary),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'Histórico técnico da Nota SAP (independente do chat da tarefa).',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
                   ),
                 ),
               ],
             ),
           ),
           if (comentarios.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 'Nenhum comentário na análise técnica.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
             )
           else
@@ -1066,8 +1152,9 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                   child: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
+                      color: colors.surfaceSecondary,
                       borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: colors.borderDefault),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1076,23 +1163,26 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
                           children: [
                             Text(
                               c.usuarioNome ?? 'Usuário',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: _primaryNavy,
+                                color: accentColor,
                               ),
                             ),
                             const Spacer(),
                             if (c.createdAt != null)
                               Text(
                                 '${c.createdAt!.day.toString().padLeft(2, '0')}/${c.createdAt!.month.toString().padLeft(2, '0')} ${c.createdAt!.hour.toString().padLeft(2, '0')}:${c.createdAt!.minute.toString().padLeft(2, '0')}',
-                                style: const TextStyle(
-                                    fontSize: 10, color: Colors.grey),
+                                style: TextStyle(
+                                    fontSize: 10, color: colors.textMuted),
                               ),
                           ],
                         ),
                         const SizedBox(height: 2),
-                        Text(c.mensagem, style: const TextStyle(fontSize: 12)),
+                        Text(
+                          c.mensagem,
+                          style: TextStyle(fontSize: 12, color: colors.textPrimary),
+                        ),
                       ],
                     ),
                   ),

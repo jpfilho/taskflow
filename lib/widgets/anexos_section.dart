@@ -7,15 +7,19 @@ import '../services/anexo_service.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:photo_view/photo_view.dart';
+import '../design_system/taskflow_design_system.dart';
+import 'common/activity_table_style.dart';
 
 class AnexosSection extends StatefulWidget {
   final String taskId;
   final bool isEditing;
+  final AnexoService? anexoService;
 
   const AnexosSection({
     super.key,
     required this.taskId,
     this.isEditing = false,
+    this.anexoService,
   });
 
   @override
@@ -23,7 +27,7 @@ class AnexosSection extends StatefulWidget {
 }
 
 class _AnexosSectionState extends State<AnexosSection> {
-  final AnexoService _anexoService = AnexoService();
+  late final AnexoService _anexoService;
   List<Anexo> _anexos = [];
   bool _isLoading = false;
   bool _isUploading = false;
@@ -33,6 +37,7 @@ class _AnexosSectionState extends State<AnexosSection> {
   @override
   void initState() {
     super.initState();
+    _anexoService = widget.anexoService ?? AnexoService();
     if (widget.isEditing) {
       _loadAnexos();
     }
@@ -317,10 +322,13 @@ class _AnexosSectionState extends State<AnexosSection> {
       return const SizedBox.shrink();
     }
 
+    final colors = context.tfColors;
+
     return Container(
       height: 300,
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey[300]!),
+        color: colors.surfaceSecondary,
+        border: Border.all(color: colors.borderDefault),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -361,11 +369,11 @@ class _AnexosSectionState extends State<AnexosSection> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(Icons.error_outline, 
-                                  color: Colors.grey[600], size: 48),
+                                  color: colors.textMuted, size: 48),
                                 const SizedBox(height: 8),
                                 Text(
                                   'Erro ao carregar imagem',
-                                  style: TextStyle(color: Colors.grey[600]),
+                                  style: TextStyle(color: colors.textMuted),
                                 ),
                               ],
                             ),
@@ -523,6 +531,8 @@ class _AnexosSectionState extends State<AnexosSection> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -534,9 +544,13 @@ class _AnexosSectionState extends State<AnexosSection> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              const Text(
+              Text(
                 'Anexos',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
               ),
               ElevatedButton.icon(
                 onPressed: _isUploading ? null : _uploadArquivo,
@@ -549,7 +563,9 @@ class _AnexosSectionState extends State<AnexosSection> {
                     : const Icon(Icons.upload_file, size: 18),
                 label: Text(_isUploading ? 'Enviando...' : 'Adicionar arquivo'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1E3A5F),
+                  backgroundColor: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF1D4ED8)
+                      : colors.primary,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 ),
@@ -564,14 +580,14 @@ class _AnexosSectionState extends State<AnexosSection> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.grey[100],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.grey[300]!),
+              color: colors.surfaceSecondary,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: colors.borderDefault),
             ),
-            child: const Center(
+            child: Center(
               child: Text(
                 'Nenhum arquivo anexado',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
               ),
             ),
           )
@@ -583,12 +599,17 @@ class _AnexosSectionState extends State<AnexosSection> {
           Container(
             constraints: const BoxConstraints(maxHeight: 200),
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey[300]!),
-              borderRadius: BorderRadius.circular(4),
+              color: colors.surface,
+              border: Border.all(color: colors.borderDefault),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: ListView.builder(
+            child: ListView.separated(
               shrinkWrap: true,
               itemCount: _anexos.length,
+              separatorBuilder: (ctx, _) {
+                final side = ActivityTableStyle.taskRowHorizontalBorder(ctx);
+                return Divider(height: 1, thickness: side.width, color: side.color);
+              },
               itemBuilder: (context, index) {
                 final anexo = _anexos[index];
                 return ListTile(
@@ -602,27 +623,27 @@ class _AnexosSectionState extends State<AnexosSection> {
                     anexo.nomeArquivo,
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
-                    style: const TextStyle(fontSize: 13),
+                    style: TextStyle(fontSize: 13, color: colors.textPrimary),
                   ),
                   subtitle: Text(
                     AnexoService.formatarTamanho(anexo.tamanhoBytes),
-                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.visibility, size: 20, color: Colors.blue),
+                        icon: Icon(Icons.visibility, size: 20, color: colors.info),
                         onPressed: () => _visualizarAnexo(anexo),
                         tooltip: 'Visualizar',
                       ),
                       IconButton(
-                        icon: const Icon(Icons.download, size: 20),
+                        icon: Icon(Icons.download, size: 20, color: colors.textSecondary),
                         onPressed: () => _downloadAnexo(anexo),
                         tooltip: 'Download',
                       ),
                       IconButton(
-                        icon: const Icon(Icons.delete, size: 20, color: Colors.red),
+                        icon: Icon(Icons.delete, size: 20, color: colors.danger),
                         onPressed: () => _deleteAnexo(anexo),
                         tooltip: 'Excluir',
                       ),
