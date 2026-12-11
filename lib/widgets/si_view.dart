@@ -25,6 +25,7 @@ import 'resizable_panel.dart';
 import 'si_dashboard_view.dart';
 import 'si_calendar_view.dart';
 import '../services/screen_filter_cache_service.dart';
+import 'common/sap_table_style.dart';
 
 class SIView extends StatefulWidget {
   const SIView({super.key});
@@ -69,6 +70,7 @@ class _SIViewState extends State<SIView> {
   bool _exibirGantt = false;
   GanttScale _ganttScale = GanttScale.daily;
   final ScrollController _tableVerticalScrollController = ScrollController();
+  final ScrollController _tableHorizontalScrollController = ScrollController();
   final ScrollController _ganttVerticalScrollController = ScrollController();
 
   final viewOptions = [
@@ -358,6 +360,7 @@ class _SIViewState extends State<SIView> {
   void dispose() {
     _statusChangeSubscription?.cancel();
     _tableVerticalScrollController.dispose();
+    _tableHorizontalScrollController.dispose();
     _ganttVerticalScrollController.dispose();
     super.dispose();
   }
@@ -804,28 +807,29 @@ class _SIViewState extends State<SIView> {
       backgroundColor: colors.background,
       body: Column(
         children: [
-          // Toolbar superior moderna
+          // Toolbar superior padronizada em 3 grupos (alinhada a Notas SAP / Ordens SAP)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               color: colors.surface,
               border: Border(
-                bottom: BorderSide(color: colors.borderSubtle),
+                bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
               ),
             ),
             child: Wrap(
               spacing: 12,
-              runSpacing: 12,
+              runSpacing: 8,
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                // Título e seletor rápido (Todas, Abertas, Concluídas)
+                // Grupo 1: Título + Situação (Abertas / Concluídas / Todas)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       'SIs',
-                      style: typography.pageTitle.copyWith(fontWeight: FontWeight.bold),
+                      style: typography.pageTitle.copyWith(fontWeight: FontWeight.bold, fontSize: 18),
                     ),
                     const SizedBox(width: 12),
                     SegmentedButton<String>(
@@ -846,11 +850,12 @@ class _SIViewState extends State<SIView> {
                       },
                       showSelectedIcon: false,
                       style: SegmentedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
                         backgroundColor: colors.surface,
-                        selectedBackgroundColor: colors.primary,
+                        selectedBackgroundColor: SapTableStyle.toolbarAccent(context),
                         selectedForegroundColor: Colors.white,
                         foregroundColor: colors.textSecondary,
-                        side: BorderSide(color: colors.borderSubtle, width: 1),
+                        side: BorderSide(color: SapTableStyle.enabledBorderColor(context), width: 1),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
                         ),
@@ -859,110 +864,94 @@ class _SIViewState extends State<SIView> {
                   ],
                 ),
 
-                // Modos de visualização e ações
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    // Seletor de modo de visualização
-                    if (!isCompact)
-                      SegmentedButton<String>(
-                        segments: viewOptions.map((opt) {
-                          return ButtonSegment<String>(
+                // Grupo 2: Modos de visualização
+                if (!isCompact)
+                  SegmentedButton<String>(
+                    segments: viewOptions.map((opt) {
+                      return ButtonSegment<String>(
+                        value: opt.$1,
+                        icon: Icon(opt.$2, size: 16),
+                        label: Text(opt.$3),
+                      );
+                    }).toList(),
+                    selected: {_modoVisualizacao},
+                    onSelectionChanged: (Set<String> newSelection) {
+                      setState(() {
+                        _modoVisualizacao = newSelection.first;
+                      });
+                    },
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: colors.surface,
+                      selectedBackgroundColor: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.14),
+                      selectedForegroundColor: SapTableStyle.linkColor(context),
+                      foregroundColor: colors.textSecondary,
+                      side: BorderSide(color: SapTableStyle.enabledBorderColor(context), width: 1),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                    ),
+                  )
+                else
+                  DropdownButtonHideUnderline(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                      child: DropdownButton<String>(
+                        value: _modoVisualizacao,
+                        isDense: true,
+                        icon: const Icon(Icons.arrow_drop_down),
+                        dropdownColor: colors.surface,
+                        items: viewOptions.map((opt) {
+                          return DropdownMenuItem<String>(
                             value: opt.$1,
-                            icon: Icon(opt.$2),
-                            label: Text(opt.$3),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(opt.$2, size: 16, color: SapTableStyle.linkColor(context)),
+                                const SizedBox(width: 8),
+                                Text(opt.$3, style: typography.bodySmall),
+                              ],
+                            ),
                           );
                         }).toList(),
-                        selected: {_modoVisualizacao},
-                        onSelectionChanged: (Set<String> newSelection) {
-                          setState(() {
-                            _modoVisualizacao = newSelection.first;
-                          });
-                        },
-                        showSelectedIcon: false,
-                        style: SegmentedButton.styleFrom(
-                          backgroundColor: colors.surface,
-                          selectedBackgroundColor: colors.primary.withValues(alpha: 0.12),
-                          selectedForegroundColor: colors.primary,
-                          foregroundColor: colors.textSecondary,
-                          side: BorderSide(color: colors.borderSubtle, width: 1),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(TFRadius.r8),
-                          ),
-                        ),
-                      )
-                    else
-                      DropdownButtonHideUnderline(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            border: Border.all(color: colors.borderSubtle),
-                            borderRadius: BorderRadius.circular(TFRadius.r8),
-                          ),
-                          child: DropdownButton<String>(
-                            value: _modoVisualizacao,
-                            isDense: true,
-                            icon: const Icon(Icons.arrow_drop_down),
-                            dropdownColor: colors.surface,
-                            items: viewOptions.map((opt) {
-                              return DropdownMenuItem<String>(
-                                value: opt.$1,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(opt.$2, size: 18, color: colors.primary),
-                                    const SizedBox(width: 8),
-                                    Text(opt.$3, style: typography.bodySmall),
-                                  ],
-                                ),
-                              );
-                            }).toList(),
-                            onChanged: (String? newValue) {
-                              if (newValue != null) {
-                                setState(() {
-                                  _modoVisualizacao = newValue;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-
-                    // Botão de alternância do Gantt desabilitado temporariamente
-                    /*
-                    if (_modoVisualizacao == 'tabela')
-                      IconButton(
-                        icon: Icon(
-                          _exibirGantt ? Icons.view_sidebar : Icons.view_sidebar_outlined,
-                          color: _exibirGantt ? colors.primary : colors.textSecondary,
-                        ),
-                        tooltip: _exibirGantt ? 'Ocultar Gantt' : 'Exibir Gantt',
-                        onPressed: () {
-                          setState(() {
-                            _exibirGantt = !_exibirGantt;
-                          });
+                        onChanged: (String? newValue) {
+                          if (newValue != null) {
+                            setState(() {
+                              _modoVisualizacao = newValue;
+                            });
+                          }
                         },
                       ),
-                    */
+                    ),
+                  ),
 
+                // Grupo 3: Comandos (agrupados para não isolar botões em quebra de linha)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
                     // Importar CSV
                     OutlinedButton.icon(
                       onPressed: _importarCSV,
-                      icon: const Icon(Icons.upload_file),
+                      icon: const Icon(Icons.upload_file, size: 16),
                       label: isCompact ? const SizedBox.shrink() : const Text('Importar CSV'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: colors.textPrimary,
-                        side: BorderSide(color: colors.borderDefault),
+                        side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
                         ),
-                        minimumSize: Size(isCompact ? 40 : 0, 36),
+                        minimumSize: Size(isCompact ? 36 : 0, 34),
                         padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 10 : 14,
-                          vertical: 10,
+                          horizontal: isCompact ? 10 : 12,
+                          vertical: 8,
                         ),
                       ),
                     ),
@@ -976,18 +965,18 @@ class _SIViewState extends State<SIView> {
                         _loadSIs();
                         _loadTodasSIsParaEstatisticas();
                       },
-                      icon: const Icon(Icons.refresh),
+                      icon: const Icon(Icons.refresh, size: 16),
                       label: isCompact ? const SizedBox.shrink() : const Text('Atualizar'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.primary,
+                        backgroundColor: SapTableStyle.toolbarAccent(context),
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
                         ),
-                        minimumSize: Size(isCompact ? 40 : 0, 36),
+                        minimumSize: Size(isCompact ? 36 : 0, 34),
                         padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 10 : 16,
-                          vertical: 10,
+                          horizontal: isCompact ? 10 : 14,
+                          vertical: 8,
                         ),
                       ),
                     ),
@@ -1005,47 +994,51 @@ class _SIViewState extends State<SIView> {
                         label: Text('$totalFiltros'),
                         child: Icon(
                           _filtrosVisiveis ? Icons.filter_alt_off : Icons.filter_alt,
-                          color: totalFiltros > 0 ? colors.primary : colors.textSecondary,
+                          size: 16,
+                          color: totalFiltros > 0 ? SapTableStyle.linkColor(context) : colors.textSecondary,
                         ),
                       ),
                       label: isCompact ? const SizedBox.shrink() : const Text('Filtros'),
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: _filtrosVisiveis
-                            ? colors.primary.withValues(alpha: 0.08)
+                        foregroundColor: totalFiltros > 0 ? SapTableStyle.linkColor(context) : colors.textPrimary,
+                        backgroundColor: _filtrosVisiveis || totalFiltros > 0
+                            ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.08)
                             : colors.surface,
                         side: BorderSide(
-                          color: _filtrosVisiveis ? colors.primary : colors.borderDefault,
+                          color: _filtrosVisiveis || totalFiltros > 0
+                              ? SapTableStyle.toolbarAccent(context)
+                              : SapTableStyle.enabledBorderColor(context),
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
                         ),
-                        minimumSize: Size(isCompact ? 40 : 0, 36),
+                        minimumSize: Size(isCompact ? 36 : 0, 34),
                         padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 10 : 16,
-                          vertical: 10,
+                          horizontal: isCompact ? 10 : 12,
+                          vertical: 8,
                         ),
                       ),
                     ),
 
                     OutlinedButton.icon(
                       onPressed: _exportarSIs,
-                      icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
+                      icon: Icon(Icons.file_download_outlined, size: 16, color: SapTableStyle.linkColor(context)),
                       label: isCompact
                           ? const SizedBox.shrink()
                           : Text(
                               'Exportar',
-                              style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
+                              style: TextStyle(color: SapTableStyle.linkColor(context), fontWeight: FontWeight.w600),
                             ),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: colors.surface,
-                        side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
+                        side: BorderSide(color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.5)),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(TFRadius.r8),
                         ),
-                        minimumSize: Size(isCompact ? 40 : 0, 36),
+                        minimumSize: Size(isCompact ? 36 : 0, 34),
                         padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 10 : 16,
-                          vertical: 10,
+                          horizontal: isCompact ? 10 : 12,
+                          vertical: 8,
                         ),
                       ),
                     ),
@@ -1174,36 +1167,15 @@ class _SIViewState extends State<SIView> {
               ),
             ),
 
-          // Barra de status com total
+          // Barra de contexto padronizada (SapTableStyle)
           if (_modoVisualizacao != 'dashboard')
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    '$_totalSIs SIs encontradas (${_sis.length} nesta página)',
-                    style: typography.bodySmall.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_modoVisualizacao != 'calendario')
-                    Text(
-                      'Página ${_paginaAtual + 1} de ${(_totalSIs / _itensPorPagina).ceil().clamp(1, 9999)}',
-                      style: typography.bodySmall.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                ],
-              ),
+            SapTableStyle.contextBar(
+              context,
+              totalCount: _totalSIs,
+              pageCount: _sis.length,
+              entityLabel: 'SIs',
+              currentPage: _paginaAtual + 1,
+              totalPages: (_totalSIs / _itensPorPagina).ceil().clamp(1, 9999),
             ),
 
           // Conteúdo Principal
@@ -1261,46 +1233,26 @@ class _SIViewState extends State<SIView> {
                                   ),
           ),
 
-          // Paginação (oculta no dashboard e calendário)
+          // Paginação compacta (36px - SapTableStyle)
           if (_modoVisualizacao != 'dashboard' &&
               _modoVisualizacao != 'calendario' &&
               _totalSIs > _itensPorPagina)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(
-                  top: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: _paginaAtual > 0
-                        ? () {
-                            setState(() {
-                              _paginaAtual--;
-                            });
-                            _loadSIs();
-                          }
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Text('Página ${_paginaAtual + 1} de ${(_totalSIs / _itensPorPagina).ceil()}'),
-                  IconButton(
-                    onPressed: (_paginaAtual + 1) * _itensPorPagina < _totalSIs
-                        ? () {
-                            setState(() {
-                              _paginaAtual++;
-                            });
-                            _loadSIs();
-                          }
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
+            SapTableStyle.compactPaginationBar(
+              context,
+              currentPage: _paginaAtual + 1,
+              totalPages: (_totalSIs / _itensPorPagina).ceil().clamp(1, 9999),
+              onPrevious: _paginaAtual > 0
+                  ? () {
+                      setState(() => _paginaAtual--);
+                      _loadSIs();
+                    }
+                  : null,
+              onNext: (_paginaAtual + 1) * _itensPorPagina < _totalSIs
+                  ? () {
+                      setState(() => _paginaAtual++);
+                      _loadSIs();
+                    }
+                  : null,
             ),
         ],
       ),
@@ -2040,149 +1992,187 @@ class _SIViewState extends State<SIView> {
 
   Widget _buildTabelaView({ScrollController? controller}) {
     final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerStyle = SapTableStyle.headerTextStyle(context);
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return Scrollbar(
+      controller: _tableHorizontalScrollController,
+      thumbVisibility: true,
+      scrollbarOrientation: ScrollbarOrientation.bottom,
       child: SingleChildScrollView(
-        controller: controller,
-        child: DataTable(
-          sortColumnIndex: _sortColumnIndex,
-          sortAscending: _ordenacaoAscendente,
-          headingRowColor: WidgetStateProperty.all(colors.primary.withValues(alpha: 0.08)),
-          columns: [
-            const DataColumn(label: Text('Ações', style: TextStyle(fontWeight: FontWeight.bold))),
-            const DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(
-              label: const Text('Solicitação', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Tipo', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Texto Breve', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Status Sistema', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Status Usuário', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Local Instalação', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            const DataColumn(label: Text('Tarefa Vinculada', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(
-              label: const Text('Data Início', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Data Fim', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-            DataColumn(
-              label: const Text('Cen', style: TextStyle(fontWeight: FontWeight.bold)),
-              onSort: (col, asc) => _mudarOrdenacao(col, asc),
-            ),
-          ],
-          rows: _sis.map((si) {
-            final isProgramada = _sisProgramadasIds.contains(si.id);
-            final programadasList = isProgramada ? _sisProgramadasInfo[si.id] : null;
-            final programadaInfo = programadasList?.isNotEmpty == true ? programadasList!.first : null;
-            final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
-            final tarefaStatus = tarefa?['status'] as String?;
-            final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
-            final totalVinculacoes = programadasList?.length ?? 0;
-            final emAtraso = _isSiAtrasada(si);
-
-            return DataRow(
-              color: isProgramada && statusColor != null
-                  ? WidgetStateProperty.all(statusColor.withValues(alpha: 0.1))
-                  : null,
-              cells: [
-                DataCell(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Tooltip(
-                        message: 'Visualizar Detalhes',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: () => _mostrarDetalhesSI(si),
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                                border: Border.all(color: colors.borderSubtle),
-                              ),
-                              child: Icon(Icons.visibility, size: 16, color: colors.primary),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Criar Tarefa',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: _canEditTasks ? () => _criarTarefaDaSI(si) : null,
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                                border: Border.all(color: colors.borderSubtle),
-                              ),
-                              child: Icon(
-                                Icons.add_task,
-                                size: 16,
-                                color: _canEditTasks ? colors.success : colors.textDisabled,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Vincular a Tarefa',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: _sisVinculando.contains(si.id)
-                                ? null
-                                : () => _vincularSITarefaExistente(si),
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                                border: Border.all(color: colors.borderSubtle),
-                              ),
-                              child: _sisVinculando.contains(si.id)
-                                  ? SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
-                                    )
-                                  : Icon(Icons.link, size: 16, color: colors.info),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+        controller: _tableHorizontalScrollController,
+        scrollDirection: Axis.horizontal,
+        child: SingleChildScrollView(
+          controller: controller,
+          child: SapTableStyle.wrapDataTable(
+            context,
+            child: DataTable(
+              sortColumnIndex: _sortColumnIndex,
+              sortAscending: _ordenacaoAscendente,
+              border: SapTableStyle.tableBorder(context),
+              headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+              headingRowHeight: SapTableStyle.headingRowHeight,
+              dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
+              dataRowMaxHeight: SapTableStyle.dataRowMaxHeight(context),
+              columnSpacing: SapTableStyle.columnSpacing,
+              horizontalMargin: SapTableStyle.horizontalMargin,
+              dividerThickness: SapTableStyle.dividerThickness,
+              columns: [
+                DataColumn(label: Text('Ações', style: headerStyle)),
+                DataColumn(label: Text('Status', style: headerStyle)),
+                DataColumn(
+                  label: Text('Solicitação', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
                 ),
+                DataColumn(
+                  label: Text('Tipo', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(
+                  label: Text('Texto Breve', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(
+                  label: Text('Status Sistema', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(
+                  label: Text('Status Usuário', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(
+                  label: Text('Local Instalação', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(label: Text('Tarefa Vinculada', style: headerStyle)),
+                DataColumn(
+                  label: Text('Data Início', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(
+                  label: Text('Data Fim', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+                DataColumn(
+                  label: Text('Cen', style: headerStyle),
+                  onSort: (col, asc) => _mudarOrdenacao(col, asc),
+                ),
+              ],
+              rows: _sis.map((si) {
+                final isProgramada = _sisProgramadasIds.contains(si.id);
+                final programadasList = isProgramada ? _sisProgramadasInfo[si.id] : null;
+                final programadaInfo = programadasList?.isNotEmpty == true ? programadasList!.first : null;
+                final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
+                final tarefaStatus = tarefa?['status'] as String?;
+                final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
+                final totalVinculacoes = programadasList?.length ?? 0;
+                final emAtraso = _isSiAtrasada(si);
+                final indicatorColor = isProgramada && statusColor != null
+                    ? statusColor
+                    : (emAtraso ? colors.danger : colors.borderDefault);
+
+                return DataRow(
+                  color: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.hovered)) {
+                      return SapTableStyle.toolbarAccent(context).withValues(alpha: isDark ? 0.18 : 0.06);
+                    }
+                    if (isProgramada && statusColor != null) {
+                      return statusColor.withValues(alpha: isDark ? 0.10 : 0.05);
+                    }
+                    if (emAtraso) {
+                      return colors.danger.withValues(alpha: isDark ? 0.08 : 0.035);
+                    }
+                    return null;
+                  }),
+                  cells: [
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Indicador lateral semântico ADD-08C (3px)
+                          Container(
+                            width: 3,
+                            height: 26,
+                            margin: const EdgeInsets.only(right: 6),
+                            decoration: BoxDecoration(
+                              color: indicatorColor,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          Tooltip(
+                            message: 'Visualizar Detalhes',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () => _mostrarDetalhesSI(si),
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceSecondary,
+                                    borderRadius: BorderRadius.circular(TFRadius.r4),
+                                    border: Border.all(color: colors.borderSubtle),
+                                  ),
+                                  child: Icon(Icons.visibility, size: 15, color: SapTableStyle.linkColor(context)),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: 'Criar Tarefa',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: _canEditTasks ? () => _criarTarefaDaSI(si) : null,
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceSecondary,
+                                    borderRadius: BorderRadius.circular(TFRadius.r4),
+                                    border: Border.all(color: colors.borderSubtle),
+                                  ),
+                                  child: Icon(
+                                    Icons.add_task,
+                                    size: 15,
+                                    color: _canEditTasks ? colors.success : colors.textDisabled,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: 'Vincular a Tarefa',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: _sisVinculando.contains(si.id)
+                                    ? null
+                                    : () => _vincularSITarefaExistente(si),
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceSecondary,
+                                    borderRadius: BorderRadius.circular(TFRadius.r4),
+                                    border: Border.all(color: colors.borderSubtle),
+                                  ),
+                                  child: _sisVinculando.contains(si.id)
+                                      ? SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
+                                        )
+                                      : Icon(Icons.link, size: 15, color: colors.info),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 DataCell(
                   isProgramada && tarefaStatus != null && statusColor != null
                       ? Container(
@@ -2254,12 +2244,19 @@ class _SIViewState extends State<SIView> {
                     children: [
                       Text(
                         si.solicitacao,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: SapTableStyle.linkColor(context),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      InkWell(
-                        onTap: () => _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
-                        child: Icon(Icons.copy, size: 16, color: colors.primary),
+                      const SizedBox(width: 6),
+                      Tooltip(
+                        message: 'Copiar número da SI',
+                        child: InkWell(
+                          onTap: () => _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
+                          child: Icon(Icons.copy, size: 14, color: colors.textSecondary),
+                        ),
                       ),
                     ],
                   ),
@@ -2267,42 +2264,60 @@ class _SIViewState extends State<SIView> {
                 ),
                 DataCell(
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
                       color: colors.surfaceSecondary,
                       borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: colors.borderSubtle),
                     ),
                     child: Text(
                       si.tipo ?? '-',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: colors.textPrimary),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: colors.textPrimary),
                     ),
                   ),
                 ),
                 DataCell(
-                  SizedBox(
-                    width: 280,
-                    child: Text(
-                      si.textoBreve ?? '-',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                  Tooltip(
+                    message: si.textoBreve ?? '-',
+                    child: SizedBox(
+                      width: 240,
+                      child: Text(
+                        si.textoBreve ?? '-',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: colors.textPrimary),
+                      ),
                     ),
                   ),
                 ),
                 DataCell(
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
                       color: _getStatusColor(si.statusSistema),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       si.statusSistema ?? '-',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
                 DataCell(
-                  Text(si.statusUsuario ?? '-'),
+                  si.statusUsuario != null && si.statusUsuario!.isNotEmpty
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: colors.borderSubtle),
+                          ),
+                          child: Text(
+                            si.statusUsuario!,
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textPrimary),
+                          ),
+                        )
+                      : Text('-', style: TextStyle(color: colors.textMuted)),
                 ),
                 DataCell(
                   Builder(
@@ -2381,41 +2396,109 @@ class _SIViewState extends State<SIView> {
                       : Text('-', style: TextStyle(color: colors.textMuted)),
                 ),
                 DataCell(
-                  Text(si.dataInicio != null ? _formatDate(si.dataInicio!) : '-'),
-                ),
-                DataCell(
-                  emAtraso
-                      ? Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.red.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
-                          ),
-                          child: Row(
+                  si.dataInicio != null
+                      ? Tooltip(
+                          message: si.horaInicio != null
+                              ? 'Início: ${_formatDate(si.dataInicio!)} às ${si.horaInicio}'
+                              : 'Início: ${_formatDate(si.dataInicio!)}',
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.warning_amber_rounded, size: 14, color: Colors.red),
-                              const SizedBox(width: 4),
                               Text(
-                                _formatDate(si.dataFim!),
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                  fontWeight: FontWeight.bold,
+                                _formatDate(si.dataInicio!),
+                                style: TextStyle(
                                   fontSize: 12,
+                                  color: colors.textPrimary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
                               ),
+                              if (si.horaInicio != null && si.horaInicio!.isNotEmpty)
+                                Text(
+                                  si.horaInicio!.length >= 5 ? si.horaInicio!.substring(0, 5) : si.horaInicio!,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: colors.textSecondary,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
                             ],
                           ),
                         )
-                      : Text(si.dataFim != null ? _formatDate(si.dataFim!) : '-'),
+                      : Text('-', style: TextStyle(color: colors.textMuted)),
                 ),
                 DataCell(
-                  Text(si.cen ?? '-'),
+                  emAtraso
+                      ? Tooltip(
+                          message: si.horaFim != null
+                              ? 'SI aberta com Data Fim ultrapassada (${_formatDate(si.dataFim!)} às ${si.horaFim})'
+                              : 'SI aberta com Data Fim ultrapassada (${_formatDate(si.dataFim!)})',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: colors.danger.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: colors.danger.withValues(alpha: 0.4)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.warning_amber_rounded, size: 13, color: colors.danger),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _formatDate(si.dataFim!),
+                                  style: TextStyle(
+                                    color: colors.danger,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : si.dataFim != null
+                          ? Tooltip(
+                              message: si.horaFim != null
+                                  ? 'Fim: ${_formatDate(si.dataFim!)} às ${si.horaFim}'
+                                  : 'Fim: ${_formatDate(si.dataFim!)}',
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _formatDate(si.dataFim!),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.textPrimary,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                  if (si.horaFim != null && si.horaFim!.isNotEmpty)
+                                    Text(
+                                      si.horaFim!.length >= 5 ? si.horaFim!.substring(0, 5) : si.horaFim!,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: colors.textSecondary,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            )
+                          : Text('-', style: TextStyle(color: colors.textMuted)),
+                ),
+                DataCell(
+                  Text(si.cen ?? '-', style: TextStyle(fontSize: 12, color: colors.textSecondary)),
                 ),
               ],
             );
           }).toList(),
+            ),
+          ),
         ),
       ),
     );
@@ -2449,14 +2532,20 @@ class _SIViewState extends State<SIView> {
               _buildInfoRow('Status Sistema', si.statusSistema),
               _buildInfoRow('Status Usuário', si.statusUsuario),
               _buildInfoRow('Texto Breve', si.textoBreve),
+              if (si.local != null && si.local!.isNotEmpty)
+                _buildInfoRow('Local', si.local),
               _buildInfoRow('Local Instalação', si.localInstalacao),
+              if (si.atribAT != null && si.atribAT!.isNotEmpty)
+                _buildInfoRow('Atrib. AT', si.atribAT),
               _buildInfoRow('Criado Por', si.criadoPor),
               _buildInfoRow('Cen', si.cen),
               _buildInfoRow('CntrTrab', si.cntrTrab),
+              if (si.dataCriacao != null)
+                _buildInfoRow('Data Criação', _formatDate(si.dataCriacao!)),
               if (si.dataInicio != null)
-                _buildInfoRow('Data Início', _formatDate(si.dataInicio!)),
+                _buildInfoRow('Data Início', '${_formatDate(si.dataInicio!)}${si.horaInicio != null ? ' às ${si.horaInicio}' : ''}'),
               if (si.dataFim != null)
-                _buildInfoRow('Data Fim', _formatDate(si.dataFim!)),
+                _buildInfoRow('Data Fim', '${_formatDate(si.dataFim!)}${si.horaFim != null ? ' às ${si.horaFim}' : ''}'),
               if (si.dataImportacao != null)
                 _buildInfoRow('Data Importação', _formatDate(si.dataImportacao!)),
             ],
