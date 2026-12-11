@@ -290,15 +290,12 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
     final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
 
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
-
     return EntitySelectorDialogShell(
       title: widget.title,
       subtitle: widget.taskTarefa != null ? 'Tarefa: ${widget.taskTarefa}' : null,
       icon: Icons.verified_user_outlined,
-      maxWidth: isMobile ? screenWidth * 0.96 : (screenWidth * 0.95).clamp(900.0, 1400.0),
-      maxHeight: isMobile ? screenHeight * 0.92 : (screenHeight * 0.90).clamp(600.0, 850.0),
+      maxWidth: EntitySelectorDialogShell.preferredWidth(context),
+      maxHeight: EntitySelectorDialogShell.preferredHeight(context),
       searchAndFilters: Column(
         children: [
           TextField(
@@ -531,6 +528,7 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
   }
 
   Widget _buildViewButton(IconData icon, String mode) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isSelected = _viewMode == mode;
     return InkWell(
       onTap: () {
@@ -542,13 +540,13 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue[100] : Colors.transparent,
+          color: isSelected ? colors.selected : Colors.transparent,
           borderRadius: BorderRadius.circular(4),
         ),
         child: Icon(
           icon,
           size: 20,
-          color: isSelected ? Colors.blue[700] : Colors.grey[600],
+          color: isSelected ? colors.primary : colors.textSecondary,
         ),
       ),
     );
@@ -583,7 +581,9 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           elevation: 2,
-          color: isSelected ? Colors.blue[50] : null,
+          color: isSelected
+              ? EntitySelectorDialogShell.resolveColors(context).selected
+              : EntitySelectorDialogShell.resolveColors(context).surface,
           child: InkWell(
             onTap: () => _toggleATSelection(at.id),
             borderRadius: BorderRadius.circular(8),
@@ -620,7 +620,7 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.grey[200],
+                            color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Row(
@@ -788,7 +788,7 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
               ? const Icon(Icons.check_circle, color: Colors.blue)
               : const Icon(Icons.chevron_right),
           selected: isSelected,
-          selectedTileColor: Colors.blue[50],
+          selectedTileColor: EntitySelectorDialogShell.resolveColors(context).selected,
           onTap: () => _toggleATSelection(at.id),
         );
       },
@@ -796,6 +796,7 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
   }
 
   Widget _buildTableView() {
+    final headerStyle = EntitySelectorDialogShell.tableHeaderTextStyle(context);
     return Scrollbar(
       controller: _scrollController,
       thumbVisibility: true,
@@ -805,32 +806,38 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
           scrollDirection: Axis.horizontal,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minWidth: MediaQuery.of(context).size.width * 0.85,
+              minWidth: MediaQuery.of(context).size.width * 0.80,
             ),
-            child: DataTable(
-              columnSpacing: 18,
-              horizontalMargin: 12,
-              headingRowHeight: 38,
-              dataRowMinHeight: 32,
-              dataRowMaxHeight: 40,
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-              columns: const [
-                DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Local', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('AT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Tipo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Texto Breve', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Edificação', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Data Início', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Data Fim', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Status Usuário', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Centro Trabalho', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-              ],
-              rows: [
-                ..._displayedATs.map((at) {
-                final isSelected = _selectedATIds.contains(at.id);
-                return DataRow(
-                  selected: isSelected,
+            child: EntitySelectorDialogShell.wrapSelectorTable(
+              context,
+              child: DataTable(
+                border: EntitySelectorDialogShell.tableBorder(context),
+                columnSpacing: 18,
+                horizontalMargin: 12,
+                headingRowHeight: 38,
+                dataRowMinHeight: 34,
+                dataRowMaxHeight: 44,
+                columns: [
+                  DataColumn(label: Text('Status', style: headerStyle)),
+                  DataColumn(label: Text('Local', style: headerStyle)),
+                  DataColumn(label: Text('AT', style: headerStyle)),
+                  DataColumn(label: Text('Tipo', style: headerStyle)),
+                  DataColumn(label: Text('Texto Breve', style: headerStyle)),
+                  DataColumn(label: Text('Edificação', style: headerStyle)),
+                  DataColumn(label: Text('Data Início', style: headerStyle)),
+                  DataColumn(label: Text('Data Fim', style: headerStyle)),
+                  DataColumn(label: Text('Status Usuário', style: headerStyle)),
+                  DataColumn(label: Text('Centro Trabalho', style: headerStyle)),
+                ],
+                rows: [
+                  ..._displayedATs.map((at) {
+                  final isSelected = _selectedATIds.contains(at.id);
+                  return DataRow(
+                    selected: isSelected,
+                    color: EntitySelectorDialogShell.rowColor(
+                      context,
+                      isSelected: isSelected,
+                    ),
                   onSelectChanged: (_) => _toggleATSelection(at.id),
                   cells: [
                 DataCell(
@@ -883,7 +890,7 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.grey[300],
+                      color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(at.statusSistema ?? '-'),
@@ -936,20 +943,22 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
       ),
     ),
     ),
+    ),
     );
   }
 
   Widget _buildInfoChip(IconData icon, String label) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: Colors.grey[600]),
+        Icon(icon, size: 16, color: colors.textSecondary),
         const SizedBox(width: 4),
         Text(
           label,
           style: TextStyle(
             fontSize: 12,
-            color: Colors.grey[700],
+            color: colors.textSecondary,
           ),
         ),
       ],

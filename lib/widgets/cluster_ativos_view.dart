@@ -707,7 +707,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
             ),
             child: Row(
               children: [
-                Icon(Icons.place, color: colors.infoForeground, size: 22),
+                Icon(Icons.place, color: colors.info, size: 22),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -825,7 +825,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                                 '📅 Programada: ${cluster.tarefasNotas[n.id]?['tarefa']} (${cluster.tarefasNotas[n.id]?['status']})',
                                 style: TextStyle(
                                   fontSize: 8.5,
-                                  color: colors.infoForeground,
+                                  color: colors.info,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -893,7 +893,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                                 '📅 Programada: ${cluster.tarefasOrdens[o.id]?['tarefa']} (${cluster.tarefasOrdens[o.id]?['status']})',
                                 style: TextStyle(
                                   fontSize: 8.5,
-                                  color: colors.successForeground,
+                                  color: colors.success,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 overflow: TextOverflow.ellipsis,

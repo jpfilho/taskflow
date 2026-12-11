@@ -289,15 +289,12 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
     final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
 
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
-
     return EntitySelectorDialogShell(
       title: widget.title,
       subtitle: widget.taskTarefa != null ? 'Tarefa: ${widget.taskTarefa}' : null,
       icon: Icons.description_outlined,
-      maxWidth: isMobile ? screenWidth * 0.96 : (screenWidth * 0.95).clamp(900.0, 1400.0),
-      maxHeight: isMobile ? screenHeight * 0.92 : (screenHeight * 0.90).clamp(600.0, 850.0),
+      maxWidth: EntitySelectorDialogShell.preferredWidth(context),
+      maxHeight: EntitySelectorDialogShell.preferredHeight(context),
       searchAndFilters: Column(
         children: [
           if (!isMobile)
@@ -806,11 +803,11 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
   }
 
   Widget _buildViewButton(IconData icon, String mode) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isSelected = _viewMode == mode;
     return InkWell(
       onTap: () {
         if (_viewMode == mode) return;
-        // Atualiza o estado imediatamente de forma síncrona
         setState(() {
           _viewMode = mode;
         });
@@ -818,13 +815,13 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue[100] : Colors.transparent,
+          color: isSelected ? colors.selected : Colors.transparent,
           borderRadius: BorderRadius.circular(4),
         ),
         child: Icon(
           icon,
           size: 20,
-          color: isSelected ? Colors.blue[700] : Colors.grey[600],
+          color: isSelected ? colors.primary : colors.textSecondary,
         ),
       ),
     );
@@ -859,7 +856,9 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           elevation: 2,
-          color: isSelected ? Colors.blue[50] : null,
+          color: isSelected
+              ? EntitySelectorDialogShell.resolveColors(context).selected
+              : EntitySelectorDialogShell.resolveColors(context).surface,
           child: InkWell(
             onTap: () => _toggleNotaSelection(nota.id),
             borderRadius: BorderRadius.circular(8),
@@ -896,7 +895,7 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.grey[200],
+                            color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Row(
@@ -1059,7 +1058,7 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
               ? const Icon(Icons.check_circle, color: Colors.blue)
               : const Icon(Icons.chevron_right),
           selected: isSelected,
-          selectedTileColor: Colors.blue[50],
+          selectedTileColor: EntitySelectorDialogShell.resolveColors(context).selected,
           onTap: () => _toggleNotaSelection(nota.id),
         );
       },
@@ -1067,6 +1066,7 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
   }
 
   Widget _buildTableView() {
+    final headerStyle = EntitySelectorDialogShell.tableHeaderTextStyle(context);
     return Scrollbar(
       controller: _scrollController,
       thumbVisibility: true,
@@ -1076,48 +1076,50 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
           scrollDirection: Axis.horizontal,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minWidth: MediaQuery.of(context).size.width * 0.85,
+              minWidth: MediaQuery.of(context).size.width * 0.80,
             ),
-            child: DataTable(
-              sortColumnIndex: _sortColumnIndex,
-              sortAscending: _sortAscending,
-              columnSpacing: 18,
-              horizontalMargin: 12,
-              headingRowHeight: 38,
-              dataRowMinHeight: 32,
-              dataRowMaxHeight: 40,
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-              columns: [
-                DataColumn(
-                  label: const Text('Local', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Tipo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Prioridade', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Nota', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Sala', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Descrição', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  onSort: _onSort,
-                ),
-                DataColumn(
-                  label: const Text('Prazo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+            child: EntitySelectorDialogShell.wrapSelectorTable(
+              context,
+              child: DataTable(
+                sortColumnIndex: _sortColumnIndex,
+                sortAscending: _sortAscending,
+                border: EntitySelectorDialogShell.tableBorder(context),
+                columnSpacing: 18,
+                horizontalMargin: 12,
+                headingRowHeight: 38,
+                dataRowMinHeight: 34,
+                dataRowMaxHeight: 44,
+                columns: [
+                  DataColumn(
+                    label: Text('Local', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Tipo', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Prioridade', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Nota', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Sala', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Descrição', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Status', style: headerStyle),
+                    onSort: _onSort,
+                  ),
+                  DataColumn(
+                    label: Text('Prazo', style: headerStyle),
                   onSort: _onSort,
                 ),
                 DataColumn(
@@ -1149,7 +1151,7 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
                       decoration: BoxDecoration(
-                        color: Colors.grey[300],
+                        color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -1221,7 +1223,7 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
                       width: 55,
                       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
                       decoration: BoxDecoration(
-                        color: Colors.grey[200],
+                        color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                         borderRadius: BorderRadius.circular(4),
                 ),
                     child: Text(
@@ -1260,29 +1262,31 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
       ),
     ),
     ),
+    ),
     );
   }
 
   Widget _buildPrazoBadge(NotaSAP nota) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final dias = nota.diasRestantes;
     final venc = nota.dataVencimento;
 
     String label = '-';
-    Color bg = Colors.grey[200]!;
-    Color fg = Colors.grey[800]!;
+    Color bg = colors.surfaceSecondary;
+    Color fg = colors.textSecondary;
 
     if (dias != null) {
       if (dias < 0) {
-        bg = Colors.red[100]!;
-        fg = Colors.red[800]!;
+        bg = colors.dangerBackground;
+        fg = colors.danger;
         label = venc != null ? '${_formatDate(venc)} • Vencido' : 'Vencido';
       } else if (dias <= 2) {
-        bg = Colors.orange[100]!;
-        fg = Colors.orange[800]!;
+        bg = colors.warningBackground;
+        fg = colors.warning;
         label = venc != null ? '${_formatDate(venc)} • ${dias}d' : '${dias}d';
       } else {
-        bg = Colors.green[100]!;
-        fg = Colors.green[800]!;
+        bg = colors.successBackground;
+        fg = colors.success;
         label = venc != null ? '${_formatDate(venc)} • ${dias}d' : '${dias}d';
       }
     } else if (venc != null) {
@@ -1307,16 +1311,17 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
   }
 
   Widget _buildInfoChip(IconData icon, String label) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: Colors.grey[600]),
+        Icon(icon, size: 16, color: colors.textSecondary),
         const SizedBox(width: 4),
         Text(
           label,
           style: TextStyle(
             fontSize: 12,
-            color: Colors.grey[700],
+            color: colors.textSecondary,
           ),
         ),
       ],

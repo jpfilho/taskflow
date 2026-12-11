@@ -419,9 +419,6 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = EntitySelectorDialogShell.resolveColors(context);
-    final isMobile = Responsive.isMobile(context);
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
 
     String? subtitle;
     if (widget.notaSapNumero != null) {
@@ -435,12 +432,8 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
       title: widget.title.toUpperCase(),
       subtitle: subtitle,
       icon: Icons.link,
-      maxWidth: isMobile
-          ? screenWidth * 0.96
-          : (screenWidth * 0.95).clamp(900.0, 1400.0),
-      maxHeight: isMobile
-          ? screenHeight * 0.92
-          : (screenHeight * 0.90).clamp(600.0, 850.0),
+      maxWidth: EntitySelectorDialogShell.preferredWidth(context),
+      maxHeight: EntitySelectorDialogShell.preferredHeight(context),
       searchAndFilters: Column(
         children: [
           TextField(
@@ -727,18 +720,25 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.grey[200],
+                            color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                             borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: EntitySelectorDialogShell.resolveColors(context).borderSubtle,
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.location_on, size: 14, color: Colors.grey[700]),
+                              Icon(
+                                Icons.location_on,
+                                size: 14,
+                                color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 task.locais.join(', '),
                                 style: TextStyle(
-                                  color: Colors.grey[700],
+                                  color: EntitySelectorDialogShell.resolveColors(context).textPrimary,
                                   fontSize: 12,
                                 ),
                                 maxLines: 1,
@@ -778,25 +778,33 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
+                      Icon(
+                        Icons.calendar_today,
+                        size: 16,
+                        color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         '${_formatDate(task.dataInicio)} - ${_formatDate(task.dataFim)}',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey[600],
+                          color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
                         ),
                       ),
                       if (task.executores.isNotEmpty) ...[
                         const SizedBox(width: 16),
-                        Icon(Icons.person, size: 16, color: Colors.grey[600]),
+                        Icon(
+                          Icons.person,
+                          size: 16,
+                          color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
+                        ),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
                             task.executores.join(', '),
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey[600],
+                              color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -877,65 +885,70 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
   }
 
   Widget _buildTableView() {
+    final headerStyle = EntitySelectorDialogShell.tableHeaderTextStyle(context);
     return SingleChildScrollView(
       controller: _scrollController,
-      child: DataTable(
-        sortColumnIndex: _sortColumnIndex,
-        sortAscending: _sortAscending,
-        columnSpacing: 14,
-        horizontalMargin: 12,
-        headingRowHeight: 38,
-        dataRowMinHeight: 32,
-        dataRowMaxHeight: 42,
-        headingRowColor: WidgetStateProperty.all(
-          EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
-        ),
-        columns: [
-          const DataColumn(
-            label: SizedBox(width: 24),
-          ),
-          DataColumn(
-            label: const Text('STATUS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('LOCAL', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('TAREFA', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('REGIONAL', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('DIVISÃO', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('TIPO', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('INÍCIO', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('FIM', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-          DataColumn(
-            label: const Text('EXECUTORES', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onSort: (col, asc) => _onSort(col, asc),
-          ),
-        ],
-        rows: [
-          ..._displayedTasks.map((task) {
-            final isSelected = _selectedTask == task;
-            return DataRow(
-              selected: isSelected,
+      child: EntitySelectorDialogShell.wrapSelectorTable(
+        context,
+        child: DataTable(
+          sortColumnIndex: _sortColumnIndex,
+          sortAscending: _sortAscending,
+          border: EntitySelectorDialogShell.tableBorder(context),
+          columnSpacing: 14,
+          horizontalMargin: 12,
+          headingRowHeight: 38,
+          dataRowMinHeight: 34,
+          dataRowMaxHeight: 44,
+          columns: [
+            const DataColumn(
+              label: SizedBox(width: 24),
+            ),
+            DataColumn(
+              label: Text('STATUS', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('LOCAL', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('TAREFA', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('REGIONAL', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('DIVISÃO', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('TIPO', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('INÍCIO', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('FIM', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+            DataColumn(
+              label: Text('EXECUTORES', style: headerStyle),
+              onSort: (col, asc) => _onSort(col, asc),
+            ),
+          ],
+          rows: [
+            ..._displayedTasks.map((task) {
+              final isSelected = _selectedTask == task;
+              return DataRow(
+                selected: isSelected,
+                color: EntitySelectorDialogShell.rowColor(
+                  context,
+                  isSelected: isSelected,
+                ),
               cells: [
                 DataCell(
                   Radio<Task>(
@@ -1078,6 +1091,7 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
               )),
             ),
         ],
+        ),
       ),
     );
   }

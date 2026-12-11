@@ -306,15 +306,12 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
     _filterSala.removeWhere((s) => !_getUniqueSalas().contains(s));
     _filterOrdem.removeWhere((o) => !_getUniqueOrdens().contains(o));
 
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
-
     return EntitySelectorDialogShell(
       title: widget.title,
       subtitle: widget.taskTarefa != null ? 'Tarefa: ${widget.taskTarefa}' : null,
       icon: Icons.build_outlined,
-      maxWidth: isMobile ? screenWidth * 0.96 : (screenWidth * 0.95).clamp(900.0, 1400.0),
-      maxHeight: isMobile ? screenHeight * 0.92 : (screenHeight * 0.90).clamp(600.0, 850.0),
+      maxWidth: EntitySelectorDialogShell.preferredWidth(context),
+      maxHeight: EntitySelectorDialogShell.preferredHeight(context),
       searchAndFilters: Column(
         children: [
           Row(
@@ -673,6 +670,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildViewButton(IconData icon, String mode) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isSelected = _viewMode == mode;
     return InkWell(
       onTap: () {
@@ -684,13 +682,13 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue[100] : Colors.transparent,
+          color: isSelected ? colors.selected : Colors.transparent,
           borderRadius: BorderRadius.circular(4),
         ),
         child: Icon(
           icon,
           size: 20,
-          color: isSelected ? Colors.blue[700] : Colors.grey[600],
+          color: isSelected ? colors.primary : colors.textSecondary,
         ),
       ),
     );
@@ -725,7 +723,9 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           elevation: 2,
-          color: isSelected ? Colors.blue[50] : null,
+          color: isSelected
+              ? EntitySelectorDialogShell.resolveColors(context).selected
+              : EntitySelectorDialogShell.resolveColors(context).surface,
           child: InkWell(
             onTap: () => _toggleOrdemSelection(ordem.id),
             borderRadius: BorderRadius.circular(8),
@@ -764,7 +764,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.grey[200],
+                            color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Row(
@@ -926,7 +926,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
               ? const Icon(Icons.check_circle, color: Colors.blue)
               : const Icon(Icons.chevron_right),
           selected: isSelected,
-          selectedTileColor: Colors.blue[50],
+          selectedTileColor: EntitySelectorDialogShell.resolveColors(context).selected,
           onTap: () => _toggleOrdemSelection(ordem.id),
         );
       },
@@ -934,6 +934,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildTableView() {
+    final headerStyle = EntitySelectorDialogShell.tableHeaderTextStyle(context);
     return Scrollbar(
       controller: _scrollController,
       thumbVisibility: true,
@@ -943,32 +944,38 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
           scrollDirection: Axis.horizontal,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minWidth: MediaQuery.of(context).size.width * 0.85,
+              minWidth: MediaQuery.of(context).size.width * 0.80,
             ),
-            child: DataTable(
-              columnSpacing: 18,
-              horizontalMargin: 12,
-              headingRowHeight: 38,
-              dataRowMinHeight: 32,
-              dataRowMaxHeight: 40,
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-              columns: const [
-                DataColumn(label: Text('Local', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Tipo', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Ordem', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Sala', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Texto Breve', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Tolerância', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Início Base', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('Fim Base', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-                DataColumn(label: Text('GPM', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
-              ],
-              rows: [
-                ..._displayedOrdens.map((ordem) {
-                final isSelected = _selectedOrdemIds.contains(ordem.id);
-                return DataRow(
-                  selected: isSelected,
+            child: EntitySelectorDialogShell.wrapSelectorTable(
+              context,
+              child: DataTable(
+                border: EntitySelectorDialogShell.tableBorder(context),
+                columnSpacing: 18,
+                horizontalMargin: 12,
+                headingRowHeight: 38,
+                dataRowMinHeight: 34,
+                dataRowMaxHeight: 44,
+                columns: [
+                  DataColumn(label: Text('Local', style: headerStyle)),
+                  DataColumn(label: Text('Tipo', style: headerStyle)),
+                  DataColumn(label: Text('Ordem', style: headerStyle)),
+                  DataColumn(label: Text('Sala', style: headerStyle)),
+                  DataColumn(label: Text('Texto Breve', style: headerStyle)),
+                  DataColumn(label: Text('Status', style: headerStyle)),
+                  DataColumn(label: Text('Tolerância', style: headerStyle)),
+                  DataColumn(label: Text('Início Base', style: headerStyle)),
+                  DataColumn(label: Text('Fim Base', style: headerStyle)),
+                  DataColumn(label: Text('GPM', style: headerStyle)),
+                ],
+                rows: [
+                  ..._displayedOrdens.map((ordem) {
+                  final isSelected = _selectedOrdemIds.contains(ordem.id);
+                  return DataRow(
+                    selected: isSelected,
+                    color: EntitySelectorDialogShell.rowColor(
+                      context,
+                      isSelected: isSelected,
+                    ),
                   onSelectChanged: (_) => _toggleOrdemSelection(ordem.id),
                   cells: [
                 // 1. Local
@@ -990,7 +997,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
                     decoration: BoxDecoration(
-                      color: Colors.grey[300],
+                      color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
@@ -1100,20 +1107,22 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
       ),
     ),
     ),
+    ),
     );
   }
 
   Widget _buildInfoChip(IconData icon, String label) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: Colors.grey[600]),
+        Icon(icon, size: 16, color: colors.textSecondary),
         const SizedBox(width: 4),
         Text(
           label,
           style: TextStyle(
             fontSize: 12,
-            color: Colors.grey[700],
+            color: colors.textSecondary,
           ),
         ),
       ],

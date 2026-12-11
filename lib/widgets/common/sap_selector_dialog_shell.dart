@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../design_system/taskflow_design_system.dart';
+import 'activity_table_style.dart';
+import 'sap_table_style.dart';
 
 /// Shell visual compartilhado leve para os seletores de entidades do TaskFlow
 /// (`TaskSelectionDialog`, `NotaSAPSelectionDialog`, `OrdemSelectionDialog`,
@@ -41,6 +43,75 @@ class EntitySelectorDialogShell extends StatelessWidget {
     return Theme.of(context).brightness == Brightness.dark
         ? TFSemanticColors.dark()
         : TFSemanticColors.light();
+  }
+
+  /// Largura equilibrada para seletores com múltiplas colunas técnicas
+  /// (evita redimensionamentos abruptos durante buscas e preserva respiro).
+  static double preferredWidth(BuildContext context, {bool compact = false}) {
+    final w = MediaQuery.of(context).size.width;
+    if (w < 600) return w * 0.96;
+    if (compact) return (w * 0.72).clamp(640.0, 800.0);
+    return (w * 0.88).clamp(880.0, 1280.0);
+  }
+
+  /// Altura estável para seletores (evita saltos visuais durante filtros/buscas).
+  static double preferredHeight(BuildContext context, {bool compact = false}) {
+    final h = MediaQuery.of(context).size.height;
+    if (MediaQuery.of(context).size.width < 600) return h * 0.92;
+    if (compact) return (h * 0.80).clamp(420.0, 680.0);
+    return (h * 0.84).clamp(540.0, 780.0);
+  }
+
+  /// Divisória horizontal GANTT-H06 reutilizada de [SapTableStyle] / [ActivityTableStyle].
+  static TableBorder tableBorder(BuildContext context) =>
+      SapTableStyle.tableBorder(context);
+
+  /// Estilo tipográfico branco sobre cabeçalho navy corporativo.
+  static TextStyle tableHeaderTextStyle(BuildContext context) =>
+      SapTableStyle.headerTextStyle(context);
+
+  /// Cor dinâmica de linha selecionada e hover (padrão ADD-06 + TFDS).
+  static WidgetStateProperty<Color?> rowColor(
+    BuildContext context, {
+    required bool isSelected,
+  }) => SapTableStyle.rowColor(
+    context,
+    isSelected: isSelected,
+    isProgramada: false,
+  );
+
+  /// Envolve a DataTable interna com cabeçalho navy corporativo, divisórias
+  /// GANTT-H06, densidade TFDS e contraste WCAG AA nos 3 temas.
+  static Widget wrapSelectorTable(BuildContext context, {required Widget child}) {
+    final baseTheme = Theme.of(context);
+    final colors = resolveColors(context);
+    final rowBorderColor =
+        ActivityTableStyle.taskRowHorizontalBorder(context).color;
+    final headerBg = headerNavyColor(context);
+    return Theme(
+      data: baseTheme.copyWith(
+        dividerColor: rowBorderColor,
+        dividerTheme: baseTheme.dividerTheme.copyWith(
+          color: rowBorderColor,
+          thickness: SapTableStyle.dividerThickness,
+        ),
+        checkboxTheme: baseTheme.checkboxTheme.copyWith(
+          side: BorderSide(color: colors.borderStrong, width: 1.5),
+        ),
+        dataTableTheme: baseTheme.dataTableTheme.copyWith(
+          headingRowColor: WidgetStateProperty.all(headerBg),
+          headingRowHeight: SapTableStyle.headingRowHeight,
+          dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
+          dataRowMaxHeight: SapTableStyle.dataRowMaxHeight(context),
+          columnSpacing: SapTableStyle.columnSpacing,
+          horizontalMargin: SapTableStyle.horizontalMargin,
+          dividerThickness: SapTableStyle.dividerThickness,
+          headingTextStyle: tableHeaderTextStyle(context),
+          dataTextStyle: TextStyle(fontSize: 12.5, color: colors.textPrimary),
+        ),
+      ),
+      child: child,
+    );
   }
 
   /// Cor do cabeçalho navy corporativo (respeitando identidade AXIA).

@@ -386,10 +386,10 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                         children: [
                           if (widget.content.secondaryActionLabel != null && widget.content.onSecondaryAction != null)
                             TextButton.icon(
-                              icon: Icon(Icons.check_circle_outline, size: 16, color: colors.successForeground),
+                              icon: Icon(Icons.check_circle_outline, size: 16, color: colors.success),
                               label: Text(
                                 widget.content.secondaryActionLabel!,
-                                style: TextStyle(color: colors.successForeground, fontWeight: FontWeight.bold),
+                                style: TextStyle(color: colors.success, fontWeight: FontWeight.bold),
                               ),
                               style: TextButton.styleFrom(
                                 backgroundColor: colors.successBackground,

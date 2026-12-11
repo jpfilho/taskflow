@@ -54,14 +54,12 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = EntitySelectorDialogShell.resolveColors(context);
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isMobile = screenWidth < 600;
 
     return EntitySelectorDialogShell(
       title: 'Vincular mensagem a',
       icon: Icons.label_outline,
-      maxWidth: isMobile ? screenWidth * 0.95 : 800,
-      maxHeight: MediaQuery.of(context).size.height * 0.85,
+      maxWidth: EntitySelectorDialogShell.preferredWidth(context, compact: true),
+      maxHeight: EntitySelectorDialogShell.preferredHeight(context, compact: true),
       useExpandedBody: false,
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -365,25 +363,22 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
         borderRadius: BorderRadius.circular(10),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: DataTable(
-            headingRowColor: WidgetStateProperty.resolveWith(
-              (states) => colors.surfaceSecondary,
-            ),
-            dataRowMaxHeight: 60,
-            dataRowMinHeight: 48,
-            columns: columns
-                .map(
-                  (col) => DataColumn(
-                    label: Text(
-                      col,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
+          child: EntitySelectorDialogShell.wrapSelectorTable(
+            context,
+            child: DataTable(
+              border: EntitySelectorDialogShell.tableBorder(context),
+              dataRowMaxHeight: 60,
+              dataRowMinHeight: 48,
+              columns: columns
+                  .map(
+                    (col) => DataColumn(
+                      label: Text(
+                        col,
+                        style: EntitySelectorDialogShell.tableHeaderTextStyle(context),
                       ),
                     ),
-                  ),
-                )
-                .toList(),
+                  )
+                  .toList(),
             rows: items.map((item) {
               final isSelected = _selectedId == item['id'];
               
@@ -447,6 +442,7 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
                 ],
               );
             }).toList(),
+            ),
           ),
         ),
       ),

@@ -189,9 +189,9 @@ class _SyncStatusWidgetState extends State<SyncStatusWidget> {
               ? colors.warningBackground
               : colors.surfaceSecondary;
       final Color fgColor = _isSyncing
-          ? colors.infoForeground
+          ? colors.info
           : _pendingCount > 0
-              ? colors.warningForeground
+              ? colors.warning
               : colors.textSecondary;
       final Color borderColor = _isSyncing
           ? colors.info.withValues(alpha: 0.35)
