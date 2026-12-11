@@ -2381,20 +2381,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                 // Card: Status, Regional, Divisão
                                 Container(
                                   padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: Colors.grey[200]!,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.03),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
+                                  decoration: _tfSectionCardDecoration(context),
                                   child: Responsive.isMobile(context)
                                       ? Column(
                                           children: [
@@ -2430,20 +2417,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                 // Card: Segmento e Tipo
                                 Container(
                                   padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: Colors.grey[200]!,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.03),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
+                                  decoration: _tfSectionCardDecoration(context),
                                   child: Column(
                                     children: [
                                       _buildSegmentoDropdown(),
@@ -2458,40 +2432,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                 // Card: Locais
                                 Container(
                                   padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: Colors.grey[200]!,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.03),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
+                                  decoration: _tfSectionCardDecoration(context),
                                   child: _buildLocalDropdown(),
                                 ),
                                 const SizedBox(height: 16),
                                 // Card: Tarefa
                                 Container(
                                   padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: Colors.grey[200]!,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.03),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
+                                  decoration: _tfSectionCardDecoration(context),
                                   child: _buildTextField(
                                     'Tarefa',
                                     _tarefa,
@@ -2519,23 +2467,31 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     // Aba 2: Responsáveis
                     SingleChildScrollView(
                       controller: _getScrollController(1),
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildExecutorEquipeDropdown(),
-                          const SizedBox(height: 12),
-                          _buildCoordenadorDropdown(),
-                        ],
+                      padding: const EdgeInsets.all(20),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: _tfSectionCardDecoration(context),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildExecutorEquipeDropdown(),
+                            const SizedBox(height: 16),
+                            _buildCoordenadorDropdown(),
+                          ],
+                        ),
                       ),
                     ),
                     // Aba 3: Frota
                     SingleChildScrollView(
                       controller: _getScrollController(2),
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_buildFrotasSection()],
+                      padding: const EdgeInsets.all(20),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: _tfSectionCardDecoration(context),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_buildFrotasSection()],
+                        ),
                       ),
                     ),
                     // Aba 4: Datas e Horas (Períodos de Execução)
@@ -2898,12 +2854,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         return null;
       },
       dropdownBuilder: (context, Status? selectedItem) {
+        final colors = context.tfColors;
         if (selectedItem == null) {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Text(
               'Digite para buscar status...',
-              style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+              style: TextStyle(fontSize: 14, color: colors.textMuted),
             ),
           );
         }
@@ -2918,7 +2875,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 decoration: BoxDecoration(
                   color: selectedItem.color,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.grey[300]!, width: 0.5),
+                  border: Border.all(color: colors.borderDefault, width: 0.5),
                 ),
               ),
               const SizedBox(width: 12),
@@ -2926,7 +2883,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               Expanded(
                 child: Text(
                   selectedItem.status,
-                  style: const TextStyle(fontSize: 14, color: Colors.black87),
+                  style: TextStyle(fontSize: 14, color: colors.textPrimary),
                 ),
               ),
             ],
@@ -2934,42 +2891,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         );
       },
       decoratorProps: DropDownDecoratorProps(
-        baseStyle: const TextStyle(),
-        decoration: InputDecoration(
-          labelText: 'Status *',
-          labelStyle: TextStyle(
-            color: Colors.grey[700],
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
+        baseStyle: TextStyle(fontSize: 14, color: context.tfColors.textPrimary),
+        decoration: _tfInputDecoration(
+          label: 'Status *',
           hintText: 'Digite para buscar status...',
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!),
+          suffixIcon: Icon(
+            Icons.arrow_drop_down,
+            color: context.tfColors.textSecondary,
           ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 10,
-          ),
-          filled: true,
-          fillColor: Colors.white,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.red, width: 1.5),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.red, width: 2),
-          ),
-          suffixIcon: Icon(Icons.arrow_drop_down, color: Colors.grey[600]),
         ),
       ),
     );
@@ -3709,7 +3638,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             // Botão para desmarcar frota (deixar sem frota neste slot)
             if (frotaSelecionada != null)
               IconButton(
-                icon: const Icon(Icons.clear, color: Colors.grey, size: 20),
+                icon: Icon(
+                  Icons.clear,
+                  color: context.tfColors.textSecondary,
+                  size: 20,
+                ),
                 onPressed: () {
                   final idRemovida = frotaSelecionada.id;
                   setState(() {
@@ -4415,12 +4348,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       }
     }
 
+    final colors = context.tfColors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Executor / Equipe',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: colors.textPrimary,
+          ),
         ),
         const SizedBox(height: 8),
         if (_isLoadingExecutoresEquipes)
@@ -4428,35 +4366,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         else
           DropdownButtonFormField<String>(
             initialValue: _tipoExecutorEquipe,
-            decoration: InputDecoration(
-              labelText: 'Tipo',
-              labelStyle: TextStyle(
-                color: Colors.grey[700],
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey[300]!),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 10,
-              ),
-              filled: true,
-              fillColor: Colors.white,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: Color(0xFF1E3A5F),
-                  width: 2,
-                ),
-              ),
-            ),
+            dropdownColor: colors.surface,
+            style: TextStyle(fontSize: 14, color: colors.textPrimary),
+            decoration: _tfInputDecoration(label: 'Tipo'),
             items: const [
               DropdownMenuItem(
                 value: 'executor',
@@ -4504,9 +4416,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                               ))
                       ? null
                       : _selectedEquipe,
-                  decoration: InputDecoration(
-                    labelText: 'Equipe *',
-                    border: const OutlineInputBorder(),
+                  dropdownColor: colors.surface,
+                  style: TextStyle(fontSize: 14, color: colors.textPrimary),
+                  decoration: _tfInputDecoration(label: 'Equipe *').copyWith(
                     errorText: _equipesList.isEmpty
                         ? null
                         : (_tipoExecutorEquipe == 'equipe' &&
@@ -4640,7 +4552,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   'Selecione o tipo (Executor Individual ou Equipe) para continuar.',
                   style: TextStyle(
                     fontSize: 12,
-                    color: Colors.grey[600],
+                    color: context.tfColors.textSecondary,
                     fontStyle: FontStyle.italic,
                   ),
                 ),
@@ -4648,11 +4560,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   const SizedBox(height: 8),
                   Text(
                     'Executores disponíveis: ${_executoresList.length}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                    style: TextStyle(fontSize: 11, color: context.tfColors.textMuted),
                   ),
                   Text(
                     'Equipes disponíveis: ${_equipesList.length}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                    style: TextStyle(fontSize: 11, color: context.tfColors.textMuted),
                   ),
                 ],
               ],
@@ -4661,9 +4573,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         if (_selectedEquipe != null &&
             _selectedEquipe!.executores.isNotEmpty) ...[
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Executores da equipe:',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: context.tfColors.textPrimary,
+            ),
           ),
           const SizedBox(height: 4),
           ..._selectedEquipe!.executores.map((equipeExecutor) {
@@ -4674,13 +4590,16 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   Icon(
                     _getPapelIcon(equipeExecutor.papel),
                     size: 16,
-                    color: Colors.grey[600],
+                    color: context.tfColors.textSecondary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '${equipeExecutor.executorNome} (${_getPapelLabel(equipeExecutor.papel)})',
-                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.tfColors.textSecondary,
+                      ),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
                     ),
