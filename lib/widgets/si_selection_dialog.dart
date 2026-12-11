@@ -5,6 +5,7 @@ import '../models/si.dart';
 import '../utils/responsive.dart';
 import '../utils/clipboard_helper.dart';
 import 'multi_select_filter_dialog.dart';
+import 'common/sap_selector_dialog_shell.dart';
 import '../services/si_service.dart';
 
 class SISelectionDialog extends StatefulWidget {
@@ -221,343 +222,289 @@ class _SISelectionDialogState extends State<SISelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
 
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: isMobile ? double.infinity : (screenWidth * 0.95).clamp(900.0, 1400.0),
-        height: isMobile ? double.infinity : (screenHeight * 0.90).clamp(600.0, 850.0),
-        child: Column(
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.blue[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!),
+    return EntitySelectorDialogShell(
+      title: widget.title,
+      subtitle: widget.taskTarefa != null ? 'Tarefa: ${widget.taskTarefa}' : null,
+      icon: Icons.assignment_outlined,
+      maxWidth: isMobile ? screenWidth * 0.96 : (screenWidth * 0.95).clamp(900.0, 1400.0),
+      maxHeight: isMobile ? screenHeight * 0.92 : (screenHeight * 0.90).clamp(600.0, 850.0),
+      searchAndFilters: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                  decoration: EntitySelectorDialogShell.searchDecoration(
+                    context,
+                    hintText: '00000000/00H ou texto breve, local...',
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(Icons.clear, color: colors.textSecondary),
+                            onPressed: () {
+                              setState(() {
+                                _searchQuery = '';
+                                _applyFilters();
+                              });
+                            },
+                          )
+                        : null,
+                  ),
+                  onChanged: (value) {
+                    setState(() {
+                      _searchQuery = value;
+                      _applyFilters();
+                    });
+                  },
                 ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (widget.taskTarefa != null)
-                          Text(
-                            'Tarefa: ${widget.taskTarefa}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                      ],
+              const SizedBox(width: 12),
+              Tooltip(
+                message: 'Inserir SI Manual',
+                child: ElevatedButton.icon(
+                  onPressed: _abrirDialogCadastroManual,
+                  icon: const Icon(Icons.add_box_rounded, size: 18),
+                  label: const Text(
+                    'Inserir SI Manual',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.infoBackground,
+                    foregroundColor: colors.infoForeground,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(
+                        color: colors.info.withValues(alpha: 0.35),
+                      ),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-
-            // Filtros e pesquisa
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!),
                 ),
               ),
-              child: Column(
-                children: [
-                  // Campo de pesquisa e botão de adicionar
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          decoration: InputDecoration(
-                            hintText: '00000000/00H ou texto breve, local...',
-                            prefixIcon: const Icon(Icons.search),
-                            suffixIcon: _searchQuery.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.clear),
-                                    onPressed: () {
-                                      setState(() {
-                                        _searchQuery = '';
-                                        _applyFilters();
-                                      });
-                                    },
-                                  )
-                                : null,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            filled: true,
-                            fillColor: Colors.white,
-                          ),
-                          onChanged: (value) {
-                            setState(() {
-                              _searchQuery = value;
-                              _applyFilters();
-                            });
-                          },
-                        ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          isMobile
+              ? Column(
+                  children: [
+                    _buildMultiSelect(label: 'Status', selected: _filterStatus, items: _getUniqueStatuses()),
+                    const SizedBox(height: 8),
+                    _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
+                    const SizedBox(height: 8),
+                    _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: colors.borderDefault),
                       ),
-                      const SizedBox(width: 16),
-                      Tooltip(
-                        message: 'Inserir SI Manual',
-                        child: ElevatedButton.icon(
-                          onPressed: _abrirDialogCadastroManual,
-                          icon: const Icon(Icons.add_box_rounded),
-                          label: const Text('Inserir SI Manual', style: TextStyle(fontWeight: FontWeight.bold)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.blue[50],
-                            foregroundColor: Colors.blue[700],
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              side: BorderSide(color: Colors.blue[200]!),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // Filtros e visualização
-                  isMobile
-                      ? Column(
-                          children: [
-                            _buildMultiSelect(label: 'Status', selected: _filterStatus, items: _getUniqueStatuses()),
-                            const SizedBox(height: 8),
-                            _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
-                            const SizedBox(height: 8),
-                            _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
-                            const SizedBox(height: 8),
-                            // Botões de visualização
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey[300]!),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  _buildViewButton(Icons.view_module, 'cards'),
-                                  _buildViewButton(Icons.view_list, 'list'),
-                                  _buildViewButton(Icons.table_chart, 'table'),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: _buildMultiSelect(label: 'Status', selected: _filterStatus, items: _getUniqueStatuses()),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 2,
-                              child: _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 3,
-                              child: _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
-                            ),
-                            const SizedBox(width: 8),
-                            // Botões de visualização
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey[300]!),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _buildViewButton(Icons.view_module, 'cards'),
-                                  _buildViewButton(Icons.view_list, 'list'),
-                                  _buildViewButton(Icons.table_chart, 'table'),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                  const SizedBox(height: 8),
-                  // Contador
-                  Row(
-                    children: [
-                      Text(
-                        '${_displayedSIs.length}${_displayedSIs.length < _filteredSIs.length ? '+' : ''} de ${_filteredSIs.length} sis (${widget.sis.length} total)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (_filterStatus.isNotEmpty ||
-                          _filterTipo.isNotEmpty ||
-                          _filterLocal.isNotEmpty ||
-                          _searchQuery.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _searchQuery = '';
-                              _filterStatus = {};
-                              _filterTipo = {};
-                              _filterLocal = {};
-                              _applyFilters();
-                            });
-                          },
-                          icon: const Icon(Icons.clear, size: 16),
-                          label: const Text('Limpar filtros'),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Lista de sis
-            Expanded(
-              child: _filteredSIs.isEmpty
-                  ? Center(
-                      child: Column(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            Icons.search_off,
-                            size: 64,
-                            color: Colors.grey[400],
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Nenhuma si encontrada',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                          if (_searchQuery.isNotEmpty ||
-                              _filterStatus.isNotEmpty ||
-                              _filterTipo.isNotEmpty ||
-                              _filterLocal.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: TextButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _searchQuery = '';
-                                    _filterStatus = {};
-                                    _filterTipo = {};
-                                    _filterLocal = {};
-                                    _applyFilters();
-                                  });
-                                },
-                                child: const Text('Limpar filtros'),
-                              ),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 16),
-                            child: ElevatedButton.icon(
-                              onPressed: () {
-                                if (RegExp(r'^\d{8}/\d{2}[A-Z]$').hasMatch(_searchQuery.trim().toUpperCase())) {
-                                  _adicionarSIManualmente(_searchQuery.trim().toUpperCase());
-                                } else {
-                                  _abrirDialogCadastroManual();
-                                }
-                              },
-                              icon: const Icon(Icons.add_box_rounded),
-                              label: const Text('Inserir SI Manualmente', style: TextStyle(fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.blue[50],
-                                foregroundColor: Colors.blue[700],
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                  side: BorderSide(color: Colors.blue[200]!),
-                                ),
-                              ),
-                            ),
-                          ),
+                          _buildViewButton(Icons.view_module, 'cards'),
+                          _buildViewButton(Icons.view_list, 'list'),
+                          _buildViewButton(Icons.table_chart, 'table'),
                         ],
                       ),
-                    )
-                  : _buildSIsView(),
-            ),
-
-            // Rodapé com botões
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  top: BorderSide(color: Colors.grey[300]!),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: _buildMultiSelect(label: 'Status', selected: _filterStatus, items: _getUniqueStatuses()),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 3,
+                      child: _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: colors.borderDefault),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildViewButton(Icons.view_module, 'cards'),
+                          _buildViewButton(Icons.view_list, 'list'),
+                          _buildViewButton(Icons.table_chart, 'table'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                '${_displayedSIs.length}${_displayedSIs.length < _filteredSIs.length ? '+' : ''} de ${_filteredSIs.length} sis (${widget.sis.length} total)',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              child: Row(
-                children: [
-                  Text(
-                    '${_selectedSIIds.length} si(ns) selecionada(s)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey[700],
+              const Spacer(),
+              if (_filterStatus.isNotEmpty ||
+                  _filterTipo.isNotEmpty ||
+                  _filterLocal.isNotEmpty ||
+                  _searchQuery.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _searchQuery = '';
+                      _filterStatus = {};
+                      _filterTipo = {};
+                      _filterLocal = {};
+                      _applyFilters();
+                    });
+                  },
+                  icon: const Icon(Icons.clear, size: 16),
+                  label: const Text('Limpar filtros'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
                   ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop<List<SI>>(null),
-                    child: const Text('Cancelar'),
+                ),
+            ],
+          ),
+        ],
+      ),
+      body: _filteredSIs.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.search_off,
+                    size: 56,
+                    color: colors.textMuted,
                   ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: _selectedSIIds.isEmpty
-                        ? null
-                        : () {
-                            final selectedSIs = widget.sis
-                                .where((o) => _selectedSIIds.contains(o.id))
-                                .toList();
-                            Navigator.of(context).pop<List<SI>>(selectedSIs);
-                          },
-                    child: Text('Adicionar ${_selectedSIIds.isEmpty ? '' : '(${_selectedSIIds.length})'}'),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Nenhuma si encontrada',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  if (_searchQuery.isNotEmpty ||
+                      _filterStatus.isNotEmpty ||
+                      _filterTipo.isNotEmpty ||
+                      _filterLocal.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _searchQuery = '';
+                            _filterStatus = {};
+                            _filterTipo = {};
+                            _filterLocal = {};
+                            _applyFilters();
+                          });
+                        },
+                        child: const Text('Limpar filtros'),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        if (RegExp(r'^\d{8}/\d{2}[A-Z]$').hasMatch(_searchQuery.trim().toUpperCase())) {
+                          _adicionarSIManualmente(_searchQuery.trim().toUpperCase());
+                        } else {
+                          _abrirDialogCadastroManual();
+                        }
+                      },
+                      icon: const Icon(Icons.add_box_rounded),
+                      label: const Text(
+                        'Inserir SI Manualmente',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.infoBackground,
+                        foregroundColor: colors.infoForeground,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color: colors.info.withValues(alpha: 0.35),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
+            )
+          : _buildSIsView(),
+      footer: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${_selectedSIIds.length} si(ns) selecionada(s)',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: colors.textSecondary,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+            onPressed: () => Navigator.of(context).pop<List<SI>>(null),
+            child: const Text('Cancelar'),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.primaryForeground,
+            ),
+            onPressed: _selectedSIIds.isEmpty
+                ? null
+                : () {
+                    final selectedSIs = widget.sis
+                        .where((o) => _selectedSIIds.contains(o.id))
+                        .toList();
+                    Navigator.of(context).pop<List<SI>>(selectedSIs);
+                  },
+            child: Text(
+              'Adicionar ${_selectedSIIds.isEmpty ? '' : '(${_selectedSIIds.length})'}',
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -729,7 +676,7 @@ class _SISelectionDialogState extends State<SISelectionDialog> {
             decoration: InputDecoration(
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: EntitySelectorDialogShell.resolveColors(context).surface,
               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             ),
             child: Row(

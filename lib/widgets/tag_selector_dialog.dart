@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../design_system/taskflow_design_system.dart';
+import 'common/sap_selector_dialog_shell.dart';
 
 class TagSelectorDialog extends StatefulWidget {
   final List<Map<String, dynamic>> notasDisponiveis;
@@ -51,119 +53,107 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
   
   @override
   Widget build(BuildContext context) {
-    // Definimos max width maior para suportar a tabela
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 600;
-    
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: isMobile ? screenWidth * 0.95 : 800,
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
-        ),
+
+    return EntitySelectorDialogShell(
+      title: 'Vincular mensagem a',
+      icon: Icons.label_outline,
+      maxWidth: isMobile ? screenWidth * 0.95 : 800,
+      maxHeight: MediaQuery.of(context).size.height * 0.85,
+      useExpandedBody: false,
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Vincular mensagem a',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1),
-            // Content
-            Flexible(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Seleção de tipo
-                    _buildTypeSelector(),
-                    
-                    if (_selectedType != 'GERAL') ...[
-                      SizedBox(height: 24),
-                      // Seleção do Status Executado
-                      _buildExecutadoSelector(),
-                      SizedBox(height: 24),
-                      // Seleção de nota/ordem
-                      if (_selectedType == 'NOTA') _buildNotaTable(),
-                      if (_selectedType == 'ORDEM') _buildOrdemTable(),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Divider(height: 1),
-            // Actions
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text('Cancelar'),
-                  ),
-                  SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(context, {
-                        'ref_type': _selectedType ?? 'GERAL',
-                        'ref_id': _selectedType == 'GERAL' ? null : _selectedId,
-                        'ref_label': _selectedType == 'GERAL' ? null : _selectedLabel,
-                        'ref_executado': _selectedType == 'GERAL' ? null : _selectedExecutado,
-                      });
-                    },
-                    style: ElevatedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                    ),
-                    child: Text('Confirmar'),
-                  ),
-                ],
-              ),
-            ),
+            _buildTypeSelector(colors),
+            if (_selectedType != 'GERAL') ...[
+              const SizedBox(height: 20),
+              _buildExecutadoSelector(colors),
+              const SizedBox(height: 20),
+              if (_selectedType == 'NOTA') _buildNotaTable(colors),
+              if (_selectedType == 'ORDEM') _buildOrdemTable(colors),
+            ],
           ],
         ),
+      ),
+      footer: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context, {
+                'ref_type': _selectedType ?? 'GERAL',
+                'ref_id': _selectedType == 'GERAL' ? null : _selectedId,
+                'ref_label': _selectedType == 'GERAL' ? null : _selectedLabel,
+                'ref_executado':
+                    _selectedType == 'GERAL' ? null : _selectedExecutado,
+              });
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.primaryForeground,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text('Confirmar'),
+          ),
+        ],
       ),
     );
   }
   
-  Widget _buildTypeSelector() {
+  Widget _buildTypeSelector(TFSemanticColors colors) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Tipo:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        SizedBox(height: 12),
+        Text(
+          'Tipo:',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
-              child: _buildTypeChip('GERAL', Icons.chat_bubble_outline, Colors.grey),
+              child: _buildTypeChip(
+                'GERAL',
+                Icons.chat_bubble_outline,
+                colors.textSecondary,
+                colors,
+              ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
-              child: _buildTypeChip('NOTA', Icons.push_pin, Colors.blue),
+              child: _buildTypeChip(
+                'NOTA',
+                Icons.push_pin,
+                colors.info,
+                colors,
+              ),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
-              child: _buildTypeChip('ORDEM', Icons.receipt, Colors.green),
+              child: _buildTypeChip(
+                'ORDEM',
+                Icons.receipt,
+                colors.success,
+                colors,
+              ),
             ),
           ],
         ),
@@ -171,8 +161,14 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
     );
   }
   
-  Widget _buildTypeChip(String type, IconData icon, Color color) {
+  Widget _buildTypeChip(
+    String type,
+    IconData icon,
+    Color color,
+    TFSemanticColors colors,
+  ) {
     final isSelected = _selectedType == type;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
       onTap: () {
         setState(() {
@@ -185,24 +181,30 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
         });
       },
       child: Container(
-        padding: EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: BoxDecoration(
-          color: isSelected ? color.withOpacity(0.15) : Colors.grey[100],
+          color: isSelected
+              ? color.withValues(alpha: isDark ? 0.22 : 0.14)
+              : colors.surfaceSecondary,
           border: Border.all(
-            color: isSelected ? color : Colors.grey[300]!,
+            color: isSelected ? color : colors.borderDefault,
             width: isSelected ? 2 : 1,
           ),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           children: [
-            Icon(icon, color: isSelected ? color : Colors.grey, size: 28),
-            SizedBox(height: 8),
+            Icon(
+              icon,
+              color: isSelected ? color : colors.textSecondary,
+              size: 26,
+            ),
+            const SizedBox(height: 6),
             Text(
               type,
               style: TextStyle(
-                color: isSelected ? color : Colors.grey,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                color: isSelected ? color : colors.textPrimary,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 fontSize: 13,
               ),
             ),
@@ -212,26 +214,38 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
     );
   }
 
-  Widget _buildExecutadoSelector() {
+  Widget _buildExecutadoSelector(TFSemanticColors colors) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Status: Executado?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        SizedBox(height: 12),
-        Row(
+        Text(
+          'Status: Executado?',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
           children: [
-            _buildRadioOption('Sim', true, Colors.green),
-            SizedBox(width: 16),
-            _buildRadioOption('Não', false, Colors.red),
-            SizedBox(width: 16),
-            _buildRadioOption('Não aplicável', null, Colors.grey),
+            _buildRadioOption('Sim', true, colors.success, colors),
+            _buildRadioOption('Não', false, colors.danger, colors),
+            _buildRadioOption('Não aplicável', null, colors.textSecondary, colors),
           ],
-        )
+        ),
       ],
     );
   }
 
-  Widget _buildRadioOption(String label, bool? value, Color activeColor) {
+  Widget _buildRadioOption(
+    String label,
+    bool? value,
+    Color activeColor,
+    TFSemanticColors colors,
+  ) {
     return InkWell(
       onTap: () {
         setState(() {
@@ -252,60 +266,83 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
               });
             },
           ),
-          Text(label, style: TextStyle(fontSize: 14)),
-          SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(fontSize: 14, color: colors.textPrimary),
+          ),
+          const SizedBox(width: 8),
         ],
       ),
     );
   }
   
-  Widget _buildNotaTable() {
+  Widget _buildNotaTable(TFSemanticColors colors) {
     if (widget.notasDisponiveis.isEmpty) {
-      return _buildEmptyState('Nenhuma nota vinculada a esta tarefa');
+      return _buildEmptyState('Nenhuma nota vinculada a esta tarefa', colors);
     }
     
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Selecionar Nota:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        SizedBox(height: 12),
+        Text(
+          'Selecionar Nota:',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
         _buildResponsiveTable(
           items: widget.notasDisponiveis,
-          columns: ['Sala', 'Nota', 'Descrição', 'Selecionar'],
-          color: Colors.blue,
+          columns: const ['Sala', 'Nota', 'Descrição', 'Selecionar'],
+          color: colors.info,
+          colors: colors,
         ),
       ],
     );
   }
   
-  Widget _buildOrdemTable() {
+  Widget _buildOrdemTable(TFSemanticColors colors) {
     if (widget.ordensDisponiveis.isEmpty) {
-      return _buildEmptyState('Nenhuma ordem vinculada a esta tarefa');
+      return _buildEmptyState('Nenhuma ordem vinculada a esta tarefa', colors);
     }
     
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Selecionar Ordem:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        SizedBox(height: 12),
+        Text(
+          'Selecionar Ordem:',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
         _buildResponsiveTable(
           items: widget.ordensDisponiveis,
-          columns: ['Sala', 'Ordem', 'Descrição', 'Selecionar'],
-          color: Colors.green,
+          columns: const ['Sala', 'Ordem', 'Descrição', 'Selecionar'],
+          color: colors.success,
+          colors: colors,
         ),
       ],
     );
   }
 
-  Widget _buildEmptyState(String message) {
+  Widget _buildEmptyState(String message, TFSemanticColors colors) {
     return Padding(
-      padding: EdgeInsets.all(24),
+      padding: const EdgeInsets.all(24),
       child: Center(
         child: Text(
           message,
-          style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic, fontSize: 15),
+          style: TextStyle(
+            color: colors.textMuted,
+            fontStyle: FontStyle.italic,
+            fontSize: 14,
+          ),
         ),
       ),
     );
@@ -315,51 +352,88 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
     required List<Map<String, dynamic>> items,
     required List<String> columns,
     required Color color,
+    required TFSemanticColors colors,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey[300]!),
-        borderRadius: BorderRadius.circular(8),
+        color: colors.surface,
+        border: Border.all(color: colors.borderDefault),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(
-            headingRowColor: WidgetStateProperty.resolveWith((states) => Colors.grey[100]),
+            headingRowColor: WidgetStateProperty.resolveWith(
+              (states) => colors.surfaceSecondary,
+            ),
             dataRowMaxHeight: 60,
             dataRowMinHeight: 48,
-            columns: columns.map((col) => DataColumn(
-              label: Text(col, style: TextStyle(fontWeight: FontWeight.bold)),
-            )).toList(),
+            columns: columns
+                .map(
+                  (col) => DataColumn(
+                    label: Text(
+                      col,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
             rows: items.map((item) {
               final isSelected = _selectedId == item['id'];
               
               return DataRow(
                 color: WidgetStateProperty.resolveWith(
-                  (states) => isSelected ? color.withOpacity(0.15) : Colors.transparent
+                  (states) => isSelected
+                      ? color.withValues(alpha: isDark ? 0.22 : 0.14)
+                      : Colors.transparent,
                 ),
                 cells: [
-                  DataCell(Text(item['sala']?.toString() ?? '-')),
-                  DataCell(Text(item['label'] ?? '-')),
+                  DataCell(
+                    Text(
+                      item['sala']?.toString() ?? '-',
+                      style: TextStyle(color: colors.textPrimary),
+                    ),
+                  ),
+                  DataCell(
+                    Text(
+                      item['label'] ?? '-',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                   DataCell(
                     Container(
-                      constraints: BoxConstraints(maxWidth: 300),
+                      constraints: const BoxConstraints(maxWidth: 300),
                       child: Text(
                         item['descricao']?.toString() ?? '-',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: colors.textSecondary),
                       ),
                     ),
                   ),
                   DataCell(
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: isSelected ? color : Colors.white,
-                        foregroundColor: isSelected ? Colors.white : Colors.black87,
-                        side: BorderSide(color: isSelected ? color : Colors.grey[400]!),
+                        backgroundColor: isSelected ? color : colors.surface,
+                        foregroundColor:
+                            isSelected ? Colors.white : colors.textPrimary,
+                        side: BorderSide(
+                          color: isSelected ? color : colors.borderStrong,
+                        ),
                         elevation: 0,
-                        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
                       ),
                       onPressed: () {
                         setState(() {

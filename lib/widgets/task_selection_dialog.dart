@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/task.dart';
 import '../utils/responsive.dart';
+import 'common/sap_selector_dialog_shell.dart';
 
 class TaskSelectionDialog extends StatefulWidget {
   final List<Task> tasks;
@@ -295,15 +296,23 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
           labelStyle: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.bold,
-            color: Colors.grey[700],
+            color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
             letterSpacing: 0.5,
           ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: Colors.grey[300]!),
+            borderSide: BorderSide(
+              color: EntitySelectorDialogShell.resolveColors(context).borderDefault,
+            ),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(
+              color: EntitySelectorDialogShell.resolveColors(context).borderDefault,
+            ),
           ),
           filled: true,
-          fillColor: Colors.white,
+          fillColor: EntitySelectorDialogShell.resolveColors(context).surface,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         ),
         child: Row(
@@ -313,12 +322,18 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
             Expanded(
               child: Text(
                 displayText,
-                style: const TextStyle(fontSize: 13),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: EntitySelectorDialogShell.resolveColors(context).textPrimary,
+                ),
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
             ),
-            const Icon(Icons.arrow_drop_down),
+            Icon(
+              Icons.arrow_drop_down,
+              color: EntitySelectorDialogShell.resolveColors(context).textSecondary,
+            ),
           ],
         ),
       ),
@@ -403,320 +418,231 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: SizedBox(
-        width: isMobile 
-            ? double.infinity 
-            : (screenWidth * 0.95).clamp(900.0, 1400.0),
-        height: isMobile 
-            ? double.infinity 
-            : (screenHeight * 0.90).clamp(600.0, 850.0),
-        child: Column(
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!, width: 1),
+    String? subtitle;
+    if (widget.notaSapNumero != null) {
+      subtitle = 'Nota SAP: ${widget.notaSapNumero}';
+    } else if (widget.siSolicitacao != null) {
+      subtitle =
+          'SI: ${widget.siSolicitacao}${widget.localPadrao != null && widget.localPadrao!.isNotEmpty ? ' • Local: ${widget.localPadrao}' : ''}';
+    }
+
+    return EntitySelectorDialogShell(
+      title: widget.title.toUpperCase(),
+      subtitle: subtitle,
+      icon: Icons.link,
+      maxWidth: isMobile
+          ? screenWidth * 0.96
+          : (screenWidth * 0.95).clamp(900.0, 1400.0),
+      maxHeight: isMobile
+          ? screenHeight * 0.92
+          : (screenHeight * 0.90).clamp(600.0, 850.0),
+      searchAndFilters: Column(
+        children: [
+          TextField(
+            autofocus: true,
+            style: TextStyle(color: colors.textPrimary, fontSize: 14),
+            decoration: EntitySelectorDialogShell.searchDecoration(
+              context,
+              hintText: 'Pesquisar tarefa, ordem, local, tipo, executor...',
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: Icon(Icons.clear, color: colors.textSecondary),
+                      onPressed: () {
+                        setState(() {
+                          _searchQuery = '';
+                          _applyFilters();
+                        });
+                      },
+                    )
+                  : null,
+            ),
+            onChanged: (value) {
+              setState(() {
+                _searchQuery = value;
+                _applyFilters();
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _buildMultiSelect(
+                  label: 'STATUS',
+                  selected: _filterStatus,
+                  items: _getUniqueStatuses(),
                 ),
               ),
-              child: Row(
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildMultiSelect(
+                  label: 'LOCAL',
+                  selected: _filterLocal,
+                  items: _getUniqueLocais(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildMultiSelect(
+                  label: 'TIPO',
+                  selected: _filterTipo,
+                  items: _getUniqueTipos(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colors.borderDefault),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildViewButton(Icons.table_chart, 'table'),
+                    _buildViewButton(Icons.view_module, 'cards'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colors.success,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'SINCRONIZADO',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: colors.textSecondary,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                'EXIBINDO ${_displayedTasks.length}${_displayedTasks.length < _filteredTasks.length ? '+' : ''} DE ${_filteredTasks.length} TAREFAS ENCONTRADAS',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textSecondary,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: _filteredTasks.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    Icons.link,
-                    color: Colors.blue[700],
-                    size: 28,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey[900],
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        if (widget.notaSapNumero != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Nota SAP: ${widget.notaSapNumero}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ] else if (widget.siSolicitacao != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'SI: ${widget.siSolicitacao}${widget.localPadrao != null && widget.localPadrao!.isNotEmpty ? ' • Local: ${widget.localPadrao}' : ''}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 24),
-                    onPressed: () => Navigator.of(context).pop(),
-                    color: Colors.grey[700],
-                  ),
-                ],
-              ),
-            ),
-
-            // Filtros e pesquisa
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!, width: 1),
-                ),
-              ),
-              child: Column(
-                children: [
-                  // Campo de pesquisa
-                  TextField(
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: 'Pesquisar tarefa, ordem, local, tipo, executor...',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                setState(() {
-                                  _searchQuery = '';
-                                  _applyFilters();
-                                });
-                              },
-                            )
-                          : null,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: Colors.grey[300]!),
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                    ),
-                    onChanged: (value) {
-                      setState(() {
-                        _searchQuery = value;
-                        _applyFilters();
-                      });
-                    },
+                    Icons.search_off,
+                    size: 56,
+                    color: colors.textMuted,
                   ),
                   const SizedBox(height: 12),
-                  // Filtros e visualização
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildMultiSelect(label: 'STATUS', selected: _filterStatus, items: _getUniqueStatuses()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _buildMultiSelect(label: 'LOCAL', selected: _filterLocal, items: _getUniqueLocais()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _buildMultiSelect(label: 'TIPO', selected: _filterTipo, items: _getUniqueTipos()),
-                      ),
-                      const SizedBox(width: 8),
-                      // Botões de visualização
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey[300]!),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildViewButton(Icons.table_chart, 'table'),
-                            _buildViewButton(Icons.view_module, 'cards'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // Status de sincronização e contador
-                  Row(
-                    children: [
-                      // Status de sincronização
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: Colors.green,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'SINCRONIZADO',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.grey[700],
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      // Contador
-                      Text(
-                        'EXIBINDO ${_displayedTasks.length}${_displayedTasks.length < _filteredTasks.length ? '+' : ''} DE ${_filteredTasks.length} TAREFAS ENCONTRADAS',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey[700],
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Lista de tarefas
-            Expanded(
-              child: _filteredTasks.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.search_off,
-                            size: 64,
-                            color: Colors.grey[400],
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Nenhuma tarefa encontrada',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                          if (_searchQuery.isNotEmpty ||
-                              _filterStatus.isNotEmpty ||
-                              _filterLocal.isNotEmpty ||
-                              _filterTipo.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: TextButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _searchQuery = '';
-                                    _filterStatus = {};
-                                    _filterLocal = {};
-                                    _filterTipo = {};
-                                    _applyFilters();
-                                  });
-                                },
-                                child: const Text('Limpar filtros'),
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  : _buildTasksView(),
-            ),
-
-            // Footer com botões de ação
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                border: Border(
-                  top: BorderSide(color: Colors.grey[300]!, width: 1),
-                ),
-              ),
-              child: Row(
-                children: [
                   Text(
-                    '${_selectedTask != null ? '1' : '0'} tarefa${_selectedTask != null ? '' : 's'} selecionada${_selectedTask != null ? '' : 's'} para vinculação',
+                    'Nenhuma tarefa encontrada',
                     style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey[700],
+                      fontSize: 15,
+                      color: colors.textSecondary,
                     ),
                   ),
-                  const Spacer(),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                      side: BorderSide(color: Colors.grey[400]!),
-                    ),
-                    child: const Text(
-                      'Cancelar',
-                      style: TextStyle(fontSize: 14),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: _selectedTask != null
-                        ? () {
-                            Navigator.of(context).pop(_selectedTask);
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blue[700],
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                    ),
-                    child: const Text(
-                      'Vincular Selecionados',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                  if (_searchQuery.isNotEmpty ||
+                      _filterStatus.isNotEmpty ||
+                      _filterLocal.isNotEmpty ||
+                      _filterTipo.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _searchQuery = '';
+                            _filterStatus = {};
+                            _filterLocal = {};
+                            _filterTipo = {};
+                            _applyFilters();
+                          });
+                        },
+                        child: const Text('Limpar filtros'),
                       ),
                     ),
-                  ),
                 ],
               ),
+            )
+          : _buildTasksView(),
+      footer: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${_selectedTask != null ? '1' : '0'} tarefa${_selectedTask != null ? '' : 's'} selecionada${_selectedTask != null ? '' : 's'} para vinculação',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: colors.textSecondary,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).pop(),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: colors.textSecondary,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              side: BorderSide(color: colors.borderStrong),
+            ),
+            child: const Text('Cancelar', style: TextStyle(fontSize: 14)),
+          ),
+          const SizedBox(width: 10),
+          ElevatedButton(
+            onPressed: _selectedTask != null
+                ? () {
+                    Navigator.of(context).pop(_selectedTask);
+                  }
+                : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.primaryForeground,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            ),
+            child: const Text(
+              'Vincular Selecionados',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildViewButton(IconData icon, String mode) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isSelected = _viewMode == mode;
     return InkWell(
       onTap: () {
         if (_viewMode == mode) return;
-        // Atualiza o estado imediatamente de forma síncrona
         setState(() {
           _viewMode = mode;
         });
@@ -724,13 +650,13 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.blue[100] : Colors.transparent,
+          color: isSelected ? colors.selected : Colors.transparent,
           borderRadius: BorderRadius.circular(4),
         ),
         child: Icon(
           icon,
           size: 20,
-          color: isSelected ? Colors.blue[700] : Colors.grey[600],
+          color: isSelected ? colors.primary : colors.textSecondary,
         ),
       ),
     );
@@ -961,7 +887,9 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
         headingRowHeight: 38,
         dataRowMinHeight: 32,
         dataRowMaxHeight: 42,
-        headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+        headingRowColor: WidgetStateProperty.all(
+          EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
+        ),
         columns: [
           const DataColumn(
             label: SizedBox(width: 24),
@@ -1155,16 +1083,17 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
   }
 
   Widget _buildInfoChip(IconData icon, String label) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: Colors.grey[600]),
+        Icon(icon, size: 16, color: colors.textSecondary),
         const SizedBox(width: 4),
         Text(
           label,
           style: TextStyle(
             fontSize: 12,
-            color: Colors.grey[700],
+            color: colors.textSecondary,
           ),
         ),
       ],

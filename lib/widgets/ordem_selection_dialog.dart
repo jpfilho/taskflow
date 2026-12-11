@@ -4,6 +4,7 @@ import '../models/ordem.dart';
 import '../utils/responsive.dart';
 import '../utils/clipboard_helper.dart';
 import 'multi_select_filter_dialog.dart';
+import 'common/sap_selector_dialog_shell.dart';
 
 class OrdemSelectionDialog extends StatefulWidget {
   final List<Ordem> ordens;
@@ -293,6 +294,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
     final statusesUsuario = _getUniqueStatusesUsuario();
     final tipos = _getUniqueTipos();
@@ -307,350 +309,272 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: isMobile ? double.infinity : (screenWidth * 0.95).clamp(900.0, 1400.0),
-        height: isMobile ? double.infinity : (screenHeight * 0.90).clamp(600.0, 850.0),
-        child: Column(
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.blue[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!),
+    return EntitySelectorDialogShell(
+      title: widget.title,
+      subtitle: widget.taskTarefa != null ? 'Tarefa: ${widget.taskTarefa}' : null,
+      icon: Icons.build_outlined,
+      maxWidth: isMobile ? screenWidth * 0.96 : (screenWidth * 0.95).clamp(900.0, 1400.0),
+      maxHeight: isMobile ? screenHeight * 0.92 : (screenHeight * 0.90).clamp(600.0, 850.0),
+      searchAndFilters: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  autofocus: true,
+                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                  decoration: EntitySelectorDialogShell.searchDecoration(
+                    context,
+                    hintText: 'Pesquisar ordem, texto breve, local, objeto...',
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(Icons.clear, color: colors.textSecondary),
+                            onPressed: () {
+                              setState(() {
+                                _searchQuery = '';
+                                _applyFilters();
+                              });
+                            },
+                          )
+                        : null,
+                  ),
+                  onChanged: (value) {
+                    setState(() {
+                      _searchQuery = value;
+                      _applyFilters();
+                    });
+                  },
                 ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: colors.primary),
+                onPressed: () {
+                  setState(() {
+                    _filtersExpanded = !_filtersExpanded;
+                  });
+                },
+                icon: Icon(
+                  _filtersExpanded ? Icons.expand_less : Icons.filter_list,
+                ),
+                label: Text(
+                  _filtersExpanded ? 'Ocultar filtros' : 'Mostrar filtros',
+                ),
+              ),
+              if (!isMobile) ...[
+                const SizedBox(width: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: colors.borderDefault),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildViewButton(Icons.view_module, 'cards'),
+                      _buildViewButton(Icons.view_list, 'list'),
+                      _buildViewButton(Icons.table_chart, 'table'),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          AnimatedCrossFade(
+            crossFadeState: _filtersExpanded
+                ? CrossFadeState.showFirst
+                : CrossFadeState.showSecond,
+            duration: const Duration(milliseconds: 200),
+            firstChild: isMobile
+                ? Column(
+                    children: [
+                      _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
+                      const SizedBox(height: 8),
+                      _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
+                      const SizedBox(height: 8),
+                      _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: _getUniqueOrdens()),
+                      const SizedBox(height: 8),
+                      _buildMultiSelect(label: 'Sala', selected: _filterSala, items: _getUniqueSalas()),
+                      const SizedBox(height: 8),
+                      _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: _getUniqueStatusesUsuario()),
+                      const SizedBox(height: 8),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: colors.borderDefault),
                         ),
-                        if (widget.taskTarefa != null)
-                          Text(
-                            'Tarefa: ${widget.taskTarefa}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-
-            // Filtros e pesquisa
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!),
-                ),
-              ),
-              child: Column(
-                children: [
-                  // Campo de pesquisa + toggle de filtros na mesma linha
-                  Row(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _buildViewButton(Icons.view_module, 'cards'),
+                            _buildViewButton(Icons.view_list, 'list'),
+                            _buildViewButton(Icons.table_chart, 'table'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
                     children: [
                       Expanded(
                         flex: 3,
-                        child: TextField(
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: 'Pesquisar ordem, texto breve, local, objeto...',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                setState(() {
-                                  _searchQuery = '';
-                                  _applyFilters();
-                                });
-                              },
-                            )
-                          : null,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                    onChanged: (value) {
-                      setState(() {
-                        _searchQuery = value;
-                        _applyFilters();
-                      });
-                    },
-                  ),
+                        child: _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
                       ),
                       const SizedBox(width: 8),
-                      TextButton.icon(
-                        onPressed: () {
-                                setState(() {
-                            _filtersExpanded = !_filtersExpanded;
-                                });
-                              },
-                        icon: Icon(_filtersExpanded ? Icons.expand_less : Icons.filter_list),
-                        label: Text(_filtersExpanded ? 'Ocultar filtros' : 'Mostrar filtros'),
-                            ),
-                      if (!isMobile) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                                  borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.grey[300]!),
-                              ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _buildViewButton(Icons.view_module, 'cards'),
-                              _buildViewButton(Icons.view_list, 'list'),
-                              _buildViewButton(Icons.table_chart, 'table'),
-                              ],
-                          ),
-                        ),
-                      ],
-                    ],
-                            ),
-                            const SizedBox(height: 8),
-                  AnimatedCrossFade(
-                    crossFadeState: _filtersExpanded ? CrossFadeState.showFirst : CrossFadeState.showSecond,
-                    duration: const Duration(milliseconds: 200),
-                    firstChild: isMobile
-                        ? Column(
-                            children: [
-                              _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
-                              const SizedBox(height: 8),
-                              _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
-                              const SizedBox(height: 8),
-                              _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: _getUniqueOrdens()),
-                              const SizedBox(height: 8),
-                              _buildMultiSelect(label: 'Sala', selected: _filterSala, items: _getUniqueSalas()),
-                              const SizedBox(height: 8),
-                              _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: _getUniqueStatusesUsuario()),
-                              const SizedBox(height: 8),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey[300]!),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  _buildViewButton(Icons.view_module, 'cards'),
-                                  _buildViewButton(Icons.view_list, 'list'),
-                                  _buildViewButton(Icons.table_chart, 'table'),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                              Expanded(
-                                flex: 3,
-                                child: _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
-                              ),
-                              const SizedBox(width: 8),
-                            Expanded(
-                              flex: 2,
-                                child: _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
-                                ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                flex: 2,
-                                child: _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: _getUniqueOrdens()),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 2,
-                                child: _buildMultiSelect(label: 'Sala', selected: _filterSala, items: _getUniqueSalas()),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                                flex: 2,
-                                child: _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: _getUniqueStatusesUsuario()),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey[300]!),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _buildViewButton(Icons.view_module, 'cards'),
-                                  _buildViewButton(Icons.view_list, 'list'),
-                                  _buildViewButton(Icons.table_chart, 'table'),
-                                ],
-                              ),
-                            ),
-                          ],
-                          ),
-                    secondChild: const SizedBox.shrink(),
-                        ),
-                  const SizedBox(height: 8),
-                  // Contador
-                  Row(
-                    children: [
-                      Text(
-                        '${_displayedOrdens.length}${_displayedOrdens.length < _filteredOrdens.length ? '+' : ''} de ${_filteredOrdens.length} ordens (${widget.ordens.length} total)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                          fontWeight: FontWeight.w500,
-                        ),
+                      Expanded(
+                        flex: 2,
+                        child: _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
                       ),
-                      const Spacer(),
-                      if (_filterStatusUsuario.isNotEmpty ||
-                          _filterTipo.isNotEmpty ||
-                          _filterLocal.isNotEmpty ||
-                          _filterSala.isNotEmpty ||
-                          _filterOrdem.isNotEmpty ||
-                          _searchQuery.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _searchQuery = '';
-                              _filterStatusUsuario.clear();
-                              _filterTipo.clear();
-                              _filterLocal.clear();
-                              _filterSala.clear();
-                              _filterOrdem.clear();
-                              _applyFilters();
-                            });
-                          },
-                          icon: const Icon(Icons.clear, size: 16),
-                          label: const Text('Limpar filtros'),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                          ),
-                        ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: _getUniqueOrdens()),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: _buildMultiSelect(label: 'Sala', selected: _filterSala, items: _getUniqueSalas()),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: _getUniqueStatusesUsuario()),
+                      ),
                     ],
                   ),
-                ],
-              ),
-            ),
-
-            // Lista de ordens
-            Expanded(
-              child: _filteredOrdens.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.search_off,
-                            size: 64,
-                            color: Colors.grey[400],
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Nenhuma ordem encontrada',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                          if (_searchQuery.isNotEmpty ||
-                              _filterStatusUsuario.isNotEmpty ||
-                              _filterTipo.isNotEmpty ||
-                              _filterLocal.isNotEmpty ||
-                              _filterSala.isNotEmpty ||
-                              _filterOrdem.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: TextButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _searchQuery = '';
-                                    _filterStatusUsuario.clear();
-                                    _filterTipo.clear();
-                                    _filterLocal.clear();
-                                    _filterSala.clear();
-                                    _filterOrdem.clear();
-                                    _applyFilters();
-                                  });
-                                },
-                                child: const Text('Limpar filtros'),
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  : _buildOrdensView(),
-            ),
-
-            // Rodapé com botões
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  top: BorderSide(color: Colors.grey[300]!),
+            secondChild: const SizedBox.shrink(),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                '${_displayedOrdens.length}${_displayedOrdens.length < _filteredOrdens.length ? '+' : ''} de ${_filteredOrdens.length} ordens (${widget.ordens.length} total)',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              child: Row(
-                children: [
-                  Text(
-                    '${_selectedOrdemIds.length} ordem(ns) selecionada(s)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey[700],
+              const Spacer(),
+              if (_filterStatusUsuario.isNotEmpty ||
+                  _filterTipo.isNotEmpty ||
+                  _filterLocal.isNotEmpty ||
+                  _filterSala.isNotEmpty ||
+                  _filterOrdem.isNotEmpty ||
+                  _searchQuery.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _searchQuery = '';
+                      _filterStatusUsuario.clear();
+                      _filterTipo.clear();
+                      _filterLocal.clear();
+                      _filterSala.clear();
+                      _filterOrdem.clear();
+                      _applyFilters();
+                    });
+                  },
+                  icon: const Icon(Icons.clear, size: 16),
+                  label: const Text('Limpar filtros'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
                   ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop<List<Ordem>>(null),
-                    child: const Text('Cancelar'),
+                ),
+            ],
+          ),
+        ],
+      ),
+      body: _filteredOrdens.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.search_off,
+                    size: 56,
+                    color: colors.textMuted,
                   ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: _selectedOrdemIds.isEmpty
-                        ? null
-                        : () {
-                            final selectedOrdens = widget.ordens
-                                .where((o) => _selectedOrdemIds.contains(o.id))
-                                .toList();
-                            Navigator.of(context).pop<List<Ordem>>(selectedOrdens);
-                          },
-                    child: Text('Adicionar ${_selectedOrdemIds.isEmpty ? '' : '(${_selectedOrdemIds.length})'}'),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Nenhuma ordem encontrada',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: colors.textSecondary,
+                    ),
                   ),
+                  if (_searchQuery.isNotEmpty ||
+                      _filterStatusUsuario.isNotEmpty ||
+                      _filterTipo.isNotEmpty ||
+                      _filterLocal.isNotEmpty ||
+                      _filterSala.isNotEmpty ||
+                      _filterOrdem.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _searchQuery = '';
+                            _filterStatusUsuario.clear();
+                            _filterTipo.clear();
+                            _filterLocal.clear();
+                            _filterSala.clear();
+                            _filterOrdem.clear();
+                            _applyFilters();
+                          });
+                        },
+                        child: const Text('Limpar filtros'),
+                      ),
+                    ),
                 ],
               ),
+            )
+          : _buildOrdensView(),
+      footer: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${_selectedOrdemIds.length} ordem(ns) selecionada(s)',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: colors.textSecondary,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+            onPressed: () => Navigator.of(context).pop<List<Ordem>>(null),
+            child: const Text('Cancelar'),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.primaryForeground,
+            ),
+            onPressed: _selectedOrdemIds.isEmpty
+                ? null
+                : () {
+                    final selectedOrdens = widget.ordens
+                        .where((o) => _selectedOrdemIds.contains(o.id))
+                        .toList();
+                    Navigator.of(context).pop<List<Ordem>>(selectedOrdens);
+                  },
+            child: Text(
+              'Adicionar ${_selectedOrdemIds.isEmpty ? '' : '(${_selectedOrdemIds.length})'}',
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -701,7 +625,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                 borderRadius: BorderRadius.circular(8),
               ),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: EntitySelectorDialogShell.resolveColors(context).surface,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 10,
                 vertical: 10,

@@ -4,6 +4,7 @@ import '../models/nota_sap.dart';
 import '../utils/responsive.dart';
 import '../utils/clipboard_helper.dart';
 import 'multi_select_filter_dialog.dart';
+import 'common/sap_selector_dialog_shell.dart';
 
 class NotaSAPSelectionDialog extends StatefulWidget {
   final List<NotaSAP> notas;
@@ -285,85 +286,34 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
 
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: isMobile ? double.infinity : (screenWidth * 0.95).clamp(900.0, 1400.0),
-        height: isMobile ? double.infinity : (screenHeight * 0.90).clamp(600.0, 850.0),
-        child: Column(
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.blue[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (widget.taskTarefa != null)
-                          Text(
-                            'Tarefa: ${widget.taskTarefa}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-
-            // Filtros e pesquisa
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  bottom: BorderSide(color: Colors.grey[300]!),
-                ),
-              ),
-              child: Column(
-                children: [
-                  // Campo de pesquisa (desktop com filtros colapsados e visualizações na mesma linha)
-                  if (!isMobile)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
+    return EntitySelectorDialogShell(
+      title: widget.title,
+      subtitle: widget.taskTarefa != null ? 'Tarefa: ${widget.taskTarefa}' : null,
+      icon: Icons.description_outlined,
+      maxWidth: isMobile ? screenWidth * 0.96 : (screenWidth * 0.95).clamp(900.0, 1400.0),
+      maxHeight: isMobile ? screenHeight * 0.92 : (screenHeight * 0.90).clamp(600.0, 850.0),
+      searchAndFilters: Column(
+        children: [
+          if (!isMobile)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
                     autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: 'Pesquisar nota, ordem, descrição, local, equipamento, executor...',
-                      prefixIcon: const Icon(Icons.search),
+                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                    decoration: EntitySelectorDialogShell.searchDecoration(
+                      context,
+                      hintText:
+                          'Pesquisar nota, ordem, descrição, local, equipamento, executor...',
                       suffixIcon: _searchQuery.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.clear),
+                              icon: Icon(Icons.clear, color: colors.textSecondary),
                               onPressed: () {
                                 setState(() {
                                   _searchQuery = '';
@@ -372,11 +322,6 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
                               },
                             )
                           : null,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.white,
                     ),
                     onChanged: (value) {
                       setState(() {
@@ -385,256 +330,245 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
                       });
                     },
                   ),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton.icon(
-                          onPressed: () {
-                                setState(() {
-                              _filtersExpandedDesktop = !_filtersExpandedDesktop;
-                                });
-                              },
-                          icon: Icon(
-                            _filtersExpandedDesktop ? Icons.close : Icons.filter_list,
-                                ),
-                          label: Text(_filtersExpandedDesktop ? 'Ocultar filtros' : 'Filtros'),
-                            ),
-                        const SizedBox(width: 8),
-                        _buildViewChips(),
-                      ],
-                    )
-                  else
-                    TextField(
-                              autofocus: true,
-                              decoration: InputDecoration(
-                        hintText: 'Pesquisar nota, ordem, descrição, local, equipamento, executor...',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear),
-                                onPressed: () {
-                                setState(() {
-                                    _searchQuery = '';
-                                  _applyFilters();
-                                });
-                              },
-                              )
-                            : null,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  filled: true,
-                                  fillColor: Colors.white,
-                      ),
-                                onChanged: (value) {
-                                  setState(() {
-                          _searchQuery = value;
-                                    _applyFilters();
-                                  });
-                                },
-                              ),
-                  const SizedBox(height: 12),
-                  // Filtros e visualização
-                  if (isMobile) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                            Expanded(
-                          child: Text(
-                            _filtersExpandedMobile ? 'Filtros' : 'Filtros',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey[700],
-                                  ),
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: () {
-                                  setState(() {
-                              _filtersExpandedMobile = !_filtersExpandedMobile;
-                                  });
-                                },
-                          icon: Icon(
-                            _filtersExpandedMobile ? Icons.close : Icons.filter_list,
-                                  ),
-                          label: Text(_filtersExpandedMobile ? 'Ocultar' : 'Filtros'),
-                                  ),
-                      ],
-                    ),
-                    AnimatedCrossFade(
-                      crossFadeState: _filtersExpandedMobile
-                          ? CrossFadeState.showFirst
-                          : CrossFadeState.showSecond,
-                      duration: const Duration(milliseconds: 200),
-                      firstChild: Column(
-                                children: [
-                          _buildFilterDropdowns(isMobile: true),
-                          const SizedBox(height: 8),
-                          _buildViewChips(),
-                        ],
-                      ),
-                      secondChild: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _buildViewChips(),
-                      ),
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 12),
-                    AnimatedCrossFade(
-                      crossFadeState: _filtersExpandedDesktop
-                          ? CrossFadeState.showFirst
-                          : CrossFadeState.showSecond,
-                      duration: const Duration(milliseconds: 200),
-                      firstChild: _buildFilterDropdowns(isMobile: false),
-                      secondChild: const SizedBox.shrink(),
-                            ),
-                          ],
-                  const SizedBox(height: 8),
-                  // Contador
-                  Row(
-                    children: [
-                      Text(
-                        '${_displayedNotas.length}${_displayedNotas.length < _filteredNotas.length ? '+' : ''} de ${_filteredNotas.length} notas (${widget.notas.length} total)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (_filterStatus.isNotEmpty ||
-                          _filterTipo.isNotEmpty ||
-                          _filterPrioridade.isNotEmpty ||
-                          _filterNota.isNotEmpty ||
-                          _filterSala.isNotEmpty ||
-                          _filterLocal.isNotEmpty ||
-                          _filterOrdem.isNotEmpty ||
-                          _searchQuery.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _searchQuery = '';
-                              _filterStatus.clear();
-                              _filterPrioridade.clear();
-                              _filterNota.clear();
-                              _filterSala.clear();
-                              _filterLocal.clear();
-                              _filterOrdem.clear();
-                              final tipos = _getUniqueTipos();
-                              _filterTipo = tipos.contains('NM') ? {'NM'} : {};
-                              _applyFilters();
-                            });
-                          },
-                          icon: const Icon(Icons.clear, size: 16),
-                          label: const Text('Limpar filtros'),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Lista de notas
-            Expanded(
-              child: _filteredNotas.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.search_off,
-                            size: 64,
-                            color: Colors.grey[400],
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Nenhuma nota encontrada',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                          if (_searchQuery.isNotEmpty ||
-                              _filterStatus.isNotEmpty ||
-                              _filterTipo.isNotEmpty ||
-                              _filterPrioridade.isNotEmpty ||
-                              _filterNota.isNotEmpty ||
-                              _filterSala.isNotEmpty ||
-                              _filterLocal.isNotEmpty ||
-                              _filterOrdem.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: TextButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _searchQuery = '';
-                                    _filterStatus.clear();
-                                    _filterPrioridade.clear();
-                                    _filterNota.clear();
-                                    _filterSala.clear();
-                                    _filterLocal.clear();
-                                    _filterOrdem.clear();
-                                    final tipos = _getUniqueTipos();
-                                    _filterTipo = tipos.contains('NM') ? {'NM'} : {};
-                                    _applyFilters();
-                                  });
-                                },
-                                child: const Text('Limpar filtros'),
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  : _buildNotasView(),
-            ),
-
-            // Rodapé com botões
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                border: Border(
-                  top: BorderSide(color: Colors.grey[300]!),
                 ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: colors.primary),
+                  onPressed: () {
+                    setState(() {
+                      _filtersExpandedDesktop = !_filtersExpandedDesktop;
+                    });
+                  },
+                  icon: Icon(
+                    _filtersExpandedDesktop ? Icons.close : Icons.filter_list,
+                  ),
+                  label: Text(
+                    _filtersExpandedDesktop ? 'Ocultar filtros' : 'Filtros',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildViewChips(),
+              ],
+            )
+          else
+            TextField(
+              autofocus: true,
+              style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              decoration: EntitySelectorDialogShell.searchDecoration(
+                context,
+                hintText:
+                    'Pesquisar nota, ordem, descrição, local, equipamento, executor...',
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: Icon(Icons.clear, color: colors.textSecondary),
+                        onPressed: () {
+                          setState(() {
+                            _searchQuery = '';
+                            _applyFilters();
+                          });
+                        },
+                      )
+                    : null,
               ),
-              child: Row(
-                children: [
-                  Text(
-                    '${_selectedNotaIds.length} nota(s) selecionada(s)',
+              onChanged: (value) {
+                setState(() {
+                  _searchQuery = value;
+                  _applyFilters();
+                });
+              },
+            ),
+          if (isMobile) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Filtros',
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey[700],
+                      fontWeight: FontWeight.w600,
+                      color: colors.textSecondary,
                     ),
                   ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop<List<NotaSAP>>(null),
-                    child: const Text('Cancelar'),
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: colors.primary),
+                  onPressed: () {
+                    setState(() {
+                      _filtersExpandedMobile = !_filtersExpandedMobile;
+                    });
+                  },
+                  icon: Icon(
+                    _filtersExpandedMobile ? Icons.close : Icons.filter_list,
                   ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: _selectedNotaIds.isEmpty
-                        ? null
-                        : () {
-                            final selectedNotas = widget.notas
-                                .where((n) => _selectedNotaIds.contains(n.id))
-                                .toList();
-                            Navigator.of(context).pop<List<NotaSAP>>(selectedNotas);
-                          },
-                    child: Text('Adicionar ${_selectedNotaIds.isEmpty ? '' : '(${_selectedNotaIds.length})'}'),
-                  ),
+                  label: Text(_filtersExpandedMobile ? 'Ocultar' : 'Filtros'),
+                ),
+              ],
+            ),
+            AnimatedCrossFade(
+              crossFadeState: _filtersExpandedMobile
+                  ? CrossFadeState.showFirst
+                  : CrossFadeState.showSecond,
+              duration: const Duration(milliseconds: 200),
+              firstChild: Column(
+                children: [
+                  _buildFilterDropdowns(isMobile: true),
+                  const SizedBox(height: 8),
+                  _buildViewChips(),
                 ],
               ),
+              secondChild: Align(
+                alignment: Alignment.centerLeft,
+                child: _buildViewChips(),
+              ),
+            ),
+          ] else ...[
+            if (_filtersExpandedDesktop) const SizedBox(height: 10),
+            AnimatedCrossFade(
+              crossFadeState: _filtersExpandedDesktop
+                  ? CrossFadeState.showFirst
+                  : CrossFadeState.showSecond,
+              duration: const Duration(milliseconds: 200),
+              firstChild: _buildFilterDropdowns(isMobile: false),
+              secondChild: const SizedBox.shrink(),
             ),
           ],
-        ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                '${_displayedNotas.length}${_displayedNotas.length < _filteredNotas.length ? '+' : ''} de ${_filteredNotas.length} notas (${widget.notas.length} total)',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const Spacer(),
+              if (_filterStatus.isNotEmpty ||
+                  _filterTipo.isNotEmpty ||
+                  _filterPrioridade.isNotEmpty ||
+                  _filterNota.isNotEmpty ||
+                  _filterSala.isNotEmpty ||
+                  _filterLocal.isNotEmpty ||
+                  _filterOrdem.isNotEmpty ||
+                  _searchQuery.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _searchQuery = '';
+                      _filterStatus.clear();
+                      _filterPrioridade.clear();
+                      _filterNota.clear();
+                      _filterSala.clear();
+                      _filterLocal.clear();
+                      _filterOrdem.clear();
+                      final tipos = _getUniqueTipos();
+                      _filterTipo = tipos.contains('NM') ? {'NM'} : {};
+                      _applyFilters();
+                    });
+                  },
+                  icon: const Icon(Icons.clear, size: 16),
+                  label: const Text('Limpar filtros'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      body: _filteredNotas.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.search_off,
+                    size: 56,
+                    color: colors.textMuted,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Nenhuma nota encontrada',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  if (_searchQuery.isNotEmpty ||
+                      _filterStatus.isNotEmpty ||
+                      _filterTipo.isNotEmpty ||
+                      _filterPrioridade.isNotEmpty ||
+                      _filterNota.isNotEmpty ||
+                      _filterSala.isNotEmpty ||
+                      _filterLocal.isNotEmpty ||
+                      _filterOrdem.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _searchQuery = '';
+                            _filterStatus.clear();
+                            _filterPrioridade.clear();
+                            _filterNota.clear();
+                            _filterSala.clear();
+                            _filterLocal.clear();
+                            _filterOrdem.clear();
+                            final tipos = _getUniqueTipos();
+                            _filterTipo = tipos.contains('NM') ? {'NM'} : {};
+                            _applyFilters();
+                          });
+                        },
+                        child: const Text('Limpar filtros'),
+                      ),
+                    ),
+                ],
+              ),
+            )
+          : _buildNotasView(),
+      footer: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${_selectedNotaIds.length} nota(s) selecionada(s)',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: colors.textSecondary,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+            onPressed: () => Navigator.of(context).pop<List<NotaSAP>>(null),
+            child: const Text('Cancelar'),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.primaryForeground,
+            ),
+            onPressed: _selectedNotaIds.isEmpty
+                ? null
+                : () {
+                    final selectedNotas = widget.notas
+                        .where((n) => _selectedNotaIds.contains(n.id))
+                        .toList();
+                    Navigator.of(context).pop<List<NotaSAP>>(selectedNotas);
+                  },
+            child: Text(
+              'Adicionar ${_selectedNotaIds.isEmpty ? '' : '(${_selectedNotaIds.length})'}',
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -795,7 +729,7 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
                 borderRadius: BorderRadius.circular(8),
               ),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: EntitySelectorDialogShell.resolveColors(context).surface,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 10,
                 vertical: 10,
@@ -844,9 +778,11 @@ class _NotaSAPSelectionDialogState extends State<NotaSAPSelectionDialog> {
   Widget _buildViewChips() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: EntitySelectorDialogShell.resolveColors(context).surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey[300]!),
+        border: Border.all(
+          color: EntitySelectorDialogShell.resolveColors(context).borderDefault,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
