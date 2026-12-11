@@ -2543,18 +2543,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       padding: const EdgeInsets.all(24),
                       child: Container(
                         padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey[200]!),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.03),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
+                        decoration: _tfSectionCardDecoration(context),
                         child: _buildTextField(
                           'Observações',
                           _observacoes ?? '',
@@ -2588,35 +2577,35 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                 Container(
                                   padding: const EdgeInsets.all(24),
                                   decoration: BoxDecoration(
-                                    color: Colors.grey[100],
-                                    borderRadius: BorderRadius.circular(8),
+                                    color: colors.surfaceSecondary,
+                                    borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                      color: Colors.grey[300]!,
+                                      color: colors.borderDefault,
                                     ),
                                   ),
                                   child: Column(
                                     children: [
-                                      const Icon(
+                                      Icon(
                                         Icons.info_outline,
                                         size: 48,
-                                        color: Colors.grey,
+                                        color: colors.textMuted,
                                       ),
                                       const SizedBox(height: 16),
-                                      const Text(
+                                      Text(
                                         'Salve a tarefa primeiro',
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w500,
-                                          color: Colors.grey,
+                                          color: colors.textPrimary,
                                         ),
                                       ),
                                       const SizedBox(height: 8),
-                                      const Text(
+                                      Text(
                                         'Após criar a tarefa, você poderá adicionar anexos (imagens, vídeos e documentos).',
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: Colors.grey,
+                                          color: colors.textSecondary,
                                         ),
                                       ),
                                     ],
@@ -2645,26 +2634,26 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                   Container(
                                     padding: const EdgeInsets.all(24),
                                     decoration: BoxDecoration(
-                                      color: Colors.grey[100],
-                                      borderRadius: BorderRadius.circular(8),
+                                      color: colors.surfaceSecondary,
+                                      borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                        color: Colors.grey[300]!,
+                                        color: colors.borderDefault,
                                       ),
                                     ),
-                                    child: const Column(
+                                    child: Column(
                                       children: [
                                         Icon(
                                           Icons.description,
                                           size: 64,
-                                          color: Colors.grey,
+                                          color: colors.textMuted,
                                         ),
-                                        SizedBox(height: 16),
+                                        const SizedBox(height: 16),
                                         Text(
                                           'Documentos PEX, APR e CRC podem ser criados após salvar a tarefa',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 14,
-                                            color: Colors.grey,
+                                            color: colors.textSecondary,
                                           ),
                                         ),
                                       ],
@@ -6269,16 +6258,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(8),
+                color: context.tfColors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.tfColors.borderDefault),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(Icons.description, size: 48, color: Colors.grey),
-                  SizedBox(height: 16),
+                  Icon(Icons.description, size: 48, color: context.tfColors.textMuted),
+                  const SizedBox(height: 16),
                   Text(
                     'Nenhuma nota SAP vinculada',
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
+                    style: TextStyle(fontSize: 14, color: context.tfColors.textSecondary),
                   ),
                 ],
               ),
@@ -6944,16 +6934,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(8),
+                color: context.tfColors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.tfColors.borderDefault),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(Icons.receipt_long, size: 48, color: Colors.grey),
-                  SizedBox(height: 16),
+                  Icon(Icons.receipt_long, size: 48, color: context.tfColors.textMuted),
+                  const SizedBox(height: 16),
                   Text(
                     'Nenhuma ordem vinculada',
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
+                    style: TextStyle(fontSize: 14, color: context.tfColors.textSecondary),
                   ),
                 ],
               ),
@@ -7324,16 +7315,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(8),
+                color: context.tfColors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.tfColors.borderDefault),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(Icons.assignment, size: 48, color: Colors.grey),
-                  SizedBox(height: 16),
+                  Icon(Icons.assignment, size: 48, color: context.tfColors.textMuted),
+                  const SizedBox(height: 16),
                   Text(
                     'Nenhuma AT vinculada',
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
+                    style: TextStyle(fontSize: 14, color: context.tfColors.textSecondary),
                   ),
                 ],
               ),
@@ -7693,16 +7685,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(8),
+                color: context.tfColors.surfaceSecondary,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.tfColors.borderDefault),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(Icons.description, size: 48, color: Colors.grey),
-                  SizedBox(height: 16),
+                  Icon(Icons.description, size: 48, color: context.tfColors.textMuted),
+                  const SizedBox(height: 16),
                   Text(
                     'Nenhuma SI vinculada',
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
+                    style: TextStyle(fontSize: 14, color: context.tfColors.textSecondary),
                   ),
                 ],
               ),
@@ -7876,19 +7869,28 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   // Método para construir o conteúdo do grupo SAP
   Widget _buildSAPGroupContent() {
     if (widget.task == null) {
+      final colors = context.tfColors;
       return SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.inventory_2, size: 64, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text(
-              'Itens SAP podem ser vinculados após criar a tarefa',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, color: Colors.grey),
-            ),
-          ],
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: colors.surfaceSecondary,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.borderDefault),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.inventory_2, size: 64, color: colors.textMuted),
+              const SizedBox(height: 16),
+              Text(
+                'Itens SAP podem ser vinculados após criar a tarefa',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: colors.textSecondary),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -7971,15 +7973,19 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               Icon(Icons.arrow_drop_down, size: isDesktop ? 16.0 : 14.0),
             ],
           ),
-          itemBuilder: (context) => [
+          itemBuilder: (context) {
+            final colors = context.tfColors;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final itemIconColor = isDark ? colors.info : colors.primary;
+            return [
             PopupMenuItem<String>(
               value: 'notas',
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.description,
                     size: 20,
-                    color: Color(0xFF1E3A5F),
+                    color: itemIconColor,
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -8013,10 +8019,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               value: 'ordens',
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.receipt_long,
                     size: 20,
-                    color: Color(0xFF1E3A5F),
+                    color: itemIconColor,
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -8050,10 +8056,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               value: 'ats',
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.assignment,
                     size: 20,
-                    color: Color(0xFF1E3A5F),
+                    color: itemIconColor,
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -8087,7 +8093,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               value: 'sis',
               child: Row(
                 children: [
-                  const Icon(Icons.info, size: 20, color: Color(0xFF1E3A5F)),
+                  Icon(Icons.info, size: 20, color: itemIconColor),
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text('SIs', style: TextStyle(fontSize: 14)),
@@ -8116,7 +8122,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 ],
               ),
             ),
-          ],
+          ];
+          },
           onSelected: (value) {
             setState(() {
               _sapSubTab = value;
