@@ -139,28 +139,46 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byType(SiCalendarView), findsOneWidget);
+        expect(
+          find.textContaining('SIs posicionadas pela Data Fim'),
+          findsOneWidget,
+        );
       }
     });
 
-    testWidgets('SiDashboardView renderiza KPIs e gráficos com fixtures nos 3 temas sem overflow', (tester) async {
-      tester.view.physicalSize = const Size(1440, 900);
-      tester.view.devicePixelRatio = 1.0;
+    testWidgets('SiDashboardView renderiza KPIs, composição com canceladas e gráficos nos 3 temas sem overflow', (tester) async {
       addTearDown(tester.view.resetPhysicalSize);
+      tester.view.devicePixelRatio = 1.0;
 
-      final sis = _sampleSIs();
-      for (final theme in [
-        TaskFlowTheme.light(),
-        TaskFlowTheme.dark(),
-        TaskFlowTheme.axia(),
-      ]) {
-        await tester.pumpWidget(
-          _host(
-            SiDashboardView(sis: sis, sisProgramadasIds: const {'si-1'}),
-            theme: theme,
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(find.byType(SiDashboardView), findsOneWidget);
+      final sis = [
+        ..._sampleSIs(),
+        SI(
+          id: 'si-4',
+          solicitacao: '00009999/26H',
+          tipo: 'T7',
+          textoBreve: 'SI cancelada para validar composição exata',
+          local: 'TSD',
+          statusSistema: 'CANC',
+          statusUsuario: 'CANC',
+        ),
+      ];
+      for (final size in const [Size(1920, 1080), Size(1440, 900), Size(1366, 768)]) {
+        tester.view.physicalSize = size;
+        for (final theme in [
+          TaskFlowTheme.light(),
+          TaskFlowTheme.dark(),
+          TaskFlowTheme.axia(),
+        ]) {
+          await tester.pumpWidget(
+            _host(
+              SiDashboardView(sis: sis, sisProgramadasIds: const {'si-1'}),
+              theme: theme,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.byType(SiDashboardView), findsOneWidget);
+          expect(find.textContaining('1 canceladas'), findsAtLeastNWidgets(1));
+        }
       }
     });
 

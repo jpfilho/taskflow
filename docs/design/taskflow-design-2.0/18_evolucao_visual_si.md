@@ -1,72 +1,58 @@
-# 18 — Evolução Visual do Módulo de Solicitações de Intervenção (SI)
+# 18 — Evolução Visual e Consolidação Final: Módulo de Solicitações de Intervenção (SI)
 
 **Branch:** `exp/atividades-visual-evolution` (worktree `task2026_exp_atividades`)  
 **Data:** 10/12/2026  
-**Escopo:** `SIView` (Tabela, Cards, Calendário, Dashboard e Modal de Detalhes), validação de `SiCalendarView` e `SiDashboardView`.  
-**Checkpoints preservados:** `b61cb30` (Atividades), `dee85d2` / `9446305` (SAP), `68564aa` (Equipes), `64e2a4d` / `725ebe7` (Frota), `c876e4b` / `974d1f6` (Gestão de Horas).  
-**Ambiente validado:** DEV (Flutter Web `build/web_exp`, 339 SIs reais, porta `127.0.0.1:8780`) — **Produção intacta**.
+**Escopo:** `SIView` (Tabela full-width, Cards recolhidos/expandidos, Modal de Detalhes), `SiCalendarView` e `SiDashboardView`.  
+**Checkpoints preservados:** `b61cb30`..`974d1f6` + `59bc608` (Evolução inicial de SI).  
+**Ambiente validado:** DEV (Flutter Web `build/web_exp`, 339–589 SIs reais incluindo página 2 com vínculos `CONC`/`PROG`/`ANDA`, porta `127.0.0.1:8780`) — **Produção intacta**.
 
 ---
 
-## 1. Inventário Arquitetural e Mapa de Funcionalidades Existentes
+## 1. Diagnósticos Técnicos Comprovados no Código (Sem Alterar Regras)
 
-| Arquivo | Linhas | Papel Real no Sistema |
-|---|---|---|
-| `lib/models/si.dart` | 282 | Modelo `SI` com 21 campos (`solicitacao`, `tipo`, `textoBreve`, `local`, `localInstalacao`, `dataCriacao`, `criadoPor`, `dataInicio`, `dataFim`, `horaInicio`, `horaFim`, `statusSistema`, `statusUsuario`, `cntrTrab`, `cen`, `valido`, `atribAT`, `dataImportacao`). |
-| `lib/services/si_service.dart` | 764 | Consulta paginada/filtrada na view `sis_com_local`, contagem, importação CSV SAP e consulta de vínculos com tarefas (`_sisProgramadasIds` / `_sisProgramadasInfo`). |
-| `lib/widgets/si_view.dart` | ~2.630 | Tela principal com 4 modos (`Tabela`, `Cards`, `Calendário`, `Dashboard`), filtros rápidos (`Abertas`/`Concluídas`/`Todas`), painel de filtros expansível com cache (`ScreenFilterCacheService`), importação CSV, exportação tabular, criação/vinculação de tarefas e modal de detalhes. |
-| `lib/widgets/si_calendar_view.dart` | 391 | Calendário mensal de SIs por data (já aderente ao TFDS em Light/Dark/AXIA). |
-| `lib/widgets/si_dashboard_view.dart` | 885 | Dashboard gerencial com 6 KPIs (`Total`, `Abertas`, `Concluídas`, `Programadas`, `Não Programadas`, `Em Atraso`), gráfico mensal, Top 7 Locais, Distribuição por Tipo, SIs Críticas em Atraso e rankings (já aderente ao TFDS em Light/Dark/AXIA). |
-| `lib/widgets/si_selection_dialog.dart` | 1.236 | Seletor de SI nos formulários de Atividades (preservado intacto). |
+### 1.1. Diagnóstico dos 27 registros no Dashboard (`339` vs `73 + 239 = 312`)
+- Em `lib/widgets/si_dashboard_view.dart` (linhas 65–74), o cálculo classifica cada SI em **3 categorias mutuamente exclusivas**:
+  1. `canceladas` (`status_usuario` ou `status_sistema` contendo `'CANC'`) → **`27` registros**.
+  2. `concluidas` (`status_usuario` contendo `'CONC'` ou `status_sistema` contendo `'ENCE'`/`'ENTE'`) → **`239` registros**.
+  3. `abertas` (demais registros) → **`73` registros**.
+- Soma exata: **`73 + 239 + 27 = 339`**. O valor `stats['canceladas']` já existia, mas não aparecia na UI; agora está explícito na faixa de contexto do topo do Dashboard e no card `Total de SIs`.
+
+### 1.2. Diagnóstico do Escopo dos Filtros no Dashboard
+- Quando `Abertas` está ativo na toolbar, `_loadTodasSIsParaEstatisticas` filtra pelo **`status_sistema` diferente de `ENCE`/`ENTE`** (o mesmo universo exibido na Tabela).
+- Dentro desse conjunto, o Dashboard contabiliza como `Concluídas` também as SIs cujo **`status_usuario` contém `'CONC'`** (ex.: `PREP` + `CONC ANEX`). Esse comportamento foi preservado intacto e tornado transparente na faixa de contexto do Dashboard.
+
+### 1.3. Diagnóstico das 47 SIs em Atraso
+- Comprovado em `si_dashboard_view.dart` (linhas 96–99): `if (!isConc && !isCanc) { if (diffDias < 0) vencidas++; }` — todas as **47 SIs em atraso** pertencem exclusivamente às **73 SIs abertas** (`47 / 73 = 64%` das abertas; `47 / 339 = 14%` do total).
+- Mantido o percentual `14%` sobre o total e adicionado o subtítulo discreto **`64% das abertas`** no card `Em Atraso`.
+
+### 1.4. Diagnóstico da Semântica Temporal do Calendário
+- Comprovado em `lib/widgets/si_calendar_view.dart` (linhas 204–215): `final date = si.dataFim ?? si.dataInicio;` — o calendário posiciona cada SI em um único dia (**Data Fim**, com fallback para **Data Início**), usando `_todasSIs` (todas as páginas filtradas, não apenas a página atual).
+- Essa regra foi preservada sem alterações, documentada na legenda do cabeçalho do calendário (`"SIs posicionadas pela Data Fim (ou Data Início quando sem Data Fim)"`), e removida a paginação falsa (`"Página 1 de 7"`) da barra de contexto no modo Calendário.
+
+### 1.5. Diagnóstico dos Horários `00:00`
+- Comprovado em `lib/models/si.dart` (linha 91): `00:00:00` é tratado como valor padrão do SAP quando o horário não foi preenchido. O helper `_formatHoraVisivel` oculta `00:00:00` da exibição secundária na tabela (preservando o valor original no tooltip), destaca horários reais (`08:30`, `08:45`, `12:45`, `16:30`) com maior contraste (`11px`, `w600`, `tabularFigures`) e **passou a exibir também o horário dentro do badge de `Data Fim` em atraso** (`⚠ 08/12/2026 16:30`).
 
 ---
 
-## 2. Regras de Negócio, Status e Vínculos (Preservados 100%)
+## 2. Refinamentos Visuais Finais (Rodada 2)
 
-- **Status Sistema SAP (`status_sistema`):** códigos técnicos preservados integralmente (`CRI.`, `PREP`, `CONC`, `CANC`, etc.).
-- **Status Usuário SAP (`status_usuario`):** códigos técnicos preservados integralmente (`CRSI`, `CRSI ANEX`, `FSER`, `DVMN`, `CONC`, `CANC`, etc.), agora apresentados em badge estruturado legível nos 3 temas.
-- **Status de Programação no TaskFlow (`Status`):** diferencia `Programada` (com cor do status da tarefa vinculada e contador `+N` quando há múltiplas tarefas) de `Não Programada`.
-- **Regra de Atraso (`_isSiAtrasada`):** considera apenas SIs **abertas** (exclui `CONC`, `CANC`, `ENC`) cuja `dataFim < hoje` — preservada integralmente sem marcar registros históricos encerrados como atraso ativo.
-- **Integração com Atividades e ATs:** preservados os 3 comandos diretos por linha (`Visualizar Detalhes`, `Criar Tarefa` pré-preenchida e `Vincular a Tarefa` existente), o link clicável na coluna `Tarefa Vinculada` (com suporte a múltiplas tarefas) e a exibição do campo `Atrib. AT` no modal de detalhes.
-
----
-
-## 3. Problemas Visuais Encontrados ("Antes") e Melhorias Aplicadas ("Depois")
-
-| Problema Comprovado nas Capturas "Antes" | Melhoria Aplicada em `SIView` |
+| Área | Melhoria Aplicada |
 |---|---|
-| Toolbar centralizada com vazios laterais e quebra desalinhada em `1366×768` | **Toolbar em 3 grupos** (`width: double.infinity`) idêntica a Notas SAP e Ordens SAP: Grupo 1 (`SIs` + `Abertas/Concluídas/Todas`), Grupo 2 (`Tabela/Cards/Calendário/Dashboard`), Grupo 3 (`Importar CSV/Atualizar/Filtros/Exportar`). |
-| Cabeçalho da tabela pálido (`Light`) / quase preto sem hierarquia (`Dark`) | **Cabeçalho Navy corporativo (`SapTableStyle.headerNavy` + `headerTextStyle`)** consistente com Atividades, Notas, Ordens, Equipes, Frota e Horas. |
-| Divisórias horizontais muito suaves em Light e Dark | **Divisórias horizontais nítidas (`SapTableStyle.tableBorder` — padrão `GANTT-H06`)** ao longo de todas as 12 colunas. |
-| Falta de sinalização rápida por linha sem poluir toda a tabela | **Padrão `ADD-08C`:** indicador lateral discreto de `3px` (cor da tarefa se programada, vermelho se em atraso, neutro se não programada) + fundo semântico suave + hover. |
-| Paginação inferior alta (`~70px`) e barra de contexto simples | **`SapTableStyle.contextBar`** + **`SapTableStyle.compactPaginationBar` (`36px`)**, liberando espaço vertical para mais registros. |
-| Baixo aproveitamento horizontal em `1440×900` (cortava em `Local Instalação`) | Espaçamento compacto `SapTableStyle` + `Scrollbar` horizontal dedicada (`thumbVisibility: true`): agora exibe `Local Instalação`, `Tarefa Vinculada`, `Data Início` e `Data Fim` em `1440×900` e todas as 12 colunas até em `Zoom 125%`. |
-| Horários de intervenção (`horaInicio`/`horaFim`) ocultos na tabela e nos detalhes | Exibição discreta de horários (`HH:mm`, `tabularFigures`) abaixo da data quando preenchidos + tooltip completo + inclusão de `Local`, `Hora Início`, `Hora Fim`, `Atrib. AT` e `Data Criação` no modal de detalhes. |
-| `Status Usuário` em texto plano sem destaque | Badge estruturado com borda e superfície semântica preservando o código técnico exato. |
+| **Tabela Full-Width (`si_view.dart`)** | `LayoutBuilder` + `ConstrainedBox(minWidth: constraints.maxWidth)` — elimina completamente as margens vazias laterais em `1920×1080` preservando a rolagem horizontal em `1440×900`, `1366×768` e `Zoom 125%`. Largura de `Texto Breve` ampliada para `280px` com tooltip. |
+| **Cores de Locais no Dark Mode (`si_view.dart`)** | `_getLocalColor` / `_getLocalTextColor` adaptados ao tema escuro (superfícies translúcidas + textos claros de alto contraste), mantendo o mapeamento semântico intacto no Light e AXIA. |
+| **Modo Cards (`si_view.dart`)** | Cabeçalho recolhido redesenhado horizontalmente com indicador lateral `ADD-08C`, número da SI + copiar, Tipo, Local adaptado ao tema, Status Sistema + Status Usuário, situação da programação, período completo (`Início → Fim` com alerta de atraso), tarefa vinculada e Texto Breve — preservando expansão/recolhimento e todas as ações. |
+| **Calendário (`si_calendar_view.dart`)** | Segmentos ampliados de `8px` para `10.5px` (`tabularFigures`) exibindo `SI · Local` com borda semântica lateral e tooltip completo, destaque de finais de semana (`Dom`/`Sáb`), pill azul no dia atual e legenda da regra temporal. |
+| **Dashboard (`si_dashboard_view.dart`)** | Faixa de contexto do universo carregado, 6 KPIs ocupando 100% da largura em desktop largo (`>= 1020px`), `27 canceladas` no card Total, `64% das abertas` em `Em Atraso`, legenda compacta próxima ao donut em `Distribuição por Tipo` com barras proporcionais e rodapé orientativo em `SIs Críticas em Atraso`. |
 
 ---
 
-## 4. Auditoria Gerencial e Oportunidades Estratégicas Futuras (`taskflow-strategic-intelligence`)
+## 3. Validação Técnica, Testes e Artefatos
 
-### Perguntas já respondidas pelo módulo
-- Quais SIs estão cadastradas, abertas, concluídas, programadas, não programadas e em atraso (Tabela + Dashboard com 6 KPIs).
-- Quais instalações/locais e tipos de SI concentram mais demandas (Top 7 Locais, Distribuição por Tipo, Top 5 Subestações e Top 5 Solicitantes).
-- Quais períodos e horários de intervenção estão previstos e quais tarefas estão vinculadas (Tabela + Calendário + Links diretos).
-
-### Oportunidades futuras (separadas — não implementadas nesta etapa)
-1. **Reativar/evoluir visualização Gantt de SI** (já há infraestrutura comentada `_exibirGantt` em `si_view.dart`) reaproveitando `ActivitySplitLayout` + `GANTT-H06` + modos de escala temporal para visualizar janelas de intervenção lado a lado com Atividades.
-2. **Filtro rápido "Programadas / Não Programadas" e "Em Atraso"** na toolbar (espelhando Notas SAP / Ordens SAP) para priorização imediata sem abrir o painel avançado.
-3. **Cruzamento automático SI × Período da Atividade Vinculada** para alertar divergências entre a janela autorizada na SI e a data programada da equipe.
-
----
-
-## 5. Validação Técnica, Testes e Artefatos
-
-- **`flutter analyze --no-pub lib/widgets/si_view.dart`:** **0 erros e 0 warnings**.
+- **`flutter analyze --no-pub`** em `si_view.dart`, `si_calendar_view.dart` e `si_dashboard_view.dart`: **0 erros e 0 warnings**.
 - **Testes automatizados (wrapper seguro `sqlite3: source: system`, sem desabilitar TLS):** **103/103 testes aprovados** (zero overflow):
-  - **Novo teste dedicado:** `test/widgets/si_views_test.dart` (5 testes cobrindo `SIView` nos 3 temas em `1920×1080`, responsividade `1440×900` e `1366×768`, toggle de filtros, `SiCalendarView` e `SiDashboardView` com fixtures representativas nos 3 temas, e preservação do parse de datas/horários/status em `SI.fromCSVParts`).
-  - **Regressão completa preservada (98 testes):** Gestão de Horas, Horas SAP, `SapTableStyle`, Frota, Notas SAP e toda a suíte `test/design_system/`.
-- **Build Web DEV:** `build/web_exp` compilado em 32,6s e validado ao vivo em Chrome DEV (339 SIs reais, Light/Dark/AXIA, `1920×1080`, `1440×900`, `1366×768`, `Zoom 125%`, Cards, Calendário e Dashboard).
-- **Galeria Portátil (100% offline, Base64, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_si_evolucao_portatil.html`
-- **Pacote ZIP:** `docs/design/taskflow-design-2.0/live_audit/galeria_si_evolucao.zip`
+  - `test/widgets/si_views_test.dart`: `SIView` nos 3 temas e resoluções `1920`/`1440`/`1366`, toggle de filtros, `SiCalendarView` (incluindo legenda temporal) e `SiDashboardView` (validando composição com `canceladas` nos 3 temas e 3 resoluções), além de `SI.fromCSVParts`.
+  - Suíte completa de regressão preservada (Gestão de Horas, Horas SAP, `SapTableStyle`, Frota, Notas SAP e `test/design_system/`).
+- **Build Web DEV:** `build/web_exp` compilado em 32,7s e validado ao vivo em Chrome DEV (incluindo página 2 com SIs programadas `CONC`, `PROG`, `ANDA` e tarefas vinculadas reais).
+- **Galeria Portátil Final (100% offline, 22 imagens Base64, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_si_final_portatil.html`
+- **Pacote ZIP Final:** `docs/design/taskflow-design-2.0/live_audit/galeria_si_final.zip`
 - **Rollback:** commit isolado na branch `exp/atividades-visual-evolution` (`git revert <hash>`).

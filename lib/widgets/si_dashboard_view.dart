@@ -140,11 +140,39 @@ class SiDashboardView extends StatelessWidget {
     final isMobile = Responsive.isMobile(context);
     final stats = _calculateStats(sis);
 
+    final colors = context.tfColors;
+    final total = stats['total'] as int;
+    final abertas = stats['abertas'] as int;
+    final concluidas = stats['concluidas'] as int;
+    final canceladas = stats['canceladas'] as int;
+
     return SingleChildScrollView(
       padding: EdgeInsets.all(isMobile ? TFSpacing.s8 : TFSpacing.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Faixa discreta de contexto explicando o universo e a composição exata (inclui canceladas)
+          Container(
+            margin: const EdgeInsets.only(bottom: TFSpacing.s12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              border: Border.all(color: colors.borderSubtle),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(Icons.info_outline, size: 15, color: colors.textSecondary),
+                Text(
+                  'Universo carregado: $total SIs ($abertas abertas · $concluidas concluídas por status usuário/sistema · $canceladas canceladas)',
+                  style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
           _buildOverviewCards(context, stats, isMobile),
           const SizedBox(height: TFSpacing.s16),
           if (!isMobile)
@@ -194,77 +222,93 @@ class SiDashboardView extends StatelessWidget {
   Widget _buildOverviewCards(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
     final total = stats['total'] as int;
+    final abertas = stats['abertas'] as int;
+    final vencidas = stats['vencidas'] as int;
+    final canceladas = stats['canceladas'] as int;
 
     double calcPerc(int val) => total > 0 ? (val / total) * 100 : 0.0;
+    final pctAtrasoSobreAbertas = abertas > 0 ? (vencidas / abertas) * 100 : 0.0;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final double itemWidth = isMobile
-            ? (constraints.maxWidth - TFSpacing.s8) / 2
-            : (constraints.maxWidth - (TFSpacing.s12 * 5)) / 6;
+        final cards = [
+          _buildKpiCard(
+            context,
+            'Total de SIs',
+            total,
+            null,
+            colors.primary,
+            Icons.description,
+            null,
+            extraNote: canceladas > 0 ? '$canceladas canceladas' : null,
+          ),
+          _buildKpiCard(
+            context,
+            'Abertas',
+            abertas,
+            calcPerc(abertas),
+            colors.warning,
+            Icons.pending_actions,
+            null,
+          ),
+          _buildKpiCard(
+            context,
+            'Concluídas',
+            stats['concluidas'] as int,
+            calcPerc(stats['concluidas'] as int),
+            colors.success,
+            Icons.check_circle_outline,
+            null,
+          ),
+          _buildKpiCard(
+            context,
+            'Programadas',
+            stats['programadas'] as int,
+            calcPerc(stats['programadas'] as int),
+            colors.info,
+            Icons.event_available,
+            null,
+          ),
+          _buildKpiCard(
+            context,
+            'Não Programadas',
+            stats['naoProgramadas'] as int,
+            calcPerc(stats['naoProgramadas'] as int),
+            const Color(0xFF8B5CF6),
+            Icons.event_busy,
+            null,
+          ),
+          _buildKpiCard(
+            context,
+            'Em Atraso',
+            vencidas,
+            calcPerc(vencidas),
+            colors.danger,
+            Icons.warning_amber_rounded,
+            null,
+            extraNote: abertas > 0 ? '${pctAtrasoSobreAbertas.toStringAsFixed(0)}% das abertas' : null,
+          ),
+        ];
 
-        final double clampedWidth = itemWidth.clamp(140.0, 260.0);
+        // Em desktop largo (>= 1020px): 6 cards ocupando 100% da largura disponível
+        if (!isMobile && constraints.maxWidth >= 1020) {
+          return Row(
+            children: [
+              for (int i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(width: TFSpacing.s12),
+                Expanded(child: cards[i]),
+              ],
+            ],
+          );
+        }
 
+        final cols = isMobile ? 2 : 3;
+        final spacing = isMobile ? TFSpacing.s8 : TFSpacing.s12;
+        final itemWidth = (constraints.maxWidth - spacing * (cols - 1)) / cols;
         return Wrap(
-          spacing: isMobile ? TFSpacing.s8 : TFSpacing.s12,
-          runSpacing: isMobile ? TFSpacing.s8 : TFSpacing.s12,
-          alignment: WrapAlignment.start,
-          children: [
-            _buildKpiCard(
-              context,
-              'Total de SIs',
-              total,
-              null,
-              colors.primary,
-              Icons.description,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Abertas',
-              stats['abertas'] as int,
-              calcPerc(stats['abertas'] as int),
-              colors.warning,
-              Icons.pending_actions,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Concluídas',
-              stats['concluidas'] as int,
-              calcPerc(stats['concluidas'] as int),
-              colors.success,
-              Icons.check_circle_outline,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Programadas',
-              stats['programadas'] as int,
-              calcPerc(stats['programadas'] as int),
-              colors.info,
-              Icons.event_available,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Não Programadas',
-              stats['naoProgramadas'] as int,
-              calcPerc(stats['naoProgramadas'] as int),
-              const Color(0xFF8B5CF6),
-              Icons.event_busy,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Em Atraso',
-              stats['vencidas'] as int,
-              calcPerc(stats['vencidas'] as int),
-              colors.danger,
-              Icons.warning_amber_rounded,
-              clampedWidth,
-            ),
-          ],
+          spacing: spacing,
+          runSpacing: spacing,
+          children: cards.map((c) => SizedBox(width: itemWidth, child: c)).toList(),
         );
       },
     );
@@ -277,64 +321,75 @@ class SiDashboardView extends StatelessWidget {
     double? percentual,
     Color corTema,
     IconData icon,
-    double width,
-  ) {
+    double? width, {
+    String? extraNote,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
-    return SizedBox(
-      width: width,
-      child: TFCard(
-        padding: const EdgeInsets.all(TFSpacing.s12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: typography.caption.copyWith(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    final card = TFCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                Icon(icon, size: 18, color: corTema),
-              ],
-            ),
-            const SizedBox(height: TFSpacing.s8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
+              ),
+              Icon(icon, color: corTema, size: 17),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                valor.toString(),
+                style: typography.sectionTitle.copyWith(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: corTema,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (percentual != null) ...[
+                const SizedBox(width: 6),
                 Text(
-                  valor.toString(),
-                  style: typography.sectionTitle.copyWith(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: corTema,
+                  '${percentual.toStringAsFixed(0)}%',
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (percentual != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    '${percentual.toStringAsFixed(0)}%',
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ],
               ],
+            ],
+          ),
+          if (extraNote != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              extraNote,
+              style: typography.micro.copyWith(color: colors.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
-        ),
+        ],
       ),
     );
+    if (width != null) return SizedBox(width: width, child: card);
+    return card;
   }
 
   Widget _buildSisPorFimBaseMesChart(BuildContext context, List<SI> listaSis, bool isMobile) {
@@ -634,7 +689,7 @@ class SiDashboardView extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 24),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -645,29 +700,50 @@ class SiDashboardView extends StatelessWidget {
                       final pct = totalVal > 0 ? (item.value / totalVal) * 100 : 0.0;
 
                       return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4.0),
-                        child: Row(
+                        padding: const EdgeInsets.symmetric(vertical: 5.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: cor,
-                                shape: BoxShape.circle,
-                              ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: cor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  item.key,
+                                  style: typography.caption.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  '${item.value} (${pct.toStringAsFixed(0)}%)',
+                                  style: typography.caption.copyWith(
+                                    color: colors.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                item.key,
-                                style: typography.caption.copyWith(fontWeight: FontWeight.w600),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            const SizedBox(height: 3),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(3),
+                              child: SizedBox(
+                                height: 5,
+                                child: LinearProgressIndicator(
+                                  value: (pct / 100).clamp(0.0, 1.0),
+                                  backgroundColor: colors.surfaceSecondary,
+                                  valueColor: AlwaysStoppedAnimation<Color>(cor),
+                                ),
                               ),
-                            ),
-                            Text(
-                              '${item.value} (${pct.toStringAsFixed(0)}%)',
-                              style: typography.micro.copyWith(color: colors.textSecondary),
                             ),
                           ],
                         ),
@@ -772,6 +848,13 @@ class SiDashboardView extends StatelessWidget {
                 );
               }).toList(),
             ),
+          if (vencidas.length > 6) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Exibindo as 6 mais antigas de ${vencidas.length} em atraso. Para consultar todas, utilize a aba Tabela ordenada por Data Fim.',
+              style: typography.micro.copyWith(color: colors.textSecondary),
+            ),
+          ],
         ],
       ),
     );

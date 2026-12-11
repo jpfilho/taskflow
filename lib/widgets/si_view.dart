@@ -279,9 +279,24 @@ class _SIViewState extends State<SIView> {
         (_dataFim != null ? 1 : 0);
   }
 
-  Color _getLocalColor(String? local) {
-    if (local == null || local.isEmpty) return Colors.grey.shade200;
+  Color _getLocalColor(String? local, {bool isDark = false}) {
+    if (local == null || local.isEmpty) {
+      return isDark ? Colors.white12 : Colors.grey.shade200;
+    }
     final hash = local.hashCode.abs();
+    if (isDark) {
+      const darkColors = [
+        Color(0x3838BDF8), // sky
+        Color(0x384ADE80), // green
+        Color(0x38FBBF24), // amber
+        Color(0x38F87171), // red
+        Color(0x38C084FC), // purple
+        Color(0x38818CF8), // indigo
+        Color(0x382DD4BF), // teal
+        Color(0x38FB923C), // orange
+      ];
+      return darkColors[hash % darkColors.length];
+    }
     final colors = [
       const Color(0xFFE0F2FE),
       const Color(0xFFDCFCE7),
@@ -295,9 +310,24 @@ class _SIViewState extends State<SIView> {
     return colors[hash % colors.length];
   }
 
-  Color _getLocalTextColor(String? local) {
-    if (local == null || local.isEmpty) return Colors.grey.shade700;
+  Color _getLocalTextColor(String? local, {bool isDark = false}) {
+    if (local == null || local.isEmpty) {
+      return isDark ? Colors.white70 : Colors.grey.shade700;
+    }
     final hash = local.hashCode.abs();
+    if (isDark) {
+      const darkTextColors = [
+        Color(0xFF7DD3FC),
+        Color(0xFF86EFAC),
+        Color(0xFFFDE68A),
+        Color(0xFFFCA5A5),
+        Color(0xFFE9D5FF),
+        Color(0xFFC7D2FE),
+        Color(0xFF99F6E4),
+        Color(0xFFFED7AA),
+      ];
+      return darkTextColors[hash % darkTextColors.length];
+    }
     final textColors = [
       const Color(0xFF0369A1),
       const Color(0xFF15803D),
@@ -309,6 +339,14 @@ class _SIViewState extends State<SIView> {
       const Color(0xFFC2410C),
     ];
     return textColors[hash % textColors.length];
+  }
+
+  /// Retorna HH:mm quando houver horário efetivo (ignora placeholder 00:00:00 do SAP na linha secundária).
+  String? _formatHoraVisivel(String? hora) {
+    if (hora == null) return null;
+    final trimmed = hora.trim();
+    if (trimmed.isEmpty || trimmed == '00:00:00' || trimmed == '00:00') return null;
+    return trimmed.length >= 5 ? trimmed.substring(0, 5) : trimmed;
   }
 
   Task _convertSIToTask(SI si) {
@@ -1167,8 +1205,8 @@ class _SIViewState extends State<SIView> {
               ),
             ),
 
-          // Barra de contexto padronizada (SapTableStyle)
-          if (_modoVisualizacao != 'dashboard')
+          // Barra de contexto padronizada (SapTableStyle — sem paginação no modo Calendário)
+          if (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards')
             SapTableStyle.contextBar(
               context,
               totalCount: _totalSIs,
@@ -1176,6 +1214,22 @@ class _SIViewState extends State<SIView> {
               entityLabel: 'SIs',
               currentPage: _paginaAtual + 1,
               totalPages: (_totalSIs / _itensPorPagina).ceil().clamp(1, 9999),
+            )
+          else if (_modoVisualizacao == 'calendario')
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+              ),
+              child: Text(
+                '${_todasSIs.length} SIs no calendário (todas as páginas filtradas)',
+                style: typography.bodySmall.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: colors.textSecondary,
+                ),
+              ),
             ),
 
           // Conteúdo Principal
@@ -1537,159 +1591,221 @@ class _SIViewState extends State<SIView> {
     final tarefaStatus = tarefa?['status'] as String?;
     final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
     
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final emAtraso = _isSiAtrasada(si);
+    final localTexto = (si.local != null && si.local!.isNotEmpty)
+        ? si.local!
+        : (si.localInstalacao ?? '');
+    final horaIni = _formatHoraVisivel(si.horaInicio);
+    final horaFim = _formatHoraVisivel(si.horaFim);
+    final indicatorColor = isProgramada && statusColor != null
+        ? statusColor
+        : (emAtraso ? colors.danger : colors.borderDefault);
+
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      elevation: 2,
-      color: isProgramada && statusColor != null 
-          ? statusColor.withOpacity(0.1) 
-          : null,
-      child: ExpansionTile(
-        leading: Stack(
-          children: [
-            CircleAvatar(
-              backgroundColor: _getStatusColor(si.statusSistema),
-              child: Text(
-                si.statusUsuario ?? '?',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+      elevation: 0,
+      color: isProgramada && statusColor != null
+          ? statusColor.withValues(alpha: isDark ? 0.10 : 0.05)
+          : (emAtraso ? colors.danger.withValues(alpha: isDark ? 0.08 : 0.035) : colors.surface),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: indicatorColor, width: 3.5)),
+        ),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          title: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                si.solicitacao,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: SapTableStyle.linkColor(context),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
-            if (isProgramada && statusColor != null)
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
+              Tooltip(
+                message: 'Copiar SI',
+                child: InkWell(
+                  onTap: () => _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
+                  child: Icon(Icons.copy, size: 15, color: colors.textSecondary),
+                ),
+              ),
+              if (si.tipo != null && si.tipo!.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Text(
+                    si.tipo!,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.textPrimary),
+                  ),
+                ),
+              if (localTexto.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: _getLocalColor(localTexto, isDark: isDark),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    localTexto,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: _getLocalTextColor(localTexto, isDark: isDark),
+                    ),
+                  ),
+                ),
+              if (si.statusSistema != null && si.statusSistema!.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: _getStatusColor(si.statusSistema),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    si.statusSistema!,
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              if (si.statusUsuario != null && si.statusUsuario!.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Text(
+                    si.statusUsuario!,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colors.textPrimary),
+                  ),
+                ),
+              if (isProgramada && tarefaStatus != null && statusColor != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.check_circle,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'SI: ${si.solicitacao}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () => _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
-              tooltip: 'Copiar SI',
-            ),
-            if (isProgramada && tarefaStatus != null && statusColor != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusColor,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.task, color: Colors.white, size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      tarefaStatus,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (si.textoBreve != null)
-              Text(
-                si.textoBreve!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            if (isProgramada && tarefa != null) ...[
-              const SizedBox(height: 4),
-              InkWell(
-                onTap: () => _navegarParaTarefa(tarefa['id'] as String?),
-                borderRadius: BorderRadius.circular(4),
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: statusColor != null 
-                        ? statusColor.withOpacity(0.15)
-                        : Colors.blue[50],
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: statusColor ?? Colors.blue[200]!,
-                      width: 1.5,
-                    ),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.open_in_new,
-                        size: 16,
-                        color: statusColor ?? Colors.blue[700],
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          tarefa['tarefa']?.toString() ?? '-',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w500,
-                            color: statusColor ?? Colors.blue[700],
-                            decoration: TextDecoration.underline,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      const Icon(Icons.task, color: Colors.white, size: 12),
+                      const SizedBox(width: 4),
+                      Text(
+                        tarefaStatus,
+                        style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                if (si.dataInicio != null)
-                  Text(
-                    'Início: ${_formatDate(si.dataInicio!)}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                if (si.statusSistema != null) ...[
-                  const SizedBox(width: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _getStatusColor(si.statusSistema),
-                      borderRadius: BorderRadius.circular(4),
+                  child: Text(
+                    'Não Programada',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 10.5, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              if (si.dataInicio != null || si.dataFim != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      emAtraso ? Icons.warning_amber_rounded : Icons.schedule,
+                      size: 13,
+                      color: emAtraso ? colors.danger : colors.textSecondary,
                     ),
-                    child: Text(
-                      si.statusSistema!,
-                      style: const TextStyle(color: Colors.white, fontSize: 10),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${si.dataInicio != null ? _formatDate(si.dataInicio!) : '-'}${horaIni != null ? ' $horaIni' : ''}'
+                      ' → '
+                      '${si.dataFim != null ? _formatDate(si.dataFim!) : '-'}${horaFim != null ? ' $horaFim' : ''}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: emAtraso ? FontWeight.w700 : FontWeight.w500,
+                        color: emAtraso ? colors.danger : colors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (si.textoBreve != null && si.textoBreve!.isNotEmpty)
+                  Text(
+                    si.textoBreve!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: colors.textPrimary),
+                  ),
+                if (isProgramada && tarefa != null) ...[
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () => _navegarParaTarefa(tarefa['id'] as String?),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (statusColor ?? colors.primary).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: (statusColor ?? colors.primary).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.open_in_new,
+                            size: 14,
+                            color: statusColor ?? SapTableStyle.linkColor(context),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              tarefa['tarefa']?.toString() ?? '-',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: statusColor ?? SapTableStyle.linkColor(context),
+                                decoration: TextDecoration.underline,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ],
             ),
-          ],
-        ),
+          ),
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
@@ -1821,6 +1937,7 @@ class _SIViewState extends State<SIView> {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -1995,18 +2112,22 @@ class _SIViewState extends State<SIView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final headerStyle = SapTableStyle.headerTextStyle(context);
 
-    return Scrollbar(
-      controller: _tableHorizontalScrollController,
-      thumbVisibility: true,
-      scrollbarOrientation: ScrollbarOrientation.bottom,
-      child: SingleChildScrollView(
-        controller: _tableHorizontalScrollController,
-        scrollDirection: Axis.horizontal,
-        child: SingleChildScrollView(
-          controller: controller,
-          child: SapTableStyle.wrapDataTable(
-            context,
-            child: DataTable(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Scrollbar(
+          controller: _tableHorizontalScrollController,
+          thumbVisibility: true,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: SingleChildScrollView(
+            controller: _tableHorizontalScrollController,
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: SapTableStyle.wrapDataTable(
+                  context,
+                  child: DataTable(
               sortColumnIndex: _sortColumnIndex,
               sortAscending: _ordenacaoAscendente,
               border: SapTableStyle.tableBorder(context),
@@ -2280,7 +2401,7 @@ class _SIViewState extends State<SIView> {
                   Tooltip(
                     message: si.textoBreve ?? '-',
                     child: SizedBox(
-                      width: 240,
+                      width: 280,
                       child: Text(
                         si.textoBreve ?? '-',
                         maxLines: 2,
@@ -2329,17 +2450,17 @@ class _SIViewState extends State<SIView> {
                         return const Text('-', style: TextStyle(color: Colors.grey));
                       }
                       return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: _getLocalColor(localTexto),
+                          color: _getLocalColor(localTexto, isDark: isDark),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           localTexto,
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: _getLocalTextColor(localTexto),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: _getLocalTextColor(localTexto, isDark: isDark),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -2396,41 +2517,52 @@ class _SIViewState extends State<SIView> {
                       : Text('-', style: TextStyle(color: colors.textMuted)),
                 ),
                 DataCell(
-                  si.dataInicio != null
-                      ? Tooltip(
-                          message: si.horaInicio != null
-                              ? 'Início: ${_formatDate(si.dataInicio!)} às ${si.horaInicio}'
-                              : 'Início: ${_formatDate(si.dataInicio!)}',
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
+                  Builder(
+                    builder: (context) {
+                      final horaIni = _formatHoraVisivel(si.horaInicio);
+                      if (si.dataInicio == null) {
+                        return Text('-', style: TextStyle(color: colors.textMuted));
+                      }
+                      return Tooltip(
+                        message: si.horaInicio != null
+                            ? 'Início: ${_formatDate(si.dataInicio!)} às ${si.horaInicio}'
+                            : 'Início: ${_formatDate(si.dataInicio!)}',
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _formatDate(si.dataInicio!),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: colors.textPrimary,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            if (horaIni != null)
                               Text(
-                                _formatDate(si.dataInicio!),
+                                horaIni,
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.textPrimary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textSecondary,
                                   fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
                               ),
-                              if (si.horaInicio != null && si.horaInicio!.isNotEmpty)
-                                Text(
-                                  si.horaInicio!.length >= 5 ? si.horaInicio!.substring(0, 5) : si.horaInicio!,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    color: colors.textSecondary,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        )
-                      : Text('-', style: TextStyle(color: colors.textMuted)),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
                 DataCell(
-                  emAtraso
-                      ? Tooltip(
+                  Builder(
+                    builder: (context) {
+                      final horaFim = _formatHoraVisivel(si.horaFim);
+                      if (emAtraso && si.dataFim != null) {
+                        return Tooltip(
                           message: si.horaFim != null
                               ? 'SI aberta com Data Fim ultrapassada (${_formatDate(si.dataFim!)} às ${si.horaFim})'
                               : 'SI aberta com Data Fim ultrapassada (${_formatDate(si.dataFim!)})',
@@ -2441,55 +2573,81 @@ class _SIViewState extends State<SIView> {
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(color: colors.danger.withValues(alpha: 0.4)),
                             ),
-                            child: Row(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.warning_amber_rounded, size: 13, color: colors.danger),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _formatDate(si.dataFim!),
-                                  style: TextStyle(
-                                    color: colors.danger,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : si.dataFim != null
-                          ? Tooltip(
-                              message: si.horaFim != null
-                                  ? 'Fim: ${_formatDate(si.dataFim!)} às ${si.horaFim}'
-                                  : 'Fim: ${_formatDate(si.dataFim!)}',
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _formatDate(si.dataFim!),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.textPrimary,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
-                                    ),
-                                  ),
-                                  if (si.horaFim != null && si.horaFim!.isNotEmpty)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.warning_amber_rounded, size: 13, color: colors.danger),
+                                    const SizedBox(width: 4),
                                     Text(
-                                      si.horaFim!.length >= 5 ? si.horaFim!.substring(0, 5) : si.horaFim!,
+                                      _formatDate(si.dataFim!),
                                       style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: colors.textSecondary,
+                                        color: colors.danger,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12,
                                         fontFeatures: const [FontFeature.tabularFigures()],
                                       ),
                                     ),
-                                ],
+                                  ],
+                                ),
+                                if (horaFim != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 17),
+                                    child: Text(
+                                      horaFim,
+                                      style: TextStyle(
+                                        color: colors.danger,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 10.5,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+                      if (si.dataFim == null) {
+                        return Text('-', style: TextStyle(color: colors.textMuted));
+                      }
+                      return Tooltip(
+                        message: si.horaFim != null
+                            ? 'Fim: ${_formatDate(si.dataFim!)} às ${si.horaFim}'
+                            : 'Fim: ${_formatDate(si.dataFim!)}',
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _formatDate(si.dataFim!),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: colors.textPrimary,
+                                fontFeatures: const [FontFeature.tabularFigures()],
                               ),
-                            )
-                          : Text('-', style: TextStyle(color: colors.textMuted)),
+                            ),
+                            if (horaFim != null)
+                              Text(
+                                horaFim,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textSecondary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
                 DataCell(
                   Text(si.cen ?? '-', style: TextStyle(fontSize: 12, color: colors.textSecondary)),
@@ -2497,10 +2655,13 @@ class _SIViewState extends State<SIView> {
               ],
             );
           }).toList(),
+                ),
+              ),
             ),
           ),
         ),
-      ),
+      );
+      },
     );
   }
 
