@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../models/nota_sap.dart';
 import '../models/ordem.dart';
 import '../models/task.dart';
@@ -353,7 +354,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                   const SizedBox(height: 16),
                   LinearProgressIndicator(
                     value: itensProcessados / totalItens,
-                    backgroundColor: Colors.grey[200],
+                    backgroundColor: _resolveColors(context).surfaceSecondary,
                   ),
                 ],
               ),
@@ -364,11 +365,19 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
     );
   }
 
-  Color _getPrazoColor(int? dias) {
-    if (dias == null) return Colors.grey;
-    if (dias <= 0) return Colors.red[700]!;
-    if (dias <= 7) return Colors.orange[700]!;
-    return Colors.green[700]!;
+  TFSemanticColors _resolveColors(BuildContext ctx) {
+    final ext = Theme.of(ctx).extension<TaskFlowThemeExtension>();
+    if (ext != null) return ext.colors;
+    return Theme.of(ctx).brightness == Brightness.dark
+        ? TFSemanticColors.dark()
+        : TFSemanticColors.light();
+  }
+
+  Color _getPrazoColor(int? dias, TFSemanticColors colors) {
+    if (dias == null) return colors.textMuted;
+    if (dias <= 0) return colors.danger;
+    if (dias <= 7) return colors.warning;
+    return colors.success;
   }
 
   Widget _buildMultiSelectFilterField(
@@ -378,6 +387,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
     Function(Set<String>) onChanged, {
     String? searchHint,
   }) {
+    final colors = _resolveColors(context);
     return InkWell(
       onTap: () {
         showDialog<Set<String>>(
@@ -394,10 +404,16 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
-          border: const OutlineInputBorder(),
+          labelStyle: TextStyle(color: colors.textSecondary),
+          border: OutlineInputBorder(
+            borderSide: BorderSide(color: colors.borderDefault),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: colors.borderDefault),
+          ),
           filled: true,
-          fillColor: Colors.white,
-          suffixIcon: const Icon(Icons.arrow_drop_down),
+          fillColor: colors.surface,
+          suffixIcon: Icon(Icons.arrow_drop_down, color: colors.textSecondary),
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         ),
         child: Text(
@@ -407,7 +423,9 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                   ? selectedValues.first
                   : '${selectedValues.length} selecionado(s)',
           style: TextStyle(
-            color: selectedValues.isEmpty ? Colors.grey[600] : Colors.black,
+            color: selectedValues.isEmpty
+                ? colors.textMuted
+                : colors.textPrimary,
             fontSize: 14,
           ),
           overflow: TextOverflow.ellipsis,
@@ -421,7 +439,9 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
     final isMobile = Responsive.isMobile(context);
     final isTablet = Responsive.isTablet(context);
 
+    final colors = _resolveColors(context);
     return Scaffold(
+      backgroundColor: colors.background,
       appBar: AppBar(
         title: const Text('Clusterização de Ativos'),
         actions: [
@@ -653,20 +673,22 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
   }
 
   Widget _buildClusterCard(AtivoCluster cluster, bool hasSelection) {
-    final prazoText = cluster.diasRestantes == null 
-        ? 'Sem prazo definido' 
-        : (cluster.diasRestantes! < 0 
-            ? 'Vencida há ${cluster.diasRestantes!.abs()} dias' 
+    final colors = _resolveColors(context);
+    final prazoText = cluster.diasRestantes == null
+        ? 'Sem prazo definido'
+        : (cluster.diasRestantes! < 0
+            ? 'Vencida há ${cluster.diasRestantes!.abs()} dias'
             : 'Vence em ${cluster.diasRestantes} dias');
-            
-    final colorPrazo = _getPrazoColor(cluster.diasRestantes);
+
+    final colorPrazo = _getPrazoColor(cluster.diasRestantes, colors);
 
     return Card(
-      elevation: 3,
+      color: colors.surface,
+      elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: hasSelection ? Colors.blue[300]! : Colors.grey[200]!,
+          color: hasSelection ? colors.primary : colors.borderDefault,
           width: hasSelection ? 2.0 : 1.0,
         ),
       ),
@@ -677,15 +699,15 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
           Container(
             padding: const EdgeInsets.all(12.0),
             decoration: BoxDecoration(
-              color: Colors.blue[50],
+              color: colors.infoBackground,
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
             ),
             child: Row(
               children: [
-                Icon(Icons.place, color: Colors.blue[800], size: 24),
+                Icon(Icons.place, color: colors.infoForeground, size: 22),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -693,13 +715,20 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                     children: [
                       Text(
                         cluster.local,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: colors.textPrimary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         'Sala: ${cluster.sala}',
-                        style: TextStyle(color: Colors.grey[700], fontSize: 11),
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 11,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -788,15 +817,15 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Colors.blue[50],
-                                border: Border.all(color: Colors.blue[100]!),
+                                color: colors.infoBackground,
+                                border: Border.all(color: colors.info.withValues(alpha: 0.3)),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 '📅 Programada: ${cluster.tarefasNotas[n.id]?['tarefa']} (${cluster.tarefasNotas[n.id]?['status']})',
                                 style: TextStyle(
                                   fontSize: 8.5,
-                                  color: Colors.blue[800],
+                                  color: colors.infoForeground,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -856,15 +885,15 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Colors.green[50],
-                                border: Border.all(color: Colors.green[100]!),
+                                color: colors.successBackground,
+                                border: Border.all(color: colors.success.withValues(alpha: 0.3)),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 '📅 Programada: ${cluster.tarefasOrdens[o.id]?['tarefa']} (${cluster.tarefasOrdens[o.id]?['status']})',
                                 style: TextStyle(
                                   fontSize: 8.5,
-                                  color: Colors.green[800],
+                                  color: colors.successForeground,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 overflow: TextOverflow.ellipsis,
