@@ -2503,35 +2503,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                         children: [
                           Container(
                             padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey[200]!),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.03),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
+                            decoration: _tfSectionCardDecoration(context),
                             child: _buildPeriodosSection(),
                           ),
                           const SizedBox(height: 20),
                           Container(
                             padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey[200]!),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.03),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
+                            decoration: _tfSectionCardDecoration(context),
                             child: Column(
                               children: [
                                 Row(
@@ -4861,22 +4839,28 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   // Widget para gerenciar períodos de execução (segmentos do Gantt)
   Widget _buildPeriodosSection() {
+    final colors = context.tfColors;
+    final hBorder = ActivityTableStyle.taskRowHorizontalBorder(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Períodos de Execução',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: colors.textPrimary,
+          ),
         ),
         const SizedBox(height: 8),
         if (_ganttSegments.isEmpty)
           Column(
             children: [
-              const Padding(
-                padding: EdgeInsets.all(16.0),
+              Padding(
+                padding: const EdgeInsets.all(16.0),
                 child: Text(
                   'Nenhum período cadastrado. Clique no botão + para adicionar.',
-                  style: TextStyle(color: Colors.grey),
+                  style: TextStyle(color: colors.textSecondary),
                 ),
               ),
               // Botão para adicionar período quando não há nenhum
@@ -4967,9 +4951,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             ],
           ),
         const SizedBox(height: 24),
+        Divider(height: 1, thickness: hBorder.width, color: hBorder.color),
+        const SizedBox(height: 20),
         // Seção de Períodos por Executor
         _buildExecutorPeriodsSection(),
         const SizedBox(height: 24),
+        Divider(height: 1, thickness: hBorder.width, color: hBorder.color),
+        const SizedBox(height: 20),
         // Seção de Períodos por Frota
         _buildFrotaPeriodsSection(),
       ],
@@ -4978,17 +4966,22 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   // Widget para gerenciar períodos específicos por executor
   Widget _buildExecutorPeriodsSection() {
+    final colors = context.tfColors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Períodos Específicos por Executor',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: colors.textPrimary,
+          ),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Configure períodos diferentes para cada executor nesta tarefa',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+          style: TextStyle(fontSize: 12, color: colors.textSecondary),
         ),
         const SizedBox(height: 12),
         if (_executorPeriods.isEmpty)
@@ -4996,9 +4989,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             padding: const EdgeInsets.all(16.0),
             child: Column(
               children: [
-                const Text(
+                Text(
                   'Nenhum período por executor configurado.',
-                  style: TextStyle(color: Colors.grey),
+                  style: TextStyle(color: colors.textSecondary),
                 ),
                 const SizedBox(height: 8),
                 ElevatedButton.icon(
@@ -5202,15 +5195,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 padding: const EdgeInsets.all(8.0),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline,
                       size: 16,
-                      color: Colors.grey,
+                      color: context.tfColors.textMuted,
                     ),
                     const SizedBox(width: 8),
-                    const Text(
+                    Text(
                       'Nenhum período configurado. Use os períodos gerais da tarefa.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.tfColors.textSecondary,
+                      ),
                     ),
                     const Spacer(),
                     TextButton.icon(
@@ -5400,16 +5396,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey[300]!),
-                  borderRadius: BorderRadius.circular(4),
+                  color: context.tfColors.surfaceSecondary,
+                  border: Border.all(color: context.tfColors.borderDefault),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.calendar_today, size: 16),
+                    Icon(
+                      Icons.calendar_today,
+                      size: 16,
+                      color: context.tfColors.textSecondary,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '${formatDateTime(segment.dataInicio)} - ${formatDateTime(segment.dataFim)}',
-                      style: const TextStyle(fontSize: 12),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.tfColors.textPrimary,
+                      ),
                     ),
                   ],
                 ),
@@ -5715,15 +5719,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 padding: const EdgeInsets.all(8.0),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline,
                       size: 16,
-                      color: Colors.grey,
+                      color: context.tfColors.textMuted,
                     ),
                     const SizedBox(width: 8),
-                    const Text(
+                    Text(
                       'Nenhum período configurado. Use os períodos gerais da tarefa.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.tfColors.textSecondary,
+                      ),
                     ),
                     const Spacer(),
                     TextButton.icon(
@@ -5911,23 +5918,30 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   horizontal: 12,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.grey[100],
+                  color: context.tfColors.surfaceSecondary,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.grey[300]!),
+                  border: Border.all(color: context.tfColors.borderDefault),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.date_range, size: 16, color: Colors.grey),
+                    Icon(
+                      Icons.date_range,
+                      size: 16,
+                      color: context.tfColors.textSecondary,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '${formatDateTime(segment.dataInicio)}  —  ${formatDateTime(segment.dataFim)}',
-                      style: const TextStyle(fontSize: 12),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.tfColors.textPrimary,
+                      ),
                     ),
                     const Spacer(),
-                    const Icon(
+                    Icon(
                       Icons.edit_calendar,
                       size: 16,
-                      color: Colors.blue,
+                      color: context.tfColors.info,
                     ),
                   ],
                 ),
