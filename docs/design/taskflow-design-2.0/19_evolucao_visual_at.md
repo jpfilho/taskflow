@@ -1,57 +1,65 @@
-# 19 — Evolução Visual e Consolidação: Módulo de Autorizações de Trabalho (AT)
+# 19 — Evolução Visual e Consolidação Final: Módulo de Autorizações de Trabalho (AT)
 
 **Branch:** `exp/atividades-visual-evolution` (worktree `task2026_exp_atividades`)  
 **Data:** 10/12/2026  
-**Escopo:** `ATView` (Tabela full-width, Filtros Avançados `ADD-02B2`, Modo Cards recolhido/expandido, Modal `_mostrarDetalhesAT`), `AtsCalendarView` e `AtsDashboardView`.  
+**Checkpoints do módulo AT:**
+- `6ccef12` — Evolução visual inicial AT (Tabela full-width, Filtros `ADD-02B2`, Cards, Calendário Dark Mode, Dashboard, Modal).
+- `f8d799c` — **Commit 1 (Correções funcionais comprovadas):** filtro `Programadas / Não Programadas` na Tabela + paginação/contadores/exportação, exclusão de `CANC`/`ENCE`/`ENTE` do alerta de atraso, remoção da coluna `Tipo` duplicada, `await _loadFiltros()` contra race condition inicial de `Abertas` e `trim()` de agrupamentos (`CRSI`).
+- `99851a5` — **Commit 2 (Refinamentos visuais finais):** Cards recolhidos em 4 zonas horizontais (100% da largura), Cards expandidos em 3 grupos responsivos e Modal `_mostrarDetalhesAT` responsivo (`740px` em 2 colunas).
+
 **Checkpoints preservados:** `b61cb30`..`7d9d92f` (Atividades, Notas SAP, Ordens SAP, Equipes, Frota, Gestão de Horas, SI).  
-**Ambiente validado:** DEV (Flutter Web `build/web_exp`, 6 ATs em `Abertas` e 128–134 ATs reais em `Todas`, incluindo AT programada `100000158900` vinculada à tarefa `MP SAM do BCS 05H2`, porta `127.0.0.1:8780`) — **Produção intacta**.
+**Ambiente validado:** DEV (Flutter Web `build/web_exp`, 79 ATs em `Abertas`, 134 ATs em `Todas` — 16 Programadas + 118 Não Programadas — porta `127.0.0.1:8780`) — **Produção intacta**.
 
 ---
 
-## 1. Auditoria Técnica e Regras Comprovadas no Código (Sem Alterar Regras)
+## 1. Diagnóstico e Correção das 5 Inconsistências Investigadas
 
-| Dimensão | Diagnóstico Comprovado no Código / Dados DEV | Ação Tomada |
+### 1.1. Filtro `Todas / Programadas / Não Programadas` (Corrigido em `f8d799c`)
+- **Causa raiz comprovada:** `_buildTabelaView` (e `_buildSplitTabelaGanttView`) iterava sobre `_ats` (página crua do backend) em vez da lista filtrada `paginatedList`; além disso, `_totalATs` e `_exportarATs()` ignoravam `_filtroProgramacao`, impedindo encontrar ATs programadas fora da página 1.
+- **Correção aplicada:** extraído helper puro `ATView.filtrarPorProgramacao(...)`. Quando `_filtroProgramacao != 'todas'`, Tabela, Cards, contadores (`contextBar`), paginação (`compactPaginationBar`) e exportação (`_exportarATs`) operam sobre `allAtsList` filtrado (paginado localmente de 50 em 50), enquanto Calendário e Dashboard mantêm o universo filtrado completo (`allAtsList`).
+- **Evidência ao vivo:** em `Todas`, `Programadas` exibe **`16 ATs • 16 nesta página`** (todas com vínculos reais `CONC`, `PROG`, `CANC`, `RPAR`, `+2`, `+1`) e `Não Programadas` exibe **`118 ATs • 50 nesta página`** (`16 + 118 = 134` exato).
+
+### 1.2. ATs Canceladas (`CANC`) Sinalizadas como Atrasadas (Corrigido em `f8d799c`)
+- **Causa raiz comprovada:** em `at_view.dart` (Tabela e Cards), `isVencida` verificava apenas `!statusUsuario.contains('CONC')`, omitindo `CANC`, `ENCE` e `ENTE` — divergindo de `AtsDashboardView` e de `SIView._isSiAtrasada` (**confirmado que SI já exclui `CANC`/`CONC`/`ENC` corretamente e não foi alterado**).
+- **Correção aplicada:** criado helper puro `ATView.isAtAtrasada(at)` excluindo `CONC`, `CANC`, `ENCE` e `ENTE` (em `statusUsuario` e `statusSistema`), aplicado uniformemente na Tabela e nos Cards, preservando integralmente datas, horários e status originais.
+- **Evidência ao vivo:** ATs `CANC` (`100000158905`, `100000158495`, `100000158490`, etc.) exibem `31/12/2025 17:00` sem badge vermelho; apenas ATs `CRSI` abertas vencidas (`100000158914`, `100000197760`, etc.) recebem o alerta vermelho.
+
+### 1.3. Coluna `Tipo` Duplicando `Status Usuário` (Corrigido em `f8d799c`)
+- **Causa raiz comprovada:** auditado `lib/models/at.dart` (221 linhas) e `AT.fromCSVParts` — **não existe campo `tipo` independente no modelo `AT` nem na importação/banco**. A coluna `Tipo` da tabela e a linha `Tipo` do modal renderizavam `at.statusUsuario ?? '-'` (cópia do layout de SI, que possui `si.tipo`).
+- **Correção aplicada:** removidas a coluna redundante `Tipo` na tabela (agora com 11 colunas limpas, cabendo integralmente em `1440×900` sem rolagem horizontal) e a linha duplicada `Tipo` no modal `_mostrarDetalhesAT`, sem inventar classificações nem preencher com campo arbitrário.
+
+### 1.4. Duplicidade Visual de `CRSI` no Dashboard (`44` + `22` → `66`) (Corrigido em `f8d799c`)
+- **Causa raiz comprovada:** `ats_dashboard_view.dart` agrupava `at.statusUsuario?.toUpperCase()` sem `.trim()`, separando `'CRSI'` (44) e `'CRSI '` (22) em duas barras/fatias distintas no gráfico `Distribuição por Status do Usuário`.
+- **Correção aplicada:** criado helper puro `AtsDashboardView.normalizarChaveAgrupamento(...)` (remove espaços nas extremidades, NBSP/caracteres invisíveis e colapsa espaços internos, apenas na camada visual, sem alterar o banco), aplicado em `porStatusUsr`, `porStatusSis`, `porLocal`, `porCntrTrab` e `abertasPorLocal`.
+- **Evidência ao vivo:** `CRSI: 66 (49%)`, `CONC: 61 (46%)`, `CANC: 7 (5%)` — **Total = 134** exato em Claro e Escuro.
+
+### 1.5. Verificação dos Filtros de Situação (`Abertas` exibindo apenas 6 ATs) (Corrigido em `f8d799c`)
+- **Causa raiz comprovada:** em `_initAndLoadATs()`, `_loadFiltros()` era disparado **sem `await`** antes de `_loadATs()`. Na carga inicial, `_statusDisponiveis` estava vazio e `_loadATs()` caía no fallback hardcoded `{'PREP', 'LIBE', 'ENCE', 'ENTE'}`, ocultando todas as ATs com `status_sistema = 'CRI.'` / `'CRI. MREL'` (onde estão as 66 ATs `CRSI` abertas!). Além disso, o critério existente de `Abertas` filtra por `status_sistema` sem `ENCE`/`ENTE`, razão pela qual ATs com `PREP`/`CRI.` e `status_usuario = CANC/CONC` continuam incluídas nesse filtro.
+- **Correção aplicada:** adicionado `await _loadFiltros()` antes de `_loadATs()` e `_loadTodasATsParaEstatisticas()`, preservando integralmente o critério existente de `Abertas` (`!ENCE && !ENTE`).
+- **Evidência ao vivo:** `Abertas` passou de 6 ATs incompletas para **79 ATs reais** (`Página 1 de 2`) já no carregamento inicial.
+
+---
+
+## 2. Refinamentos Visuais Finais (`99851a5`) e Comparação SI × AT
+
+| Componente | Refinamento Aplicado em R2 | Oportunidade de Reaproveitamento SI × AT |
 |---|---|---|
-| **Mapeamento de arquivos** | `lib/models/at.dart`, `lib/services/at_service.dart`, `lib/widgets/at_view.dart`, `lib/widgets/ats_calendar_view.dart`, `lib/widgets/ats_dashboard_view.dart`, `lib/widgets/at_selection_dialog.dart`. | Evolução visual aplicada exclusivamente nas 3 views principais (`at_view.dart`, `ats_calendar_view.dart`, `ats_dashboard_view.dart`); zero alteração em models, services, banco ou regras. |
-| **ATs `CANC` exibindo badge de atraso na Tabela** | Em `at_view.dart`, `isVencida` verifica `!isConcluida` (`statusUsuario.contains('CONC')`), mas **não exclui `CANC`**. Por isso, as 2 ATs `CANC` (`100000158905` e `100000158495`, `Fim Base = 31/12/2025`) aparecem com badge vermelho na tabela, enquanto no Dashboard `vencidas` exclui `isConc` e `isCanc`. | Regra preservada intacta e documentada para eventual decisão funcional futura. |
-| **Coluna `Tipo` duplicando `Status Usuário`** | Na tabela (`at_view.dart`), tanto `Tipo` quanto `Status Usuário` renderizam `at.statusUsuario ?? '-'`. | Ordem e colunas conhecidas preservadas integralmente; registrado como achado de backlog funcional. |
-| **Composição do Dashboard (`134 ATs`)** | Em `ats_dashboard_view.dart`, o universo é particionado em 3 conjuntos mutuamente exclusivos: `66 abertas + 61 concluídas + 7 canceladas = 134`. `Em Atraso` (`37`) considera apenas ATs abertas (`37 / 66 = 56% das abertas`; `28%` do total). | Composição tornada explícita na faixa de contexto do topo (`Universo carregado: 134 ATs (66 abertas · 61 concluídas · 7 canceladas)`), no card `Total de ATs` (`7 canceladas`) e em `Em Atraso` (`56% das abertas`). |
-| **Status `CRSI` duplicado no gráfico por espaço final** | Nos dados reais DEV (`134 ATs`), `Distribuição por Status do Usuário` exibiu duas entradas `CRSI` (`44 (33%)` e `22 (16%)`), evidenciando variação de espaço em branco (`trim()`) no valor armazenado em `status_usuario`. | Preservado sem alterar lógica de agregação; registrado como oportunidade de saneamento futuro. |
-| **Semântica temporal do Calendário** | Em `ats_calendar_view.dart` (`_getATsForMonth`), cada AT é posicionada exclusivamente por **`at.dataFim`** (sem fallback para `dataInicio`), sobre `allAtsList`. | Regra preservada, documentada na legenda sob o mês (`"ATs posicionadas pela Data Fim"`) e removida a paginação falsa (`Página 1 de X`) da barra de contexto no modo Calendário. |
-| **Dark Mode quebrado no Calendário e Filtros** | `ats_calendar_view.dart` usava `Colors.white` / `Colors.grey[300]!` e os filtros de `at_view.dart` usavam `Colors.grey[100]` / `Colors.white`. | Substituídos integralmente por tokens `TFColors` e `SapTableStyle`, garantindo contraste AA nos 3 temas (Claro, Escuro e AXIA). |
+| **Cards Recolhidos** | `LayoutBuilder` (`>= 900px`): 4 zonas horizontais (Identificação+Local+SI \| Descrição+Tarefa expandindo \| Status+Programação \| Período alinhado à direita), altura compacta e 100% de aproveitamento horizontal. | Candidato futuro a helper visual compartilhado (`SapSummaryCard`) após aprovação de AT, sem acoplar regras de negócio. |
+| **Cards Expandidos** | 3 grupos responsivos (`Identificação e Informações Técnicas` \| `Situação e Período` \| `Programação e Ações`) em 3 colunas (`>= 1240px`), 2 colunas (`>= 820px`) ou empilhados em telas menores. | Padrão de seção (`_buildDetailSectionTitle` + `_buildInfoRow`) diretamente reaproveitável em SI/Ordens/Notas. |
+| **Modal `_mostrarDetalhesAT`** | Largura confortável `740px` em desktop (limitada em telas menores), badges de Local e Status no cabeçalho e 2 colunas lado a lado (`>= 560px`), preservando todos os campos reais sem duplicação de `Tipo`. | Mesmo padrão de modal responsivo em 2 colunas pode ser adotado futuramente em `_mostrarDetalhesSI`. |
 
 ---
 
-## 2. Evoluções Visuais Aplicadas
-
-| Área | Melhorias Consolidadas |
-|---|---|
-| **Toolbar em 3 Grupos (`at_view.dart`)** | Largura total (`double.infinity`) com `Grupo 1` (`ATs` + `Todas/Abertas/Concluídas` + `Todas/Programadas/Não Programadas`), `Grupo 2` (`Tabela/Cards/Calendário/Dashboard`) e `Grupo 3` (`Atualizar/Filtros/Exportar`) usando `SapTableStyle`. Linha única equilibrada em `1920×1080` e quebra limpa por grupos completos em `1440×900` e `1366×768` (zero botão órfão). |
-| **Filtros Avançados (`ADD-02B2`)** | Campos `Status Sistema`, `Local`, `Status Usuário`, `Data Início`, `Data Fim`, `Ano (Data Fim)`, `Mês (Data Fim)` e `Limpar` padronizados via `SapTableStyle.filterFieldDecoration`, 100% compatíveis com Dark Mode e destaque de filtros ativos. |
-| **Tabela Full-Width (`at_view.dart`)** | `LayoutBuilder` + `Scrollbar` horizontal + `ConstrainedBox(minWidth: constraints.maxWidth)` + `SapTableStyle.wrapDataTable` + `tableBorder` (`GANTT-H06`) + cabeçalho navy + indicador lateral `ADD-08C` (3px) + fundo semântico suave em ATs programadas + badges de Local adaptados ao Dark Mode + `tabularFigures` em `AT`, `Início Base` (+ `validoDesde`), `Fim Base` (+ `validoAte`, inclusive dentro do badge de atraso) + paginação compacta (`36px`). |
-| **Modo Cards (`at_view.dart`)** | Cabeçalho horizontal rico com indicador lateral `ADD-08C`, número AT + copiar, Local adaptado ao tema, `Status Sistema` + `Status Usuário`, badge de programação, `SI` vinculada (quando preenchida), período `Início → Fim` (com alerta de atraso), `Texto Breve` e chip da tarefa vinculada; expansão estruturada preservando `Ver Detalhes`, `Criar Tarefa`, `Vincular a Tarefa` e lista de tarefas vinculadas. |
-| **Modal `_mostrarDetalhesAT`** | Passou a exibir também `Local`, horários `Válido Desde`/`Válido Até` junto às datas, `CntrTrab`, `Criado Por` e `Data Criação` (16 campos), mantendo total legibilidade em Claro e Escuro. |
-| **Calendário (`ats_calendar_view.dart`)** | Dark Mode corrigido com `TFColors`, finais de semana (`Dom`/`Sáb`) diferenciados, pill do dia atual, segmentos `10.5px` (`tabularFigures`) exibindo `AT · Local` + dot colorido de tarefa vinculada + tooltip completo, legenda temporal e abertura de detalhes ao clicar no card do dia. |
-| **Dashboard (`ats_dashboard_view.dart`)** | Faixa de contexto do universo carregado, 6 KPIs em 100% da largura (`>= 1020px`), subtítulos `canceladas` e `% das abertas`, barras proporcionais na distribuição por status do usuário, rodapé orientativo em `ATs Críticas em Atraso` quando `> 6` e empilhamento responsivo nos rankings em mobile. |
-
----
-
-## 3. Oportunidades Estratégicas Identificadas (`taskflow-strategic-intelligence`)
-
-1. **Alinhar critério de atraso entre Tabela e Dashboard para ATs `CANC`**: avaliar com a gestão se `isVencida` na tabela deve excluir `statusUsuario.contains('CANC')` como já ocorre no Dashboard.
-2. **Normalizar `status_usuario.trim()` na importação/agregação**: evita a duplicação visual de `CRSI` (`44` + `22`) no gráfico de distribuição.
-3. **Diferenciar coluna `Tipo` ou consolidar com `Status Usuário`**: hoje ambas exibem `at.statusUsuario`; se não houver campo `tipo` distinto na tabela `ats`, avaliar em etapa funcional futura se a coluna redundante pode dar lugar ao **`Código SI`** vinculado.
-4. **Habilitar filtragem local de `Programadas / Não Programadas` também na Tabela**: atualmente `paginatedList` (filtrado por `_filtroProgramacao`) é aplicado em Cards, enquanto `_buildTabelaView` itera sobre `_ats`; vale padronizar em futura rodada funcional.
-
----
-
-## 4. Validação Técnica, Testes e Artefatos
+## 3. Validação Técnica, Testes e Artefatos
 
 - **`flutter analyze --no-pub`** em `at_view.dart`, `ats_calendar_view.dart` e `ats_dashboard_view.dart`: **0 erros e 0 warnings**.
-- **Testes automatizados (wrapper seguro `sqlite3: source: system`, sem desabilitar TLS):** **160/160 testes aprovados** (zero overflow):
-  - Novo `test/widgets/at_views_test.dart`: `ATView` (3 temas × `1920`/`1440`/`1366` + toggle de filtros), `AtsCalendarView` (3 temas + legenda temporal), `AtsDashboardView` (3 temas × 3 resoluções + composição com `canceladas` e `% das abertas`) e `AT.fromMap`.
+- **Testes automatizados (wrapper seguro `sqlite3: source: system`, sem desabilitar TLS):** **163/163 testes aprovados** (zero overflow):
+  - `test/widgets/at_views_test.dart`: testes unitários de `ATView.filtrarPorProgramacao`, `ATView.isAtAtrasada` (`CANC`/`CONC`/`ENCE`/`ENTE`/aberta vencida/futura), `AtsDashboardView.normalizarChaveAgrupamento` (`CRSI` com espaços e NBSP), além de widget tests de `ATView`, `AtsCalendarView` e `AtsDashboardView` nos 3 temas e 3 resoluções comprovando unificação de `CRSI`.
   - Suíte completa de regressão preservada (SI, Gestão de Horas, Horas SAP, Frota, Notas SAP e `test/design_system/`).
-- **Build Web DEV:** `build/web_exp` compilado em 32,7s e validado ao vivo em Chrome DEV com inspeção direta de todas as capturas PNG.
-- **Galeria Portátil (100% offline, 24 imagens Base64, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_at_evolucao_portatil.html`
-- **Pacote ZIP:** `docs/design/taskflow-design-2.0/live_audit/galeria_at_evolucao.zip`
-- **Rollback:** commit isolado na branch `exp/atividades-visual-evolution` (`git revert <hash>`).
+- **Build Web DEV:** `build/web_exp` compilado em 32,8s e validado ao vivo em Chrome DEV (protocolo anti-cache).
+- **Galeria Portátil Final Enxuta (100% offline, 20 imagens Base64, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_at_final_portatil.html`
+- **Pacote ZIP Final:** `docs/design/taskflow-design-2.0/live_audit/galeria_at_final.zip`
+- **Limitações / Pendências para eventual decisão funcional futura (fora do escopo visual):**
+  - Avaliar com a gestão se o filtro `Abertas` de AT (e de SI) deve continuar filtrando exclusivamente por `status_sistema` (`!ENCE && !ENTE`) ou passar a excluir também `status_usuario` `CONC`/`CANC` no backend.
+  - Saneamento futuro na importação CSV/banco para aplicar `.trim()` em `status_usuario` persistido.
+- **Rollback:** commits isolados na branch `exp/atividades-visual-evolution` (`f8d799c`, `99851a5` e commit de testes/docs).

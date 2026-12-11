@@ -49,12 +49,12 @@ List<AT> _sampleATs() {
       validoDesde: '07:30:00',
       validoAte: '16:30:00',
       statusSistema: 'ABER',
-      statusUsuario: 'CRSI',
+      statusUsuario: 'CRSI ', // com espaço no final para validar normalização
     ),
     AT(
       id: 'at-3',
       autorzTrab: '100000158905',
-      textoBreve: 'AT cancelada para validar composição exata do dashboard',
+      textoBreve: 'AT cancelada para validar composição exata e ausência de falso atraso',
       local: 'TSA',
       edificacao: 'SE TERESINA',
       localInstalacao: 'SE-TSA-230KV',
@@ -62,7 +62,7 @@ List<AT> _sampleATs() {
       cntrTrab: 'MANEL-01',
       dataInicio: now.subtract(const Duration(days: 30)),
       dataFim: now.subtract(const Duration(days: 20)),
-      statusSistema: 'ABER',
+      statusSistema: 'PREP',
       statusUsuario: 'CANC',
     ),
     AT(
@@ -76,7 +76,7 @@ List<AT> _sampleATs() {
       cntrTrab: 'MANEL-01',
       dataInicio: DateTime(now.year, now.month, 2),
       dataFim: DateTime(now.year, now.month, 3),
-      statusSistema: 'ENCE',
+      statusSistema: 'PREP ENCE',
       statusUsuario: 'CONC',
     ),
   ];
@@ -89,6 +89,81 @@ void main() {
     try {
       await SupabaseConfig.initialize();
     } catch (_) {}
+  });
+
+  group('ATView — Regras puras de Filtragem (Programadas) e Atraso (CANC/CONC)',
+      () {
+    test('filtrarPorProgramacao respeita Todas, Programadas e Não Programadas',
+        () {
+      final ats = _sampleATs();
+      const progIds = {'at-1', 'at-4'};
+
+      final todas = ATView.filtrarPorProgramacao(
+        ats,
+        filtroProgramacao: 'todas',
+        atsProgramadasIds: progIds,
+      );
+      final programadas = ATView.filtrarPorProgramacao(
+        ats,
+        filtroProgramacao: 'programadas',
+        atsProgramadasIds: progIds,
+      );
+      final naoProgramadas = ATView.filtrarPorProgramacao(
+        ats,
+        filtroProgramacao: 'nao_programadas',
+        atsProgramadasIds: progIds,
+      );
+
+      expect(todas.length, 4);
+      expect(programadas.map((a) => a.id).toList(), ['at-1', 'at-4']);
+      expect(naoProgramadas.map((a) => a.id).toList(), ['at-2', 'at-3']);
+    });
+
+    test('isAtAtrasada exclui ATs CANC, CONC e ENCE/ENTE e sinaliza apenas abertas vencidas',
+        () {
+      final ref = DateTime(2026, 12, 10);
+      final abertaVencida = AT(
+        id: '1',
+        autorzTrab: '1001',
+        statusSistema: 'PREP',
+        statusUsuario: 'CRSI',
+        dataFim: DateTime(2026, 12, 5),
+      );
+      final abertaFutura = AT(
+        id: '2',
+        autorzTrab: '1002',
+        statusSistema: 'PREP',
+        statusUsuario: 'CRSI',
+        dataFim: DateTime(2026, 12, 15),
+      );
+      final canceladaVencida = AT(
+        id: '3',
+        autorzTrab: '1003',
+        statusSistema: 'PREP',
+        statusUsuario: 'CANC',
+        dataFim: DateTime(2025, 12, 31),
+      );
+      final concluidaVencida = AT(
+        id: '4',
+        autorzTrab: '1004',
+        statusSistema: 'PREP',
+        statusUsuario: 'CONC',
+        dataFim: DateTime(2025, 12, 31),
+      );
+      final encerradaSistema = AT(
+        id: '5',
+        autorzTrab: '1005',
+        statusSistema: 'PREP ENCE',
+        statusUsuario: 'CRSI',
+        dataFim: DateTime(2025, 12, 31),
+      );
+
+      expect(ATView.isAtAtrasada(abertaVencida, referencia: ref), isTrue);
+      expect(ATView.isAtAtrasada(abertaFutura, referencia: ref), isFalse);
+      expect(ATView.isAtAtrasada(canceladaVencida, referencia: ref), isFalse);
+      expect(ATView.isAtAtrasada(concluidaVencida, referencia: ref), isFalse);
+      expect(ATView.isAtAtrasada(encerradaSistema, referencia: ref), isFalse);
+    });
   });
 
   group('ATView — Toolbar 3 grupos, Temas e Responsividade', () {
@@ -147,8 +222,32 @@ void main() {
     );
   });
 
-  group('AtsCalendarView & AtsDashboardView — Fixtures Representativas e Temas',
+  group('AtsCalendarView & AtsDashboardView — Agrupamento CRSI, Fixtures e Temas',
       () {
+    test('normalizarChaveAgrupamento unifica CRSI com espaços e NBSP', () {
+      expect(
+        AtsDashboardView.normalizarChaveAgrupamento(
+          'CRSI',
+          fallback: 'SEM STATUS',
+        ),
+        'CRSI',
+      );
+      expect(
+        AtsDashboardView.normalizarChaveAgrupamento(
+          '  crsi \u00A0 ',
+          fallback: 'SEM STATUS',
+        ),
+        'CRSI',
+      );
+      expect(
+        AtsDashboardView.normalizarChaveAgrupamento(
+          '   ',
+          fallback: 'SEM STATUS',
+        ),
+        'SEM STATUS',
+      );
+    });
+
     testWidgets('AtsCalendarView renderiza fixtures nos 3 temas sem overflow',
         (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
@@ -171,7 +270,7 @@ void main() {
     });
 
     testWidgets(
-      'AtsDashboardView renderiza KPIs, composição com canceladas e gráficos nos 3 temas e 3 resoluções sem overflow',
+      'AtsDashboardView agrupa CRSI com e sem espaço em categoria única e preserva totais nos 3 temas e 3 resoluções',
       (tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         tester.view.devicePixelRatio = 1.0;
@@ -206,6 +305,8 @@ void main() {
             );
             expect(find.text('1 canceladas'), findsOneWidget);
             expect(find.text('50% das abertas'), findsOneWidget);
+            // CRSI ('CRSI' + 'CRSI ') unificados em 1 única linha "2 (50%)"
+            expect(find.text('2 (50%)'), findsOneWidget);
           }
         }
       },
