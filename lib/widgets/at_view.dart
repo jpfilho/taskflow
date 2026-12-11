@@ -26,6 +26,40 @@ import '../services/screen_filter_cache_service.dart';
 class ATView extends StatefulWidget {
   const ATView({super.key});
 
+  /// Filtra uma lista de ATs conforme o filtro de programação ('todas', 'programadas', 'nao_programadas').
+  static List<AT> filtrarPorProgramacao(
+    List<AT> lista, {
+    required String filtroProgramacao,
+    required Set<String> atsProgramadasIds,
+  }) {
+    if (filtroProgramacao == 'programadas') {
+      return lista.where((at) => atsProgramadasIds.contains(at.id)).toList();
+    }
+    if (filtroProgramacao == 'nao_programadas') {
+      return lista.where((at) => !atsProgramadasIds.contains(at.id)).toList();
+    }
+    return lista;
+  }
+
+  /// Determina se uma AT aberta está com Fim Base ultrapassado, excluindo ATs concluídas (CONC/ENCE/ENTE)
+  /// e canceladas (CANC), em alinhamento com AtsDashboardView e SIView.
+  static bool isAtAtrasada(AT at, {DateTime? referencia}) {
+    final fim = at.dataFim;
+    if (fim == null) return false;
+    final statusUsr = (at.statusUsuario ?? '').trim().toUpperCase();
+    final statusSis = (at.statusSistema ?? '').trim().toUpperCase();
+    final isEncerradaOuCancelada = statusUsr.contains('CONC') ||
+        statusUsr.contains('CANC') ||
+        statusSis.contains('ENCE') ||
+        statusSis.contains('ENTE') ||
+        statusSis.contains('CANC');
+    if (isEncerradaOuCancelada) return false;
+    final now = referencia ?? DateTime.now();
+    final hojeSemHora = DateTime(now.year, now.month, now.day);
+    final fimSemHora = DateTime(fim.year, fim.month, fim.day);
+    return fimSemHora.isBefore(hojeSemHora);
+  }
+
   @override
   State<ATView> createState() => _ATViewState();
 }
@@ -89,7 +123,8 @@ class _ATViewState extends State<ATView> {
   Future<void> _initAndLoadATs() async {
     await _restoreSavedFilters();
     if (!mounted) return;
-    _loadFiltros();
+    await _loadFiltros();
+    if (!mounted) return;
     _loadATs();
     _loadTodasATsParaEstatisticas();
     _loadATsProgramadas();
@@ -526,24 +561,19 @@ class _ATViewState extends State<ATView> {
     final isCompact = isMobile || isTablet;
 
     // Listas locais re-filtradas para programadas
-    List<AT> paginatedList = _ats;
-    List<AT> allAtsList = _todasATs;
-
-    if (_filtroProgramacao == 'programadas') {
-      paginatedList = paginatedList
-          .where((at) => _atsProgramadasIds.contains(at.id))
-          .toList();
-      allAtsList = allAtsList
-          .where((at) => _atsProgramadasIds.contains(at.id))
-          .toList();
-    } else if (_filtroProgramacao == 'nao_programadas') {
-      paginatedList = paginatedList
-          .where((at) => !_atsProgramadasIds.contains(at.id))
-          .toList();
-      allAtsList = allAtsList
-          .where((at) => !_atsProgramadasIds.contains(at.id))
-          .toList();
-    }
+    List<AT> allAtsList = _filtrarPorProgramacao(_todasATs);
+    final bool usandoFiltroProgramacao = _filtroProgramacao != 'todas';
+    final int effectiveTotal =
+        usandoFiltroProgramacao ? allAtsList.length : _totalATs;
+    final int totalPages =
+        (effectiveTotal / _itensPorPagina).ceil().clamp(1, 999999);
+    final int safePage = _paginaAtual.clamp(0, totalPages - 1);
+    final List<AT> paginatedList = usandoFiltroProgramacao
+        ? allAtsList
+            .skip(safePage * _itensPorPagina)
+            .take(_itensPorPagina)
+            .toList()
+        : _ats;
 
     final tipoATSegments = isCompact
         ? const [
@@ -582,9 +612,8 @@ class _ATViewState extends State<ATView> {
     final totalFiltros = _totalFiltrosAtivos();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = SapTableStyle.toolbarAccent(context);
-    final totalPages = (_totalATs / _itensPorPagina).ceil().clamp(1, 999999);
-    final canPrevPage = _paginaAtual > 0;
-    final canNextPage = (_paginaAtual + 1) * _itensPorPagina < _totalATs;
+    final canPrevPage = safePage > 0;
+    final canNextPage = (safePage + 1) * _itensPorPagina < effectiveTotal;
 
     final grupoSituacao = Wrap(
       spacing: 8,
@@ -1130,24 +1159,24 @@ class _ATViewState extends State<ATView> {
             SapTableStyle.contextBar(
               context,
               entityLabel: 'ATs',
-              totalCount: _totalATs,
+              totalCount: effectiveTotal,
               pageCount: paginatedList.length,
-              currentPage: _paginaAtual + 1,
+              currentPage: safePage + 1,
               totalPages: totalPages,
               onPreviousPage: canPrevPage
                   ? () {
                       setState(() {
-                        _paginaAtual--;
+                        _paginaAtual = safePage - 1;
                       });
-                      _loadATs();
+                      if (!usandoFiltroProgramacao) _loadATs();
                     }
                   : null,
               onNextPage: canNextPage
                   ? () {
                       setState(() {
-                        _paginaAtual++;
+                        _paginaAtual = safePage + 1;
                       });
-                      _loadATs();
+                      if (!usandoFiltroProgramacao) _loadATs();
                     }
                   : null,
             )
@@ -1237,8 +1266,11 @@ class _ATViewState extends State<ATView> {
                               )
                             : _modoVisualizacao == 'tabela'
                                 ? (_exibirGantt
-                                    ? _buildSplitTabelaGanttView()
-                                    : _buildTabelaView(controller: _tableVerticalScrollController))
+                                    ? _buildSplitTabelaGanttView(paginatedList)
+                                    : _buildTabelaView(
+                                        paginatedList,
+                                        controller: _tableVerticalScrollController,
+                                      ))
                                 : ListView.builder(
                                     padding: const EdgeInsets.symmetric(vertical: 6),
                                     itemCount: paginatedList.length,
@@ -1252,25 +1284,25 @@ class _ATViewState extends State<ATView> {
           // Paginação inferior compacta (36px)
           if (_modoVisualizacao != 'dashboard' &&
               _modoVisualizacao != 'calendario' &&
-              _totalATs > _itensPorPagina)
+              effectiveTotal > _itensPorPagina)
             SapTableStyle.compactPaginationBar(
               context,
-              currentPage: _paginaAtual + 1,
+              currentPage: safePage + 1,
               totalPages: totalPages,
               onPrevious: canPrevPage
                   ? () {
                       setState(() {
-                        _paginaAtual--;
+                        _paginaAtual = safePage - 1;
                       });
-                      _loadATs();
+                      if (!usandoFiltroProgramacao) _loadATs();
                     }
                   : null,
               onNext: canNextPage
                   ? () {
                       setState(() {
-                        _paginaAtual++;
+                        _paginaAtual = safePage + 1;
                       });
-                      _loadATs();
+                      if (!usandoFiltroProgramacao) _loadATs();
                     }
                   : null,
             ),
@@ -1571,15 +1603,7 @@ class _ATViewState extends State<ATView> {
     final localBg = _getLocalColor(localStr, isDark: isDark);
     final localFg = _getLocalTextColor(localBg, isDark: isDark);
 
-    final now = DateTime.now();
-    final hojeSemHora = DateTime(now.year, now.month, now.day);
-    final fim = at.dataFim;
-    final fimSemHora =
-        fim != null ? DateTime(fim.year, fim.month, fim.day) : null;
-    final isConcluida =
-        (at.statusUsuario ?? '').toUpperCase().contains('CONC');
-    final isVencida =
-        fimSemHora != null && fimSemHora.isBefore(hojeSemHora) && !isConcluida;
+    final isVencida = ATView.isAtAtrasada(at);
 
     final Color? indicatorColor = isProgramada && statusColor != null
         ? statusColor
@@ -2484,16 +2508,25 @@ class _ATViewState extends State<ATView> {
     );
   }
 
-  Widget _buildSplitTabelaGanttView() {
-    final List<Task> tasksForGantt = _ats.map((at) => _convertATToTask(at)).toList();
+  List<AT> _filtrarPorProgramacao(List<AT> lista) {
+    return ATView.filtrarPorProgramacao(
+      lista,
+      filtroProgramacao: _filtroProgramacao,
+      atsProgramadasIds: _atsProgramadasIds,
+    );
+  }
+
+  Widget _buildSplitTabelaGanttView(List<AT> rowsList) {
+    final List<Task> tasksForGantt =
+        rowsList.map((at) => _convertATToTask(at)).toList();
 
     DateTime ganttStartDate = DateTime.now().subtract(const Duration(days: 7));
     DateTime ganttEndDate = DateTime.now().add(const Duration(days: 30));
 
-    if (_ats.isNotEmpty) {
+    if (rowsList.isNotEmpty) {
       DateTime? minDate;
       DateTime? maxDate;
-      for (final at in _ats) {
+      for (final at in rowsList) {
         final listVinc = _atsProgramadasInfo[at.id];
         final programadaInfo = listVinc?.isNotEmpty == true ? listVinc!.first : null;
         final tarefaVinc = programadaInfo?['tarefa'] as Map<String, dynamic>?;
@@ -2527,7 +2560,10 @@ class _ATViewState extends State<ATView> {
       initialLeftWidth: MediaQuery.of(context).size.width * 0.5,
       minLeftWidth: 200,
       minRightWidth: 200,
-      leftChild: _buildTabelaView(controller: _tableVerticalScrollController),
+      leftChild: _buildTabelaView(
+        rowsList,
+        controller: _tableVerticalScrollController,
+      ),
       rightChild: GanttChart(
         key: ValueKey('gantt_chart_ats_${tasksForGantt.length}_$_ganttScale'),
         tasks: tasksForGantt,
@@ -2540,13 +2576,11 @@ class _ATViewState extends State<ATView> {
     );
   }
 
-  Widget _buildTabelaView({ScrollController? controller}) {
+  Widget _buildTabelaView(List<AT> rowsList, {ScrollController? controller}) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final linkColor = SapTableStyle.linkColor(context);
-    final now = DateTime.now();
-    final hojeSemHora = DateTime(now.year, now.month, now.day);
 
     Widget buildDateWithTimeCell(DateTime? date, String? horaRaw,
         {bool isOverdue = false}) {
@@ -2666,7 +2700,6 @@ class _ATViewState extends State<ATView> {
                       DataColumn(label: Text('Status')),
                       DataColumn(label: Text('Tarefa Vinculada')),
                       DataColumn(label: Text('AT')),
-                      DataColumn(label: Text('Tipo')),
                       DataColumn(label: Text('Texto Breve')),
                       DataColumn(label: Text('Status Sistema')),
                       DataColumn(label: Text('Status Usuário')),
@@ -2675,7 +2708,7 @@ class _ATViewState extends State<ATView> {
                       DataColumn(label: Text('Fim Base')),
                       DataColumn(label: Text('GPM')),
                     ],
-                    rows: _ats.map((at) {
+                    rows: rowsList.map((at) {
                       final isProgramada = _atsProgramadasIds.contains(at.id);
                       final programadasList =
                           isProgramada ? _atsProgramadasInfo[at.id] : null;
@@ -2697,16 +2730,7 @@ class _ATViewState extends State<ATView> {
                       final localFg =
                           _getLocalTextColor(localBg, isDark: isDark);
 
-                      final fim = at.dataFim;
-                      final fimSemHora = fim != null
-                          ? DateTime(fim.year, fim.month, fim.day)
-                          : null;
-                      final isConcluida = (at.statusUsuario ?? '')
-                          .toUpperCase()
-                          .contains('CONC');
-                      final isVencida = fimSemHora != null &&
-                          fimSemHora.isBefore(hojeSemHora) &&
-                          !isConcluida;
+                      final isVencida = ATView.isAtAtrasada(at);
 
                       final Color? sideIndicator =
                           isProgramada && statusColor != null
@@ -3038,30 +3062,6 @@ class _ATViewState extends State<ATView> {
                             onTap: () => _mostrarDetalhesAT(at),
                           ),
                           DataCell(
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color:
-                                      SapTableStyle.enabledBorderColor(context),
-                                ),
-                              ),
-                              child: Text(
-                                at.statusUsuario ?? '-',
-                                style: typography.micro.copyWith(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ),
-                          DataCell(
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 280),
                               child: Tooltip(
@@ -3208,7 +3208,6 @@ class _ATViewState extends State<ATView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildInfoRow('AT', at.autorzTrab),
-              _buildInfoRow('Tipo', at.statusUsuario),
               _buildInfoRow('Status Sistema', at.statusSistema),
               _buildInfoRow('Status Usuário', at.statusUsuario),
               _buildInfoRow('Texto Breve', at.textoBreve),
@@ -3251,7 +3250,8 @@ class _ATViewState extends State<ATView> {
   }
 
   Future<void> _exportarATs() async {
-    final atsParaExportar = _todasATs.isNotEmpty ? _todasATs : _ats;
+    final baseExport = _todasATs.isNotEmpty ? _todasATs : _ats;
+    final atsParaExportar = _filtrarPorProgramacao(baseExport);
     const headers = [
       'AT',
       'Local',

@@ -15,17 +15,34 @@ class AtsDashboardView extends StatelessWidget {
     this.atsProgramadasIds = const {},
   });
 
+  /// Normaliza chaves textuais (remove espaços nas extremidades, NBSP/caracteres invisíveis e colapsa espaços internos)
+  /// apenas para agrupamento visual no Dashboard, sem alterar registros no banco.
+  static String normalizarChaveAgrupamento(
+    String? valor, {
+    required String fallback,
+    bool uppercase = true,
+  }) {
+    if (valor == null) return fallback;
+    final cleaned = valor
+        .replaceAll(RegExp(r'[\u00A0\u200B-\u200D\uFEFF]'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (cleaned.isEmpty) return fallback;
+    return uppercase ? cleaned.toUpperCase() : cleaned;
+  }
+
   bool _isAtConcluida(AT at) {
-    final statusUsr = (at.statusUsuario ?? '').toUpperCase();
-    final statusSis = (at.statusSistema ?? '').toUpperCase();
+    final statusUsr = normalizarChaveAgrupamento(at.statusUsuario, fallback: '');
+    final statusSis = normalizarChaveAgrupamento(at.statusSistema, fallback: '');
     return statusUsr.contains('CONC') ||
         statusSis.contains('ENCE') ||
         statusSis.contains('ENTE');
   }
 
   bool _isAtCancelada(AT at) {
-    final statusUsr = (at.statusUsuario ?? '').toUpperCase();
-    return statusUsr.contains('CANC');
+    final statusUsr = normalizarChaveAgrupamento(at.statusUsuario, fallback: '');
+    final statusSis = normalizarChaveAgrupamento(at.statusSistema, fallback: '');
+    return statusUsr.contains('CANC') || statusSis.contains('CANC');
   }
 
   Map<String, dynamic> _calculateStats(List<AT> listaAts) {
@@ -52,10 +69,16 @@ class AtsDashboardView extends StatelessWidget {
     final hojeSemHora = DateTime(now.year, now.month, now.day);
 
     for (var at in listaAts) {
-      final statusUsr = at.statusUsuario?.toUpperCase() ?? 'SEM STATUS';
+      final statusUsr = normalizarChaveAgrupamento(
+        at.statusUsuario,
+        fallback: 'SEM STATUS',
+      );
       porStatusUsr[statusUsr] = (porStatusUsr[statusUsr] ?? 0) + 1;
 
-      final statusSis = at.statusSistema?.toUpperCase() ?? 'SEM STATUS';
+      final statusSis = normalizarChaveAgrupamento(
+        at.statusSistema,
+        fallback: 'SEM STATUS',
+      );
       porStatusSis[statusSis] = (porStatusSis[statusSis] ?? 0) + 1;
 
       final isCanc = _isAtCancelada(at);
@@ -76,10 +99,18 @@ class AtsDashboardView extends StatelessWidget {
         naoProgramadas++;
       }
 
-      final local = at.local ?? at.edificacao ?? 'Sem Local';
+      final local = normalizarChaveAgrupamento(
+        at.local ?? at.edificacao,
+        fallback: 'Sem Local',
+        uppercase: false,
+      );
       porLocal[local] = (porLocal[local] ?? 0) + 1;
 
-      final cntr = at.cntrTrab ?? 'Sem CntrTrab';
+      final cntr = normalizarChaveAgrupamento(
+        at.cntrTrab,
+        fallback: 'Sem CntrTrab',
+        uppercase: false,
+      );
       porCntrTrab[cntr] = (porCntrTrab[cntr] ?? 0) + 1;
 
       final fim = at.dataFim;
@@ -562,7 +593,11 @@ class AtsDashboardView extends StatelessWidget {
     final abertasPorLocal = <String, int>{};
     for (var at in listaAts) {
       if (!_isAtConcluida(at) && !_isAtCancelada(at)) {
-        final local = at.local ?? at.edificacao ?? 'Sem Local';
+        final local = normalizarChaveAgrupamento(
+          at.local ?? at.edificacao,
+          fallback: 'Sem Local',
+          uppercase: false,
+        );
         abertasPorLocal[local] = (abertasPorLocal[local] ?? 0) + 1;
       }
     }
