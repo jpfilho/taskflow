@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../design_system/taskflow_design_system.dart';
+import 'common/activity_table_style.dart';
+import 'common/sap_table_style.dart';
 import '../utils/clipboard_helper.dart';
 import '../models/task.dart';
 import '../models/status.dart';
@@ -2171,6 +2174,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tabAccent = isDark ? colors.info : colors.primary;
+    final primaryBtnBg =
+        isDark ? const Color(0xFF1D4ED8) : SapTableStyle.headerNavy(context);
     final isSubtask = widget.parentTaskId != null;
     final title = widget.task == null
         ? (isSubtask ? 'Criar Subtarefa' : 'Criar Tarefa')
@@ -2190,11 +2198,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             maxWidth: MediaQuery.of(context).size.width * 0.95,
           ),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: colors.surface,
             borderRadius: BorderRadius.circular(20),
+            border: isDark ? Border.all(color: colors.borderDefault) : null,
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.1),
+                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
                 blurRadius: 20,
                 offset: const Offset(0, 10),
               ),
@@ -2203,7 +2212,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Header com gradiente e suporte a arrasto (drag) no desktop/web
+              // Header navy corporativo e suporte a arrasto (drag) no desktop/web
               GestureDetector(
                 onPanUpdate: isMobile
                     ? null
@@ -2217,11 +2226,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF1E3A5F), Color(0xFF2C5282)],
-                      ),
+                      color: SapTableStyle.headerNavy(context),
                       borderRadius: const BorderRadius.only(
                         topLeft: Radius.circular(20),
                         topRight: Radius.circular(20),
@@ -2293,16 +2298,16 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             // Tabs modernas
             Container(
               decoration: BoxDecoration(
-                color: Colors.grey[50],
+                color: colors.surfaceSecondary,
                 border: Border(
-                  bottom: BorderSide(color: Colors.grey[200]!, width: 1),
+                  bottom: BorderSide(color: colors.borderDefault, width: 1),
                 ),
               ),
               child: TabBar(
                 controller: _tabController,
-                labelColor: const Color(0xFF1E3A5F),
-                unselectedLabelColor: Colors.grey[600],
-                indicatorColor: const Color(0xFF1E3A5F),
+                labelColor: tabAccent,
+                unselectedLabelColor: colors.textSecondary,
+                indicatorColor: tabAccent,
                 indicatorWeight: 3,
                 indicatorSize: TabBarIndicatorSize.tab,
                 isScrollable: isMobile, // Apenas scroll no mobile
@@ -2744,9 +2749,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
               decoration: BoxDecoration(
-                color: Colors.grey[50],
+                color: colors.surfaceSecondary,
                 border: Border(
-                  top: BorderSide(color: Colors.grey[200]!, width: 1),
+                  top: BorderSide(color: colors.borderDefault, width: 1),
                 ),
                 borderRadius: const BorderRadius.only(
                   bottomLeft: Radius.circular(20),
@@ -2759,6 +2764,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: TextButton.styleFrom(
+                      foregroundColor: colors.textSecondary,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 24,
                         vertical: 12,
@@ -2779,7 +2785,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   ElevatedButton(
                     onPressed: _save,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF1E3A5F),
+                      backgroundColor: primaryBtnBg,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 32,
@@ -2789,7 +2795,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                         borderRadius: BorderRadius.circular(8),
                       ),
                       elevation: 2,
-                      shadowColor: const Color(0xFF1E3A5F).withOpacity(0.3),
+                      shadowColor: primaryBtnBg.withValues(alpha: 0.3),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -3869,45 +3875,90 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     );
   }
 
+  /// Decoração padronizada de seção/card para os formulários do TaskFormDialog.
+  BoxDecoration _tfSectionCardDecoration(BuildContext context) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return BoxDecoration(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: colors.borderDefault),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+          blurRadius: 10,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
+  }
+
+  /// InputDecoration padronizada (ADD-02B2 + TFDS) compatível com os 3 temas.
+  InputDecoration _tfInputDecoration({
+    required String label,
+    String? hintText,
+    Widget? suffixIcon,
+  }) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final focusColor = isDark ? colors.info : colors.primary;
+    final enabledBorderColor = SapTableStyle.enabledBorderColor(context);
+
+    return InputDecoration(
+      labelText: label,
+      hintText: hintText,
+      labelStyle: TextStyle(
+        color: colors.textSecondary,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
+      hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: enabledBorderColor),
+      ),
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 10,
+      ),
+      filled: true,
+      fillColor: colors.surface,
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: enabledBorderColor, width: 1.5),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: focusColor, width: 2),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colors.danger, width: 1.5),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colors.danger, width: 2),
+      ),
+      suffixIcon: suffixIcon,
+    );
+  }
+
   Widget _buildDropdown(
     String label,
     String value,
     List<String> options,
     ValueChanged<String?> onChanged,
   ) {
+    final colors = context.tfColors;
     return DropdownButtonFormField<String>(
       initialValue: value,
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(
-          color: Colors.grey[700],
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey[300]!),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 10,
-        ),
-        filled: true,
-        fillColor: Colors.white,
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-        ),
-      ),
+      dropdownColor: colors.surface,
+      decoration: _tfInputDecoration(label: label),
       items: options
           .map((option) => DropdownMenuItem(value: option, child: Text(option)))
           .toList(),
       onChanged: onChanged,
-      style: const TextStyle(fontSize: 14, color: Colors.black87),
+      style: TextStyle(fontSize: 14, color: colors.textPrimary),
     );
   }
 
@@ -3923,6 +3974,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     bool isRequired = false,
     bool Function(T, T)? compareFn,
   }) {
+    final colors = context.tfColors;
     // Criar uma cópia da lista de itens para evitar problemas de referência
     final itemsList = List<T>.from(items);
 
@@ -3931,8 +3983,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         showSearchBox: true,
         searchFieldProps: TextFieldProps(
           autofocus: true,
+          style: TextStyle(color: colors.textPrimary, fontSize: 14),
           decoration: InputDecoration(
             hintText: hintText ?? 'Digite para buscar...',
+            hintStyle: TextStyle(color: colors.textMuted),
+            filled: true,
+            fillColor: colors.surfaceSecondary,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
@@ -3940,7 +3996,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             ),
           ),
         ),
-        menuProps: const MenuProps(elevation: 4),
+        menuProps: MenuProps(elevation: 4, backgroundColor: colors.surface),
         constraints: BoxConstraints(
           maxHeight:
               MediaQuery.of(context).size.height * 0.6, // 60% da altura da tela
@@ -3971,42 +4027,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       },
       validator: validator,
       decoratorProps: DropDownDecoratorProps(
-        baseStyle: const TextStyle(),
-        decoration: InputDecoration(
-          labelText: isRequired ? '$label *' : label,
-          labelStyle: TextStyle(
-            color: Colors.grey[700],
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
+        baseStyle: TextStyle(fontSize: 14, color: colors.textPrimary),
+        decoration: _tfInputDecoration(
+          label: isRequired ? '$label *' : label,
           hintText: hintText ?? 'Digite para buscar...',
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 10,
-          ),
-          filled: true,
-          fillColor: Colors.white,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.red, width: 1.5),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.red, width: 2),
-          ),
-          suffixIcon: Icon(Icons.arrow_drop_down, color: Colors.grey[600]),
+          suffixIcon: Icon(Icons.arrow_drop_down, color: colors.textSecondary),
         ),
       ),
     );
@@ -4019,46 +4044,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     int maxLines = 1,
     TextEditingController? controller,
   }) {
+    final colors = context.tfColors;
     return TextFormField(
       controller: controller,
       initialValue: controller == null ? (value ?? '') : null,
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(
-          color: Colors.grey[700],
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey[300]!),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 10,
-        ),
-        filled: true,
-        fillColor: Colors.white,
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.red, width: 1.5),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.red, width: 2),
-        ),
-      ),
+      decoration: _tfInputDecoration(label: label),
       maxLines: maxLines,
       onChanged: onChanged,
-      style: const TextStyle(fontSize: 14, color: Colors.black87),
+      style: TextStyle(fontSize: 14, color: colors.textPrimary),
       validator: (value) {
         if (value == null || value.isEmpty) {
           if (label == 'Tarefa') {
@@ -4077,6 +4070,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     void Function(DateTime, DateTime) onChanged, {
     void Function(List<DateTimeRange>)? onMultiChanged,
   }) {
+    final colors = context.tfColors;
     return InkWell(
       onTap: () async {
         if (onMultiChanged != null) {
@@ -4104,36 +4098,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         }
       },
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: TextStyle(
-            color: Colors.grey[700],
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 10,
-          ),
-          filled: true,
-          fillColor: Colors.white,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-          ),
-          suffixIcon: const Icon(Icons.date_range),
+        decoration: _tfInputDecoration(
+          label: label,
+          suffixIcon: Icon(Icons.date_range, color: colors.textSecondary),
         ),
         child: Text(
           '${startDate.day}/${startDate.month}/${startDate.year} - ${endDate.day}/${endDate.month}/${endDate.year}',
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: 14, color: colors.textPrimary),
         ),
       ),
     );
@@ -4144,6 +4115,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     DateTime value,
     ValueChanged<DateTime> onChanged,
   ) {
+    final colors = context.tfColors;
     return InkWell(
       onTap: () async {
         final date = await showDatePicker(
@@ -4155,36 +4127,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         if (date != null) onChanged(date);
       },
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: TextStyle(
-            color: Colors.grey[700],
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 10,
-          ),
-          filled: true,
-          fillColor: Colors.white,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-          ),
-          suffixIcon: const Icon(Icons.calendar_today),
+        decoration: _tfInputDecoration(
+          label: label,
+          suffixIcon: Icon(Icons.calendar_today, color: colors.textSecondary),
         ),
         child: Text(
           '${value.day}/${value.month}/${value.year}',
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(fontSize: 14, color: colors.textPrimary),
         ),
       ),
     );
@@ -4195,44 +4144,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     double? value,
     ValueChanged<double?> onChanged,
   ) {
+    final colors = context.tfColors;
     return TextFormField(
       initialValue: value?.toString() ?? '',
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(
-          color: Colors.grey[700],
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey[300]!),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 10,
-        ),
-        filled: true,
-        fillColor: Colors.white,
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey[300]!, width: 1.5),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF1E3A5F), width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.red, width: 1.5),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.red, width: 2),
-        ),
-      ),
+      decoration: _tfInputDecoration(label: label),
       keyboardType: TextInputType.number,
-      style: const TextStyle(fontSize: 14, color: Colors.black87),
+      style: TextStyle(fontSize: 14, color: colors.textPrimary),
       onChanged: (value) {
         if (value.isEmpty) {
           onChanged(null);
