@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../design_system/foundations/tf_density.dart';
+import '../design_system/taskflow_design_system.dart';
 import 'regional_list_view.dart';
 import 'status_list_view.dart';
 import 'divisao_list_view.dart';
@@ -35,8 +35,17 @@ class ConfiguracaoView extends StatefulWidget {
 }
 
 class _ConfiguracaoViewState extends State<ConfiguracaoView> {
+  TFSemanticColors _resolveColors(BuildContext context) {
+    final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
+    if (ext != null) return ext.colors;
+    return Theme.of(context).brightness == Brightness.dark
+        ? TFSemanticColors.dark()
+        : TFSemanticColors.light();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colors = _resolveColors(context);
     final themeProvider = widget.themeProvider;
     final isMobile = Responsive.isMobile(context);
     final isTablet = Responsive.isTablet(context);
@@ -353,44 +362,44 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     ];
 
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: colors.background,
       body: ListView(
-        padding: EdgeInsets.all(isMobile ? 24 : 40),
+        padding: EdgeInsets.all(isMobile ? 20 : 32),
         children: [
           // Cabeçalho
           Padding(
-            padding: EdgeInsets.only(bottom: isMobile ? 24 : 32),
+            padding: EdgeInsets.only(bottom: isMobile ? 20 : 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Configurações',
                   style: TextStyle(
-                    fontSize: isMobile ? 28 : 32,
+                    fontSize: isMobile ? 26 : 30,
                     fontWeight: FontWeight.bold,
-                    color: Colors.grey[800],
+                    color: colors.textPrimary,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
                   'Gerencie os parâmetros e regras do sistema para sua organização.',
                   style: TextStyle(
-                    fontSize: isMobile ? 14 : 16,
-                    color: Colors.grey[600],
+                    fontSize: isMobile ? 14 : 15,
+                    color: colors.textSecondary,
                   ),
                 ),
               ],
             ),
           ),
-          // Card de seleção de tema
-          if (themeProvider != null) _buildThemeCard(context, isMobile, themeProvider),
-          SizedBox(height: isMobile ? 24 : 32),
-          // Card de seleção de densidade
-          if (themeProvider != null) _buildDensityCard(context, isMobile, themeProvider),
-          SizedBox(height: isMobile ? 24 : 32),
-          // Card de cores personalizadas (não expansível, estilo simples)
-          if (themeProvider != null) _buildCustomColorsCard(context, isMobile, themeProvider),
-          SizedBox(height: isMobile ? 32 : 40),
+          // Cards de preferências (Tema, Densidade, Cores Personalizadas)
+          if (themeProvider != null) ...[
+            _buildThemeCard(context, isMobile, themeProvider, colors),
+            SizedBox(height: isMobile ? 16 : 20),
+            _buildDensityCard(context, isMobile, themeProvider, colors),
+            SizedBox(height: isMobile ? 16 : 20),
+            _buildCustomColorsCard(context, isMobile, themeProvider, colors),
+            SizedBox(height: isMobile ? 28 : 36),
+          ],
           // Lista de cadastros agrupados por tópicos
           ...topicos.map((topico) {
             final cadastros = topico['cadastros'] as List<Map<String, dynamic>>;
@@ -399,24 +408,24 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
               children: [
                 // Título do tópico em maiúsculas
                 Padding(
-                  padding: EdgeInsets.only(bottom: isMobile ? 20 : 24),
+                  padding: EdgeInsets.only(bottom: isMobile ? 16 : 20),
                   child: Row(
                     children: [
                       Icon(
                         (topico['icon'] as IconData) == Icons.apps ? Icons.grid_view : 
                         (topico['icon'] as IconData) == Icons.settings ? Icons.settings_applications : 
                         (topico['icon'] as IconData),
-                        color: Theme.of(context).colorScheme.primary,
-                        size: isMobile ? 20 : 24,
+                        color: colors.primary,
+                        size: isMobile ? 20 : 22,
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Text(
                         (topico['nome'] as String).toUpperCase(),
                         style: TextStyle(
-                          fontSize: isMobile ? 18 : 20,
+                          fontSize: isMobile ? 16 : 18,
                           fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
-                          letterSpacing: 1.2,
+                          color: colors.textPrimary,
+                          letterSpacing: 1.0,
                         ),
                       ),
                     ],
@@ -428,15 +437,16 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: crossAxisCount,
-                    crossAxisSpacing: isMobile ? 16 : 24,
-                    mainAxisSpacing: isMobile ? 16 : 24,
-                    childAspectRatio: 1.6, // Cards mais baixos e compactos
+                    crossAxisSpacing: isMobile ? 14 : 20,
+                    mainAxisSpacing: isMobile ? 14 : 20,
+                    mainAxisExtent: isMobile ? 132 : 148,
                   ),
                   itemCount: cadastros.length,
                   itemBuilder: (context, index) {
                     final cadastro = cadastros[index];
                     return _buildCadastroCard(
                       context,
+                      colors: colors,
                       icon: cadastro['icon'] as IconData,
                       title: cadastro['title'] as String,
                       subtitle: cadastro['subtitle'] as String,
@@ -446,7 +456,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                     );
                   },
                 ),
-                SizedBox(height: isMobile ? 32 : 48),
+                SizedBox(height: isMobile ? 28 : 40),
               ],
             );
           }),
@@ -455,15 +465,21 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     );
   }
 
-  Widget _buildThemeCard(BuildContext context, bool isMobile, ThemeProvider themeProvider) {
+  Widget _buildThemeCard(
+    BuildContext context,
+    bool isMobile,
+    ThemeProvider themeProvider,
+    TFSemanticColors colors,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey[200]!),
+        border: Border.all(color: colors.borderDefault),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -476,113 +492,135 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
             // Abrir o dialog de seleção de tema
             showDialog(
               context: context,
-              builder: (context) => Dialog(
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tema do Aplicativo',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 24),
-                      ListenableBuilder(
-                        listenable: themeProvider,
-                        builder: (context, child) {
-                          return Column(
-                            children: AppTheme.values.map((theme) {
-                              final isSelected = themeProvider.currentTheme == theme;
-                              final themeName = themeProvider.getThemeName(theme);
-                              
-                              // Obter cor de destaque para cada tema
-                              Color themeColor;
-                              IconData themeIcon;
-                              switch (theme) {
-                                case AppTheme.light:
-                                  themeColor = Colors.blue;
-                                  themeIcon = Icons.light_mode;
-                                  break;
-                                case AppTheme.dark:
-                                  themeColor = Colors.grey[800]!;
-                                  themeIcon = Icons.dark_mode;
-                                  break;
-                                case AppTheme.axia:
-                                  themeColor = ThemeService.axiaBlue;
-                                  themeIcon = Icons.color_lens;
-                                  break;
-                              }
-                              
-                              return Container(
-                                margin: EdgeInsets.only(bottom: 12),
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                    color: isSelected 
-                                        ? themeColor 
-                                        : Colors.grey[300]!,
-                                    width: isSelected ? 2 : 1,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                  color: isSelected 
-                                      ? themeColor.withOpacity(0.1) 
-                                      : Colors.transparent,
-                                ),
-                                child: ListTile(
-                                  leading: Icon(
-                                    themeIcon,
-                                    color: isSelected ? themeColor : Colors.grey[600],
-                                  ),
-                                  title: Text(
-                                    themeName,
-                                    style: TextStyle(
-                                      fontWeight: isSelected 
-                                          ? FontWeight.bold 
-                                          : FontWeight.normal,
-                                      color: isSelected 
-                                          ? themeColor 
-                                          : Colors.grey[800],
-                                    ),
-                                  ),
-                                  trailing: isSelected
-                                      ? Icon(
-                                          Icons.check_circle,
-                                          color: themeColor,
-                                        )
-                                      : const Icon(
-                                          Icons.radio_button_unchecked,
-                                          color: Colors.grey,
-                                        ),
-                                  onTap: () {
-                                    themeProvider.setTheme(theme);
-                                    Navigator.pop(context);
-                                  },
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          );
-                        },
-                      ),
-                      SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+              builder: (dialogContext) {
+                final dColors = _resolveColors(dialogContext);
+                final dIsDark = Theme.of(dialogContext).brightness == Brightness.dark;
+                return Dialog(
+                  backgroundColor: dColors.surfaceElevated,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: dColors.borderDefault),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Fechar'),
+                          Text(
+                            'Tema do Aplicativo',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: dColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          ListenableBuilder(
+                            listenable: themeProvider,
+                            builder: (ctx, child) {
+                              return Column(
+                                children: AppTheme.values.map((theme) {
+                                  final isSelected = themeProvider.currentTheme == theme;
+                                  final themeName = themeProvider.getThemeName(theme);
+
+                                  Color themeColor;
+                                  IconData themeIcon;
+                                  switch (theme) {
+                                    case AppTheme.light:
+                                      themeColor = dColors.primary;
+                                      themeIcon = Icons.light_mode;
+                                      break;
+                                    case AppTheme.dark:
+                                      themeColor = dIsDark
+                                          ? dColors.primary
+                                          : TFPrimitiveColors.slate800;
+                                      themeIcon = Icons.dark_mode;
+                                      break;
+                                    case AppTheme.axia:
+                                      themeColor = dIsDark
+                                          ? TFPrimitiveColors.blue400
+                                          : ThemeService.axiaBlue;
+                                      themeIcon = Icons.color_lens;
+                                      break;
+                                  }
+
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Material(
+                                      color: isSelected
+                                          ? themeColor.withValues(alpha: dIsDark ? 0.16 : 0.10)
+                                          : dColors.surface,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        side: BorderSide(
+                                          color: isSelected
+                                              ? themeColor
+                                              : dColors.borderDefault,
+                                          width: isSelected ? 2 : 1,
+                                        ),
+                                      ),
+                                      child: ListTile(
+                                        leading: Icon(
+                                          themeIcon,
+                                          color: isSelected ? themeColor : dColors.textSecondary,
+                                        ),
+                                        title: Text(
+                                          themeName,
+                                          style: TextStyle(
+                                            fontWeight: isSelected
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            color: isSelected
+                                                ? themeColor
+                                                : dColors.textPrimary,
+                                          ),
+                                        ),
+                                        trailing: isSelected
+                                            ? Icon(
+                                                Icons.check_circle,
+                                                color: themeColor,
+                                              )
+                                            : Icon(
+                                                Icons.radio_button_unchecked,
+                                                color: dColors.textMuted,
+                                              ),
+                                        onTap: () {
+                                          themeProvider.setTheme(theme);
+                                          Navigator.pop(dialogContext);
+                                        },
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: dColors.textSecondary,
+                                ),
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('Fechar'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             );
           },
           borderRadius: BorderRadius.circular(16),
@@ -594,12 +632,12 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                   width: isMobile ? 48 : 56,
                   height: isMobile ? 48 : 56,
                   decoration: BoxDecoration(
-                    color: Colors.blue[100],
+                    color: colors.infoBackground,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
                     Icons.palette,
-                    color: Colors.blue[600],
+                    color: colors.primary,
                     size: isMobile ? 24 : 28,
                   ),
                 ),
@@ -613,10 +651,10 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                         style: TextStyle(
                           fontSize: isMobile ? 16 : 18,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[900],
+                          color: colors.textPrimary,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       ListenableBuilder(
                         listenable: themeProvider,
                         builder: (context, child) {
@@ -625,7 +663,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                             'Tema atual: $themeName',
                             style: TextStyle(
                               fontSize: isMobile ? 13 : 14,
-                              color: Colors.grey[600],
+                              color: colors.textSecondary,
                             ),
                           );
                         },
@@ -635,7 +673,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                 ),
                 Icon(
                   Icons.chevron_right,
-                  color: Colors.grey[400],
+                  color: colors.textMuted,
                 ),
               ],
             ),
@@ -645,15 +683,21 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     );
   }
 
-  Widget _buildDensityCard(BuildContext context, bool isMobile, ThemeProvider themeProvider) {
+  Widget _buildDensityCard(
+    BuildContext context,
+    bool isMobile,
+    ThemeProvider themeProvider,
+    TFSemanticColors colors,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey[200]!),
+        border: Border.all(color: colors.borderDefault),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -666,121 +710,139 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
             // Abrir o dialog de seleção de densidade
             showDialog(
               context: context,
-              builder: (context) => Dialog(
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  constraints: const BoxConstraints(maxWidth: 450),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Densidade da Interface',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      ListenableBuilder(
-                        listenable: themeProvider,
-                        builder: (context, child) {
-                          return Column(
-                            children: TFDensityMode.values.map((mode) {
-                              final isSelected = themeProvider.currentDensity == mode;
-                              final densityName = themeProvider.getDensityName(mode);
-                              final densityDesc = themeProvider.getDensityDescription(mode);
-                              
-                              Color modeColor;
-                              IconData modeIcon;
-                              switch (mode) {
-                                case TFDensityMode.comfortable:
-                                  modeColor = Colors.blue;
-                                  modeIcon = Icons.view_comfortable;
-                                  break;
-                                case TFDensityMode.compact:
-                                  modeColor = Colors.teal;
-                                  modeIcon = Icons.view_compact;
-                                  break;
-                                case TFDensityMode.dense:
-                                  modeColor = Colors.indigo;
-                                  modeIcon = Icons.density_small;
-                                  break;
-                              }
-                              
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                    color: isSelected 
-                                        ? modeColor 
-                                        : Colors.grey[300]!,
-                                    width: isSelected ? 2 : 1,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                  color: isSelected 
-                                      ? modeColor.withValues(alpha: 0.1) 
-                                      : Colors.transparent,
-                                ),
-                                child: ListTile(
-                                  leading: Icon(
-                                    modeIcon,
-                                    color: isSelected ? modeColor : Colors.grey[600],
-                                  ),
-                                  title: Text(
-                                    densityName,
-                                    style: TextStyle(
-                                      fontWeight: isSelected 
-                                          ? FontWeight.bold 
-                                          : FontWeight.normal,
-                                      color: isSelected 
-                                          ? modeColor 
-                                          : Colors.grey[800],
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    densityDesc,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey[600],
-                                    ),
-                                  ),
-                                  trailing: isSelected
-                                      ? Icon(
-                                          Icons.check_circle,
-                                          color: modeColor,
-                                        )
-                                      : const Icon(
-                                          Icons.radio_button_unchecked,
-                                          color: Colors.grey,
-                                        ),
-                                  onTap: () {
-                                    themeProvider.setDensity(mode);
-                                    Navigator.pop(context);
-                                  },
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+              builder: (dialogContext) {
+                final dColors = _resolveColors(dialogContext);
+                final dIsDark = Theme.of(dialogContext).brightness == Brightness.dark;
+                return Dialog(
+                  backgroundColor: dColors.surfaceElevated,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: dColors.borderDefault),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Fechar'),
+                          Text(
+                            'Densidade da Interface',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: dColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          ListenableBuilder(
+                            listenable: themeProvider,
+                            builder: (ctx, child) {
+                              return Column(
+                                children: TFDensityMode.values.map((mode) {
+                                  final isSelected = themeProvider.currentDensity == mode;
+                                  final densityName = themeProvider.getDensityName(mode);
+                                  final densityDesc = themeProvider.getDensityDescription(mode);
+
+                                  Color modeColor;
+                                  IconData modeIcon;
+                                  switch (mode) {
+                                    case TFDensityMode.comfortable:
+                                      modeColor = dColors.primary;
+                                      modeIcon = Icons.view_comfortable;
+                                      break;
+                                    case TFDensityMode.compact:
+                                      modeColor = dIsDark ? Colors.tealAccent.shade200 : Colors.teal;
+                                      modeIcon = Icons.view_compact;
+                                      break;
+                                    case TFDensityMode.dense:
+                                      modeColor = dIsDark ? Colors.indigoAccent.shade100 : Colors.indigo;
+                                      modeIcon = Icons.density_small;
+                                      break;
+                                  }
+
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Material(
+                                      color: isSelected
+                                          ? modeColor.withValues(alpha: dIsDark ? 0.16 : 0.10)
+                                          : dColors.surface,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        side: BorderSide(
+                                          color: isSelected
+                                              ? modeColor
+                                              : dColors.borderDefault,
+                                          width: isSelected ? 2 : 1,
+                                        ),
+                                      ),
+                                      child: ListTile(
+                                        leading: Icon(
+                                          modeIcon,
+                                          color: isSelected ? modeColor : dColors.textSecondary,
+                                        ),
+                                        title: Text(
+                                          densityName,
+                                          style: TextStyle(
+                                            fontWeight: isSelected
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            color: isSelected
+                                                ? modeColor
+                                                : dColors.textPrimary,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          densityDesc,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: dColors.textSecondary,
+                                          ),
+                                        ),
+                                        trailing: isSelected
+                                            ? Icon(
+                                                Icons.check_circle,
+                                                color: modeColor,
+                                              )
+                                            : Icon(
+                                                Icons.radio_button_unchecked,
+                                                color: dColors.textMuted,
+                                              ),
+                                        onTap: () {
+                                          themeProvider.setDensity(mode);
+                                          Navigator.pop(dialogContext);
+                                        },
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: dColors.textSecondary,
+                                ),
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('Fechar'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             );
           },
           borderRadius: BorderRadius.circular(16),
@@ -792,12 +854,12 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                   width: isMobile ? 48 : 56,
                   height: isMobile ? 48 : 56,
                   decoration: BoxDecoration(
-                    color: Colors.indigo[50],
+                    color: Colors.indigo.withValues(alpha: isDark ? 0.22 : 0.10),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
                     Icons.density_medium,
-                    color: Colors.indigo[600],
+                    color: isDark ? Colors.indigoAccent.shade100 : Colors.indigo[600],
                     size: isMobile ? 24 : 28,
                   ),
                 ),
@@ -811,7 +873,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                         style: TextStyle(
                           fontSize: isMobile ? 16 : 18,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[900],
+                          color: colors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -824,7 +886,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                             'Densidade atual: $densityName ($densityDesc)',
                             style: TextStyle(
                               fontSize: isMobile ? 13 : 14,
-                              color: Colors.grey[600],
+                              color: colors.textSecondary,
                             ),
                           );
                         },
@@ -834,7 +896,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                 ),
                 Icon(
                   Icons.chevron_right,
-                  color: Colors.grey[400],
+                  color: colors.textMuted,
                 ),
               ],
             ),
@@ -844,15 +906,21 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     );
   }
 
-  Widget _buildCustomColorsCard(BuildContext context, bool isMobile, ThemeProvider themeProvider) {
+  Widget _buildCustomColorsCard(
+    BuildContext context,
+    bool isMobile,
+    ThemeProvider themeProvider,
+    TFSemanticColors colors,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey[200]!),
+        border: Border.all(color: colors.borderDefault),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -865,55 +933,74 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
             // Abrir o dialog de cores personalizadas
             showDialog(
               context: context,
-              builder: (context) => Dialog(
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Cores Personalizadas',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 24),
-                      _buildColorSelector(
-                        context,
-                        'AppBar / HeaderBar',
-                        'appbar',
-                        isMobile,
-                      ),
-                      SizedBox(height: 16),
-                      _buildColorSelector(
-                        context,
-                        'Sidebar',
-                        'sidebar',
-                        isMobile,
-                      ),
-                      SizedBox(height: 16),
-                      _buildColorSelector(
-                        context,
-                        'Footbar',
-                        'footbar',
-                        isMobile,
-                      ),
-                      SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+              builder: (dialogContext) {
+                final dColors = _resolveColors(dialogContext);
+                return Dialog(
+                  backgroundColor: dColors.surfaceElevated,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: dColors.borderDefault),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Fechar'),
+                          Text(
+                            'Cores Personalizadas',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: dColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          _buildColorSelector(
+                            dialogContext,
+                            'AppBar / HeaderBar',
+                            'appbar',
+                            isMobile,
+                            dColors,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildColorSelector(
+                            dialogContext,
+                            'Sidebar',
+                            'sidebar',
+                            isMobile,
+                            dColors,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildColorSelector(
+                            dialogContext,
+                            'Footbar',
+                            'footbar',
+                            isMobile,
+                            dColors,
+                          ),
+                          const SizedBox(height: 20),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: dColors.textSecondary,
+                                ),
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('Fechar'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             );
           },
           borderRadius: BorderRadius.circular(16),
@@ -925,12 +1012,12 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                   width: isMobile ? 48 : 56,
                   height: isMobile ? 48 : 56,
                   decoration: BoxDecoration(
-                    color: Colors.orange[100],
+                    color: colors.warningBackground,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
                     Icons.palette,
-                    color: Colors.orange[600],
+                    color: colors.warning,
                     size: isMobile ? 24 : 28,
                   ),
                 ),
@@ -944,15 +1031,15 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                         style: TextStyle(
                           fontSize: isMobile ? 16 : 18,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[900],
+                          color: colors.textPrimary,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
                         'Personalize a identidade visual do seu painel administrativo',
                         style: TextStyle(
                           fontSize: isMobile ? 13 : 14,
-                          color: Colors.grey[600],
+                          color: colors.textSecondary,
                         ),
                       ),
                     ],
@@ -960,7 +1047,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                 ),
                 Icon(
                   Icons.chevron_right,
-                  color: Colors.grey[400],
+                  color: colors.textMuted,
                 ),
               ],
             ),
@@ -975,16 +1062,17 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     String title,
     String barType,
     bool isMobile,
+    TFSemanticColors colors,
   ) {
     return FutureBuilder<Map<String, Color?>>(
       future: Future.wait([
         ThemeService.loadCustomColor('${barType}_background_color'),
         ThemeService.loadCustomColor('${barType}_text_color'),
         ThemeService.loadCustomColor('${barType}_icon_color'),
-      ]).then((colors) => {
-        'background': colors[0],
-        'text': colors[1],
-        'icon': colors[2],
+      ]).then((loaded) => {
+        'background': loaded[0],
+        'text': loaded[1],
+        'icon': loaded[2],
       }),
       builder: (context, snapshot) {
         final currentTheme = widget.themeProvider?.currentTheme ?? AppTheme.light;
@@ -1002,12 +1090,12 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
             Text(
               title,
               style: TextStyle(
-                fontSize: isMobile ? 14 : 16,
+                fontSize: isMobile ? 14 : 15,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey[800],
+                color: colors.textPrimary,
               ),
             ),
-            SizedBox(height: isMobile ? 8 : 12),
+            SizedBox(height: isMobile ? 8 : 10),
             Row(
               children: [
                 Expanded(
@@ -1040,6 +1128,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                       }
                     },
                     isMobile,
+                    colors,
                   ),
                 ),
                 SizedBox(width: isMobile ? 8 : 12),
@@ -1073,6 +1162,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                       }
                     },
                     isMobile,
+                    colors,
                   ),
                 ),
                 SizedBox(width: isMobile ? 8 : 12),
@@ -1106,11 +1196,12 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                       }
                     },
                     isMobile,
+                    colors,
                   ),
                 ),
                 SizedBox(width: isMobile ? 8 : 12),
                 IconButton(
-                  icon: const Icon(Icons.restore, size: 18),
+                  icon: Icon(Icons.restore, size: 18, color: colors.textSecondary),
                   tooltip: 'Restaurar padrão',
                   onPressed: () async {
                     await ThemeService.removeCustomColor('${barType}_background_color');
@@ -1142,16 +1233,19 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     Color color,
     VoidCallback onTap,
     bool isMobile,
+    TFSemanticColors colors,
   ) {
+    final hex =
+        '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: EdgeInsets.all(isMobile ? 8 : 12),
+        padding: EdgeInsets.all(isMobile ? 8 : 10),
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey[300]!, width: 1),
+          border: Border.all(color: colors.borderDefault, width: 1),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1166,7 +1260,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
             ),
             SizedBox(height: isMobile ? 4 : 6),
             Text(
-              '#${color.value.toRadixString(16).substring(2).toUpperCase()}',
+              hex,
               style: TextStyle(
                 color: _getContrastColor(color),
                 fontSize: isMobile ? 9 : 10,
@@ -1179,12 +1273,12 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
   }
 
   Color _getContrastColor(Color color) {
-    final luminance = (0.299 * color.red + 0.587 * color.green + 0.114 * color.blue) / 255;
-    return luminance > 0.5 ? Colors.black : Colors.white;
+    return color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
   }
 
   Widget _buildCadastroCard(
     BuildContext context, {
+    required TFSemanticColors colors,
     required IconData icon,
     required String title,
     required String subtitle,
@@ -1192,7 +1286,9 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     required VoidCallback onTap,
     required bool isMobile,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return _HoverCard(
+      colors: colors,
       onTap: onTap,
       isMobile: isMobile,
       child: Container(
@@ -1210,7 +1306,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                   width: isMobile ? 40 : 44,
                   height: isMobile ? 40 : 44,
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.15),
+                    color: color.withValues(alpha: isDark ? 0.22 : 0.14),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
@@ -1221,8 +1317,8 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                 ),
                 _HoverIcon(
                   icon: Icons.arrow_forward,
-                  color: Colors.grey[300]!,
-                  hoverColor: Theme.of(context).colorScheme.primary,
+                  color: colors.textMuted,
+                  hoverColor: colors.primary,
                   size: isMobile ? 16 : 18,
                 ),
               ],
@@ -1234,7 +1330,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
               style: TextStyle(
                 fontSize: isMobile ? 14 : 15,
                 fontWeight: FontWeight.bold,
-                color: Colors.grey[900],
+                color: colors.textPrimary,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -1245,7 +1341,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
               subtitle,
               style: TextStyle(
                 fontSize: isMobile ? 11 : 12,
-                color: Colors.grey[600],
+                color: colors.textSecondary,
                 height: 1.3,
               ),
               maxLines: 2,
@@ -1260,11 +1356,13 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
 
 // Widget para card com efeito hover
 class _HoverCard extends StatefulWidget {
+  final TFSemanticColors colors;
   final Widget child;
   final VoidCallback onTap;
   final bool isMobile;
 
   const _HoverCard({
+    required this.colors,
     required this.child,
     required this.onTap,
     required this.isMobile,
@@ -1279,6 +1377,7 @@ class _HoverCardState extends State<_HoverCard> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
@@ -1287,25 +1386,25 @@ class _HoverCardState extends State<_HoverCard> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _isHovered ? widget.colors.surfaceElevated : widget.colors.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: _isHovered
-                ? Theme.of(context).colorScheme.primary.withOpacity(0.5)
-                : Colors.grey[200]!,
+                ? widget.colors.primary.withValues(alpha: 0.55)
+                : widget.colors.borderDefault,
             width: _isHovered ? 1.5 : 1.0,
           ),
           boxShadow: _isHovered
               ? [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.08),
+                    color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
                     blurRadius: 14,
                     offset: const Offset(0, 4),
                   ),
                 ]
               : [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
+                    color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.04),
                     blurRadius: 4,
                     offset: const Offset(0, 2),
                   ),
