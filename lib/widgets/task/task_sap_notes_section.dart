@@ -280,19 +280,23 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
       return const SizedBox.shrink();
     }
 
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerAccent = isDark ? colors.info : colors.primary;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Icon(Icons.description, size: 18, color: _primaryNavy),
+            Icon(Icons.description, size: 18, color: headerAccent),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               'NOTAS SAP VINCULADAS',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: _primaryNavy,
+                color: colors.textPrimary,
                 letterSpacing: 0.3,
               ),
             ),
@@ -300,15 +304,15 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: _primaryNavy.withValues(alpha: 0.08),
+                color: headerAccent.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
                 '${widget.notasSAP.length}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: _primaryNavy,
+                  color: headerAccent,
                 ),
               ),
             ),
@@ -321,7 +325,7 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
               )
             else
               IconButton(
-                icon: const Icon(Icons.refresh, size: 18, color: Colors.grey),
+                icon: Icon(Icons.refresh, size: 18, color: colors.textSecondary),
                 tooltip: 'Atualizar análise técnica',
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -335,19 +339,27 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
             padding: const EdgeInsets.all(10),
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: Colors.amber.shade50,
+              color: isDark ? colors.surfaceSecondary : Colors.amber.shade50,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.amber.shade300),
+              border: Border.all(
+                color: isDark
+                    ? colors.warning.withValues(alpha: 0.5)
+                    : Colors.amber.shade300,
+              ),
             ),
             child: Row(
               children: [
                 Icon(Icons.warning_amber_rounded,
-                    color: Colors.amber.shade800, size: 18),
+                    color: isDark ? colors.warning : Colors.amber.shade800,
+                    size: 18),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _erroGeral!,
-                    style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? colors.textPrimary : Colors.amber.shade900,
+                    ),
                   ),
                 ),
               ],
