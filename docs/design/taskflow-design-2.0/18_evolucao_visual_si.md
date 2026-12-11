@@ -53,6 +53,7 @@
   - `test/widgets/si_views_test.dart`: `SIView` nos 3 temas e resoluções `1920`/`1440`/`1366`, toggle de filtros, `SiCalendarView` (incluindo legenda temporal) e `SiDashboardView` (validando composição com `canceladas` nos 3 temas e 3 resoluções), além de `SI.fromCSVParts`.
   - Suíte completa de regressão preservada (Gestão de Horas, Horas SAP, `SapTableStyle`, Frota, Notas SAP e `test/design_system/`).
 - **Build Web DEV:** `build/web_exp` compilado em 32,7s e validado ao vivo em Chrome DEV (incluindo página 2 com SIs programadas `CONC`, `PROG`, `ANDA` e tarefas vinculadas reais).
-- **Galeria Portátil Final (100% offline, 22 imagens Base64, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_si_final_portatil.html`
+- **Galeria Portátil Final (100% offline, 24 imagens Base64, 0 URLs externas):** `docs/design/taskflow-design-2.0/live_audit/galeria_si_final_portatil.html` (inclui Seção 7 com capturas reais do modal `_mostrarDetalhesSI` nos temas Claro e Escuro).
 - **Pacote ZIP Final:** `docs/design/taskflow-design-2.0/live_audit/galeria_si_final.zip`
+- **Status:** **Aprovado pelo usuário e encerrado** (Tabela, Cards, Calendário, Dashboard e Modal de Detalhes).
 - **Rollback:** commit isolado na branch `exp/atividades-visual-evolution` (`git revert <hash>`).

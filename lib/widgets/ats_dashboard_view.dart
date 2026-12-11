@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../models/at.dart';
 import '../utils/responsive.dart';
+import 'common/sap_table_style.dart';
 
 class AtsDashboardView extends StatelessWidget {
   final List<AT> ats;
@@ -139,6 +140,8 @@ class AtsDashboardView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _buildContextBanner(context, stats),
+          const SizedBox(height: TFSpacing.s12),
           _buildOverviewCards(context, stats, isMobile),
           const SizedBox(height: TFSpacing.s16),
           if (!isMobile)
@@ -185,80 +188,156 @@ class AtsDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildOverviewCards(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
+  Widget _buildContextBanner(
+    BuildContext context,
+    Map<String, dynamic> stats,
+  ) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final total = stats['total'] as int;
+    final abertas = stats['abertas'] as int;
+    final concluidas = stats['concluidas'] as int;
+    final canceladas = stats['canceladas'] as int;
+    final accent = SapTableStyle.toolbarAccent(context);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.insights_outlined, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                'Universo carregado: $total ATs',
+                style: typography.labelMedium.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          Text(
+            '($abertas abertas · $concluidas concluídas · $canceladas canceladas)',
+            style: typography.caption.copyWith(
+              fontSize: 12,
+              color: colors.textSecondary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverviewCards(
+    BuildContext context,
+    Map<String, dynamic> stats,
+    bool isMobile,
+  ) {
     final colors = context.tfColors;
     final total = stats['total'] as int;
+    final abertas = stats['abertas'] as int;
+    final canceladas = stats['canceladas'] as int;
+    final vencidas = stats['vencidas'] as int;
 
     double calcPerc(int val) => total > 0 ? (val / total) * 100 : 0.0;
+    final String? vencidasSub = (abertas > 0 && vencidas > 0)
+        ? '${((vencidas / abertas) * 100).toStringAsFixed(0)}% das abertas'
+        : null;
+    final String? totalSub = canceladas > 0 ? '$canceladas canceladas' : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final double itemWidth = isMobile
-            ? (constraints.maxWidth - TFSpacing.s8) / 2
-            : (constraints.maxWidth - (TFSpacing.s12 * 5)) / 6;
+        final cards = [
+          _buildKpiCard(
+            context,
+            'Total de ATs',
+            total,
+            null,
+            colors.primary,
+            Icons.assignment,
+            subtitle: totalSub,
+          ),
+          _buildKpiCard(
+            context,
+            'Abertas (CRSI)',
+            abertas,
+            calcPerc(abertas),
+            colors.warning,
+            Icons.pending_actions,
+          ),
+          _buildKpiCard(
+            context,
+            'Concluídas',
+            stats['concluidas'] as int,
+            calcPerc(stats['concluidas'] as int),
+            colors.success,
+            Icons.check_circle_outline,
+          ),
+          _buildKpiCard(
+            context,
+            'Programadas',
+            stats['programadas'] as int,
+            calcPerc(stats['programadas'] as int),
+            colors.info,
+            Icons.event_available,
+          ),
+          _buildKpiCard(
+            context,
+            'Não Programadas',
+            stats['naoProgramadas'] as int,
+            calcPerc(stats['naoProgramadas'] as int),
+            const Color(0xFF8B5CF6),
+            Icons.event_busy,
+          ),
+          _buildKpiCard(
+            context,
+            'Em Atraso',
+            vencidas,
+            calcPerc(vencidas),
+            colors.danger,
+            Icons.warning_amber_rounded,
+            subtitle: vencidasSub,
+          ),
+        ];
 
-        final double clampedWidth = itemWidth.clamp(140.0, 260.0);
+        if (!isMobile && constraints.maxWidth >= 1020) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (int i = 0; i < cards.length; i++) ...[
+                Expanded(child: cards[i]),
+                if (i < cards.length - 1) const SizedBox(width: TFSpacing.s12),
+              ],
+            ],
+          );
+        }
+
+        final int cols = isMobile ? 2 : 3;
+        final double spacing = isMobile ? TFSpacing.s8 : TFSpacing.s12;
+        final double itemWidth =
+            ((constraints.maxWidth - (spacing * (cols - 1))) / cols)
+                .clamp(130.0, 420.0);
 
         return Wrap(
-          spacing: isMobile ? TFSpacing.s8 : TFSpacing.s12,
-          runSpacing: isMobile ? TFSpacing.s8 : TFSpacing.s12,
+          spacing: spacing,
+          runSpacing: spacing,
           alignment: WrapAlignment.start,
-          children: [
-            _buildKpiCard(
-              context,
-              'Total de ATs',
-              total,
-              null,
-              colors.primary,
-              Icons.assignment,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Abertas (CRSI)',
-              stats['abertas'] as int,
-              calcPerc(stats['abertas'] as int),
-              colors.warning,
-              Icons.pending_actions,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Concluídas',
-              stats['concluidas'] as int,
-              calcPerc(stats['concluidas'] as int),
-              colors.success,
-              Icons.check_circle_outline,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Programadas',
-              stats['programadas'] as int,
-              calcPerc(stats['programadas'] as int),
-              colors.info,
-              Icons.event_available,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Não Programadas',
-              stats['naoProgramadas'] as int,
-              calcPerc(stats['naoProgramadas'] as int),
-              const Color(0xFF8B5CF6),
-              Icons.event_busy,
-              clampedWidth,
-            ),
-            _buildKpiCard(
-              context,
-              'Em Atraso',
-              stats['vencidas'] as int,
-              calcPerc(stats['vencidas'] as int),
-              colors.danger,
-              Icons.warning_amber_rounded,
-              clampedWidth,
-            ),
-          ],
+          children: cards
+              .map((card) => SizedBox(width: itemWidth, child: card))
+              .toList(),
         );
       },
     );
@@ -270,63 +349,76 @@ class AtsDashboardView extends StatelessWidget {
     int valor,
     double? percentual,
     Color corTema,
-    IconData icon,
-    double width,
-  ) {
+    IconData icon, {
+    String? subtitle,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
-    return SizedBox(
-      width: width,
-      child: TFCard(
-        padding: const EdgeInsets.all(TFSpacing.s12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: typography.caption.copyWith(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    return TFCard(
+      padding: const EdgeInsets.all(TFSpacing.s12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                Icon(icon, size: 18, color: corTema),
-              ],
-            ),
-            const SizedBox(height: TFSpacing.s8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
+              ),
+              Icon(icon, size: 18, color: corTema),
+            ],
+          ),
+          const SizedBox(height: TFSpacing.s8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                valor.toString(),
+                style: typography.sectionTitle.copyWith(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: corTema,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (percentual != null) ...[
+                const SizedBox(width: 6),
                 Text(
-                  valor.toString(),
-                  style: typography.sectionTitle.copyWith(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: corTema,
+                  '${percentual.toStringAsFixed(0)}%',
+                  style: typography.caption.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (percentual != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    '${percentual.toStringAsFixed(0)}%',
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ],
               ],
+            ],
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: typography.micro.copyWith(
+                fontSize: 11,
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -594,14 +686,15 @@ class AtsDashboardView extends StatelessWidget {
             const Center(child: Text('Sem dados de status.'))
           else
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 SizedBox(
-                  height: 160,
-                  width: 160,
+                  height: 156,
+                  width: 156,
                   child: PieChart(
                     PieChartData(
                       sectionsSpace: 2,
-                      centerSpaceRadius: 40,
+                      centerSpaceRadius: 38,
                       sections: List.generate(topStatus.length, (i) {
                         final st = topStatus[i];
                         final cor = palette[i % palette.length];
@@ -609,13 +702,13 @@ class AtsDashboardView extends StatelessWidget {
                           value: st.value.toDouble(),
                           color: cor,
                           title: '',
-                          radius: 30,
+                          radius: 28,
                         );
                       }),
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 18),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -623,32 +716,55 @@ class AtsDashboardView extends StatelessWidget {
                     children: List.generate(topStatus.length, (i) {
                       final item = topStatus[i];
                       final cor = palette[i % palette.length];
-                      final pct = totalVal > 0 ? (item.value / totalVal) * 100 : 0.0;
+                      final pct =
+                          totalVal > 0 ? (item.value / totalVal) * 100 : 0.0;
 
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4.0),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: cor,
-                                shape: BoxShape.circle,
-                              ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: BoxDecoration(
+                                    color: cor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    item.key,
+                                    style: typography.caption.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.textPrimary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Text(
+                                  '${item.value} (${pct.toStringAsFixed(0)}%)',
+                                  style: typography.micro.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textSecondary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                item.key,
-                                style: typography.caption.copyWith(fontWeight: FontWeight.w600),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Text(
-                              '${item.value} (${pct.toStringAsFixed(0)}%)',
-                              style: typography.micro.copyWith(color: colors.textSecondary),
+                            const SizedBox(height: 3),
+                            LinearProgressIndicator(
+                              value: (pct / 100).clamp(0.0, 1.0),
+                              backgroundColor: colors.surfaceSecondary,
+                              color: cor,
+                              minHeight: 4,
+                              borderRadius: BorderRadius.circular(3),
                             ),
                           ],
                         ),
@@ -702,56 +818,80 @@ class AtsDashboardView extends StatelessWidget {
             )
           else
             Column(
-              children: vencidas.take(6).map((at) {
-                final fim = at.dataFim!;
-                final fimSemHora = DateTime(fim.year, fim.month, fim.day);
-                final diasAtraso = hojeSemHora.difference(fimSemHora).inDays;
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...vencidas.take(6).map((at) {
+                  final fim = at.dataFim!;
+                  final fimSemHora = DateTime(fim.year, fim.month, fim.day);
+                  final diasAtraso = hojeSemHora.difference(fimSemHora).inDays;
 
-                return Column(
-                  children: [
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: colors.danger.withValues(alpha: 0.1),
-                        child: Text(
-                          '${diasAtraso}d',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: colors.danger,
+                  return Column(
+                    children: [
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          backgroundColor: colors.danger.withValues(alpha: 0.14),
+                          child: Text(
+                            '${diasAtraso}d',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: colors.danger,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
-                      ),
-                      title: Text(
-                        'AT ${at.autorzTrab} - ${at.textoBreve ?? 'Sem Descrição'}',
-                        style: typography.caption.copyWith(fontWeight: FontWeight.bold),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        'Local: ${at.local ?? at.edificacao ?? 'N/A'} • Fim: ${fim.day.toString().padLeft(2, '0')}/${fim.month.toString().padLeft(2, '0')}/${fim.year}',
-                        style: typography.micro.copyWith(color: colors.textSecondary),
-                      ),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: colors.danger.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
+                        title: Text(
+                          'AT ${at.autorzTrab} - ${at.textoBreve ?? 'Sem Descrição'}',
+                          style: typography.caption.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        child: Text(
-                          at.statusUsuario ?? 'CRSI',
+                        subtitle: Text(
+                          'Local: ${at.local ?? at.edificacao ?? 'N/A'} • Fim: ${fim.day.toString().padLeft(2, '0')}/${fim.month.toString().padLeft(2, '0')}/${fim.year}',
                           style: typography.micro.copyWith(
-                            color: colors.danger,
-                            fontWeight: FontWeight.bold,
+                            color: colors.textSecondary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.danger.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            at.statusUsuario ?? 'CRSI',
+                            style: typography.micro.copyWith(
+                              color: colors.danger,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                    ],
+                  );
+                }),
+                if (vencidas.length > 6)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Mostrando as 6 mais antigas de ${vencidas.length} ATs em atraso.',
+                      style: typography.micro.copyWith(
+                        color: colors.textSecondary,
+                        fontStyle: FontStyle.italic,
                       ),
                     ),
-                    const Divider(height: 1),
-                  ],
-                );
-              }).toList(),
+                  ),
+              ],
             ),
         ],
       ),
@@ -768,80 +908,92 @@ class AtsDashboardView extends StatelessWidget {
     final topLocais = (porLocal.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(5).toList();
     final topCntrs = (porCntr.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(5).toList();
 
+    final locaisCard = TFCard(
+      padding: const EdgeInsets.all(TFSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Top 5 Subestações / Locais', style: typography.cardTitle),
+          const SizedBox(height: TFSpacing.s8),
+          ...topLocais.map((e) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        e.key,
+                        style: typography.caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${e.value} ATs',
+                      style: typography.caption.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colors.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              )),
+        ],
+      ),
+    );
+
+    final cntrsCard = TFCard(
+      padding: const EdgeInsets.all(TFSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Top 5 Centros de Trabalho', style: typography.cardTitle),
+          const SizedBox(height: TFSpacing.s8),
+          ...topCntrs.map((e) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        e.key,
+                        style: typography.caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${e.value} ATs',
+                      style: typography.caption.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colors.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              )),
+        ],
+      ),
+    );
+
+    if (isMobile) {
+      return Column(
+        children: [
+          locaisCard,
+          const SizedBox(height: TFSpacing.s12),
+          cntrsCard,
+        ],
+      );
+    }
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: TFCard(
-            padding: const EdgeInsets.all(TFSpacing.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Top 5 Subestações / Locais', style: typography.cardTitle),
-                const SizedBox(height: TFSpacing.s8),
-                ...topLocais.map((e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          e.key,
-                          style: typography.caption,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        '${e.value} ATs',
-                        style: typography.caption.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: colors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
-              ],
-            ),
-          ),
-        ),
+        Expanded(child: locaisCard),
         const SizedBox(width: TFSpacing.s12),
-        Expanded(
-          child: TFCard(
-            padding: const EdgeInsets.all(TFSpacing.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Top 5 Centros de Trabalho', style: typography.cardTitle),
-                const SizedBox(height: TFSpacing.s8),
-                ...topCntrs.map((e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          e.key,
-                          style: typography.caption,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        '${e.value} ATs',
-                        style: typography.caption.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: colors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
-              ],
-            ),
-          ),
-        ),
+        Expanded(child: cntrsCard),
       ],
     );
   }

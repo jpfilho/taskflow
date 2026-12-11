@@ -18,6 +18,7 @@ import 'ats_dashboard_view.dart';
 import 'ats_calendar_view.dart';
 import 'gantt_chart.dart';
 import 'resizable_panel.dart';
+import 'common/sap_table_style.dart';
 import '../utils/clipboard_helper.dart';
 import '../utils/file_export_helper.dart';
 import '../services/screen_filter_cache_service.dart';
@@ -72,6 +73,7 @@ class _ATViewState extends State<ATView> {
   bool _exibirGantt = false;
   GanttScale _ganttScale = GanttScale.daily;
   final ScrollController _tableVerticalScrollController = ScrollController();
+  final ScrollController _tableHorizontalScrollController = ScrollController();
   final ScrollController _ganttVerticalScrollController = ScrollController();
 
   final viewOptions = [
@@ -268,6 +270,7 @@ class _ATViewState extends State<ATView> {
   void dispose() {
     _statusChangeSubscription?.cancel();
     _tableVerticalScrollController.dispose();
+    _tableHorizontalScrollController.dispose();
     _ganttVerticalScrollController.dispose();
     super.dispose();
   }
@@ -577,274 +580,291 @@ class _ATViewState extends State<ATView> {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final totalFiltros = _totalFiltrosAtivos();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final totalPages = (_totalATs / _itensPorPagina).ceil().clamp(1, 999999);
+    final canPrevPage = _paginaAtual > 0;
+    final canNextPage = (_paginaAtual + 1) * _itensPorPagina < _totalATs;
+
+    final grupoSituacao = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (!isCompact)
+          Padding(
+            padding: const EdgeInsets.only(right: 2),
+            child: Text(
+              'ATs',
+              style: typography.sectionTitle.copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: isDark ? colors.textPrimary : accent,
+              ),
+            ),
+          ),
+        SegmentedButton<String>(
+          segments: tipoATSegments,
+          selected: {_filtroTipoAT},
+          showSelectedIcon: false,
+          onSelectionChanged: (Set<String> newSelection) {
+            setState(() {
+              _filtroTipoAT = newSelection.first;
+              _paginaAtual = 0;
+            });
+            _saveSavedFilters();
+            _loadATs();
+            _loadTodasATsParaEstatisticas();
+          },
+          style: SapTableStyle.quickFilterSegmentedStyle(context),
+        ),
+        SegmentedButton<String>(
+          segments: programacaoSegments,
+          selected: {_filtroProgramacao},
+          showSelectedIcon: false,
+          onSelectionChanged: (Set<String> newSelection) {
+            setState(() {
+              _filtroProgramacao = newSelection.first;
+              _paginaAtual = 0;
+            });
+            _saveSavedFilters();
+          },
+          style: SapTableStyle.quickFilterSegmentedStyle(context),
+        ),
+      ],
+    );
+
+    final grupoVisualizacao = !isCompact
+        ? SegmentedButton<String>(
+            segments: viewOptions.map((opt) {
+              return ButtonSegment<String>(
+                value: opt.$1,
+                icon: Icon(opt.$2, size: 16),
+                label: Text(opt.$3),
+              );
+            }).toList(),
+            selected: {_modoVisualizacao},
+            onSelectionChanged: (Set<String> newSelection) {
+              setState(() {
+                _modoVisualizacao = newSelection.first;
+              });
+            },
+            showSelectedIcon: false,
+            style: SapTableStyle.viewModeSegmentedStyle(context),
+          )
+        : DropdownButtonHideUnderline(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+              ),
+              child: DropdownButton<String>(
+                value: _modoVisualizacao,
+                isDense: true,
+                icon: Icon(Icons.arrow_drop_down, color: colors.textPrimary),
+                dropdownColor: colors.surface,
+                items: viewOptions.map((opt) {
+                  return DropdownMenuItem<String>(
+                    value: opt.$1,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(opt.$2, size: 16, color: accent),
+                        const SizedBox(width: 6),
+                        Text(opt.$3, style: typography.bodySmall),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                onChanged: (String? newValue) {
+                  if (newValue != null) {
+                    setState(() {
+                      _modoVisualizacao = newValue;
+                    });
+                  }
+                },
+              ),
+            ),
+          );
+
+    final grupoComandos = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        ElevatedButton.icon(
+          onPressed: () {
+            setState(() {
+              _paginaAtual = 0;
+            });
+            _loadATs();
+            _loadTodasATsParaEstatisticas();
+          },
+          icon: const Icon(Icons.refresh, size: 16),
+          label: isCompact ? const SizedBox.shrink() : const Text('Atualizar'),
+          style: ElevatedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: accent,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+            ),
+            minimumSize: Size(isCompact ? 34 : 0, 32),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 8 : 12,
+              vertical: 6,
+            ),
+            textStyle: typography.labelMedium.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        OutlinedButton.icon(
+          onPressed: () {
+            setState(() {
+              _filtrosVisiveis = !_filtrosVisiveis;
+            });
+            _saveSavedFilters();
+          },
+          icon: Badge(
+            isLabelVisible: totalFiltros > 0,
+            label: Text('$totalFiltros'),
+            child: Icon(
+              _filtrosVisiveis ? Icons.filter_alt_off : Icons.filter_alt,
+              size: 16,
+              color: (_filtrosVisiveis || totalFiltros > 0)
+                  ? (isDark ? const Color(0xFF93C5FD) : accent)
+                  : colors.textSecondary,
+            ),
+          ),
+          label: isCompact ? const SizedBox.shrink() : const Text('Filtros'),
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: (_filtrosVisiveis || totalFiltros > 0)
+                ? (isDark ? Colors.white : accent)
+                : colors.textPrimary,
+            backgroundColor: (_filtrosVisiveis || totalFiltros > 0)
+                ? accent.withValues(alpha: isDark ? 0.20 : 0.08)
+                : colors.surface,
+            side: BorderSide(
+              color: (_filtrosVisiveis || totalFiltros > 0)
+                  ? accent
+                  : SapTableStyle.enabledBorderColor(context),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+            ),
+            minimumSize: Size(isCompact ? 34 : 0, 32),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 8 : 11,
+              vertical: 6,
+            ),
+            textStyle: typography.labelMedium.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        OutlinedButton.icon(
+          onPressed: _exportarATs,
+          icon: Icon(
+            Icons.file_download_outlined,
+            size: 16,
+            color: isDark ? const Color(0xFF93C5FD) : accent,
+          ),
+          label: isCompact
+              ? const SizedBox.shrink()
+              : Text(
+                  'Exportar',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : accent,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: colors.surface,
+            side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+            ),
+            minimumSize: Size(isCompact ? 34 : 0, 32),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 8 : 11,
+              vertical: 6,
+            ),
+          ),
+        ),
+      ],
+    );
 
     return Scaffold(
       backgroundColor: colors.background,
       body: Column(
         children: [
-          // Header com botões responsivos
+          // Header com botões responsivos em 3 grupos (Situação, Visualização, Comandos)
           Container(
-            padding: EdgeInsets.all(isCompact ? 8 : 12),
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 10 : 14,
+              vertical: isCompact ? 7 : 8,
+            ),
             decoration: BoxDecoration(
               color: colors.surface,
               border: Border(
-                bottom: BorderSide(color: colors.borderSubtle),
+                bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
               ),
             ),
             child: Wrap(
               spacing: 12,
               runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (!isCompact)
-                  Text(
-                    'ATs',
-                    style: typography.sectionTitle,
-                  ),
-
-                SegmentedButton<String>(
-                  segments: tipoATSegments,
-                  selected: {_filtroTipoAT},
-                  onSelectionChanged: (Set<String> newSelection) {
-                    setState(() {
-                      _filtroTipoAT = newSelection.first;
-                      _paginaAtual = 0;
-                    });
-                    _saveSavedFilters();
-                    _loadATs();
-                    _loadTodasATsParaEstatisticas();
-                  },
-                  style: SegmentedButton.styleFrom(
-                    backgroundColor: colors.surfaceSecondary,
-                    selectedBackgroundColor: colors.primary,
-                    selectedForegroundColor: Colors.white,
-                    foregroundColor: colors.textSecondary,
-                    side: BorderSide(color: colors.borderSubtle, width: 1),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                  ),
-                ),
-
-                SegmentedButton<String>(
-                  segments: programacaoSegments,
-                  selected: {_filtroProgramacao},
-                  onSelectionChanged: (Set<String> newSelection) {
-                    setState(() {
-                      _filtroProgramacao = newSelection.first;
-                      _paginaAtual = 0;
-                    });
-                    _saveSavedFilters();
-                  },
-                  style: SegmentedButton.styleFrom(
-                    backgroundColor: colors.surfaceSecondary,
-                    selectedBackgroundColor: colors.primary,
-                    selectedForegroundColor: Colors.white,
-                    foregroundColor: colors.textSecondary,
-                    side: BorderSide(color: colors.borderSubtle, width: 1),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                  ),
-                ),
-
-                // Seletor de modo de visualização (SegmentedButton no desktop)
-                if (!isCompact)
-                  SegmentedButton<String>(
-                    segments: viewOptions.map((opt) {
-                      return ButtonSegment<String>(
-                        value: opt.$1,
-                        icon: Icon(opt.$2),
-                        label: Text(opt.$3),
-                      );
-                    }).toList(),
-                    selected: {_modoVisualizacao},
-                    onSelectionChanged: (Set<String> newSelection) {
-                      setState(() {
-                        _modoVisualizacao = newSelection.first;
-                      });
-                    },
-                    showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      backgroundColor: colors.surface,
-                      selectedBackgroundColor: colors.primary.withValues(alpha: 0.12),
-                      selectedForegroundColor: colors.primary,
-                      foregroundColor: colors.textSecondary,
-                      side: BorderSide(color: colors.borderSubtle, width: 1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                    ),
-                  )
-                else
-                  DropdownButtonHideUnderline(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        border: Border.all(color: colors.borderSubtle),
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                      child: DropdownButton<String>(
-                        value: _modoVisualizacao,
-                        isDense: true,
-                        icon: const Icon(Icons.arrow_drop_down),
-                        dropdownColor: colors.surface,
-                        items: viewOptions.map((opt) {
-                          return DropdownMenuItem<String>(
-                            value: opt.$1,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(opt.$2, size: 18, color: colors.primary),
-                                const SizedBox(width: 8),
-                                Text(opt.$3, style: typography.bodySmall),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (String? newValue) {
-                          if (newValue != null) {
-                            setState(() {
-                              _modoVisualizacao = newValue;
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-
-                // Botão de alternância do Gantt desabilitado temporariamente
-                /*
-                if (_modoVisualizacao == 'tabela')
-                  IconButton(
-                    icon: Icon(
-                      _exibirGantt ? Icons.view_sidebar : Icons.view_sidebar_outlined,
-                      color: _exibirGantt ? colors.primary : colors.textSecondary,
-                    ),
-                    tooltip: _exibirGantt ? 'Ocultar Gantt' : 'Exibir Gantt',
-                    onPressed: () {
-                      setState(() {
-                        _exibirGantt = !_exibirGantt;
-                      });
-                    },
-                  ),
-                */
-
-                ElevatedButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _paginaAtual = 0;
-                    });
-                    _loadATs();
-                    _loadTodasATsParaEstatisticas();
-                  },
-                  icon: const Icon(Icons.refresh),
-                  label: isCompact ? const SizedBox.shrink() : const Text('Atualizar'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                    minimumSize: Size(isCompact ? 40 : 0, 36),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 10 : 16,
-                      vertical: 10,
-                    ),
-                  ),
-                ),
-
-                OutlinedButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _filtrosVisiveis = !_filtrosVisiveis;
-                    });
-                    _saveSavedFilters();
-                  },
-                  icon: Badge(
-                    isLabelVisible: totalFiltros > 0,
-                    label: Text('$totalFiltros'),
-                    child: Icon(
-                      _filtrosVisiveis ? Icons.filter_alt_off : Icons.filter_alt,
-                      color: totalFiltros > 0 ? colors.primary : colors.textSecondary,
-                    ),
-                  ),
-                  label: isCompact ? const SizedBox.shrink() : const Text('Filtros'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: _filtrosVisiveis
-                        ? colors.primary.withValues(alpha: 0.08)
-                        : colors.surface,
-                    side: BorderSide(
-                      color: _filtrosVisiveis ? colors.primary : colors.borderDefault,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                    minimumSize: Size(isCompact ? 40 : 0, 36),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 10 : 16,
-                      vertical: 10,
-                    ),
-                  ),
-                ),
-
-                OutlinedButton.icon(
-                  onPressed: _exportarATs,
-                  icon: Icon(Icons.file_download_outlined, size: 18, color: colors.primary),
-                  label: isCompact
-                      ? const SizedBox.shrink()
-                      : Text(
-                          'Exportar',
-                          style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
-                        ),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: colors.surface,
-                    side: BorderSide(color: colors.primary.withValues(alpha: 0.5)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                    minimumSize: Size(isCompact ? 40 : 0, 36),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 10 : 16,
-                      vertical: 10,
-                    ),
-                  ),
-                ),
+                grupoSituacao,
+                grupoVisualizacao,
+                grupoComandos,
               ],
             ),
           ),
 
-          // Filtros
+          // Filtros (ADD-02B2, 100% compatível com Claro, Escuro e AXIA)
           if (_filtrosVisiveis)
             Container(
-              padding: EdgeInsets.all(isMobile ? 8 : 16),
+              width: double.infinity,
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 10 : 14,
+                vertical: isMobile ? 8 : 10,
+              ),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.grey.withOpacity(0.1),
-                    spreadRadius: 1,
-                    blurRadius: 2,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
+                color: colors.surfaceSecondary,
+                border: Border(
+                  bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+                ),
               ),
               child: isMobile
                   ? ExpansionTile(
                       title: Row(
                         children: [
-                          const Icon(Icons.filter_list, size: 20),
+                          Icon(Icons.filter_list, size: 18, color: accent),
                           const SizedBox(width: 8),
-                          const Text('Filtros', style: TextStyle(fontSize: 16)),
-                          if (_filtroStatus.isNotEmpty ||
-                              _filtroLocal.isNotEmpty ||
-                              _filtroStatusUsuario.isNotEmpty ||
-                              _dataInicio != null ||
-                              _dataFim != null)
+                          Text(
+                            'Filtros',
+                            style: typography.labelMedium.copyWith(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          if (totalFiltros > 0)
                             Container(
                               margin: const EdgeInsets.only(left: 8),
                               padding: const EdgeInsets.symmetric(
@@ -852,20 +872,14 @@ class _ATViewState extends State<ATView> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.blue,
+                                color: accent,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                [
-                                  if (_filtroStatus.isNotEmpty) '1',
-                                  if (_filtroLocal.isNotEmpty) '1',
-                                  if (_filtroStatusUsuario.isNotEmpty) '1',
-                                  if (_dataInicio != null) '1',
-                                  if (_dataFim != null) '1',
-                                ].length.toString(),
+                                '$totalFiltros',
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 12,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -975,11 +989,12 @@ class _ATViewState extends State<ATView> {
                       ],
                     )
                   : Wrap(
-                      spacing: 16,
-                      runSpacing: 16,
+                      spacing: 10,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         SizedBox(
-                          width: isMobile ? double.infinity : 200,
+                          width: 185,
                           child: _buildMultiSelectFilterField(
                             'Status Sistema',
                             _filtroStatus,
@@ -996,7 +1011,7 @@ class _ATViewState extends State<ATView> {
                           ),
                         ),
                         SizedBox(
-                          width: isMobile ? double.infinity : 250,
+                          width: 220,
                           child: _buildMultiSelectFilterField(
                             'Local',
                             _filtroLocal,
@@ -1013,7 +1028,7 @@ class _ATViewState extends State<ATView> {
                           ),
                         ),
                         SizedBox(
-                          width: isMobile ? double.infinity : 200,
+                          width: 185,
                           child: _buildMultiSelectFilterField(
                             'Status Usuário',
                             _filtroStatusUsuario,
@@ -1029,109 +1044,14 @@ class _ATViewState extends State<ATView> {
                             },
                           ),
                         ),
-
-                        // Filtro Data Início
                         SizedBox(
-                          width: isMobile ? double.infinity : 150,
-                          child: InkWell(
-                            onTap: () async {
-                              final date = await showDatePicker(
-                                context: context,
-                                initialDate: _dataInicio ?? DateTime.now(),
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime(2030),
-                              );
-                              if (date != null) {
-                                setState(() {
-                                  _dataInicio = date;
-                                  _filtroAnoFim = null;
-                                  _filtroMesFim = null;
-                                  _paginaAtual = 0;
-                                });
-                                _saveSavedFilters();
-                                _loadATs();
-                                _loadTodasATsParaEstatisticas();
-                              }
-                            },
-                            child: InputDecorator(
-                              decoration: const InputDecoration(
-                                labelText: 'Data Início',
-                                border: OutlineInputBorder(),
-                                filled: true,
-                                fillColor: Colors.white,
-                                suffixIcon: Icon(Icons.calendar_today),
-                              ),
-                              child: Text(
-                                _dataInicio != null
-                                    ? '${_dataInicio!.day}/${_dataInicio!.month}/${_dataInicio!.year}'
-                                    : 'Selecione',
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        // Filtro Data Fim
-                        SizedBox(
-                          width: isMobile ? double.infinity : 150,
-                          child: InkWell(
-                            onTap: () async {
-                              final date = await showDatePicker(
-                                context: context,
-                                initialDate: _dataFim ?? DateTime.now(),
-                                firstDate: _dataInicio ?? DateTime(2020),
-                                lastDate: DateTime(2030),
-                              );
-                              if (date != null) {
-                                setState(() {
-                                  _dataFim = date;
-                                  _filtroAnoFim = null;
-                                  _filtroMesFim = null;
-                                  _paginaAtual = 0;
-                                });
-                                _saveSavedFilters();
-                                _loadATs();
-                                _loadTodasATsParaEstatisticas();
-                              }
-                            },
-                            child: InputDecorator(
-                              decoration: const InputDecoration(
-                                labelText: 'Data Fim',
-                                border: OutlineInputBorder(),
-                                filled: true,
-                                fillColor: Colors.white,
-                                suffixIcon: Icon(Icons.calendar_today),
-                              ),
-                              child: Text(
-                                _dataFim != null
-                                    ? '${_dataFim!.day}/${_dataFim!.month}/${_dataFim!.year}'
-                                    : 'Selecione',
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        // Filtro Ano (Data Fim)
-                        SizedBox(
-                          width: isMobile ? double.infinity : 150,
-                          child: _buildAnoFimDropdown(isMobile: isMobile),
-                        ),
-
-                        // Filtro Mês (Data Fim)
-                        SizedBox(
-                          width: isMobile ? double.infinity : 140,
-                          child: _buildMesFimDropdown(isMobile: isMobile),
-                        ),
-
-                        // Botão Limpar Filtros
-                        if (!isMobile)
-                          ElevatedButton.icon(
-                            onPressed: () {
+                          width: 145,
+                          child: _buildDateFilterField(
+                            'Data Início',
+                            _dataInicio,
+                            (date) {
                               setState(() {
-                                _filtroStatus = {};
-                                _filtroLocal = {};
-                                _filtroStatusUsuario = {};
-                                _dataInicio = null;
-                                _dataFim = null;
+                                _dataInicio = date;
                                 _filtroAnoFim = null;
                                 _filtroMesFim = null;
                                 _paginaAtual = 0;
@@ -1140,42 +1060,128 @@ class _ATViewState extends State<ATView> {
                               _loadATs();
                               _loadTodasATsParaEstatisticas();
                             },
-                            icon: const Icon(Icons.clear),
-                            label: const Text('Limpar Filtros'),
                           ),
+                        ),
+                        SizedBox(
+                          width: 145,
+                          child: _buildDateFilterField(
+                            'Data Fim',
+                            _dataFim,
+                            (date) {
+                              setState(() {
+                                _dataFim = date;
+                                _filtroAnoFim = null;
+                                _filtroMesFim = null;
+                                _paginaAtual = 0;
+                              });
+                              _saveSavedFilters();
+                              _loadATs();
+                              _loadTodasATsParaEstatisticas();
+                            },
+                          ),
+                        ),
+                        SizedBox(
+                          width: 135,
+                          child: _buildAnoFimDropdown(isMobile: false),
+                        ),
+                        SizedBox(
+                          width: 130,
+                          child: _buildMesFimDropdown(isMobile: false),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _filtroStatus = {};
+                              _filtroLocal = {};
+                              _filtroStatusUsuario = {};
+                              _dataInicio = null;
+                              _dataFim = null;
+                              _filtroAnoFim = null;
+                              _filtroMesFim = null;
+                              _paginaAtual = 0;
+                            });
+                            _saveSavedFilters();
+                            _loadATs();
+                            _loadTodasATsParaEstatisticas();
+                          },
+                          icon: const Icon(Icons.clear, size: 16),
+                          label: const Text('Limpar'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: colors.textPrimary,
+                            side: BorderSide(
+                              color: SapTableStyle.enabledBorderColor(context),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
             ),
 
-          // Contador de resultados (não exibir no dashboard)
-          if (_modoVisualizacao != 'dashboard')
+          // Barra de contexto unificada (ADD-03) — sem paginação no modo Calendário
+          if (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards')
+            SapTableStyle.contextBar(
+              context,
+              entityLabel: 'ATs',
+              totalCount: _totalATs,
+              pageCount: paginatedList.length,
+              currentPage: _paginaAtual + 1,
+              totalPages: totalPages,
+              onPreviousPage: canPrevPage
+                  ? () {
+                      setState(() {
+                        _paginaAtual--;
+                      });
+                      _loadATs();
+                    }
+                  : null,
+              onNextPage: canNextPage
+                  ? () {
+                      setState(() {
+                        _paginaAtual++;
+                      });
+                      _loadATs();
+                    }
+                  : null,
+            )
+          else if (_modoVisualizacao == 'calendario')
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
               decoration: BoxDecoration(
                 color: colors.surface,
                 border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle),
+                  bottom: BorderSide(
+                    color: SapTableStyle.enabledBorderColor(context),
+                    width: 1,
+                  ),
                 ),
               ),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Total: $_totalATs ATs (${paginatedList.length} nesta página)',
-                      style: typography.labelMedium.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colors.primary,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                      border: Border.all(
+                        color: accent.withValues(alpha: isDark ? 0.45 : 0.25),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Página ${_paginaAtual + 1} de ${(_totalATs / _itensPorPagina).ceil()}',
-                    style: typography.labelMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colors.textSecondary,
+                    child: Text(
+                      '${allAtsList.length} ATs no calendário',
+                      style: typography.labelMedium.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : accent,
+                      ),
                     ),
                   ),
                 ],
@@ -1195,7 +1201,10 @@ class _ATViewState extends State<ATView> {
                         atsProgramadasIds: _atsProgramadasIds,
                       )
                     : _modoVisualizacao == 'calendario'
-                        ? AtsCalendarView(ats: allAtsList)
+                        ? AtsCalendarView(
+                            ats: allAtsList,
+                            onATTap: _mostrarDetalhesAT,
+                          )
                         : paginatedList.isEmpty
                             ? Center(
                                 child: TFEmptyState(
@@ -1231,6 +1240,7 @@ class _ATViewState extends State<ATView> {
                                     ? _buildSplitTabelaGanttView()
                                     : _buildTabelaView(controller: _tableVerticalScrollController))
                                 : ListView.builder(
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
                                     itemCount: paginatedList.length,
                                     itemBuilder: (context, index) {
                                       final at = paginatedList[index];
@@ -1239,57 +1249,30 @@ class _ATViewState extends State<ATView> {
                                   ),
           ),
 
-          // Paginação (não mostrar no dashboard nem no calendário)
+          // Paginação inferior compacta (36px)
           if (_modoVisualizacao != 'dashboard' &&
               _modoVisualizacao != 'calendario' &&
               _totalATs > _itensPorPagina)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(
-                  top: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: _paginaAtual > 0
-                        ? () {
-                            setState(() {
-                              _paginaAtual--;
-                            });
-                            _loadATs();
-                          }
-                        : null,
-                    icon: Icon(
-                      Icons.chevron_left,
-                      color: _paginaAtual > 0 ? colors.primary : colors.textSecondary.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  Text(
-                    'Página ${_paginaAtual + 1} de ${(_totalATs / _itensPorPagina).ceil()}',
-                    style: typography.bodySmall.copyWith(color: colors.textSecondary),
-                  ),
-                  IconButton(
-                    onPressed: (_paginaAtual + 1) * _itensPorPagina < _totalATs
-                        ? () {
-                            setState(() {
-                              _paginaAtual++;
-                            });
-                            _loadATs();
-                          }
-                        : null,
-                    icon: Icon(
-                      Icons.chevron_right,
-                      color: (_paginaAtual + 1) * _itensPorPagina < _totalATs
-                          ? colors.primary
-                          : colors.textSecondary.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ],
-              ),
+            SapTableStyle.compactPaginationBar(
+              context,
+              currentPage: _paginaAtual + 1,
+              totalPages: totalPages,
+              onPrevious: canPrevPage
+                  ? () {
+                      setState(() {
+                        _paginaAtual--;
+                      });
+                      _loadATs();
+                    }
+                  : null,
+              onNext: canNextPage
+                  ? () {
+                      setState(() {
+                        _paginaAtual++;
+                      });
+                      _loadATs();
+                    }
+                  : null,
             ),
         ],
       ),
@@ -1569,6 +1552,9 @@ class _ATViewState extends State<ATView> {
 
   Widget _buildATCard(AT at) {
     final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final linkColor = SapTableStyle.linkColor(context);
     final isProgramada = _atsProgramadasIds.contains(at.id);
     final programadasList = isProgramada ? _atsProgramadasInfo[at.id] : null;
     final programadaInfo = programadasList?.isNotEmpty == true
@@ -1579,323 +1565,539 @@ class _ATViewState extends State<ATView> {
     final statusColor = tarefaStatus != null
         ? _getTaskStatusColor(tarefaStatus)
         : null;
+    final totalVinculacoes = programadasList?.length ?? 0;
+
+    final localStr = at.local ?? at.edificacao ?? at.localInstalacao;
+    final localBg = _getLocalColor(localStr, isDark: isDark);
+    final localFg = _getLocalTextColor(localBg, isDark: isDark);
+
+    final now = DateTime.now();
+    final hojeSemHora = DateTime(now.year, now.month, now.day);
+    final fim = at.dataFim;
+    final fimSemHora =
+        fim != null ? DateTime(fim.year, fim.month, fim.day) : null;
+    final isConcluida =
+        (at.statusUsuario ?? '').toUpperCase().contains('CONC');
+    final isVencida =
+        fimSemHora != null && fimSemHora.isBefore(hojeSemHora) && !isConcluida;
+
+    final Color? indicatorColor = isProgramada && statusColor != null
+        ? statusColor
+        : (isVencida ? colors.danger : null);
+
+    final String? horaInicio = _formatHoraVisivel(at.validoDesde);
+    final String? horaFim = _formatHoraVisivel(at.validoAte);
+    final inicioTxt = at.dataInicio != null
+        ? '${_formatDate(at.dataInicio!)}${horaInicio != null ? ' $horaInicio' : ''}'
+        : '-';
+    final fimTxt = at.dataFim != null
+        ? '${_formatDate(at.dataFim!)}${horaFim != null ? ' $horaFim' : ''}'
+        : '-';
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      elevation: 2,
-      color: isProgramada && statusColor != null
-          ? statusColor.withOpacity(0.1)
-          : null,
-      child: ExpansionTile(
-        leading: Stack(
-          children: [
-            CircleAvatar(
-              backgroundColor: _getStatusColor(at.statusSistema),
-              child: Text(
-                at.statusUsuario ?? '?',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
-              ),
-            ),
-            if (isProgramada && statusColor != null)
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.check_circle,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ),
-              ),
-          ],
+      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        side: BorderSide(
+          color: isProgramada && statusColor != null
+              ? statusColor.withValues(alpha: isDark ? 0.45 : 0.35)
+              : SapTableStyle.enabledBorderColor(context),
+          width: 1,
         ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'AT: ${at.autorzTrab}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () =>
-                  _copiarParaAreaTransferencia(at.autorzTrab, 'AT copiada!'),
-              tooltip: 'Copiar AT',
-            ),
-            if (isProgramada && tarefaStatus != null && statusColor != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusColor,
-                  borderRadius: BorderRadius.circular(12),
+      ),
+      color: isProgramada && statusColor != null
+          ? statusColor.withValues(alpha: isDark ? 0.14 : 0.06)
+          : colors.surface,
+      child: Container(
+        decoration: indicatorColor != null
+            ? BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: indicatorColor, width: 3.5),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              )
+            : null,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            childrenPadding: EdgeInsets.zero,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Icon(Icons.task, color: Colors.white, size: 14),
-                    const SizedBox(width: 4),
                     Text(
-                      tarefaStatus,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+                      'AT ${at.autorzTrab}',
+                      style: typography.labelMedium.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: colors.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => _copiarParaAreaTransferencia(
+                        at.autorzTrab,
+                        'AT copiada!',
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(Icons.copy, size: 14, color: linkColor),
+                      ),
+                    ),
+                    if (localStr != null && localStr.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: localBg,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          localStr,
+                          style: TextStyle(
+                            color: localFg,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    if (at.statusSistema != null &&
+                        at.statusSistema!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _getStatusColor(at.statusSistema),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          at.statusSistema!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    if (at.statusUsuario != null &&
+                        at.statusUsuario!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: SapTableStyle.enabledBorderColor(context),
+                          ),
+                        ),
+                        child: Text(
+                          at.statusUsuario!,
+                          style: typography.micro.copyWith(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    if (isProgramada &&
+                        tarefaStatus != null &&
+                        statusColor != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.task,
+                              color: Colors.white,
+                              size: 12,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              totalVinculacoes > 1
+                                  ? '$tarefaStatus +${totalVinculacoes - 1}'
+                                  : tarefaStatus,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Não Programada',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    if (at.si != null && at.si!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.info.withValues(alpha: isDark ? 0.22 : 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: colors.info.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          'SI ${at.si}',
+                          style: TextStyle(
+                            color: isDark ? const Color(0xFF93C5FD) : colors.info,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isVencida
+                            ? colors.danger
+                                .withValues(alpha: isDark ? 0.22 : 0.12)
+                            : colors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(4),
+                        border: isVencida
+                            ? Border.all(
+                                color: colors.danger.withValues(alpha: 0.45),
+                              )
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isVencida
+                                ? Icons.warning_amber_rounded
+                                : Icons.schedule,
+                            size: 12,
+                            color: isVencida
+                                ? colors.danger
+                                : colors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$inicioTxt → $fimTxt',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight:
+                                  isVencida ? FontWeight.w700 : FontWeight.w600,
+                              color: isVencida
+                                  ? colors.danger
+                                  : colors.textSecondary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (at.textoBreve != null)
-              Text(
-                at.textoBreve!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            if (isProgramada && tarefa != null) ...[
-              const SizedBox(height: 4),
-              InkWell(
-                onTap: () => _navegarParaTarefa(tarefa['id'] as String?),
-                borderRadius: BorderRadius.circular(4),
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: statusColor != null
-                        ? statusColor.withOpacity(0.15)
-                        : Colors.blue[50],
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: statusColor ?? Colors.blue[200]!,
-                      width: 1.5,
+                if (at.textoBreve != null && at.textoBreve!.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    at.textoBreve!,
+                    style: typography.bodySmall.copyWith(
+                      fontSize: 12.5,
+                      color: colors.textPrimary,
                     ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.open_in_new,
-                        size: 16,
-                        color: statusColor ?? Colors.blue[700],
+                ],
+                if (isProgramada && tarefa != null) ...[
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: totalVinculacoes > 1
+                        ? () => _mostrarTodasVinculacoes(at, programadasList!)
+                        : () => _navegarParaTarefa(tarefa['id'] as String?),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          tarefa['tarefa']?.toString() ?? '-',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w500,
-                            color: statusColor ?? Colors.blue[700],
-                            decoration: TextDecoration.underline,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      decoration: BoxDecoration(
+                        color: (statusColor ?? linkColor)
+                            .withValues(alpha: isDark ? 0.20 : 0.10),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: (statusColor ?? linkColor)
+                              .withValues(alpha: 0.55),
                         ),
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.open_in_new,
+                            size: 13,
+                            color: statusColor ?? linkColor,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              tarefa['tarefa']?.toString() ?? '-',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: statusColor ?? linkColor,
+                                decoration: TextDecoration.underline,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
+                ],
+              ],
+            ),
+            children: [
+              Divider(
+                height: 1,
+                color: SapTableStyle.enabledBorderColor(context),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildInfoRow('Status Sistema', at.statusSistema),
+                    _buildInfoRow('Status Usuário', at.statusUsuario),
+                    _buildInfoRow('Local', at.local),
+                    _buildInfoRow('Edificação', at.edificacao),
+                    _buildInfoRow('Texto Breve', at.textoBreve),
+                    _buildInfoRow('Local Instalação', at.localInstalacao),
+                    _buildInfoRow('Código SI', at.si),
+                    _buildInfoRow('GPM / Cen', at.cen),
+                    _buildInfoRow('CntrTrab', at.cntrTrab),
+                    _buildInfoRow('Criado Por', at.criadoPor),
+                    if (at.dataInicio != null)
+                      _buildInfoRow('Início Base', inicioTxt),
+                    if (at.dataFim != null) _buildInfoRow('Fim Base', fimTxt),
+
+                    const SizedBox(height: 10),
+                    // Botões de ação
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _mostrarDetalhesAT(at),
+                          icon: Icon(Icons.visibility, size: 16, color: linkColor),
+                          label: const Text('Ver Detalhes'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: linkColor,
+                            side: BorderSide(
+                              color: SapTableStyle.enabledBorderColor(context),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed:
+                              _canEditTasks ? () => _criarTarefaDaAT(at) : null,
+                          icon: const Icon(Icons.add_task, size: 16),
+                          label: const Text('Criar Tarefa'),
+                          style: ElevatedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: colors.success,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _atsVinculando.contains(at.id)
+                              ? null
+                              : () => _vincularATATarefaExistente(at),
+                          icon: _atsVinculando.contains(at.id)
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: linkColor,
+                                  ),
+                                )
+                              : const Icon(Icons.link, size: 16),
+                          label: const Text('Vincular a Tarefa'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: linkColor,
+                            side: BorderSide(
+                              color: SapTableStyle.enabledBorderColor(context),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    // Mostrar tarefas vinculadas se houver
+                    if (isProgramada &&
+                        programadasList != null &&
+                        programadasList.isNotEmpty) ...[
+                      const Divider(height: 24),
+                      Text(
+                        'Tarefas Vinculadas (${programadasList.length})',
+                        style: typography.labelMedium.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...programadasList.asMap().entries.map((entry) {
+                        final index = entry.key;
+                        final vinculacao = entry.value;
+                        final tarefaVinculada =
+                            vinculacao['tarefa'] as Map<String, dynamic>?;
+                        final statusTarefa =
+                            tarefaVinculada?['status'] as String?;
+                        final statusColorTarefa = statusTarefa != null
+                            ? _getTaskStatusColor(statusTarefa)
+                            : null;
+                        final vinculadoEm =
+                            vinculacao['vinculado_em'] as DateTime?;
+
+                        return Container(
+                          margin: EdgeInsets.only(
+                            bottom:
+                                index < programadasList.length - 1 ? 8 : 0,
+                          ),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: (statusColorTarefa ?? colors.primary)
+                                .withValues(alpha: isDark ? 0.16 : 0.08),
+                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                            border: Border.all(
+                              color: (statusColorTarefa ??
+                                      SapTableStyle.enabledBorderColor(context))
+                                  .withValues(alpha: 0.55),
+                              width: 1,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: () => _navegarParaTarefa(
+                                        tarefaVinculada?['id'] as String?,
+                                      ),
+                                      child: Text(
+                                        tarefaVinculada?['tarefa']
+                                                ?.toString() ??
+                                            '-',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color:
+                                              statusColorTarefa ?? linkColor,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (statusTarefa != null &&
+                                      statusColorTarefa != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: statusColorTarefa,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        statusTarefa,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (vinculadoEm != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Vinculado em: ${_formatDate(vinculadoEm)}',
+                                  style: typography.micro.copyWith(
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
                 ),
               ),
             ],
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                if (at.dataInicio != null)
-                  Text(
-                    'Início: ${_formatDate(at.dataInicio!)}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                if (at.statusSistema != null) ...[
-                  const SizedBox(width: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _getStatusColor(at.statusSistema),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      at.statusSistema!,
-                      style: const TextStyle(color: Colors.white, fontSize: 10),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRow('Status Sistema', at.statusSistema),
-                _buildInfoRow('Status Usuário', at.statusUsuario),
-                _buildInfoRow('Edificação', at.edificacao),
-                _buildInfoRow('Texto Breve', at.textoBreve),
-                _buildInfoRow('Local Instalação', at.localInstalacao),
-                _buildInfoRow('SI', at.si),
-                _buildInfoRow('Cen', at.cen),
-                _buildInfoRow('CntrTrab', at.cntrTrab),
-                if (at.dataInicio != null)
-                  _buildInfoRow('Data Início', _formatDate(at.dataInicio!)),
-                if (at.dataFim != null)
-                  _buildInfoRow('Data Fim', _formatDate(at.dataFim!)),
-
-                // Botões de ação
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed: _canEditTasks ? () => _criarTarefaDaAT(at) : null,
-                      icon: const Icon(Icons.add_task, size: 18),
-                      label: const Text('Criar Tarefa'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.success,
-                        foregroundColor: colors.surface,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _atsVinculando.contains(at.id)
-                          ? null
-                          : () => _vincularATATarefaExistente(at),
-                      icon: _atsVinculando.contains(at.id)
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
-                            )
-                          : const Icon(Icons.link, size: 18),
-                      label: const Text('Vincular a Tarefa'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.primary,
-                        side: BorderSide(color: colors.borderSubtle),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Mostrar tarefas vinculadas se houver
-                if (isProgramada &&
-                    programadasList != null &&
-                    programadasList.isNotEmpty) ...[
-                  const Divider(height: 32),
-                  Text(
-                    'Tarefas Vinculadas (${programadasList.length})',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ...programadasList.asMap().entries.map((entry) {
-                    final index = entry.key;
-                    final vinculacao = entry.value;
-                    final tarefaVinculada =
-                        vinculacao['tarefa'] as Map<String, dynamic>?;
-                    final statusTarefa = tarefaVinculada?['status'] as String?;
-                    final statusColorTarefa = statusTarefa != null
-                        ? _getTaskStatusColor(statusTarefa)
-                        : null;
-                    final vinculadoEm = vinculacao['vinculado_em'] as DateTime?;
-
-                    return Card(
-                      margin: EdgeInsets.only(
-                        bottom: index < programadasList.length - 1 ? 16 : 0,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color:
-                              statusColorTarefa?.withOpacity(0.1) ??
-                              Colors.grey[50],
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: statusColorTarefa ?? Colors.grey[300]!,
-                            width: 1,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: () => _navegarParaTarefa(
-                                      tarefaVinculada?['id'] as String?,
-                                    ),
-                                    child: Text(
-                                      tarefaVinculada?['tarefa']?.toString() ??
-                                          '-',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color:
-                                            statusColorTarefa ??
-                                            Colors.blue[700],
-                                        decoration: TextDecoration.underline,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (statusTarefa != null &&
-                                    statusColorTarefa != null)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: statusColorTarefa,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      statusTarefa,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            if (vinculadoEm != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Vinculado em: ${vinculadoEm.day}/${vinculadoEm.month}/${vinculadoEm.year}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey[600],
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              ],
-            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1927,6 +2129,9 @@ class _ATViewState extends State<ATView> {
     Function(Set<String>) onChanged, {
     String? searchHint,
   }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isActive = selectedValues.isNotEmpty;
     return InkWell(
       onTap: () {
         showDialog(
@@ -1943,26 +2148,24 @@ class _ATViewState extends State<ATView> {
         );
       },
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          filled: true,
-          fillColor: Colors.white,
-          suffixIcon: const Icon(Icons.arrow_drop_down),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 16,
-          ),
+        decoration: SapTableStyle.filterFieldDecoration(
+          context,
+          label: label,
+          isActive: isActive,
         ),
         child: Text(
           selectedValues.isEmpty
               ? 'Todos'
               : selectedValues.length == 1
-              ? selectedValues.first
-              : '${selectedValues.length} selecionado(s)',
-          style: TextStyle(
-            color: selectedValues.isEmpty ? Colors.grey[600] : Colors.black,
+                  ? selectedValues.first
+                  : '${selectedValues.length} selecionado(s)',
+          style: typography.bodySmall.copyWith(
+            fontSize: 12.5,
+            fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+            color: isActive ? colors.textPrimary : colors.textSecondary,
           ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ),
     );
@@ -1973,6 +2176,14 @@ class _ATViewState extends State<ATView> {
     DateTime? value,
     Function(DateTime?) onChanged,
   ) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isActive = value != null;
+    final baseDec = SapTableStyle.filterFieldDecoration(
+      context,
+      label: label,
+      isActive: isActive,
+    );
     return InkWell(
       onTap: () async {
         final date = await showDatePicker(
@@ -1986,21 +2197,21 @@ class _ATViewState extends State<ATView> {
         }
       },
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          filled: true,
-          fillColor: Colors.white,
-          suffixIcon: const Icon(Icons.calendar_today),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 16,
+        decoration: baseDec.copyWith(
+          suffixIcon: Icon(
+            Icons.calendar_today,
+            size: 16,
+            color: isActive ? SapTableStyle.toolbarAccent(context) : colors.textSecondary,
           ),
         ),
         child: Text(
-          value != null
-              ? '${value.day}/${value.month}/${value.year}'
-              : 'Selecione',
+          value != null ? _formatDate(value) : 'Selecione',
+          style: typography.bodySmall.copyWith(
+            fontSize: 12.5,
+            fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+            color: isActive ? colors.textPrimary : colors.textSecondary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
     );
@@ -2070,14 +2281,20 @@ class _ATViewState extends State<ATView> {
 
   Widget _buildAnoFimDropdown({required bool isMobile}) {
     final anos = _anosFimDisponiveis;
+    final colors = context.tfColors;
+    final baseDec = SapTableStyle.filterFieldDecoration(
+      context,
+      label: 'Ano (Data Fim)',
+      isActive: _filtroAnoFim != null,
+    );
     return DropdownButtonFormField<int?>(
       initialValue: _filtroAnoFim,
-      decoration: const InputDecoration(
-        labelText: 'Ano (Data Fim)',
-        border: OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
+      dropdownColor: colors.surface,
+      style: context.tfTypography.bodySmall.copyWith(
+        fontSize: 12.5,
+        color: colors.textPrimary,
       ),
+      decoration: baseDec.copyWith(suffixIcon: null),
       items: [
         const DropdownMenuItem<int?>(value: null, child: Text('Todos')),
         ...anos.map(
@@ -2118,15 +2335,21 @@ class _ATViewState extends State<ATView> {
       'Nov',
       'Dez',
     ];
+    final colors = context.tfColors;
+    final baseDec = SapTableStyle.filterFieldDecoration(
+      context,
+      label: 'Mês (Data Fim)',
+      isActive: _filtroMesFim != null,
+    );
 
     return DropdownButtonFormField<int?>(
       initialValue: _filtroMesFim,
-      decoration: const InputDecoration(
-        labelText: 'Mês (Data Fim)',
-        border: OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
+      dropdownColor: colors.surface,
+      style: context.tfTypography.bodySmall.copyWith(
+        fontSize: 12.5,
+        color: colors.textPrimary,
       ),
+      decoration: baseDec.copyWith(suffixIcon: null),
       items: [
         const DropdownMenuItem<int?>(value: null, child: Text('Todos')),
         ...meses.map(
@@ -2154,6 +2377,15 @@ class _ATViewState extends State<ATView> {
     );
   }
 
+  String? _formatHoraVisivel(String? horaRaw) {
+    if (horaRaw == null) return null;
+    final trimmed = horaRaw.trim();
+    if (trimmed.isEmpty || trimmed == '00:00:00' || trimmed == '00:00') {
+      return null;
+    }
+    return trimmed.length >= 5 ? trimmed.substring(0, 5) : trimmed;
+  }
+
   Color _getStatusColor(String? status) {
     if (status == null) return Colors.grey;
     if (status.contains('ABER')) return Colors.orange;
@@ -2164,25 +2396,41 @@ class _ATViewState extends State<ATView> {
     return Colors.grey;
   }
 
-  Color _getLocalColor(String? local) {
-    if (local == null || local.isEmpty) return Colors.grey[300]!;
+  Color _getLocalColor(String? local, {bool isDark = false}) {
+    if (local == null || local.isEmpty) {
+      return isDark ? const Color(0xFF334155) : Colors.grey[300]!;
+    }
     final hash = local.hashCode;
-    final colors = [
-      Colors.blue[200]!,
-      Colors.green[200]!,
-      Colors.orange[200]!,
-      Colors.purple[200]!,
-      Colors.teal[200]!,
-      Colors.pink[200]!,
-      Colors.indigo[200]!,
-      Colors.cyan[200]!,
-      Colors.amber[200]!,
-      Colors.lime[200]!,
-    ];
+    final colors = isDark
+        ? const [
+            Color(0xFF1E3A5F),
+            Color(0xFF14532D),
+            Color(0xFF7C2D12),
+            Color(0xFF4C1D95),
+            Color(0xFF134E4A),
+            Color(0xFF831843),
+            Color(0xFF312E81),
+            Color(0xFF164E63),
+            Color(0xFF78350F),
+            Color(0xFF365314),
+          ]
+        : [
+            Colors.blue[200]!,
+            Colors.green[200]!,
+            Colors.orange[200]!,
+            Colors.purple[200]!,
+            Colors.teal[200]!,
+            Colors.pink[200]!,
+            Colors.indigo[200]!,
+            Colors.cyan[200]!,
+            Colors.amber[200]!,
+            Colors.lime[200]!,
+          ];
     return colors[hash.abs() % colors.length];
   }
 
-  Color _getLocalTextColor(Color backgroundColor) {
+  Color _getLocalTextColor(Color backgroundColor, {bool isDark = false}) {
+    if (isDark) return const Color(0xFFF1F5F9);
     final brightness = backgroundColor.computeLuminance();
     return brightness > 0.5 ? Colors.black87 : Colors.white;
   }
@@ -2294,456 +2542,650 @@ class _ATViewState extends State<ATView> {
 
   Widget _buildTabelaView({ScrollController? controller}) {
     final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final linkColor = SapTableStyle.linkColor(context);
     final now = DateTime.now();
     final hojeSemHora = DateTime(now.year, now.month, now.day);
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SingleChildScrollView(
-        controller: controller,
-        child: DataTable(
-          headingRowColor: WidgetStateProperty.all(colors.primary.withValues(alpha: 0.08)),
-          columns: const [
-            DataColumn(
-              label: Text(
-                'Ações',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Status',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Tarefa Vinculada',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text('AT', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-            DataColumn(
-              label: Text(
-                'Tipo',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Texto Breve',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Status Sistema',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Status Usuário',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Local',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Início Base',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text(
-                'Fim Base',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            DataColumn(
-              label: Text('GPM', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-          rows: _ats.map((at) {
-            final isProgramada = _atsProgramadasIds.contains(at.id);
-            final programadasList = isProgramada
-                ? _atsProgramadasInfo[at.id]
-                : null;
-            final programadaInfo = programadasList?.isNotEmpty == true
-                ? programadasList!.first
-                : null;
-            final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
-            final tarefaStatus = tarefa?['status'] as String?;
-            final statusColor = tarefaStatus != null
-                ? _getTaskStatusColor(tarefaStatus)
-                : null;
-            final totalVinculacoes = programadasList?.length ?? 0;
+    Widget buildDateWithTimeCell(DateTime? date, String? horaRaw,
+        {bool isOverdue = false}) {
+      if (date == null) {
+        return Text('-', style: TextStyle(color: colors.textSecondary));
+      }
+      final dateStr = _formatDate(date);
+      final horaVisivel = _formatHoraVisivel(horaRaw);
+      final rawTooltip = (horaRaw != null && horaRaw.trim().isNotEmpty)
+          ? '$dateStr ${horaRaw.trim()}'
+          : dateStr;
 
-            final localStr = at.local ?? at.edificacao ?? at.localInstalacao;
-            final localBg = _getLocalColor(localStr);
-            final localFg = _getLocalTextColor(localBg);
-
-            final fim = at.dataFim;
-            final fimSemHora = fim != null ? DateTime(fim.year, fim.month, fim.day) : null;
-            final isConcluida = (at.statusUsuario ?? '').toUpperCase().contains('CONC');
-            final isVencida = fimSemHora != null && fimSemHora.isBefore(hojeSemHora) && !isConcluida;
-
-            return DataRow(
-              color: isProgramada && statusColor != null
-                  ? WidgetStateProperty.all(statusColor.withValues(alpha: 0.1))
-                  : null,
-              cells: [
-                DataCell(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Tooltip(
-                        message: 'Ver Detalhes',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: () => _mostrarDetalhesAT(at),
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                                border: Border.all(color: colors.borderSubtle),
-                              ),
-                              child: Icon(
-                                Icons.visibility,
-                                size: 16,
-                                color: colors.primary,
-                              ),
-                            ),
-                          ),
-                        ),
+      if (isOverdue) {
+        return Tooltip(
+          message: 'Fim Base ultrapassado ($rawTooltip)',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: colors.danger.withValues(alpha: isDark ? 0.24 : 0.14),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: colors.danger.withValues(alpha: isDark ? 0.55 : 0.40),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 12,
+                      color: colors.danger,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      dateStr,
+                      style: TextStyle(
+                        color: colors.danger,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Criar Tarefa',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: _canEditTasks ? () => _criarTarefaDaAT(at) : null,
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                                border: Border.all(color: colors.borderSubtle),
-                              ),
-                              child: Icon(
-                                Icons.add_task,
-                                size: 16,
-                                color: _canEditTasks ? colors.success : colors.textDisabled,
-                              ),
-                            ),
-                          ),
-                        ),
+                    ),
+                  ],
+                ),
+                if (horaVisivel != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 15),
+                    child: Text(
+                      horaVisivel,
+                      style: TextStyle(
+                        color: colors.danger,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Vincular a Tarefa',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: _atsVinculando.contains(at.id)
-                                ? null
-                                : () => _vincularATATarefaExistente(at),
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceSecondary,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                                border: Border.all(color: colors.borderSubtle),
-                              ),
-                              child: _atsVinculando.contains(at.id)
-                                  ? SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: colors.primary,
-                                      ),
-                                    )
-                                  : Icon(
-                                      Icons.link,
-                                      size: 16,
-                                      color: colors.info,
-                                    ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return Tooltip(
+        message: rawTooltip,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              dateStr,
+              style: typography.bodySmall.copyWith(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: colors.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (horaVisivel != null)
+              Text(
+                horaVisivel,
+                style: typography.micro.copyWith(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textSecondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                DataCell(
-                  isProgramada && tarefaStatus != null && statusColor != null
-                      ? Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusColor,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.task,
-                                color: Colors.white,
-                                size: 14,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                tarefaStatus,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (totalVinculacoes > 1) ...[
-                                const SizedBox(width: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.3),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    '+${totalVinculacoes - 1}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        )
-                      : Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceSecondary,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.cancel_outlined,
-                                color: colors.textSecondary,
-                                size: 14,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Não Programada',
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Scrollbar(
+          controller: _tableHorizontalScrollController,
+          thumbVisibility: true,
+          notificationPredicate: (n) => n.metrics.axis == Axis.horizontal,
+          child: SingleChildScrollView(
+            controller: _tableHorizontalScrollController,
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: constraints.maxWidth),
+              child: SingleChildScrollView(
+                controller: controller,
+                child: SapTableStyle.wrapDataTable(
+                  context,
+                  child: DataTable(
+                    border: SapTableStyle.tableBorder(context),
+                    columns: const [
+                      DataColumn(label: Text('Ações')),
+                      DataColumn(label: Text('Status')),
+                      DataColumn(label: Text('Tarefa Vinculada')),
+                      DataColumn(label: Text('AT')),
+                      DataColumn(label: Text('Tipo')),
+                      DataColumn(label: Text('Texto Breve')),
+                      DataColumn(label: Text('Status Sistema')),
+                      DataColumn(label: Text('Status Usuário')),
+                      DataColumn(label: Text('Local')),
+                      DataColumn(label: Text('Início Base')),
+                      DataColumn(label: Text('Fim Base')),
+                      DataColumn(label: Text('GPM')),
+                    ],
+                    rows: _ats.map((at) {
+                      final isProgramada = _atsProgramadasIds.contains(at.id);
+                      final programadasList =
+                          isProgramada ? _atsProgramadasInfo[at.id] : null;
+                      final programadaInfo =
+                          programadasList?.isNotEmpty == true
+                              ? programadasList!.first
+                              : null;
+                      final tarefa =
+                          programadaInfo?['tarefa'] as Map<String, dynamic>?;
+                      final tarefaStatus = tarefa?['status'] as String?;
+                      final statusColor = tarefaStatus != null
+                          ? _getTaskStatusColor(tarefaStatus)
+                          : null;
+                      final totalVinculacoes = programadasList?.length ?? 0;
+
+                      final localStr =
+                          at.local ?? at.edificacao ?? at.localInstalacao;
+                      final localBg = _getLocalColor(localStr, isDark: isDark);
+                      final localFg =
+                          _getLocalTextColor(localBg, isDark: isDark);
+
+                      final fim = at.dataFim;
+                      final fimSemHora = fim != null
+                          ? DateTime(fim.year, fim.month, fim.day)
+                          : null;
+                      final isConcluida = (at.statusUsuario ?? '')
+                          .toUpperCase()
+                          .contains('CONC');
+                      final isVencida = fimSemHora != null &&
+                          fimSemHora.isBefore(hojeSemHora) &&
+                          !isConcluida;
+
+                      final Color? sideIndicator =
+                          isProgramada && statusColor != null
+                              ? statusColor
+                              : (isVencida ? colors.danger : null);
+
+                      return DataRow(
+                        color: SapTableStyle.rowColor(
+                          context,
+                          isSelected: false,
+                          isProgramada: isProgramada,
+                          statusColor: statusColor,
                         ),
-                ),
-                DataCell(
-                  isProgramada && tarefa != null
-                      ? InkWell(
-                          onTap: totalVinculacoes > 1
-                              ? () => _mostrarTodasVinculacoes(
-                                  at,
-                                  programadasList!,
-                                )
-                              : () =>
-                                    _navegarParaTarefa(tarefa['id'] as String?),
-                          child: SizedBox(
-                            width: 200,
-                            child: Row(
+                        cells: [
+                          DataCell(
+                            Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Flexible(
-                                  child: Text(
-                                    tarefa['tarefa']?.toString() ?? '-',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                      color: totalVinculacoes > 1
-                                          ? Colors.orange
-                                          : colors.primary,
-                                      decoration: TextDecoration.underline,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                Container(
+                                  width: 3,
+                                  height: 24,
+                                  margin: const EdgeInsets.only(right: 6),
+                                  decoration: BoxDecoration(
+                                    color: sideIndicator ?? Colors.transparent,
+                                    borderRadius: BorderRadius.circular(2),
                                   ),
                                 ),
-                                if (totalVinculacoes > 1) ...[
-                                  const SizedBox(width: 4),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.orange,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      '$totalVinculacoes',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
+                                Tooltip(
+                                  message: 'Ver Detalhes',
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () => _mostrarDetalhesAT(at),
+                                      borderRadius:
+                                          BorderRadius.circular(TFRadius.r4),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceSecondary,
+                                          borderRadius: BorderRadius.circular(
+                                              TFRadius.r4),
+                                          border: Border.all(
+                                            color: SapTableStyle
+                                                .enabledBorderColor(context),
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.visibility,
+                                          size: 15,
+                                          color: linkColor,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ],
+                                ),
+                                const SizedBox(width: 5),
+                                Tooltip(
+                                  message: 'Criar Tarefa',
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: _canEditTasks
+                                          ? () => _criarTarefaDaAT(at)
+                                          : null,
+                                      borderRadius:
+                                          BorderRadius.circular(TFRadius.r4),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceSecondary,
+                                          borderRadius: BorderRadius.circular(
+                                              TFRadius.r4),
+                                          border: Border.all(
+                                            color: SapTableStyle
+                                                .enabledBorderColor(context),
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.add_task,
+                                          size: 15,
+                                          color: _canEditTasks
+                                              ? colors.success
+                                              : colors.textDisabled,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Tooltip(
+                                  message: 'Vincular a Tarefa',
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: _atsVinculando.contains(at.id)
+                                          ? null
+                                          : () =>
+                                              _vincularATATarefaExistente(at),
+                                      borderRadius:
+                                          BorderRadius.circular(TFRadius.r4),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceSecondary,
+                                          borderRadius: BorderRadius.circular(
+                                              TFRadius.r4),
+                                          border: Border.all(
+                                            color: SapTableStyle
+                                                .enabledBorderColor(context),
+                                          ),
+                                        ),
+                                        child: _atsVinculando.contains(at.id)
+                                            ? SizedBox(
+                                                width: 15,
+                                                height: 15,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: linkColor,
+                                                ),
+                                              )
+                                            : Icon(
+                                                Icons.link,
+                                                size: 15,
+                                                color: colors.info,
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                        )
-                      : Text('-', style: TextStyle(color: colors.textSecondary)),
-                ),
-                DataCell(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        at.autorzTrab,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 8),
-                      InkWell(
-                        onTap: () => _copiarParaAreaTransferencia(
-                          at.autorzTrab,
-                          'AT copiada!',
-                        ),
-                        child: Icon(
-                          Icons.copy,
-                          size: 16,
-                          color: colors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  onTap: () => _mostrarDetalhesAT(at),
-                ),
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceSecondary,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(at.statusUsuario ?? '-'),
-                  ),
-                ),
-                DataCell(
-                  SizedBox(
-                    width: 260,
-                    child: Text(
-                      at.textoBreve ?? '-',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _getStatusColor(at.statusSistema),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      at.statusSistema ?? '-',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                    ),
-                  ),
-                ),
-                DataCell(Text(at.statusUsuario ?? '-')),
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: localBg,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      localStr ?? '-',
-                      style: TextStyle(
-                        color: localFg,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                DataCell(
-                  Text(
-                    at.dataInicio != null ? _formatDate(at.dataInicio!) : '-',
-                  ),
-                ),
-                DataCell(
-                  isVencida
-                      ? Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: colors.danger.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
+                          DataCell(
+                            isProgramada &&
+                                    tarefaStatus != null &&
+                                    statusColor != null
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: statusColor,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.task,
+                                          color: Colors.white,
+                                          size: 13,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          tarefaStatus,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        if (totalVinculacoes > 1) ...[
+                                          const SizedBox(width: 4),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 1,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.28),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              '+${totalVinculacoes - 1}',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  )
+                                : Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.surfaceSecondary,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: SapTableStyle.enabledBorderColor(
+                                            context),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.cancel_outlined,
+                                          color: colors.textSecondary,
+                                          size: 13,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Não Programada',
+                                          style: TextStyle(
+                                            color: colors.textSecondary,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                           ),
-                          child: Text(
-                            at.dataFim != null ? _formatDate(at.dataFim!) : '-',
-                            style: TextStyle(
-                              color: colors.danger,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                          DataCell(
+                            isProgramada && tarefa != null
+                                ? InkWell(
+                                    onTap: totalVinculacoes > 1
+                                        ? () => _mostrarTodasVinculacoes(
+                                              at,
+                                              programadasList!,
+                                            )
+                                        : () => _navegarParaTarefa(
+                                              tarefa['id'] as String?,
+                                            ),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 220,
+                                      ),
+                                      child: Tooltip(
+                                        message:
+                                            tarefa['tarefa']?.toString() ?? '-',
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                tarefa['tarefa']?.toString() ??
+                                                    '-',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: totalVinculacoes > 1
+                                                      ? colors.warning
+                                                      : linkColor,
+                                                  decoration:
+                                                      TextDecoration.underline,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            if (totalVinculacoes > 1) ...[
+                                              const SizedBox(width: 4),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 5,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: colors.warning,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  '$totalVinculacoes',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : Text(
+                                    '-',
+                                    style:
+                                        TextStyle(color: colors.textSecondary),
+                                  ),
+                          ),
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  at.autorzTrab,
+                                  style: typography.bodySmall.copyWith(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textPrimary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                InkWell(
+                                  onTap: () => _copiarParaAreaTransferencia(
+                                    at.autorzTrab,
+                                    'AT copiada!',
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      Icons.copy,
+                                      size: 14,
+                                      color: linkColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            onTap: () => _mostrarDetalhesAT(at),
+                          ),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color:
+                                      SapTableStyle.enabledBorderColor(context),
+                                ),
+                              ),
+                              child: Text(
+                                at.statusUsuario ?? '-',
+                                style: typography.micro.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
                             ),
                           ),
-                        )
-                      : Text(at.dataFim != null ? _formatDate(at.dataFim!) : '-'),
+                          DataCell(
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 280),
+                              child: Tooltip(
+                                message: at.textoBreve ?? '-',
+                                child: Text(
+                                  at.textoBreve ?? '-',
+                                  style: typography.bodySmall.copyWith(
+                                    fontSize: 12.5,
+                                    color: colors.textPrimary,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _getStatusColor(at.statusSistema),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                at.statusSistema ?? '-',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color:
+                                      SapTableStyle.enabledBorderColor(context),
+                                ),
+                              ),
+                              child: Text(
+                                at.statusUsuario ?? '-',
+                                style: typography.micro.copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: localBg,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                localStr ?? '-',
+                                style: TextStyle(
+                                  color: localFg,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            buildDateWithTimeCell(
+                              at.dataInicio,
+                              at.validoDesde,
+                            ),
+                          ),
+                          DataCell(
+                            buildDateWithTimeCell(
+                              at.dataFim,
+                              at.validoAte,
+                              isOverdue: isVencida,
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              at.cen ?? '-',
+                              style: typography.bodySmall.copyWith(
+                                fontSize: 12,
+                                color: colors.textPrimary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }).toList(),
+                  ),
                 ),
-                DataCell(Text(at.cen ?? '-')),
-              ],
-            );
-          }).toList(),
-        ),
-      ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
   void _mostrarDetalhesAT(AT at) {
+    final linkColor = SapTableStyle.linkColor(context);
+    final horaInicio = _formatHoraVisivel(at.validoDesde);
+    final horaFim = _formatHoraVisivel(at.validoAte);
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -2751,7 +3193,7 @@ class _ATViewState extends State<ATView> {
           children: [
             Expanded(child: Text('Detalhes da AT: ${at.autorzTrab}')),
             IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
+              icon: Icon(Icons.copy, size: 18, color: linkColor),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
               onPressed: () =>
@@ -2770,15 +3212,26 @@ class _ATViewState extends State<ATView> {
               _buildInfoRow('Status Sistema', at.statusSistema),
               _buildInfoRow('Status Usuário', at.statusUsuario),
               _buildInfoRow('Texto Breve', at.textoBreve),
+              _buildInfoRow('Local', at.local),
               _buildInfoRow('Denominação Local', at.edificacao),
               _buildInfoRow('Denominação Objeto', at.textoBreve),
               _buildInfoRow('Local Instalação', at.localInstalacao),
               _buildInfoRow('Código SI', at.si),
               _buildInfoRow('GPM', at.cen),
+              _buildInfoRow('CntrTrab', at.cntrTrab),
+              _buildInfoRow('Criado Por', at.criadoPor),
               if (at.dataInicio != null)
-                _buildInfoRow('Início Base', _formatDate(at.dataInicio!)),
+                _buildInfoRow(
+                  'Início Base',
+                  '${_formatDate(at.dataInicio!)}${horaInicio != null ? ' $horaInicio' : ''}',
+                ),
               if (at.dataFim != null)
-                _buildInfoRow('Fim Base', _formatDate(at.dataFim!)),
+                _buildInfoRow(
+                  'Fim Base',
+                  '${_formatDate(at.dataFim!)}${horaFim != null ? ' $horaFim' : ''}',
+                ),
+              if (at.dataCriacao != null)
+                _buildInfoRow('Data Criação', _formatDate(at.dataCriacao!)),
               if (at.dataImportacao != null)
                 _buildInfoRow(
                   'Data Importação',

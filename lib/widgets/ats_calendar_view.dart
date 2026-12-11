@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../models/at.dart';
 import '../utils/responsive.dart';
+import 'common/sap_table_style.dart';
 
 class AtsCalendarView extends StatefulWidget {
   final List<AT> ats;
@@ -15,7 +17,13 @@ class AtsCalendarView extends StatefulWidget {
 
 class _AtsCalendarViewState extends State<AtsCalendarView> {
   DateTime _currentMonth = DateTime.now();
-  final SupabaseClient _supabase = Supabase.instance.client;
+  SupabaseClient? get _supabaseOrNull {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
   // Cache de tarefas vinculadas por at
   final Map<String, Map<String, String>> _atTarefaCache = {};
   // Lista enriquecida com dados de tarefa
@@ -50,6 +58,8 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
 
   Widget _buildMonthNavigator(bool isMobile) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
     final monthNames = [
       'Janeiro',
       'Fevereiro',
@@ -66,13 +76,22 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
     ];
 
     return Container(
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
-      color: Colors.grey[50],
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 14,
+        vertical: isMobile ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+        ),
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left),
+            tooltip: 'Mês anterior',
+            icon: Icon(Icons.chevron_left, color: colors.textPrimary),
             onPressed: () {
               setState(() {
                 _currentMonth = DateTime(
@@ -82,15 +101,30 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
               });
             },
           ),
-          Text(
-            '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
-            style: TextStyle(
-              fontSize: isMobile ? 16 : 20,
-              fontWeight: FontWeight.bold,
-            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
+                style: typography.sectionTitle.copyWith(
+                  fontSize: isMobile ? 15 : 18,
+                  fontWeight: FontWeight.w800,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'ATs posicionadas pela Data Fim',
+                style: typography.micro.copyWith(
+                  fontSize: 11,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
           ),
           IconButton(
-            icon: const Icon(Icons.chevron_right),
+            tooltip: 'Próximo mês',
+            icon: Icon(Icons.chevron_right, color: colors.textPrimary),
             onPressed: () {
               setState(() {
                 _currentMonth = DateTime(
@@ -155,17 +189,20 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
 
   Widget _buildWeekdayHeaders(bool isMobile) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
     final weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     return Row(
-      children: weekdays.map((day) {
+      children: weekdays.asMap().entries.map((entry) {
+        final isWeekend = entry.key == 0 || entry.key == 6;
         return Expanded(
           child: Center(
             child: Text(
-              day,
-              style: TextStyle(
+              entry.value,
+              style: typography.labelMedium.copyWith(
                 fontSize: isMobile ? 11 : 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[700],
+                fontWeight: FontWeight.w700,
+                color: isWeekend ? colors.warning : colors.textSecondary,
               ),
             ),
           ),
@@ -175,6 +212,8 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
 
   Future<void> _prefetchTarefasParaATs(List<AT> atsList) async {
+    final supabase = _supabaseOrNull;
+    if (supabase == null) return;
     // Pegar IDs que ainda não temos em cache
     final missingIds = atsList
         .where((a) => !_atTarefaCache.containsKey(a.id))
@@ -185,7 +224,7 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
     if (missingIds.isEmpty) return;
 
     try {
-      dynamic query = _supabase
+      dynamic query = supabase
           .from('tasks_ats')
           .select(
             'at_id, tasks(id, tarefa, status, coordenador, data_inicio, data_fim, tasks_executores(executores(nome)))',
@@ -280,129 +319,192 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
             day == DateTime.now().day &&
             _currentMonth.month == DateTime.now().month &&
             _currentMonth.year == DateTime.now().year;
+        final colIndex = index % 7;
+        final isWeekend = colIndex == 0 || colIndex == 6;
 
-        return _buildDayCell(day, dayATs, isToday, isMobile);
+        return _buildDayCell(day, dayATs, isToday, isWeekend, isMobile);
       },
     );
   }
 
-  Widget _buildDayCell(int day, List<AT> atsList, bool isToday, bool isMobile) {
+  Widget _buildDayCell(
+    int day,
+    List<AT> atsList,
+    bool isToday,
+    bool isWeekend,
+    bool isMobile,
+  ) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+
+    final Color bgColor = isToday
+        ? accent.withValues(alpha: isDark ? 0.22 : 0.10)
+        : isWeekend
+            ? colors.surfaceSecondary.withValues(alpha: isDark ? 0.65 : 0.75)
+            : colors.surface;
+
     return InkWell(
       onTap: () async {
         if (atsList.isNotEmpty) {
           await _showDayATs(day, atsList);
         }
       },
+      borderRadius: BorderRadius.circular(TFRadius.r8),
       child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         decoration: BoxDecoration(
-          color: isToday ? Colors.blue.withOpacity(0.1) : Colors.white,
+          color: bgColor,
           border: Border.all(
-            color: isToday ? Colors.blue : Colors.grey[300]!,
-            width: isToday ? 2 : 1,
+            color: isToday
+                ? accent
+                : SapTableStyle.enabledBorderColor(context),
+            width: isToday ? 1.6 : 1,
           ),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(TFRadius.r8),
         ),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.all(4),
-              child: Text(
-                day.toString(),
-                style: TextStyle(
-                  fontSize: isMobile ? 12 : 14,
-                  fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-                  color: isToday ? Colors.blue : Colors.grey[800],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isToday ? 6 : 2,
+                    vertical: isToday ? 1 : 0,
+                  ),
+                  decoration: isToday
+                      ? BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(10),
+                        )
+                      : null,
+                  child: Text(
+                    day.toString(),
+                    style: TextStyle(
+                      fontSize: isMobile ? 11.5 : 12.5,
+                      fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+                      color: isToday
+                          ? Colors.white
+                          : (isWeekend ? colors.textSecondary : colors.textPrimary),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
-              ),
+                if (atsList.isNotEmpty)
+                  Text(
+                    '${atsList.length}',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
             ),
             if (atsList.isNotEmpty)
               Expanded(
-                child: Column(
-                  children: atsList.take(3).map((at) {
-                    final cacheTarefa = _atTarefaCache[at.id];
-                    final String? statusTarefa = cacheTarefa?['tarefa_status'];
-                    final String? nomeTarefa = cacheTarefa?['tarefa_nome'];
-                    final taskColor = _getTaskStatusColor(statusTarefa);
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: atsList.take(3).map((at) {
+                      final cacheTarefa = _atTarefaCache[at.id];
+                      final String? statusTarefa = cacheTarefa?['tarefa_status'];
+                      final String? nomeTarefa = cacheTarefa?['tarefa_nome'];
+                      final taskColor = _getTaskStatusColor(statusTarefa);
 
-                    final sysStatus = at.statusSistema ?? '';
-                    Color bgSystColor = Colors.grey;
-                    if (sysStatus.contains('ABER')) bgSystColor = Colors.orange;
-                    if (sysStatus.contains('CAPC')) bgSystColor = Colors.blue;
+                      final sysStatus = at.statusSistema ?? '';
+                      Color bgSystColor = colors.textSecondary;
+                      if (sysStatus.contains('ABER')) bgSystColor = colors.warning;
+                      if (sysStatus.contains('CAPC')) bgSystColor = colors.info;
+                      if (sysStatus.contains('DMNV') || sysStatus.contains('ERRD')) {
+                        bgSystColor = colors.danger;
+                      }
+                      if (sysStatus.contains('SCDM')) bgSystColor = colors.success;
 
-                    return Wrap(
-                      spacing: 2,
-                      runSpacing: 2,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        Container(
+                      final localCurto = at.local ?? at.edificacao ?? '';
+                      final labelSegmento = localCurto.isNotEmpty
+                          ? '${at.autorzTrab} · $localCurto'
+                          : at.autorzTrab;
+                      final tooltipMsg = [
+                        'AT ${at.autorzTrab}',
+                        if (localCurto.isNotEmpty) 'Local: $localCurto',
+                        if (at.statusSistema != null) 'Sistema: ${at.statusSistema}',
+                        if (at.statusUsuario != null) 'Usuário: ${at.statusUsuario}',
+                        if (at.textoBreve != null && at.textoBreve!.isNotEmpty)
+                          at.textoBreve!,
+                        if (nomeTarefa != null && nomeTarefa.isNotEmpty)
+                          'Tarefa: $nomeTarefa (${statusTarefa ?? '-'})',
+                      ].join('\n');
+
+                      return Tooltip(
+                        message: tooltipMsg,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 2),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: bgSystColor,
-                            borderRadius: BorderRadius.circular(4),
+                            color: bgSystColor.withValues(
+                              alpha: isDark ? 0.24 : 0.14,
+                            ),
+                            borderRadius: BorderRadius.circular(3),
+                            border: Border(
+                              left: BorderSide(color: bgSystColor, width: 2.5),
+                            ),
                           ),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: isMobile ? 60 : 70,
-                            ),
-                            child: Text(
-                              at.autorzTrab,
-                              style: TextStyle(
-                                fontSize: isMobile ? 7 : 8,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  labelSegmento,
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 9.5 : 10.5,
+                                    color: colors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
+                                ),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: false,
-                            ),
+                              if (statusTarefa != null &&
+                                  statusTarefa.isNotEmpty) ...[
+                                const SizedBox(width: 3),
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: taskColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        if (statusTarefa != null || nomeTarefa != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: taskColor.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: taskColor, width: 0.6),
-                            ),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: isMobile ? 50 : 60,
-                              ),
-                              child: Text(
-                                statusTarefa ?? (nomeTarefa ?? ''),
-                                style: TextStyle(
-                                  fontSize: isMobile ? 6.5 : 7,
-                                  color: taskColor,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                softWrap: false,
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  }).toList(),
+                      );
+                    }).toList(),
+                  ),
                 ),
               ),
             if (atsList.length > 3)
               Padding(
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.only(top: 1),
                 child: Text(
-                  '+${atsList.length - 3}',
+                  '+${atsList.length - 3} mais',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: isMobile ? 8 : 9,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.bold,
+                    fontSize: isMobile ? 9 : 10,
+                    color: SapTableStyle.linkColor(context),
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -462,22 +564,35 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
 
   Widget _buildATCard(AT at) {
-    Color badgeColor = Colors.blue;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    Color badgeColor = colors.info;
 
     final sysStatus = at.statusSistema ?? '';
-    if (sysStatus.contains('ABER')) badgeColor = Colors.orange;
+    if (sysStatus.contains('ABER')) badgeColor = colors.warning;
+    if (sysStatus.contains('DMNV') || sysStatus.contains('ERRD')) {
+      badgeColor = colors.danger;
+    }
+    if (sysStatus.contains('SCDM')) badgeColor = colors.success;
 
     final cacheTarefa = _atTarefaCache[at.id];
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
+      color: colors.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+      ),
       child: InkWell(
         onTap: () {
           Navigator.of(context).pop();
           widget.onATTap?.call(at);
         },
+        borderRadius: BorderRadius.circular(TFRadius.r8),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -486,16 +601,18 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                   Expanded(
                     child: Text(
                       'AT: ${at.autorzTrab}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                      style: typography.labelMedium.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: colors.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: 4,
+                      vertical: 3,
                     ),
                     decoration: BoxDecoration(
                       color: badgeColor,
@@ -505,7 +622,7 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                       at.statusSistema ?? 'S/S',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -517,16 +634,20 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                 const SizedBox(height: 4),
                 Text(
                   'Local: ${at.localInstalacao}',
-                  style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
                 ),
               ],
               if (at.textoBreve != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   at.textoBreve!,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textPrimary,
+                  ),
                 ),
               ],
               if (cacheTarefa != null) ...[
@@ -537,12 +658,12 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 4,
+                        vertical: 3,
                       ),
                       decoration: BoxDecoration(
                         color: _getTaskStatusColor(
                           cacheTarefa['tarefa_status'],
-                        ).withOpacity(0.15),
+                        ).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: _getTaskStatusColor(
@@ -554,7 +675,7 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                       child: Text(
                         cacheTarefa['tarefa_status'] ?? '-',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                           color: _getTaskStatusColor(
                             cacheTarefa['tarefa_status'],
@@ -566,10 +687,9 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                     Expanded(
                       child: Text(
                         cacheTarefa['tarefa_nome'] ?? '-',
-                        style: const TextStyle(
-                          fontSize: 14,
+                        style: typography.bodySmall.copyWith(
                           fontWeight: FontWeight.w600,
-                          color: Colors.blueGrey,
+                          color: colors.textPrimary,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
