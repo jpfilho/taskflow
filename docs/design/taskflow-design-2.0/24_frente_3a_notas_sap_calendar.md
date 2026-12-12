@@ -51,3 +51,18 @@ Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calend
 - **`flutter analyze --no-pub lib/widgets/notas_sap_calendar_view.dart`:** **`No issues found!`**
 - **Pendências mantidas:** vínculos reais do Supabase e **zoom real de página a 125% no Chrome DEV**.
 - **Fora do escopo:** **Manutenção (`UI-ATIV-004`)** continua intacta.
+
+
+## 6. Aceite formal de `UI-SAP-004`
+- **Decisão:** **`UI-SAP-004` (`NotasSAPCalendarView`) ACEITA — Consolidada com ressalvas**.
+- **Data do aceite:** `2026-12-12`.
+- **Checkpoints registrados:**
+  - **`fc59fad`** — implementação visual (TFDS, subtítulo, filtro local, 6ª semana e zero overflow).
+  - **`4575934`** — ajustes de carregamento (retry/in-flight) e contraste WCAG AA (≥ 4,5:1).
+  - **`2d69146`** — recuperação de falha/saída síncrona (`Completer` registrado em `_inFlightLoads` antes de `_executePrefetch`).
+  - **`70d5fcb`** — atualização do Catálogo v2 (`02_catalogo_interfaces.json` e `03_catalogo_interfaces.csv`).
+- **Progresso do Catálogo v2:** **39/114 interfaces com avanço (34,2%)**, **16/114 plenamente consolidadas (14,0%)**.
+- **Pendências preservadas (Chrome DEV):**
+  1. Conferência ao vivo com **vínculos reais**.
+  2. **Zoom de página a 125%** no Chrome DEV quando houver sessão autorizada.
+- **Próximo passo:** rodada encerrada. **Manutenção (`UI-ATIV-004`) exige autorização separada.**
