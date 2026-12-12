@@ -751,7 +751,7 @@
         "UI-TFDS-004",
         "UI-SHARED-007"
       ],
-      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3",
+      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3 / 7a046a0",
       "evidencia_visual": "docs/design/taskflow-design-2.0/galeria_frente_02_portatil.html",
       "proxima_acao": "Capturar TaskFormDialog ao vivo no Chrome DEV quando CDP/sessão estiverem ativos."
     },
@@ -796,7 +796,7 @@
         "UI-ATIV-012",
         "UI-ATIV-013"
       ],
-      "checkpoint": "13409aa",
+      "checkpoint": "13409aa / 7a046a0",
       "evidencia_visual": "docs/design/taskflow-design-2.0/galeria_frente_02_portatil.html",
       "proxima_acao": "Capturar TaskViewDialog ao vivo no Chrome DEV quando CDP/sessão estiverem ativos."
     },
@@ -835,7 +835,7 @@
       "dependencias": [
         "UI-ATIV-011"
       ],
-      "checkpoint": "13409aa",
+      "checkpoint": "13409aa / 7a046a0",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente2/renders/2d_frente2_componentes_escuro.png",
       "proxima_acao": "Validar preview de anexos ao vivo no Chrome DEV."
     },
@@ -874,7 +874,7 @@
       "dependencias": [
         "UI-ATIV-011"
       ],
-      "checkpoint": "13409aa",
+      "checkpoint": "13409aa / 7a046a0",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente2/renders/2d_frente2_componentes_escuro.png",
       "proxima_acao": "Validar expansão de análise técnica ao vivo no Chrome DEV."
     },
@@ -3458,7 +3458,7 @@
         "UI-TFDS-004",
         "UI-SHARED-006"
       ],
-      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3",
+      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3 / 7a046a0",
       "evidencia_visual": "docs/design/taskflow-design-2.0/galeria_frente_02_portatil.html",
       "proxima_acao": "Validar abas e seletores SAP ao vivo no Chrome DEV."
     },
@@ -5765,7 +5765,7 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
       "evidencia_visual": "",
       "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
     },
@@ -5806,7 +5806,7 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
       "evidencia_visual": "",
       "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
     },
@@ -5847,7 +5847,7 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
       "evidencia_visual": "",
       "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
     },
@@ -5888,7 +5888,7 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
       "evidencia_visual": "",
       "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
     },
@@ -5929,7 +5929,7 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
       "evidencia_visual": "",
       "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
     },
@@ -5970,7 +5970,7 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
       "evidencia_visual": "",
       "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
     },

@@ -1,0 +1,41 @@
+# TaskFlow Design 2.0 — Delta Final para Aceite da Frente 2 (R3)
+
+**Base:** checkpoint `7a046a0` (branch `exp/atividades-visual-evolution`, worktree `task2026_exp_atividades`).  
+**Largura mantida:** `1000 px` (`maxDesktopWidth`).  
+**Fora de escopo:** **Frente 3A** não iniciada.
+
+## 1. IDs reconciliados (Catálogo v2 × Galeria × Relatório)
+| ID real (`02_catalogo_interfaces.json`) | Interface | Arquivo |
+|---|---|---|
+| `UI-ATIV-010` | Formulário de Tarefa (Criar / Editar) | `lib/widgets/task_form_dialog.dart` |
+| `UI-ATIV-010.01` | `TaskFormDialog` — Modo Cadastro vs Edição vs Subtarefa (7 abas) | `lib/widgets/task_form_dialog.dart` |
+| `UI-ATIV-011` | Modal de Detalhamento da Tarefa | `lib/widgets/task_view_dialog.dart` |
+| `UI-ATIV-012` | Seção de Anexos da Tarefa | `lib/widgets/anexos_section.dart` |
+| `UI-ATIV-013` | Seção de Notas SAP na Tarefa | `lib/widgets/task/task_sap_notes_section.dart` |
+| `UI-SHARED-006.01` | `TaskSelectionDialog` | `lib/widgets/task_selection_dialog.dart` |
+| `UI-SHARED-006.02` | `NotaSAPSelectionDialog` | `lib/widgets/nota_sap_selection_dialog.dart` |
+| `UI-SHARED-006.03` | `OrdemSelectionDialog` | `lib/widgets/ordem_selection_dialog.dart` |
+| `UI-SHARED-006.04` | `SISelectionDialog` | `lib/widgets/si_selection_dialog.dart` |
+| `UI-SHARED-006.05` | `ATSelectionDialog` | `lib/widgets/at_selection_dialog.dart` |
+| `UI-SHARED-006.06` | `TagSelectorDialog` | `lib/widgets/tag_selector_dialog.dart` |
+
+Todas as 11 entradas foram atualizadas em `02_catalogo_interfaces.json` e `03_catalogo_interfaces.csv` com o checkpoint `7a046a0`.
+
+## 2. Delta de evidências e testes (`frente2_r3_delta_test.dart` — 3/3 aprovados)
+1. **4 seletores (`NotaSAP`, `Ordem`, `SI`, `AT`) com 2 checkboxes efetivamente marcados:** recapturados após `pumpAndSettle()` (corrigindo a animação de fade do 2º checkbox) com asserção `rowValues.where((v) => v == true).length == 2`.
+2. **`TagSelectorDialog` (`UI-SHARED-006.06`):** confirmação de escolha na tabela (`ElevatedButton` da coluna `Selecionar`) e retorno validado `{ref_type: 'NOTA', ref_id: 'n-1', ref_label: '100023456'}`.
+3. **`AnexosSection` (`UI-ATIV-012`):** estados vazio/preenchido/erro validados deterministicamente sem spinner via `anexoService` injetável; aba `Anexos` dentro do `TaskFormDialog` capturada em `r3d_form_aba_anexos_escuro_1440.png` (sem backend, exibe estado vazio; distinção visual de erro via `SnackBar` vermelho demonstrada em `r3c_anexos_erro_escuro_1440.png`).
+4. **`SAP` com vínculos preenchidos (`UI-ATIV-010`):** em modo **Edição** (`task != null`), `_TaskFormDialogState._loadNotasSAP()` ignora `notasSAPIniciais` e consulta diretamente `NotaSAPService`; sem injeção de serviço nem backend autenticado, a captura `r3d_form_sap_notas_preenchido_escuro_1440.png` permaneceu com 0 notas (registrado como limitação transparente de widget test sem alterar regra de negócio).
+5. **Capturas antigas em carregamento (R2):** **excluídas da matriz de aceite** desta galeria; permanecem apenas como histórico na pasta `live_audit/frente2/`.
+
+## 3. Acessibilidade da galeria portátil
+- Todos os filtros possuem **`<label for="...">` visível** e **`aria-label`**.
+- Ampliação por teclado (`Enter`/`Espaço` abre, `Esc` fecha, `←`/`→` navega) move o foco para o botão **`Fechar (Esc)`** ao abrir, mantém foco dentro do modal (`Tab`) e restaura o foco ao card de origem ao fechar.
+- Pacote validado: **`63` capturas (`56` únicas por SHA-256)**, **`10.33 MB` HTML**, **`10.61 MB` ZIP (CRC OK)**, **`0` URLs externas**.
+
+## 4. Separação explícita de escala, zoom real e perfil Root
+| Dimensão | Situação atual |
+|---|---|
+| **Escala de texto (widget test)** | Validado em `1366×768` com `TextScaler.linear(1.25)` (`Claro` e `Escuro`), sem overflow, `Apoios Operacionais (opcional)` alcançado via rolagem. |
+| **Zoom real no Chrome DEV** | Servidor ativo em `http://localhost:8780` (`build/web_exp` do checkpoint `7a046a0`, `Cache-Control: no-store`) para verificação visual manual do zoom 125% do navegador. |
+| **Perfil Root (`PEX/APR`)** | **Lacuna registrada:** não há sessão Root/Coordenador autenticada nesta execução automatizada; nenhuma permissão ou login foi simulado. |
