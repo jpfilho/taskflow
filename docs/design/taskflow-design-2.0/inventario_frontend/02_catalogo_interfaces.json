@@ -751,9 +751,21 @@
         "UI-TFDS-004",
         "UI-SHARED-007"
       ],
-      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3 / 7a046a0",
+      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3 / 7a046a0 / eccaae8",
       "evidencia_visual": "docs/design/taskflow-design-2.0/galeria_frente_02_portatil.html",
-      "proxima_acao": "Capturar TaskFormDialog ao vivo no Chrome DEV quando CDP/sessão estiverem ativos."
+      "proxima_acao": "Capturar TaskFormDialog ao vivo no Chrome DEV quando CDP/sessão estiverem ativos.",
+      "evidencias_r3": [
+        "r3_width_c_1000_escuro_1440.png",
+        "r3_width_c_1000_escuro_1366.png",
+        "r3c_form_edit_basicas_escuro_1920.png",
+        "r3c_form_create_basicas_1366_zoom125_claro.png",
+        "r3c_form_create_basicas_1366_zoom125_escuro.png",
+        "r3c_form_edit_sap_notas_escuro_1440.png",
+        "r3c_form_edit_sap_ordens_escuro_1440.png",
+        "r3c_form_edit_sap_sis_escuro_1440.png",
+        "r3c_form_edit_sap_ats_escuro_1440.png"
+      ],
+      "pendencias_aceite": "Pendente aceite ao vivo no Chrome DEV com perfil autorizado (tarefa com anexos + vínculos SAP, zoom real 125%) e sessão Root para PEX/APR."
     },
     {
       "id": "UI-ATIV-011",
@@ -796,9 +808,15 @@
         "UI-ATIV-012",
         "UI-ATIV-013"
       ],
-      "checkpoint": "13409aa / 7a046a0",
+      "checkpoint": "13409aa / 7a046a0 / eccaae8",
       "evidencia_visual": "docs/design/taskflow-design-2.0/galeria_frente_02_portatil.html",
-      "proxima_acao": "Capturar TaskViewDialog ao vivo no Chrome DEV quando CDP/sessão estiverem ativos."
+      "proxima_acao": "Capturar TaskViewDialog ao vivo no Chrome DEV quando CDP/sessão estiverem ativos.",
+      "evidencias_r3": [
+        "r3_task_view_claro_1440.png",
+        "r3_task_view_escuro_1440.png",
+        "r3_task_view_axia_1440.png",
+        "r3c_task_view_axia_1440.png"
+      ]
     },
     {
       "id": "UI-ATIV-012",
@@ -835,9 +853,15 @@
       "dependencias": [
         "UI-ATIV-011"
       ],
-      "checkpoint": "13409aa / 7a046a0",
+      "checkpoint": "13409aa / 7a046a0 / eccaae8",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente2/renders/2d_frente2_componentes_escuro.png",
-      "proxima_acao": "Validar preview de anexos ao vivo no Chrome DEV."
+      "proxima_acao": "Validar preview de anexos ao vivo no Chrome DEV.",
+      "evidencias_r3": [
+        "r3c_anexos_vazio_escuro_1440.png",
+        "r3c_anexos_preenchido_escuro_1440.png",
+        "r3c_anexos_erro_escuro_1440.png"
+      ],
+      "pendencias_aceite": "Estados vazio/preenchido/erro validados via anexoService fake (UI-ATIV-012 isolado). Pendente validação ao vivo dentro do TaskFormDialog com tarefa contendo anexos reais."
     },
     {
       "id": "UI-ATIV-013",
@@ -874,9 +898,12 @@
       "dependencias": [
         "UI-ATIV-011"
       ],
-      "checkpoint": "13409aa / 7a046a0",
+      "checkpoint": "13409aa / 7a046a0 / eccaae8",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente2/renders/2d_frente2_componentes_escuro.png",
-      "proxima_acao": "Validar expansão de análise técnica ao vivo no Chrome DEV."
+      "proxima_acao": "Validar expansão de análise técnica ao vivo no Chrome DEV.",
+      "evidencias_r3": [
+        "test/widgets/task_view_dialog_test.dart"
+      ]
     },
     {
       "id": "UI-ATIV-014",
@@ -3458,9 +3485,17 @@
         "UI-TFDS-004",
         "UI-SHARED-006"
       ],
-      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3 / 7a046a0",
+      "checkpoint": "b6a091a / f60d0ba / c02dc7c / 38544d3 / 7a046a0 / eccaae8",
       "evidencia_visual": "docs/design/taskflow-design-2.0/galeria_frente_02_portatil.html",
-      "proxima_acao": "Validar abas e seletores SAP ao vivo no Chrome DEV."
+      "proxima_acao": "Validar abas e seletores SAP ao vivo no Chrome DEV.",
+      "evidencias_r3": [
+        "r3_form_create_basicas_claro_1440.png",
+        "r3_form_create_basicas_escuro_1440.png",
+        "r3_form_create_basicas_axia_1440.png",
+        "r3_form_edit_basicas_claro_1440.png",
+        "r3_form_edit_datas_escuro_1440.png"
+      ],
+      "pendencias_aceite": "Pendente aceite ao vivo (criação/edição/subtarefa) com perfil autorizado e sessão Root para PEX/APR."
     },
     {
       "id": "UI-EQUIPE-001.01",
@@ -5765,9 +5800,13 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0 / eccaae8",
       "evidencia_visual": "",
-      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
+      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField.",
+      "evidencias_r3": [
+        "r3c_selector_task_radio_escuro_1440.png",
+        "r3_selector_task_claro_1440.png"
+      ]
     },
     {
       "id": "UI-SHARED-006.02",
@@ -5806,9 +5845,13 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0 / eccaae8",
       "evidencia_visual": "",
-      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
+      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField.",
+      "evidencias_r3": [
+        "r3c_selector_nota_misto_escuro_1440.png",
+        "r3_selector_nota_claro_1440.png"
+      ]
     },
     {
       "id": "UI-SHARED-006.03",
@@ -5847,9 +5890,13 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0 / eccaae8",
       "evidencia_visual": "",
-      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
+      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField.",
+      "evidencias_r3": [
+        "r3c_selector_ordem_misto_escuro_1440.png",
+        "r3_selector_ordem_claro_1440.png"
+      ]
     },
     {
       "id": "UI-SHARED-006.04",
@@ -5888,9 +5935,13 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0 / eccaae8",
       "evidencia_visual": "",
-      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
+      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField.",
+      "evidencias_r3": [
+        "r3c_selector_si_misto_escuro_1440.png",
+        "r3_selector_si_claro_1440.png"
+      ]
     },
     {
       "id": "UI-SHARED-006.05",
@@ -5929,9 +5980,13 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0 / eccaae8",
       "evidencia_visual": "",
-      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
+      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField.",
+      "evidencias_r3": [
+        "r3c_selector_at_misto_escuro_1440.png",
+        "r3_selector_at_claro_1440.png"
+      ]
     },
     {
       "id": "UI-SHARED-006.06",
@@ -5970,9 +6025,14 @@
       "dependencias": [
         "UI-TFDS-003"
       ],
-      "checkpoint": "b8197fd + d1d78e0 / 7a046a0",
+      "checkpoint": "b8197fd + d1d78e0 / 7a046a0 / eccaae8",
       "evidencia_visual": "",
-      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField."
+      "proxima_acao": "Migrar para shell TFModalDialog + TFTextField.",
+      "evidencias_r3": [
+        "r3c_selector_tag_geral_escuro_1440.png",
+        "r3c_selector_tag_nota_escuro_1440.png",
+        "r3c_selector_tag_ordem_escuro_1440.png"
+      ]
     },
     {
       "id": "UI-LEG-001.01",

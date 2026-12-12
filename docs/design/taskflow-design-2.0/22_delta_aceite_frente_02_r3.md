@@ -39,3 +39,15 @@ Todas as 11 entradas foram atualizadas em `02_catalogo_interfaces.json` e `03_ca
 | **Escala de texto (widget test)** | Validado em `1366×768` com `TextScaler.linear(1.25)` (`Claro` e `Escuro`), sem overflow, `Apoios Operacionais (opcional)` alcançado via rolagem. |
 | **Zoom real no Chrome DEV** | Servidor ativo em `http://localhost:8780` (`build/web_exp` do checkpoint `7a046a0`, `Cache-Control: no-store`) para verificação visual manual do zoom 125% do navegador. |
 | **Perfil Root (`PEX/APR`)** | **Lacuna registrada:** não há sessão Root/Coordenador autenticada nesta execução automatizada; nenhuma permissão ou login foi simulado. |
+
+
+## 5. Encerramento da rodada de capturas e pendências de aceite integral
+- **Classificações corrigidas na galeria:**
+  - `r3_form_edit_anexos_*.png` e `r3d_form_aba_anexos_escuro_1440.png` → **`AnexosSection — Histórico/Vazio (UI-ATIV-012)`** (sem backend; não usadas como evidência de preenchido).
+  - `r3d_form_sap_notas_preenchido_escuro_1440.png` → **`TaskFormDialog — SAP Vazio (UI-ATIV-010)`** (0 notas vinculadas em teste sem backend).
+- **Sessão Chrome DEV:** CDP (`127.0.0.1:9222/json/list`) indisponível nesta execução. Servidor local **`http://localhost:8780`** segue ativo (`build/web_exp`, `no-store`) para verificação manual.
+- **Rodada de capturas encerrada** com as seguintes **pendências formais de aceite integral** (também gravadas em `pendencias_aceite` no `02_catalogo_interfaces.json`, junto com `evidencias_r3` nas 11 entradas):
+  1. Edição ao vivo no Chrome DEV com tarefa contendo **anexos reais e vínculos SAP preenchidos**.
+  2. Verificação visual do **zoom real 125%** no Chrome DEV.
+  3. Validação da aba condicional **`PEX/APR`** com sessão **Root** autorizada.
+- **Frente 3A:** segue fora desta autorização até aceite e liberação específica.
