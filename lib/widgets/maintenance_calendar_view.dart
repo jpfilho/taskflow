@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../design_system/taskflow_design_system.dart';
+import 'common/sap_table_style.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../utils/clipboard_helper.dart';
@@ -65,13 +67,16 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     // Se filteredTasks foi fornecido, usar diretamente; caso contrário, buscar do TaskService
     if (widget.filteredTasks != null) {
       final tasks = _getTasksForMonth(widget.filteredTasks!);
-      return Column(
-        children: [
-          _buildMonthNavigator(isMobile),
-          Expanded(
-            child: _buildCalendar(tasks, isMobile),
-          ),
-        ],
+      return ColoredBox(
+        color: context.tfColors.background,
+        child: Column(
+          children: [
+            _buildMonthNavigator(isMobile),
+            Expanded(
+              child: _buildCalendar(tasks, isMobile),
+            ),
+          ],
+        ),
       );
     }
 
@@ -87,50 +92,87 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         final allTasks = snapshot.data ?? [];
         final tasks = _getTasksForMonth(allTasks);
 
-        return Column(
-          children: [
-            _buildMonthNavigator(isMobile),
-            Expanded(
-              child: _buildCalendar(tasks, isMobile),
-            ),
-          ],
+        return ColoredBox(
+          color: context.tfColors.background,
+          child: Column(
+            children: [
+              _buildMonthNavigator(isMobile),
+              Expanded(
+                child: _buildCalendar(tasks, isMobile),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 
   Widget _buildMonthNavigator(bool isMobile) {
-    final monthNames = [
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    const monthNames = [
       'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
     ];
 
     return Container(
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
-      color: Colors.grey[50],
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 14,
+        vertical: isMobile ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+        ),
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left),
+            tooltip: 'Mês anterior',
+            icon: Icon(Icons.chevron_left, color: colors.textPrimary),
             onPressed: () {
               setState(() {
-                _currentMonth = DateTime(_currentMonth.year, _currentMonth.month - 1);
+                _currentMonth =
+                    DateTime(_currentMonth.year, _currentMonth.month - 1);
               });
             },
           ),
-          Text(
-            '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
-            style: TextStyle(
-              fontSize: isMobile ? 16 : 20,
-              fontWeight: FontWeight.bold,
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.sectionTitle.copyWith(
+                    fontSize: isMobile ? 15 : 18,
+                    fontWeight: FontWeight.w800,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Atividades posicionadas pelos períodos programados',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.micro.copyWith(
+                    fontSize: 11,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.chevron_right),
+            tooltip: 'Próximo mês',
+            icon: Icon(Icons.chevron_right, color: colors.textPrimary),
             onPressed: () {
               setState(() {
-                _currentMonth = DateTime(_currentMonth.year, _currentMonth.month + 1);
+                _currentMonth =
+                    DateTime(_currentMonth.year, _currentMonth.month + 1);
               });
             },
           ),
@@ -144,65 +186,63 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     final lastDay = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
     final daysInMonth = lastDay.day;
     final startWeekday = firstDay.weekday;
+    const spacing = 6.0;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Calcular o espaço disponível (altura total - cabeçalho - padding)
-        final headerHeight = isMobile ? 40.0 : 50.0;
-        final padding = isMobile ? 16.0 : 24.0;
-        final spacing = 8.0;
-        final availableHeight = constraints.maxHeight - headerHeight - padding - spacing;
-        
-        // Converter startWeekday para formato onde domingo = 0
-        final startWeekdayAdjusted = startWeekday % 7;
-        final totalCells = daysInMonth + startWeekdayAdjusted;
-        final weeksNeeded = (totalCells / 7).ceil();
-        
-        // Calcular altura de cada célula baseado no espaço disponível
-        final cellSpacing = 4.0;
-        final totalSpacing = (weeksNeeded - 1) * cellSpacing;
-        final cellHeight = (availableHeight - totalSpacing) / weeksNeeded;
-        
-        // Calcular largura de cada célula (7 colunas)
-        final availableWidth = constraints.maxWidth - padding;
-        final totalCellSpacing = 6 * cellSpacing; // 6 espaços entre 7 colunas
-        final cellWidth = (availableWidth - totalCellSpacing) / 7;
-        
-        return Padding(
-          padding: EdgeInsets.all(isMobile ? 8 : 12),
-          child: Column(
-            children: [
-              _buildWeekdayHeaders(isMobile),
-              SizedBox(height: spacing),
-              Expanded(
-                child: _buildCalendarGrid(
-                  tasks, 
-                  daysInMonth, 
-                  startWeekday, 
+    return Padding(
+      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      child: Column(
+        children: [
+          _buildWeekdayHeaders(isMobile),
+          const SizedBox(height: spacing),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final startWeekdayAdjusted = startWeekday % 7;
+                final totalCells = daysInMonth + startWeekdayAdjusted;
+                final weeksNeeded = (totalCells / 7).ceil();
+                final cellSpacing = isMobile ? 3.0 : 4.0;
+                final totalVSpacing = (weeksNeeded - 1) * cellSpacing;
+                final totalHSpacing = 6 * cellSpacing;
+                final cellHeight =
+                    ((constraints.maxHeight - totalVSpacing) / weeksNeeded)
+                        .clamp(1.0, double.infinity);
+                final cellWidth =
+                    ((constraints.maxWidth - totalHSpacing) / 7)
+                        .clamp(1.0, double.infinity);
+
+                return _buildCalendarGrid(
+                  tasks,
+                  daysInMonth,
+                  startWeekday,
                   isMobile,
                   cellWidth: cellWidth,
                   cellHeight: cellHeight,
-                ),
-              ),
-            ],
+                  cellSpacing: cellSpacing,
+                );
+              },
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
   Widget _buildWeekdayHeaders(bool isMobile) {
-    final weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    final colors = context.tfColors;
+    const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     return Row(
       children: weekdays.map((day) {
         return Expanded(
           child: Center(
-            child: Text(
-              day,
-              style: TextStyle(
-                fontSize: isMobile ? 11 : 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[700],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                day,
+                style: TextStyle(
+                  fontSize: isMobile ? 11 : 12,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
+                ),
               ),
             ),
           ),
@@ -212,51 +252,43 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   }
 
   Widget _buildCalendarGrid(
-    Map<int, List<Task>> tasks, 
-    int daysInMonth, 
-    int startWeekday, 
-    bool isMobile,
-    {required double cellWidth, required double cellHeight}
-  ) {
-    // Converter startWeekday para formato onde domingo = 0 (para alinhar com o grid que começa em domingo)
-    // startWeekday em Dart: 1=segunda, 2=terça, ..., 7=domingo
-    // Grid: 0=domingo, 1=segunda, ..., 6=sábado
-    final startWeekdayAdjusted = startWeekday % 7; // Converte 7 (domingo) para 0
-    
-    // Calcular o número total de células necessárias (dias do mês + espaços vazios no início)
+    Map<int, List<Task>> tasks,
+    int daysInMonth,
+    int startWeekday,
+    bool isMobile, {
+    required double cellWidth,
+    required double cellHeight,
+    required double cellSpacing,
+  }) {
+    final startWeekdayAdjusted = startWeekday % 7;
     final totalCells = daysInMonth + startWeekdayAdjusted;
-    // Calcular o número de semanas necessárias (arredondar para cima)
     final weeksNeeded = (totalCells / 7).ceil();
     final itemCount = weeksNeeded * 7;
-    
+    final now = DateTime.now();
+
     return GridView.builder(
       shrinkWrap: false,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 7,
-        mainAxisSpacing: 4,
-        crossAxisSpacing: 4,
-        childAspectRatio: cellWidth / cellHeight, // Usar proporção calculada dinamicamente
+        mainAxisSpacing: cellSpacing,
+        crossAxisSpacing: cellSpacing,
+        childAspectRatio: cellWidth / cellHeight,
       ),
       itemCount: itemCount,
       itemBuilder: (context, index) {
-        // Se está antes do primeiro dia do mês, mostrar célula vazia
         if (index < startWeekdayAdjusted) {
           return const SizedBox.shrink();
         }
-        
-        // Calcular o dia do mês
         final day = index - startWeekdayAdjusted + 1;
-        
-        // Se o dia excede os dias do mês, mostrar célula vazia
         if (day > daysInMonth) {
           return const SizedBox.shrink();
         }
 
         final dayTasks = tasks[day] ?? [];
-        final isToday = day == DateTime.now().day && 
-                       _currentMonth.month == DateTime.now().month &&
-                       _currentMonth.year == DateTime.now().year;
+        final isToday = day == now.day &&
+            _currentMonth.month == now.month &&
+            _currentMonth.year == now.year;
 
         return _buildDayCell(day, dayTasks, isToday, isMobile);
       },
@@ -264,74 +296,121 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   }
 
   Widget _buildDayCell(int day, List<Task> tasks, bool isToday, bool isMobile) {
-    return InkWell(
-      onTap: () {
-        if (tasks.isNotEmpty) {
-          final selectedDate = DateTime(_currentMonth.year, _currentMonth.month, day);
-          _showDayTasks(day, tasks, selectedDate: selectedDate);
-        }
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: isToday ? Colors.blue.withOpacity(0.1) : Colors.white,
-          border: Border.all(
-            color: isToday ? Colors.blue : Colors.grey[300]!,
-            width: isToday ? 2 : 1,
-          ),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(4),
-              child: Text(
-                day.toString(),
-                style: TextStyle(
-                  fontSize: isMobile ? 12 : 14,
-                  fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-                  color: isToday ? Colors.blue : Colors.grey[800],
-                ),
-              ),
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final todayAccent = isDark ? colors.info : colors.primary;
+    final cellBg = isToday
+        ? todayAccent.withValues(alpha: isDark ? 0.14 : 0.08)
+        : colors.surface;
+    final borderColor =
+        isToday ? todayAccent : SapTableStyle.enabledBorderColor(context);
+
+    return Material(
+      color: cellBg,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: tasks.isEmpty
+            ? null
+            : () {
+                final selectedDate =
+                    DateTime(_currentMonth.year, _currentMonth.month, day);
+                _showDayTasks(day, tasks, selectedDate: selectedDate);
+              },
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: borderColor,
+              width: isToday ? 1.8 : 1.0,
             ),
-            if (tasks.isNotEmpty)
-              Expanded(
-                child: Column(
-                  children: tasks.take(3).map((task) {
-                    return Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _getStatusColor(task.status),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        task.tarefa,
-                        style: TextStyle(
-                          fontSize: isMobile ? 7 : 8,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isToday ? 6 : 0,
+                  vertical: isToday ? 1 : 0,
                 ),
-              ),
-            if (tasks.length > 3)
-              Padding(
-                padding: const EdgeInsets.all(2),
+                decoration: isToday
+                    ? BoxDecoration(
+                        color: isDark
+                            ? TFPrimitiveColors.blue600
+                            : colors.primary,
+                        borderRadius: BorderRadius.circular(999),
+                      )
+                    : null,
                 child: Text(
-                  '+${tasks.length - 3}',
+                  day.toString(),
                   style: TextStyle(
-                    fontSize: isMobile ? 8 : 9,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.bold,
+                    fontSize: isMobile ? 11.5 : 13,
+                    fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
+                    color: isToday
+                        ? colors.primaryForeground
+                        : colors.textPrimary,
                   ),
                 ),
               ),
-          ],
+              const SizedBox(height: 2),
+              if (tasks.isNotEmpty)
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: tasks.take(3).map((task) {
+                        final statusCol = _getStatusColor(task.status);
+                        return Container(
+                          margin: const EdgeInsets.symmetric(
+                            horizontal: 1,
+                            vertical: 1.5,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusCol.withValues(
+                              alpha: isDark ? 0.22 : 0.14,
+                            ),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: statusCol.withValues(
+                                alpha: isDark ? 0.6 : 0.45,
+                              ),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            task.tarefa,
+                            style: TextStyle(
+                              fontSize: isMobile ? 8 : 9.5,
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              if (tasks.length > 3)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    '+${tasks.length - 3}',
+                    style: TextStyle(
+                      fontSize: isMobile ? 8.5 : 9.5,
+                      color: todayAccent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
