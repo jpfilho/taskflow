@@ -51,3 +51,30 @@ Todas as 11 entradas foram atualizadas em `02_catalogo_interfaces.json` e `03_ca
   2. Verificação visual do **zoom real 125%** no Chrome DEV.
   3. Validação da aba condicional **`PEX/APR`** com sessão **Root** autorizada.
 - **Frente 3A:** segue fora desta autorização até aceite e liberação específica.
+
+
+## 6. Registro oficial de validação Chrome DEV (checkpoint `94a05c5`)
+- **Status da Frente 2:** **Consolidada com ressalvas**.
+- **Largura máxima padrão do formulário:** **`1000 px`** (`maxDesktopWidth`).
+- **Build em execução:** `build/web_exp` (checkpoint `7a046a0`, código idêntico ao `94a05c5`), servido em `http://localhost:8780` (`HTTP 200`, `Cache-Control: no-store`).
+- **Chrome CDP (`127.0.0.1:9222/json/list`):** indisponível nesta execução — nenhum dado foi gravado e nenhum código/permissão/integração foi alterado.
+
+| Cenário | Checkpoint | Perfil | Tema | Resolução / Zoom | Evidência | Situação |
+|---|---|---|---|---|---|---|
+| Edição de tarefa com **anexos reais** e **vínculos SAP preenchidos** | `94a05c5` | Coordenador / Gerente | Claro / Escuro / AXIA | `1440×900` / `100%` | Pendente | **Bloqueado** — sem sessão Chrome DEV autorizada via CDP |
+| Rolagem até **`Apoios Operacionais`**, leitura das abas e rodapé | `94a05c5` | Coordenador / Gerente | Claro / Escuro | `1366×768` / **zoom de página `125%`** | Pendente | **Bloqueado** — sem sessão Chrome DEV autorizada via CDP |
+| Aba condicional **`PEX/APR`** | `94a05c5` | **Root** | Claro / Escuro | `1440×900` / `100%` | Pendente | **Bloqueado** — sem sessão Root autorizada |
+
+**Encerramento:** rodada encerrada aguardando aceite da Frente 2. **Frente 3A exige autorização separada.**
+
+
+## 7. Aceite formal da Frente 2 R3
+- **Decisão:** **Frente 2 R3 ACEITA — consolidada com ressalvas**.
+- **Data do aceite:** `2026-12-12`.
+- **Referência das evidências:** checkpoint `94a05c5` (`exp/atividades-visual-evolution`, worktree `task2026_exp_atividades`).
+- **Largura máxima padrão do `TaskFormDialog`:** **`1000 px`** (`maxDesktopWidth`).
+- **Pendências preservadas para validação ao vivo (quando houver sessão DEV autorizada):**
+  1. Edição com **anexos reais** e **vínculos SAP preenchidos**.
+  2. **Zoom de página de 125%** em `1366×768` no Chrome DEV (rolagem até `Apoios Operacionais`, leitura das abas e rodapé).
+  3. Aba condicional **`PEX/APR`** com sessão DEV **Root** autorizada.
+- **Próximo passo:** rodada encerrada. **A Frente 3A continua aguardando autorização específica.**
