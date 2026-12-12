@@ -477,9 +477,9 @@
         "PopupMenuButton",
         "showDialog (6x)"
       ],
-      "situacao": "Não avaliada",
+      "situacao": "Parcial (grade mensal evoluída; diálogos pendentes)",
       "maturidade_visual": null,
-      "tipo_avaliacao": "Auditoria estática (código)",
+      "tipo_avaliacao": "Widget tests e capturas (parcial — grade mensal)",
       "indicador_codigo": "Crítico (auditoria estática)",
       "variacoes_estados": [
         "Padrão"
@@ -499,9 +499,9 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "-",
-      "evidencia_visual": "",
-      "proxima_acao": "Evoluir para o padrão consolidado dos Calendários SI/AT com Dark Mode e TFDS."
+      "checkpoint": "3f90bcf",
+      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_maintenance_calendar/depois/maint_cal_escuro_1440.png",
+      "proxima_acao": "Aceitar recorte parcial da grade mensal; validar zoom real 125% no Chrome DEV e autorizar diálogos separadamente."
     },
     {
       "id": "UI-ATIV-005",
