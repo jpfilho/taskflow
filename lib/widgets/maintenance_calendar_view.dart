@@ -484,23 +484,43 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     Map<String, int>? currentImageIndex,
   }) {
     final statusColor = _getStatusColor(task.status);
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = SapTableStyle.enabledBorderColor(context);
+    final cardSurface = isDark ? colors.surfaceElevated : colors.surface;
+    final statusBadgeText = isDark
+        ? Color.lerp(statusColor, Colors.white, 0.35)!
+        : statusColor;
+    final subtaskColor =
+        isDark ? const Color(0xFFC084FC) : const Color(0xFF7E22CE);
+    final obsBg = isDark ? const Color(0xFF2D2208) : const Color(0xFFFFFBEB);
+    final obsBorder =
+        isDark ? const Color(0xFF92400E) : const Color(0xFFFDE68A);
+    final obsAccent =
+        isDark ? const Color(0xFFFCD34D) : const Color(0xFFD97706);
+    final obsLabelColor =
+        isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E);
+    final obsBodyColor = isDark ? colors.textPrimary : const Color(0xFF451A03);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardSurface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: const Color(0xFFE2E8F0),
+          color: borderColor,
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -525,10 +545,10 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                   children: [
                     Text(
                       task.tarefa,
-                      style: const TextStyle(
+                      style: typography.cardTitle.copyWith(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
+                        color: colors.textPrimary,
                         height: 1.25,
                       ),
                     ),
@@ -542,30 +562,32 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
+                              color: colors.surfaceSecondary,
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: const Color(0xFFCBD5E1)),
+                              border: Border.all(color: borderColor),
                             ),
                             child: Text(
                               task.tipo,
-                              style: const TextStyle(
+                              style: typography.labelSmall.copyWith(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF334155),
+                                color: colors.textPrimary,
                               ),
                             ),
                           ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(
-                            color: statusColor.withOpacity(0.12),
+                            color: statusColor.withOpacity(isDark ? 0.20 : 0.12),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: statusColor.withOpacity(0.4)),
+                            border: Border.all(
+                              color: statusBadgeText.withOpacity(isDark ? 0.55 : 0.45),
+                            ),
                           ),
                           child: Text(
                             task.status,
-                            style: TextStyle(
-                              color: statusColor,
+                            style: typography.labelSmall.copyWith(
+                              color: statusBadgeText,
                               fontWeight: FontWeight.bold,
                               fontSize: 11,
                             ),
@@ -575,14 +597,14 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.purple.withOpacity(0.1),
+                              color: subtaskColor.withOpacity(isDark ? 0.18 : 0.10),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: Colors.purple.withOpacity(0.3)),
+                              border: Border.all(color: subtaskColor.withOpacity(0.40)),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Subtarefa',
-                              style: TextStyle(
-                                color: Colors.purple,
+                              style: typography.labelSmall.copyWith(
+                                color: subtaskColor,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 10,
                               ),
@@ -596,7 +618,11 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               const SizedBox(width: 8),
               // Botão de chat
               IconButton(
-                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20, color: Colors.blue),
+                icon: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 20,
+                  color: isDark ? const Color(0xFF60A5FA) : colors.primary,
+                ),
                 padding: const EdgeInsets.all(6),
                 constraints: const BoxConstraints(),
                 onPressed: () => _abrirChatTarefa(task),
@@ -604,7 +630,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               ),
               if (onEdit != null || onDelete != null || onDuplicate != null || onCreateSubtask != null)
                 PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert_rounded, size: 20, color: Colors.grey),
+                  icon: Icon(Icons.more_vert_rounded, size: 20, color: colors.textSecondary),
                   padding: const EdgeInsets.all(6),
                   constraints: const BoxConstraints(),
                   onSelected: (value) {
@@ -688,49 +714,49 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                   icon: Icons.location_on_outlined,
                   label: 'Local',
                   value: task.locais.join(', '),
-                  color: Colors.blueGrey,
+                  color: isDark ? const Color(0xFF94A3B8) : Colors.blueGrey,
                 ),
               if (task.equipes.isNotEmpty)
                 _buildResourceChip(
                   icon: Icons.groups_outlined,
                   label: 'Equipe',
                   value: task.equipes.join(', '),
-                  color: Colors.indigo,
+                  color: isDark ? const Color(0xFF818CF8) : Colors.indigo,
                 ),
               if (task.executores.isNotEmpty)
                 _buildResourceChip(
                   icon: Icons.person_outline,
                   label: 'Executores',
                   value: task.executores.join(', '),
-                  color: Colors.teal,
+                  color: isDark ? const Color(0xFF2DD4BF) : Colors.teal,
                 )
               else if (task.executor.isNotEmpty)
                 _buildResourceChip(
                   icon: Icons.person_outline,
                   label: 'Executor',
                   value: task.executor,
-                  color: Colors.teal,
+                  color: isDark ? const Color(0xFF2DD4BF) : Colors.teal,
                 ),
               if (task.frota.isNotEmpty)
                 _buildResourceChip(
                   icon: Icons.directions_car_outlined,
                   label: 'Frota',
                   value: task.frota,
-                  color: Colors.amber[900],
+                  color: isDark ? const Color(0xFFFBBF24) : Colors.amber[900],
                 ),
               if (task.coordenador.isNotEmpty)
                 _buildResourceChip(
                   icon: Icons.badge_outlined,
                   label: 'Coord.',
                   value: task.coordenador,
-                  color: Colors.purple,
+                  color: isDark ? const Color(0xFFC084FC) : Colors.purple,
                 ),
               if (task.regional.isNotEmpty || task.divisao.isNotEmpty)
                 _buildResourceChip(
                   icon: Icons.domain_outlined,
                   label: 'Regional/Divisão',
                   value: [task.regional, task.divisao].where((s) => s.isNotEmpty).join(' • '),
-                  color: Colors.grey[700],
+                  color: isDark ? colors.textSecondary : Colors.grey[700],
                 ),
             ],
           ),
@@ -765,23 +791,23 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
+                color: obsBg,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFDE68A)),
+                border: Border.all(color: obsBorder),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.sticky_note_2_outlined, size: 14, color: Color(0xFFD97706)),
+                      Icon(Icons.sticky_note_2_outlined, size: 14, color: obsAccent),
                       const SizedBox(width: 4),
                       Text(
                         'Observações:',
-                        style: TextStyle(
+                        style: typography.labelSmall.copyWith(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
-                          color: Colors.amber[900],
+                          color: obsLabelColor,
                         ),
                       ),
                     ],
@@ -789,9 +815,9 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                   const SizedBox(height: 4),
                   Text(
                     task.observacoes!.trim(),
-                    style: const TextStyle(
+                    style: typography.bodySmall.copyWith(
                       fontSize: 12,
-                      color: Color(0xFF451A03),
+                      color: obsBodyColor,
                       height: 1.35,
                     ),
                   ),
@@ -814,14 +840,17 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     required String value,
     Color? color,
   }) {
-    final chipColor = color ?? Colors.grey[700]!;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final chipColor = color ?? (isDark ? colors.textSecondary : Colors.grey[700]!);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: chipColor.withOpacity(0.06),
+        color: chipColor.withOpacity(isDark ? 0.14 : 0.06),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: chipColor.withOpacity(0.25),
+          color: chipColor.withOpacity(isDark ? 0.35 : 0.25),
         ),
       ),
       child: Row(
@@ -829,16 +858,22 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         children: [
           Icon(icon, size: 14, color: chipColor),
           const SizedBox(width: 6),
-          RichText(
-            text: TextSpan(
-              style: const TextStyle(fontSize: 12, color: Color(0xFF334155)),
-              children: [
-                TextSpan(
-                  text: '$label: ',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                style: typography.bodySmall.copyWith(
+                  fontSize: 12,
+                  color: colors.textPrimary,
                 ),
-                TextSpan(text: value),
-              ],
+                children: [
+                  TextSpan(
+                    text: '$label: ',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  TextSpan(text: value),
+                ],
+              ),
+              softWrap: true,
             ),
           ),
         ],
@@ -847,6 +882,15 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   }
 
   Widget _buildMiniGanttTimeline(Task task, DateTime? selectedDate) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = SapTableStyle.enabledBorderColor(context);
+    final selectedAccent = isDark ? const Color(0xFF60A5FA) : const Color(0xFF1976D2);
+    final selectedText = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1565C0);
+    final selectedBg = isDark ? const Color(0xFF172554) : const Color(0xFFE3F2FD);
+    final selectedBorder = isDark ? const Color(0xFF3B82F6) : const Color(0xFF90CAF9);
+
     final startNorm = DateTime(task.dataInicio.year, task.dataInicio.month, task.dataInicio.day);
     var endNorm = DateTime(task.dataFim.year, task.dataFim.month, task.dataFim.day);
     if (endNorm.isBefore(startNorm)) {
@@ -885,9 +929,9 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: colors.background,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -898,10 +942,10 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.12),
+                  color: selectedAccent.withOpacity(isDark ? 0.18 : 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.calendar_month_outlined, size: 16, color: Colors.blue),
+                child: Icon(Icons.calendar_month_outlined, size: 16, color: selectedAccent),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -910,20 +954,20 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                   children: [
                     Text(
                       'Período da Programação',
-                      style: TextStyle(
+                      style: typography.labelSmall.copyWith(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: Colors.grey[600],
+                        color: colors.textSecondary,
                         letterSpacing: 0.2,
                       ),
                     ),
                     const SizedBox(height: 1),
                     Text(
                       '${_formatDate(task.dataInicio)} até ${_formatDate(task.dataFim)}',
-                      style: const TextStyle(
+                      style: typography.cardTitle.copyWith(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF1E293B),
+                        color: colors.textPrimary,
                       ),
                     ),
                   ],
@@ -932,16 +976,16 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: isDark ? colors.surfaceSecondary : colors.surface,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                  border: Border.all(color: borderColor),
                 ),
                 child: Text(
                   '$totalDays ${totalDays == 1 ? 'dia' : 'dias'}',
-                  style: const TextStyle(
+                  style: typography.labelSmall.copyWith(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF334155),
+                    color: colors.textPrimary,
                   ),
                 ),
               ),
@@ -950,16 +994,16 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE3F2FD),
+                    color: selectedBg,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFF90CAF9)),
+                    border: Border.all(color: selectedBorder),
                   ),
                   child: Text(
                     'Dia $selectedDayIndex de $totalDays',
-                    style: const TextStyle(
+                    style: typography.labelSmall.copyWith(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF1565C0),
+                      color: selectedText,
                     ),
                   ),
                 ),
@@ -989,19 +1033,17 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                     margin: const EdgeInsets.only(right: 6),
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? const Color(0xFFF0F7FF)
-                          : (isWeekend ? const Color(0xFFF1F5F9) : Colors.white),
+                          ? (isDark ? const Color(0xFF172554) : const Color(0xFFF0F7FF))
+                          : (isWeekend ? colors.surfaceSecondary : colors.surface),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: isSelected
-                            ? const Color(0xFF1976D2)
-                            : (isWeekend ? const Color(0xFFCBD5E1) : const Color(0xFFE2E8F0)),
+                        color: isSelected ? selectedAccent : borderColor,
                         width: isSelected ? 2 : 1,
                       ),
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: Colors.blue.withOpacity(0.25),
+                                color: selectedAccent.withOpacity(0.25),
                                 blurRadius: 4,
                                 offset: const Offset(0, 1),
                               ),
@@ -1015,9 +1057,9 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(vertical: 2),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF1976D2),
-                              borderRadius: BorderRadius.only(
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF2563EB) : const Color(0xFF1976D2),
+                              borderRadius: const BorderRadius.only(
                                 topLeft: Radius.circular(6),
                                 topRight: Radius.circular(6),
                               ),
@@ -1037,18 +1079,20 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                           const SizedBox(height: 6),
                         Text(
                           semStr,
-                          style: TextStyle(
+                          style: typography.labelSmall.copyWith(
                             fontSize: 9,
                             fontWeight: FontWeight.bold,
-                            color: isSelected ? const Color(0xFF1976D2) : Colors.grey[600],
+                            color: isSelected ? selectedText : colors.textSecondary,
                           ),
                         ),
                         Text(
                           '${d.day}',
-                          style: TextStyle(
+                          style: typography.cardTitle.copyWith(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: isSelected ? const Color(0xFF0D47A1) : const Color(0xFF1E293B),
+                            color: isSelected
+                                ? (isDark ? Colors.white : const Color(0xFF0D47A1))
+                                : colors.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -1086,18 +1130,18 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                     Container(
                       width: 8,
                       height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF1976D2),
+                      decoration: BoxDecoration(
+                        color: selectedAccent,
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 4),
                     Text(
                       'Dia Selecionado (${selectedDate!.day})',
-                      style: const TextStyle(
+                      style: typography.labelSmall.copyWith(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF1565C0),
+                        color: selectedText,
                       ),
                     ),
                   ],
@@ -1110,6 +1154,8 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   }
 
   Widget _buildMiniGanttLegendItem(Color color, String label) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
     return Padding(
       padding: const EdgeInsets.only(right: 12),
       child: Row(
@@ -1126,7 +1172,11 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
           const SizedBox(width: 4),
           Text(
             label,
-            style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+            style: typography.labelSmall.copyWith(
+              fontSize: 10,
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
