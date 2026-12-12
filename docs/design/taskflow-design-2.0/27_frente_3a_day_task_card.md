@@ -50,3 +50,9 @@ Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_car
 | Neutro | `#9E9E9E` / `#F3F3F3` (**2,41:1**) | `#475569` / `#F3F3F3` (**6,83:1**) | `5,73:1` | `#CBD5E1` / `#38404F` (**7,02:1**) |
 
 - **CSV corrigido (`03_catalogo_interfaces.csv`):** linha `UI-ATIV-004` re-serializada via `csv.writer` com aspas corretas em `tipo_avaliacao`. Validada com `csv.reader`: **27 campos**, correspondência exata com `02_catalogo_interfaces.json` em `situacao` (`Parcialmente modernizada`), `tipo_avaliacao`, `checkpoint`, `evidencia_visual` e `proxima_acao`.
+
+## 6. Registro de aceite formal
+- **Situação:** **Aceito** como recorte parcial — `UI-ATIV-004` permanece como **`Parcialmente modernizada`** no Catálogo v2 (**40/114** interfaces com avanço — **35,1%**; **16/114** plenamente consolidadas — **14,0%**).
+- **Checkpoints de referência:** `019460e` (implementação visual, testes e capturas Antes × Depois), `830172f` (atualização inicial do Catálogo v2) e `eaf152a` (delta de contraste WCAG AA dos badges e correção do CSV).
+- **Pendências preservadas:** zoom real de página a 125% no Chrome DEV, carrossel de imagens, subdiálogos, ações e decisão separada sobre o cálculo do último dia dos períodos em `_getTasksForMonth`.
+- **Próximo passo:** qualquer novo recorte exige **autorização separada**.
