@@ -40,3 +40,15 @@ Aguardando aceite de **`UI-SAP-010`**. Os calendários de **Notas SAP (`UI-SAP-0
 - **Catálogo v2 reconciliado:** campos canônicos `situacao` (`Evoluída com ressalvas`), `checkpoint` (`b18e6be`), `evidencia_visual` e `proxima_acao` atualizados em **`02_catalogo_interfaces.json`** e **`03_catalogo_interfaces.csv`**.
 - **Pendência mantida:** zoom real de página a `125%` no Chrome DEV e conferência ao vivo de dia denso quando houver sessão autorizada.
 - **Fora do escopo:** Notas SAP e Manutenção permanecem inalterados.
+
+
+## 7. Aceite formal de `UI-SAP-010`
+- **Decisão:** **`UI-SAP-010` ACEITA — Consolidada com ressalvas**.
+- **Checkpoints:** implementação **`b18e6be`**, evidências e testes de fechamento **`08da19a`**.
+- **Nota técnica sobre cópia:** a verificação de `Copiar número da ordem` é feita por **teste do canal de plataforma simulado** (`SystemChannels.platform` / `Clipboard.setData` = `'400100001'`).
+- **Nota sobre captura histórica:** `antes/ordem_cal_dia15_sheet_escuro_1440.png` é uma **captura histórica da grade** (gerada antes de mover o `RepaintBoundary` para fora do `MaterialApp`). A evidência real do modal aberto (`Ordens em 15/08/2026` com as 5 ordens) é **`depois/ordem_cal_dia15_sheet_escuro_1440.png`** de **`08da19a`**.
+- **Indicadores do Catálogo v2:** consolidado ampliado passa de **37/114 → 38/114 (33,3%)**; consolidação plena mantida em **16/114 (14,0%)**.
+- **Pendências preservadas (Chrome DEV):**
+  1. **Zoom real de página a 125%** no Chrome DEV.
+  2. Conferência ao vivo do acesso às **5 ordens em dia denso** quando houver sessão autorizada.
+- **Próximos módulos:** **Notas SAP (`UI-SAP-004`)** e **Manutenção (`UI-ATIV-004`)** exigem autorização separada.

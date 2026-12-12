@@ -1752,17 +1752,17 @@
       "componentes_utilizados": [
         "showModalBottomSheet"
       ],
-      "situacao": "Evoluída com ressalvas",
+      "situacao": "Consolidada com ressalvas",
       "maturidade_visual": null,
-      "tipo_avaliacao": "Auditoria estática (código)",
-      "indicador_codigo": "Alta dívida (auditoria estática)",
+      "tipo_avaliacao": "Widget tests e capturas",
+      "indicador_codigo": "Baixa dívida (TFDS aplicado; 6ª semana corrigida)",
       "variacoes_estados": [
         "Padrão"
       ],
       "pontos_acesso_qtd": 1,
       "problemas": {
-        "A": [
-          "0 TFDS; sem Dark Mode nem legenda temporal"
+        "B": [
+          "Pendente validação ao vivo de zoom real de página a 125% no Chrome DEV e acesso às 5 ordens em dia denso"
         ]
       },
       "prioridade": "P2",
@@ -1771,16 +1771,16 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "b18e6be",
-      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/depois/ (Claro/Escuro/AXIA, 6 semanas, dia15_sheet)",
+      "checkpoint": "b18e6be / 08da19a",
+      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/depois/ordem_cal_dia15_sheet_escuro_1440.png",
       "proxima_acao": "Validar zoom real de página a 125% no Chrome DEV e acesso às 5 ordens em dia denso quando houver sessão autorizada.",
-      "status": "Consolidado com ressalva (validação widget 3 temas + 6 semanas; pendente zoom real 125% Chrome DEV)",
+      "status": "Consolidada com ressalvas (aceite formal em 2026-12-12)",
       "evidencias_frente3a": [
         "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/antes/",
         "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/depois/",
         "test/widgets/ordem_calendar_view_test.dart"
       ],
-      "pendencias_aceite": "Zoom real de página a 125% no Chrome DEV (escala de texto 1.25 já validada em widget test)."
+      "pendencias_aceite": "Zoom real de página a 125% no Chrome DEV e conferência ao vivo de dia denso (5 ordens)."
     },
     {
       "id": "UI-SAP-011",
