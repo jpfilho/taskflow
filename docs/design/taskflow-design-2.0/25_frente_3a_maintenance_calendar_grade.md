@@ -35,3 +35,18 @@
 
 ## 6. Próximo passo
 Aguardando aceite deste recorte parcial da **grade mensal de `UI-ATIV-004`** antes de avançar aos diálogos internos.
+
+
+## 7. Aceite formal do recorte da grade mensal (`UI-ATIV-004`)
+- **Decisão:** recorte da grade mensal de **`UI-ATIV-004` ACEITO — `Parcialmente modernizada`** (*grade mensal aceita, diálogos pendentes*).
+- **Data do aceite:** `2026-12-12`.
+- **Checkpoints registrados:**
+  - **`3f90bcf`** — implementação da grade mensal e evidências Antes × Depois.
+  - **`c2892d1`** — atualização inicial do catálogo.
+- **Progresso do Catálogo v2:** **40/114 interfaces com avanço (35,1%)**, com **16/114 (14,0%)** plenamente consolidadas.
+- **Comportamento visual no dia denso (`1366×768`, escala de texto `125%`):** exibe **duas pílulas visíveis e `+2`**; a terceira pílula fica acessível na rolagem interna da célula, sem overflow.
+- **Pendências preservadas:**
+  1. **Zoom real de página a 125%** no Chrome DEV.
+  2. Evolução dos **diálogos internos** (lista do dia e ações).
+  3. Decisão separada sobre o **último dia de períodos com horários diferentes** em `_getTasksForMonth`.
+- **Próximo passo:** rodada encerrada. A evolução dos diálogos e qualquer mudança no cálculo de períodos exigem autorização separada.
