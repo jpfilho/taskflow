@@ -1526,9 +1526,14 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "-",
+      "checkpoint": "fc59fad / 4575934",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calendar/depois/notas_cal_dia15_sheet_escuro_1440.png",
-      "proxima_acao": "Validar zoom real de página a 125% no Chrome DEV e vínculos reais quando houver sessão autorizada."
+      "proxima_acao": "Validar zoom real de página a 125% no Chrome DEV e vínculos reais quando houver sessão autorizada.",
+      "evidencias_delta": [
+        "docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calendar/depois/notas_cal_escuro_1440.png",
+        "docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calendar/depois/notas_cal_dia15_sheet_escuro_1440.png",
+        "test/widgets/notas_sap_calendar_view_test.dart"
+      ]
     },
     {
       "id": "UI-SAP-005",
