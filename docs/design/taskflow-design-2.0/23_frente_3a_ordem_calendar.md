@@ -1,0 +1,32 @@
+# TaskFlow Design 2.0 — Frente 3A: Calendário de Ordens SAP (`UI-SAP-010`)
+
+**Worktree:** `task2026_exp_atividades`  
+**Branch:** `exp/atividades-visual-evolution`  
+**Referência base:** `f9cdb4f`  
+**Escopo:** exclusivamente `lib/widgets/ordem_calendar_view.dart` e `test/widgets/ordem_calendar_view_test.dart` (**Notas SAP** e **Manutenção** não foram alterados).
+
+## 1. Alterações realizadas
+- Aplicados tokens do TFDS (`context.tfColors`, `context.tfTypography`, `SapTableStyle.enabledBorderColor`, `TFPrimitiveColors.blue600`) ao cabeçalho, grade, células, pílulas de status e bottom sheet de lista completa do dia.
+- Adicionados `tooltip: 'Mês anterior'` e `tooltip: 'Próximo mês'`, mês por extenso e subtítulo **`Ordens posicionadas pela Data de Tolerância`** (compacto no mobile).
+- **Correção da 6ª semana cortada:** o `LayoutBuilder` foi movido para dentro do `Expanded` após o `Padding` e o `_buildWeekdayHeaders`, calculando `cellWidth` e `cellHeight` apenas sobre a área efetivamente disponível.
+- Preservados integralmente: agrupamento por `ordem.tolerancia`, exclusão de ordens sem tolerância, semântica de `statusSistema`, indicador `+N ordens`, lista completa do dia, cópia via `ClipboardHelper` e abertura de detalhes via `onOrdemTap`.
+
+## 2. Comparação Antes × Depois (Agosto/2026 — 6 semanas)
+| Aspecto | Antes (`f9cdb4f`) | Depois (Frente 3A) |
+|---|---|---|
+| **6ª semana (dias `30` e `31`)** | Cortada na base (sem borda inferior) em Claro, Escuro e `1366×768` | **100% inteira e visível** (asserção geométrica `day31Rect.bottom <= 768.0` aprovada) |
+| **Tema Escuro** | Fundo branco hardcoded; números dos dias **invisíveis** (`branco/branco`) | Superfície TFDS escura com contraste nítido em dias, números, descrições e `+2 ordens` |
+| **Cabeçalho mensal** | Mês abreviado, sem subtítulo e sem tooltips | Mês por extenso, subtítulo semântico e tooltips `Mês anterior` / `Próximo mês` |
+
+Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/{antes,depois}/` (Claro, Escuro e AXIA em `1440×900`; `1920×1080`, `1366×768` e `1366×768` escala `1.25`).
+
+## 3. Validação técnica
+- `flutter analyze --no-pub lib/widgets/ordem_calendar_view.dart` → **`No issues found!`**
+- `run_flutter_test_safe.sh --dart-define=PHASE=depois test/widgets/ordem_calendar_view_test.dart` → **`2 / 2` aprovados** (mês de 6 semanas nos 3 temas/resoluções, ordem sem tolerância ausente, `+2 ordens`, asserção geométrica do dia 31, bottom sheet completo com 5 ordens, tooltip de cópia e `onOrdemTap`).
+
+## 4. Separação escala de texto × zoom real Chrome DEV
+- **Escala de texto (`TextScaler.linear(1.25)` em widget test):** validada em `1366×768` (`depois/ordem_cal_escuro_1366_escala125.png`), 6ª semana inteira e sem overflow.
+- **Zoom real de página a `125%` no Chrome DEV:** **pendente** — sessão CDP indisponível nesta execução.
+
+## 5. Próximo passo
+Aguardando aceite de **`UI-SAP-010`**. Os calendários de **Notas SAP (`UI-SAP-004`)** e **Manutenção (`UI-ATIV-004`)** exigem autorização posterior.

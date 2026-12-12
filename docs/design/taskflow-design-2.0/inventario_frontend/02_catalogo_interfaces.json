@@ -1773,7 +1773,14 @@
       ],
       "checkpoint": "-",
       "evidencia_visual": "",
-      "proxima_acao": "Padronizar com o modelo dos Calendários SI/AT."
+      "proxima_acao": "Padronizar com o modelo dos Calendários SI/AT.",
+      "status": "Consolidado com ressalva (validação widget 3 temas + 6 semanas; pendente zoom real 125% Chrome DEV)",
+      "evidencias_frente3a": [
+        "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/antes/",
+        "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/depois/",
+        "test/widgets/ordem_calendar_view_test.dart"
+      ],
+      "pendencias_aceite": "Zoom real de página a 125% no Chrome DEV (escala de texto 1.25 já validada em widget test)."
     },
     {
       "id": "UI-SAP-011",
