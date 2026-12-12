@@ -2966,72 +2966,60 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     }
   }
 
+  void _addTaskForCivilPeriod(
+    Map<int, List<Task>> tasksByDay,
+    Task task,
+    DateTime rawStart,
+    DateTime rawEnd,
+    DateTime monthStart,
+    DateTime monthEnd,
+  ) {
+    final startDay = DateTime(rawStart.year, rawStart.month, rawStart.day);
+    final endDay = DateTime(rawEnd.year, rawEnd.month, rawEnd.day);
+    if (endDay.isBefore(startDay)) return;
+
+    // Verificar sobreposição por dia civil com o mês exibido (inclui início e fim)
+    if (endDay.isBefore(monthStart) || startDay.isAfter(monthEnd)) return;
+
+    final clippedStart = startDay.isBefore(monthStart) ? monthStart : startDay;
+    final clippedEnd = endDay.isAfter(monthEnd) ? monthEnd : endDay;
+
+    var currentDay = clippedStart;
+    while (!currentDay.isAfter(clippedEnd)) {
+      final dayTasks = tasksByDay.putIfAbsent(currentDay.day, () => <Task>[]);
+      if (!dayTasks.any((t) => t.id == task.id)) {
+        dayTasks.add(task);
+      }
+      currentDay = DateTime(currentDay.year, currentDay.month, currentDay.day + 1);
+    }
+  }
+
   Map<int, List<Task>> _getTasksForMonth(List<Task> allTasks) {
     final tasksByDay = <int, List<Task>>{};
+    final monthStart = DateTime(_currentMonth.year, _currentMonth.month, 1);
+    final monthEnd = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
 
-    for (var task in allTasks) {
-      // Verificar todos os períodos (ganttSegments) da tarefa
+    for (final task in allTasks) {
       if (task.ganttSegments.isNotEmpty) {
-        for (var segment in task.ganttSegments) {
-          // Verificar se o período está no mês atual
-          final segmentStart = segment.dataInicio;
-          final segmentEnd = segment.dataFim;
-          
-          // Se o período cruza com o mês atual
-          final monthStart = DateTime(_currentMonth.year, _currentMonth.month, 1);
-          final monthEnd = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
-          
-          // Verificar se há sobreposição entre o período e o mês
-          if (segmentEnd.isAfter(monthStart.subtract(const Duration(days: 1))) &&
-              segmentStart.isBefore(monthEnd.add(const Duration(days: 1)))) {
-            
-            // Determinar o intervalo de dias a processar
-            final startDate = segmentStart.isBefore(monthStart) ? monthStart : segmentStart;
-            final endDate = segmentEnd.isAfter(monthEnd) ? monthEnd : segmentEnd;
-            
-            // Adicionar a tarefa em todos os dias do período que estão no mês
-            var currentDate = startDate;
-            while (currentDate.isBefore(endDate) || currentDate.isAtSameMomentAs(endDate)) {
-              if (currentDate.year == _currentMonth.year &&
-                  currentDate.month == _currentMonth.month) {
-                final day = currentDate.day;
-                // Evitar duplicatas verificando se a tarefa já está no dia
-                final dayTasks = tasksByDay.putIfAbsent(day, () => <Task>[]);
-                if (!dayTasks.any((t) => t.id == task.id)) {
-                  dayTasks.add(task);
-                }
-              }
-              currentDate = currentDate.add(const Duration(days: 1));
-            }
-          }
+        for (final segment in task.ganttSegments) {
+          _addTaskForCivilPeriod(
+            tasksByDay,
+            task,
+            segment.dataInicio,
+            segment.dataFim,
+            monthStart,
+            monthEnd,
+          );
         }
       } else {
-        // Fallback: se não houver segmentos, usar dataInicio e dataFim da tarefa
-        final taskStart = task.dataInicio;
-        final taskEnd = task.dataFim;
-        
-        final monthStart = DateTime(_currentMonth.year, _currentMonth.month, 1);
-        final monthEnd = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
-        
-        if (taskEnd.isAfter(monthStart.subtract(const Duration(days: 1))) &&
-            taskStart.isBefore(monthEnd.add(const Duration(days: 1)))) {
-          
-          final startDate = taskStart.isBefore(monthStart) ? monthStart : taskStart;
-          final endDate = taskEnd.isAfter(monthEnd) ? monthEnd : taskEnd;
-          
-          var currentDate = startDate;
-          while (currentDate.isBefore(endDate) || currentDate.isAtSameMomentAs(endDate)) {
-            if (currentDate.year == _currentMonth.year &&
-                currentDate.month == _currentMonth.month) {
-              final day = currentDate.day;
-              final dayTasks = tasksByDay.putIfAbsent(day, () => <Task>[]);
-              if (!dayTasks.any((t) => t.id == task.id)) {
-                dayTasks.add(task);
-              }
-            }
-            currentDate = currentDate.add(const Duration(days: 1));
-          }
-        }
+        _addTaskForCivilPeriod(
+          tasksByDay,
+          task,
+          task.dataInicio,
+          task.dataFim,
+          monthStart,
+          monthEnd,
+        );
       }
     }
 
