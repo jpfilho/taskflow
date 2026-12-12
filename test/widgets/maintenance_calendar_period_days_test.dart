@@ -233,8 +233,44 @@ void main() {
       dataInicio: DateTime(2026, 8, 20, 10, 0),
       dataFim: DateTime(2026, 8, 18, 10, 0),
     );
+    final invertedSameDayFb = Task(
+      id: 't-inv-same-fb',
+      status: 'PROG',
+      regional: 'PI',
+      divisao: 'NEPTRFMT',
+      coordenador: 'COORD',
+      locais: const ['TSD'],
+      tipo: 'MP',
+      tarefa: 'INVERTIDA-MESMO-DIA-FB',
+      dataInicio: DateTime(2026, 8, 20, 18, 0),
+      dataFim: DateTime(2026, 8, 20, 12, 0),
+    );
+    final invertedSameDaySeg = Task(
+      id: 't-inv-same-seg',
+      status: 'PROG',
+      regional: 'PI',
+      divisao: 'NEPTRFMT',
+      coordenador: 'COORD',
+      locais: const ['TSD'],
+      tipo: 'MP',
+      tarefa: 'INVERTIDA-MESMO-DIA-SEG',
+      dataInicio: DateTime(2026, 8, 20, 18, 0),
+      dataFim: DateTime(2026, 8, 20, 12, 0),
+      ganttSegments: [
+        GanttSegment(
+          dataInicio: DateTime(2026, 8, 20, 18, 0),
+          dataFim: DateTime(2026, 8, 20, 12, 0),
+          label: 'Inv',
+          tipo: 'OUT',
+          tipoPeriodo: 'EXECUCAO',
+        ),
+      ],
+    );
 
-    await pumpAugust2026(tester, [rollover, overlap, inverted]);
+    await pumpAugust2026(
+      tester,
+      [rollover, overlap, inverted, invertedSameDayFb, invertedSameDaySeg],
+    );
 
     // Rollover: Jul 30 20:00 -> Aug 02 09:00 must show on Aug 1 and Aug 2 (not Aug 3)
     expect(find.descendant(of: _dayCell('1'), matching: find.text('VIRADA-MES')), findsOneWidget);
@@ -246,8 +282,10 @@ void main() {
     expect(find.descendant(of: _dayCell('15'), matching: find.text('SOBREPOSTA')), findsOneWidget);
     expect(find.descendant(of: _dayCell('16'), matching: find.text('SOBREPOSTA')), findsOneWidget);
 
-    // Inverted interval: never shown
+    // Inverted intervals (cross-day and same-day by time) never shown
     expect(find.text('INVERTIDA'), findsNothing);
+    expect(find.text('INVERTIDA-MESMO-DIA-FB'), findsNothing);
+    expect(find.text('INVERTIDA-MESMO-DIA-SEG'), findsNothing);
 
     // Open Day 15 modal -> deduplicated (no "1 de 2" counter)
     await tester.tap(find.text('15'));

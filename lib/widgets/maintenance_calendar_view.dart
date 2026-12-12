@@ -2974,9 +2974,11 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     DateTime monthStart,
     DateTime monthEnd,
   ) {
+    // Rejeitar intervalos invertidos (inclusive no mesmo dia por horário) antes de normalizar
+    if (rawEnd.isBefore(rawStart)) return;
+
     final startDay = DateTime(rawStart.year, rawStart.month, rawStart.day);
     final endDay = DateTime(rawEnd.year, rawEnd.month, rawEnd.day);
-    if (endDay.isBefore(startDay)) return;
 
     // Verificar sobreposição por dia civil com o mês exibido (inclui início e fim)
     if (endDay.isBefore(monthStart) || startDay.isAfter(monthEnd)) return;

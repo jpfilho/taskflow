@@ -15,8 +15,8 @@ Reprodução no teste `test/widgets/maintenance_calendar_period_days_test.dart` 
 
 ## 2. Correção aplicada
 - Novo helper privado `_addTaskForCivilPeriod(...)` em `lib/widgets/maintenance_calendar_view.dart` reutilizado tanto por `ganttSegments` quanto pelo fallback (`task.dataInicio` / `task.dataFim`):
+  - Descarta intervalos invertidos **antes** da normalização (`if (rawEnd.isBefore(rawStart)) return;`), rejeitando também inversões no mesmo dia por horário (`20/08 18:00 → 20/08 12:00`).
   - Normaliza início e fim para **dias civis** (`DateTime(y, m, d)`), em coerência com o mini-Gantt.
-  - Descarta intervalos invertidos (`if (endDay.isBefore(startDay)) return;`).
   - Recorta por dia civil ao mês exibido (`monthStart` .. `monthEnd`, inclusivo).
   - Avança com `DateTime(y, m, d + 1)` (sem deriva de horário/DST).
   - Preserva **horários originais** nas instâncias de `Task` e `GanttSegment`, preferência por `ganttSegments`, fallback para `task.dataInicio`/`task.dataFim` e deduplicação por `task.id` + dia.
@@ -30,7 +30,8 @@ Reprodução no teste `test/widgets/maintenance_calendar_period_days_test.dart` 
 | `31/08 14:00 → 31/08 19:00` (`FB-31-TARDE`) | fallback `Task` | **Nenhum** (dia 31 omitido) | **31** (+ abertura da lista do dia 31) |
 | `30/07 20:00 → 02/08 09:00` (`VIRADA-MES`) | fallback `Task` | **1 e 2** | **1 e 2** (não inclui 3) |
 | Segmentos sobrepostos `14..15` e `15..16` (`SOBREPOSTA`) | `ganttSegments` | **14, 15, 16** (1 entrada no dia 15) | **14, 15, 16** (deduplicado no dia 15) |
-| Intervalo invertido `20/08 → 18/08` (`INVERTIDA`) | fallback `Task` | **Nenhum** | **Nenhum** |
+| Intervalo invertido entre dias `20/08 → 18/08` (`INVERTIDA`) | fallback `Task` | **Nenhum** | **Nenhum** |
+| Intervalo invertido no mesmo dia `20/08 18:00 → 20/08 12:00` (`INVERTIDA-MESMO-DIA-FB` / `-SEG`) | fallback e `ganttSegments` | **Nenhum** (regressão em `c035eba` exibia dia 20) | **Nenhum** (rejeitado antes da normalização) |
 
 ## 4. Validação técnica
 - `flutter analyze --no-pub lib/widgets/maintenance_calendar_view.dart` → **0 erros** (48 avisos/infos pré-existentes, zero regressões).
