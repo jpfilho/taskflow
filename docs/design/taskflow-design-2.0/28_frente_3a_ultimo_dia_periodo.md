@@ -40,3 +40,9 @@ Reprodução no teste `test/widgets/maintenance_calendar_period_days_test.dart` 
 ## 5. Fora de escopo e pendências preservadas
 - **Intocados:** carrossel de imagens, subdiálogos, ações, dados persistidos e demais cálculos de programação.
 - **Pendência preservada:** **zoom real de página a 125% no Chrome DEV** (CDP indisponível).
+
+## 6. Registro de aceite formal
+- **Situação:** **Aceito** — `UI-ATIV-004` permanece como **`Parcialmente modernizada`** no Catálogo v2 (**40/114** interfaces com avanço — **35,1%**; **16/114** plenamente consolidadas — **14,0%**).
+- **Checkpoints de referência:** `c035eba` (inclusão do último dia por dias civis), `f742253` (rejeição de intervalos invertidos antes da normalização) e `8074b14` / `6b65123` (atualizações do Catálogo v2).
+- **Pendências preservadas:** **zoom real de página a 125% no Chrome DEV**, carrossel de imagens, subdiálogos e ações.
+- **Próximo passo:** qualquer novo recorte exige **autorização separada**.

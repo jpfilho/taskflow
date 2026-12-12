@@ -501,8 +501,8 @@
       ],
       "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9 / 1ba0d32 / 019460e / 830172f / eaf152a / f0e119a / c035eba / 8074b14 / f742253",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_card/depois/card_multi_escuro_1440.png",
-      "proxima_acao": "Aguardando aceite da correção funcional do último dia do período em _getTasksForMonth (c035eba / f742253). Grade mensal, estrutura do modal, _buildTaskCard e mini-Gantt já aceitos. Pendentes: zoom real de página a 125% no Chrome DEV, carrossel de imagens, subdiálogos e ações (qualquer novo recorte exige autorização separada).",
-      "detalhamento": "Grade mensal (cb16d4e), estrutura do modal (1ba0d32) e card de atividade/mini-Gantt (f0e119a) aceitos. Correção de dias civis em _getTasksForMonth (c035eba) + rejeição de intervalo invertido por horário antes da normalização (f742253) validadas (8/8 testes, 0 erros analyze); aguardando aceite. Carrossel, subdiálogos e ações permanecem pendentes."
+      "proxima_acao": "Grade mensal, estrutura do modal, _buildTaskCard, mini-Gantt e correção de dias civis em _getTasksForMonth (c035eba / f742253) aceitos. Pendentes: zoom real de página a 125% no Chrome DEV, carrossel de imagens, subdiálogos e ações (qualquer novo recorte exige autorização separada).",
+      "detalhamento": "Grade mensal (cb16d4e), estrutura do modal (1ba0d32), card de atividade/mini-Gantt (f0e119a) e correção de posicionamento por dias civis em _getTasksForMonth (c035eba / f742253 / 8074b14 / 6b65123) aceitos (8/8 testes, 0 erros analyze). Zoom 125% no Chrome DEV, carrossel, subdiálogos e ações permanecem pendentes."
     },
     {
       "id": "UI-ATIV-005",
