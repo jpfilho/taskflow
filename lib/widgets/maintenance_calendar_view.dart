@@ -1455,342 +1455,50 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     );
   }
 
-  void _showFullscreenImages(List<String> imagens, int initialIndex) {
-    final PageController fullController = PageController(initialPage: initialIndex);
-    int currentFullIdx = initialIndex;
-
+  void _showFullscreenImages(
+    List<String> imagens,
+    int initialIndex, {
+    VoidCallback? onCloseRestoreFocus,
+  }) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.90),
       builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setFullState) {
-            return Stack(
-              children: [
-                PageView.builder(
-                  controller: fullController,
-                  itemCount: imagens.length,
-                  onPageChanged: (idx) {
-                    setFullState(() {
-                      currentFullIdx = idx;
-                    });
-                  },
-                  itemBuilder: (context, index) {
-                    return InteractiveViewer(
-                      minScale: 0.8,
-                      maxScale: 4.0,
-                      child: Center(
-                        child: _buildImageViewer(imagens[index], darkOverlay: true),
-                      ),
-                    );
-                  },
-                ),
-                // Botão de fechar superior
-                Positioned(
-                  top: 24,
-                  right: 24,
-                  child: _CarouselOverlayButton(
-                    semanticsLabel: 'Fechar visualizador',
-                    tooltip: 'Fechar visualizador',
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    child: const Padding(
-                      padding: EdgeInsets.all(10),
-                      child: Icon(Icons.close, color: Colors.white, size: 24),
-                    ),
-                  ),
-                ),
-                // Contador e controles se houver múltiplas fotos
-                if (imagens.length > 1) ...[
-                  if (currentFullIdx > 0)
-                    Positioned(
-                      left: 16,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _CarouselOverlayButton(
-                          semanticsLabel: 'Imagem anterior',
-                          tooltip: 'Imagem anterior',
-                          onPressed: () => fullController.previousPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Icon(Icons.chevron_left, color: Colors.white, size: 28),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (currentFullIdx < imagens.length - 1)
-                    Positioned(
-                      right: 16,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _CarouselOverlayButton(
-                          semanticsLabel: 'Próxima imagem',
-                          tooltip: 'Próxima imagem',
-                          onPressed: () => fullController.nextPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Icon(Icons.chevron_right, color: Colors.white, size: 28),
-                          ),
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    bottom: 24,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xCC0F172A),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        child: Text(
-                          '${currentFullIdx + 1} de ${imagens.length}',
-                          style: context.tfTypography.labelSmall.copyWith(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
+        return _FullscreenImageViewer(
+          imagens: imagens,
+          initialIndex: initialIndex,
+          buildImageViewer: (imageUrl) =>
+              _buildImageViewer(imageUrl, darkOverlay: true),
         );
       },
-    ).whenComplete(fullController.dispose);
+    ).whenComplete(() {
+      if (onCloseRestoreFocus == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          onCloseRestoreFocus();
+        }
+      });
+    });
   }
 
-  Widget _buildImageCarousel(Task task, List<String> imagens, {
+  Widget _buildImageCarousel(
+    Task task,
+    List<String> imagens, {
     PageController? controller,
     ValueChanged<int>? onPageChanged,
     int? currentIndex,
   }) {
-    final colors = context.tfColors;
-    final borderColor = SapTableStyle.enabledBorderColor(context);
-    final hasMultipleImages = imagens.length > 1;
-    final activeIndex = currentIndex ?? 0;
-
-    // Se houver apenas uma imagem, mostrar diretamente com proporção elegante e clique para ampliar
-    if (!hasMultipleImages) {
-      return Container(
-        height: 230,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: colors.background,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borderColor),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () => _showFullscreenImages(imagens, 0),
-                child: Center(
-                  child: _buildImageViewer(imagens.first),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: _CarouselOverlayButton(
-                semanticsLabel: 'Ampliar imagem',
-                tooltip: 'Ampliar imagem',
-                isCircle: false,
-                backgroundColor: const Color(0xB30F172A),
-                onPressed: () => _showFullscreenImages(imagens, 0),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.fullscreen, color: Colors.white, size: 16),
-                      SizedBox(width: 4),
-                      Text(
-                        'Ampliar',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Se houver múltiplas imagens, criar carrossel elegante com botões de navegação, dots/contador adaptativo e zoom
-    return Container(
-      height: 230,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          PageView.builder(
-            controller: controller,
-            itemCount: imagens.length,
-            onPageChanged: onPageChanged,
-            itemBuilder: (context, index) {
-              return GestureDetector(
-                onTap: () => _showFullscreenImages(imagens, index),
-                child: Center(
-                  child: _buildImageViewer(imagens[index]),
-                ),
-              );
-            },
-          ),
-          // Botão Anterior
-          if (activeIndex > 0 && controller != null)
-            Positioned(
-              left: 8,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _CarouselOverlayButton(
-                  semanticsLabel: 'Imagem anterior',
-                  tooltip: 'Imagem anterior',
-                  backgroundColor: const Color(0xB30F172A),
-                  onPressed: () {
-                    controller.previousPage(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeInOut,
-                    );
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
-                    child: Icon(Icons.chevron_left, color: Colors.white, size: 22),
-                  ),
-                ),
-              ),
-            ),
-          // Botão Próximo
-          if (activeIndex < imagens.length - 1 && controller != null)
-            Positioned(
-              right: 8,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: _CarouselOverlayButton(
-                  semanticsLabel: 'Próxima imagem',
-                  tooltip: 'Próxima imagem',
-                  backgroundColor: const Color(0xB30F172A),
-                  onPressed: () {
-                    controller.nextPage(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeInOut,
-                    );
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
-                    child: Icon(Icons.chevron_right, color: Colors.white, size: 22),
-                  ),
-                ),
-              ),
-            ),
-          // Botão Ampliar no canto superior direito
-          Positioned(
-            top: 8,
-            right: 8,
-            child: _CarouselOverlayButton(
-              semanticsLabel: 'Ampliar imagem',
-              tooltip: 'Ampliar imagem',
-              isCircle: false,
-              backgroundColor: const Color(0xB30F172A),
-              onPressed: () => _showFullscreenImages(imagens, activeIndex),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.fullscreen, color: Colors.white, size: 16),
-                    SizedBox(width: 4),
-                    Text(
-                      'Ampliar',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          // Indicador de página adaptativo (pontos até 10 fotos; contador compacto acima de 10)
-          Positioned(
-            bottom: 8,
-            left: 8,
-            right: 8,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xCC0F172A),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white24),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      imagens.length > 10
-                          ? '${activeIndex + 1} / ${imagens.length}'
-                          : '${activeIndex + 1}/${imagens.length}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (imagens.length <= 10) ...[
-                      const SizedBox(width: 6),
-                      ...List.generate(
-                        imagens.length,
-                        (index) => Container(
-                          width: 6,
-                          height: 6,
-                          margin: const EdgeInsets.symmetric(horizontal: 2),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: activeIndex == index
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.4),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
+    return _TaskImageCarousel(
+      key: ValueKey('task-image-carousel-${task.id}'),
+      imagens: imagens,
+      controller: controller,
+      currentIndex: currentIndex ?? 0,
+      onPageChanged: onPageChanged,
+      buildImageViewer: (imageUrl) => _buildImageViewer(imageUrl),
+      onOpenFullscreen: (index, onCloseRestoreFocus) => _showFullscreenImages(
+        imagens,
+        index,
+        onCloseRestoreFocus: onCloseRestoreFocus,
       ),
     );
   }
@@ -3414,6 +3122,558 @@ class _DayTasksModalState extends State<_DayTasksModal> {
   }
 }
 
+class _TaskImageCarousel extends StatefulWidget {
+  final List<String> imagens;
+  final PageController? controller;
+  final int currentIndex;
+  final ValueChanged<int>? onPageChanged;
+  final Widget Function(String imageUrl) buildImageViewer;
+  final void Function(int index, VoidCallback onCloseRestoreFocus)
+      onOpenFullscreen;
+
+  const _TaskImageCarousel({
+    super.key,
+    required this.imagens,
+    required this.controller,
+    required this.currentIndex,
+    required this.onPageChanged,
+    required this.buildImageViewer,
+    required this.onOpenFullscreen,
+  });
+
+  @override
+  State<_TaskImageCarousel> createState() => _TaskImageCarouselState();
+}
+
+class _TaskImageCarouselState extends State<_TaskImageCarousel> {
+  final FocusNode _photoFocusNode = FocusNode(
+    debugLabel: 'Foto do carrossel',
+  );
+  final FocusNode _prevFocusNode = FocusNode(
+    debugLabel: 'Imagem anterior',
+  );
+  final FocusNode _nextFocusNode = FocusNode(
+    debugLabel: 'Próxima imagem',
+  );
+  final FocusNode _expandFocusNode = FocusNode(
+    debugLabel: 'Ampliar imagem',
+  );
+  bool _photoHasFocus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _photoHasFocus = _photoFocusNode.hasFocus;
+    _photoFocusNode.addListener(_handlePhotoFocusNodeChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TaskImageCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final activeIndex = widget.currentIndex;
+    final prevDisappearing = activeIndex <= 0 && _prevFocusNode.hasFocus;
+    final nextDisappearing =
+        activeIndex >= widget.imagens.length - 1 && _nextFocusNode.hasFocus;
+    if (prevDisappearing || nextDisappearing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_photoFocusNode.hasFocus) {
+          _restoreFocusToPhoto();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _photoFocusNode.removeListener(_handlePhotoFocusNodeChanged);
+    _photoFocusNode.dispose();
+    _prevFocusNode.dispose();
+    _nextFocusNode.dispose();
+    _expandFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _handlePhotoFocusNodeChanged() {
+    final focused = _photoFocusNode.hasFocus;
+    if (_photoHasFocus != focused && mounted) {
+      setState(() => _photoHasFocus = focused);
+    }
+  }
+
+  void _restoreFocusToPhoto() {
+    if (!mounted || !_photoFocusNode.canRequestFocus) return;
+    _photoFocusNode.requestFocus();
+  }
+
+  void _openFullscreen(int index) {
+    widget.onOpenFullscreen(index, _restoreFocusToPhoto);
+  }
+
+  void _handlePageChanged(int index) {
+    final reachedStartWithPrevFocused =
+        index <= 0 && _prevFocusNode.hasFocus;
+    final reachedEndWithNextFocused =
+        index >= widget.imagens.length - 1 && _nextFocusNode.hasFocus;
+    if (reachedStartWithPrevFocused || reachedEndWithNextFocused) {
+      _restoreFocusToPhoto();
+    }
+    widget.onPageChanged?.call(index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final borderColor = SapTableStyle.enabledBorderColor(context);
+    final hasMultipleImages = widget.imagens.length > 1;
+    final activeIndex = widget.currentIndex;
+    final hasPhotoFocus = _photoFocusNode.hasFocus;
+    final controller = widget.controller;
+
+    final photoLayer = Positioned.fill(
+      key: const ValueKey('carousel-photo-surface'),
+      child: FocusTraversalOrder(
+        order: const NumericFocusOrder(1),
+        child: Semantics(
+          button: true,
+          label: hasMultipleImages
+              ? 'Foto ${activeIndex + 1} de ${widget.imagens.length}, abrir em tela cheia'
+              : 'Abrir imagem em tela cheia',
+          focused: hasPhotoFocus,
+          child: FocusableActionDetector(
+            focusNode: _photoFocusNode,
+            mouseCursor: SystemMouseCursors.click,
+            onFocusChange: (focused) {
+              if (_photoHasFocus != focused && mounted) {
+                setState(() => _photoHasFocus = focused);
+              }
+            },
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (intent) {
+                  _openFullscreen(hasMultipleImages ? activeIndex : 0);
+                  return null;
+                },
+              ),
+            },
+            child: hasMultipleImages
+                ? PageView.builder(
+                    controller: controller,
+                    itemCount: widget.imagens.length,
+                    onPageChanged: _handlePageChanged,
+                    itemBuilder: (context, index) {
+                      return GestureDetector(
+                        onTap: () => _openFullscreen(index),
+                        child: Center(
+                          child: widget.buildImageViewer(widget.imagens[index]),
+                        ),
+                      );
+                    },
+                  )
+                : GestureDetector(
+                    onTap: () => _openFullscreen(0),
+                    child: Center(
+                      child: widget.buildImageViewer(widget.imagens.first),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    final expandButton = Positioned(
+      key: const ValueKey('carousel-expand-button'),
+      top: 8,
+      right: 8,
+      child: FocusTraversalOrder(
+        order: const NumericFocusOrder(4),
+        child: _CarouselOverlayButton(
+          key: const ValueKey('carousel-expand-overlay-button'),
+          focusNode: _expandFocusNode,
+          semanticsLabel: 'Ampliar imagem',
+          tooltip: 'Ampliar imagem',
+          isCircle: false,
+          backgroundColor: const Color(0xB30F172A),
+          onPressed: () => _openFullscreen(hasMultipleImages ? activeIndex : 0),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.fullscreen, color: Colors.white, size: 16),
+                SizedBox(width: 4),
+                Text(
+                  'Ampliar',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: DecoratedBox(
+        key: const ValueKey('carousel-photo-focus-ring'),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: hasPhotoFocus
+              ? const [
+                  BoxShadow(
+                    color: Color(0xCC93C5FD),
+                    blurRadius: 0,
+                    spreadRadius: 2,
+                  ),
+                ]
+              : null,
+        ),
+        child: DecoratedBox(
+          key: const ValueKey('carousel-photo-focus-border'),
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: hasPhotoFocus
+                ? Border.all(
+                    color: const Color(0xFF93C5FD),
+                    width: 2.5,
+                  )
+                : null,
+          ),
+          child: Container(
+            height: 230,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: colors.background,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: borderColor),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+            children: [
+              photoLayer,
+              if (hasMultipleImages && activeIndex > 0 && controller != null)
+                Positioned(
+                  key: const ValueKey('carousel-prev-button'),
+                  left: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(2),
+                      child: _CarouselOverlayButton(
+                        key: const ValueKey('carousel-prev-overlay-button'),
+                        focusNode: _prevFocusNode,
+                        semanticsLabel: 'Imagem anterior',
+                        tooltip: 'Imagem anterior',
+                        backgroundColor: const Color(0xB30F172A),
+                        onPressed: () {
+                          controller.previousPage(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOut,
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.chevron_left,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasMultipleImages &&
+                  activeIndex < widget.imagens.length - 1 &&
+                  controller != null)
+                Positioned(
+                  key: const ValueKey('carousel-next-button'),
+                  right: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(3),
+                      child: _CarouselOverlayButton(
+                        key: const ValueKey('carousel-next-overlay-button'),
+                        focusNode: _nextFocusNode,
+                        semanticsLabel: 'Próxima imagem',
+                        tooltip: 'Próxima imagem',
+                        backgroundColor: const Color(0xB30F172A),
+                        onPressed: () {
+                          controller.nextPage(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOut,
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.chevron_right,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              expandButton,
+              if (hasMultipleImages)
+                Positioned(
+                  key: const ValueKey('carousel-indicator'),
+                  bottom: 8,
+                  left: 8,
+                  right: 8,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xCC0F172A),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.imagens.length > 10
+                                ? '${activeIndex + 1} / ${widget.imagens.length}'
+                                : '${activeIndex + 1}/${widget.imagens.length}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (widget.imagens.length <= 10) ...[
+                            const SizedBox(width: 6),
+                            ...List.generate(
+                              widget.imagens.length,
+                              (index) => Container(
+                                width: 6,
+                                height: 6,
+                                margin: const EdgeInsets.symmetric(horizontal: 2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: activeIndex == index
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.4),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FullscreenImageViewer extends StatefulWidget {
+  final List<String> imagens;
+  final int initialIndex;
+  final Widget Function(String imageUrl) buildImageViewer;
+
+  const _FullscreenImageViewer({
+    required this.imagens,
+    required this.initialIndex,
+    required this.buildImageViewer,
+  });
+
+  @override
+  State<_FullscreenImageViewer> createState() => _FullscreenImageViewerState();
+}
+
+class _FullscreenImageViewerState extends State<_FullscreenImageViewer> {
+  late final PageController _fullController = PageController(
+    initialPage: widget.initialIndex,
+  );
+  late int _currentFullIdx = widget.initialIndex;
+  final FocusNode _closeFocusNode = FocusNode(
+    debugLabel: 'Fechar visualizador',
+  );
+  final FocusNode _prevFocusNode = FocusNode(
+    debugLabel: 'Imagem anterior (visualizador)',
+  );
+  final FocusNode _nextFocusNode = FocusNode(
+    debugLabel: 'Próxima imagem (visualizador)',
+  );
+
+  @override
+  void dispose() {
+    _fullController.dispose();
+    _closeFocusNode.dispose();
+    _prevFocusNode.dispose();
+    _nextFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _handlePageChanged(int idx) {
+    final prevDisappearing = idx <= 0 && _prevFocusNode.hasFocus;
+    final nextDisappearing =
+        idx >= widget.imagens.length - 1 && _nextFocusNode.hasFocus;
+    if (prevDisappearing || nextDisappearing) {
+      _closeFocusNode.requestFocus();
+    }
+    setState(() {
+      _currentFullIdx = idx;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: Stack(
+        children: [
+          PageView.builder(
+            controller: _fullController,
+            itemCount: widget.imagens.length,
+            onPageChanged: _handlePageChanged,
+            itemBuilder: (context, index) {
+              return InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4.0,
+                child: Center(
+                  child: widget.buildImageViewer(widget.imagens[index]),
+                ),
+              );
+            },
+          ),
+          // Botão de fechar superior
+          Positioned(
+            key: const ValueKey('viewer-close-button'),
+            top: 24,
+            right: 24,
+            child: FocusTraversalOrder(
+              order: const NumericFocusOrder(3),
+              child: _CarouselOverlayButton(
+                key: const ValueKey('viewer-close-overlay-button'),
+                focusNode: _closeFocusNode,
+                semanticsLabel: 'Fechar visualizador',
+                tooltip: 'Fechar visualizador',
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Icon(Icons.close, color: Colors.white, size: 24),
+                ),
+              ),
+            ),
+          ),
+          // Contador e controles se houver múltiplas fotos
+          if (widget.imagens.length > 1) ...[
+            if (_currentFullIdx > 0)
+              Positioned(
+                key: const ValueKey('viewer-prev-button'),
+                left: 16,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: FocusTraversalOrder(
+                    order: const NumericFocusOrder(1),
+                    child: _CarouselOverlayButton(
+                      key: const ValueKey('viewer-prev-overlay-button'),
+                      focusNode: _prevFocusNode,
+                      semanticsLabel: 'Imagem anterior',
+                      tooltip: 'Imagem anterior',
+                      onPressed: () => _fullController.previousPage(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Icon(
+                          Icons.chevron_left,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_currentFullIdx < widget.imagens.length - 1)
+              Positioned(
+                key: const ValueKey('viewer-next-button'),
+                right: 16,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: FocusTraversalOrder(
+                    order: const NumericFocusOrder(2),
+                    child: _CarouselOverlayButton(
+                      key: const ValueKey('viewer-next-overlay-button'),
+                      focusNode: _nextFocusNode,
+                      semanticsLabel: 'Próxima imagem',
+                      tooltip: 'Próxima imagem',
+                      onPressed: () => _fullController.nextPage(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Icon(
+                          Icons.chevron_right,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              key: const ValueKey('viewer-counter'),
+              bottom: 24,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC0F172A),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: Text(
+                    '${_currentFullIdx + 1} de ${widget.imagens.length}',
+                    style: context.tfTypography.labelSmall.copyWith(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _CarouselOverlayButton extends StatefulWidget {
   final String semanticsLabel;
   final String tooltip;
@@ -3421,14 +3681,17 @@ class _CarouselOverlayButton extends StatefulWidget {
   final Widget child;
   final bool isCircle;
   final Color backgroundColor;
+  final FocusNode? focusNode;
 
   const _CarouselOverlayButton({
+    super.key,
     required this.semanticsLabel,
     required this.tooltip,
     required this.onPressed,
     required this.child,
     this.isCircle = true,
     this.backgroundColor = const Color(0xCC0F172A),
+    this.focusNode,
   });
 
   @override
@@ -3436,20 +3699,56 @@ class _CarouselOverlayButton extends StatefulWidget {
 }
 
 class _CarouselOverlayButtonState extends State<_CarouselOverlayButton> {
-  late final FocusNode _focusNode = FocusNode(
-    debugLabel: widget.semanticsLabel,
-  );
+  FocusNode? _internalFocusNode;
   bool _hasFocus = false;
+
+  FocusNode get _effectiveFocusNode =>
+      widget.focusNode ??
+      (_internalFocusNode ??= FocusNode(debugLabel: widget.semanticsLabel));
+
+  @override
+  void initState() {
+    super.initState();
+    final node = _effectiveFocusNode;
+    _hasFocus = node.hasFocus;
+    node.addListener(_handleFocusNodeChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CarouselOverlayButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      final oldNode = oldWidget.focusNode ?? _internalFocusNode;
+      oldNode?.removeListener(_handleFocusNodeChanged);
+      if (oldWidget.focusNode == null && widget.focusNode != null) {
+        _internalFocusNode?.dispose();
+        _internalFocusNode = null;
+      }
+      final newNode = _effectiveFocusNode;
+      _hasFocus = newNode.hasFocus;
+      newNode.addListener(_handleFocusNodeChanged);
+    }
+  }
+
+  void _handleFocusNodeChanged() {
+    final focused = _effectiveFocusNode.hasFocus;
+    if (_hasFocus != focused && mounted) {
+      setState(() => _hasFocus = focused);
+    }
+  }
 
   @override
   void dispose() {
-    _focusNode.dispose();
+    final node = widget.focusNode ?? _internalFocusNode;
+    node?.removeListener(_handleFocusNodeChanged);
+    _internalFocusNode?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final borderSide = _hasFocus
+    final isFocused = _effectiveFocusNode.hasFocus;
+    final borderSide = isFocused
         ? const BorderSide(color: Color(0xFF93C5FD), width: 2.5)
         : const BorderSide(color: Colors.white24, width: 1);
     final shape = widget.isCircle
@@ -3462,14 +3761,14 @@ class _CarouselOverlayButtonState extends State<_CarouselOverlayButton> {
     return Semantics(
       button: true,
       label: widget.semanticsLabel,
-      focused: _hasFocus,
+      focused: isFocused,
       child: Tooltip(
         message: widget.tooltip,
         child: DecoratedBox(
           decoration: BoxDecoration(
             shape: widget.isCircle ? BoxShape.circle : BoxShape.rectangle,
             borderRadius: widget.isCircle ? null : BorderRadius.circular(20),
-            boxShadow: _hasFocus
+            boxShadow: isFocused
                 ? const [
                     BoxShadow(
                       color: Color(0xCC93C5FD),
@@ -3484,7 +3783,7 @@ class _CarouselOverlayButtonState extends State<_CarouselOverlayButton> {
             shape: shape,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              focusNode: _focusNode,
+              focusNode: _effectiveFocusNode,
               customBorder: widget.isCircle
                   ? const CircleBorder()
                   : RoundedRectangleBorder(
@@ -3493,7 +3792,7 @@ class _CarouselOverlayButtonState extends State<_CarouselOverlayButton> {
               focusColor: Colors.white30,
               hoverColor: Colors.white24,
               onFocusChange: (focused) {
-                if (_hasFocus != focused) {
+                if (_hasFocus != focused && mounted) {
                   setState(() => _hasFocus = focused);
                 }
               },

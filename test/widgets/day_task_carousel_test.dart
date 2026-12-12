@@ -219,10 +219,19 @@ Task _task(String id, String title) => Task(
       dataFim: DateTime(2026, 8, 15),
     );
 
-Future<void> _focusControlAndExpectVisibleRing(
-  WidgetTester tester,
-  Finder tooltipFinder,
-) async {
+FocusNode _controlFocusNode(WidgetTester tester, Finder tooltipFinder) {
+  final inkWellFinder = find.descendant(
+    of: tooltipFinder,
+    matching: find.byType(InkWell),
+  );
+  final focusFinder = find.descendant(
+    of: inkWellFinder,
+    matching: find.byType(Focus),
+  );
+  return tester.widget<Focus>(focusFinder).focusNode!;
+}
+
+void _expectControlUnfocused(WidgetTester tester, Finder tooltipFinder) {
   expect(tooltipFinder, findsOneWidget);
 
   final decoratedFinder = find.descendant(
@@ -233,27 +242,44 @@ Future<void> _focusControlAndExpectVisibleRing(
     of: tooltipFinder,
     matching: find.byType(Material),
   );
-  final inkWellFinder = find.descendant(
-    of: tooltipFinder,
-    matching: find.byType(InkWell),
-  );
-  final focusFinder = find.descendant(
-    of: inkWellFinder,
-    matching: find.byType(Focus),
-  );
+  final focusNode = _controlFocusNode(tester, tooltipFinder);
+  expect(focusNode.hasPrimaryFocus, isFalse);
 
-  // Estado inicial sem foco
-  final beforeDecoration =
+  final decoration =
       tester.widget<DecoratedBox>(decoratedFinder.first).decoration
           as BoxDecoration;
-  expect(beforeDecoration.boxShadow, isNull);
+  expect(decoration.boxShadow, isNull);
 
-  // Foca o controle e verifica anel visível de foco + semântica
-  final focusWidget = tester.widget<Focus>(focusFinder);
-  final focusNode = focusWidget.focusNode!;
-  focusNode.requestFocus();
-  await tester.pump();
+  final material = tester.widget<Material>(materialFinder.first);
+  final shape = material.shape;
+  if (shape is CircleBorder) {
+    expect(shape.side.color, Colors.white24);
+    expect(shape.side.width, 1);
+  } else if (shape is RoundedRectangleBorder) {
+    expect(shape.side.color, Colors.white24);
+    expect(shape.side.width, 1);
+  } else {
+    fail('Shape inesperado para controle sem foco: $shape');
+  }
 
+  final semantics = tester.widget<Semantics>(
+    find.ancestor(of: tooltipFinder, matching: find.byType(Semantics)).first,
+  );
+  expect(semantics.properties.focused, isFalse);
+}
+
+void _expectVisibleRingOnControl(WidgetTester tester, Finder tooltipFinder) {
+  expect(tooltipFinder, findsOneWidget);
+
+  final decoratedFinder = find.descendant(
+    of: tooltipFinder,
+    matching: find.byType(DecoratedBox),
+  );
+  final materialFinder = find.descendant(
+    of: tooltipFinder,
+    matching: find.byType(Material),
+  );
+  final focusNode = _controlFocusNode(tester, tooltipFinder);
   expect(focusNode.hasPrimaryFocus, isTrue);
 
   final afterDecoration =
@@ -278,6 +304,93 @@ Future<void> _focusControlAndExpectVisibleRing(
     find.ancestor(of: tooltipFinder, matching: find.byType(Semantics)).first,
   );
   expect(semantics.properties.focused, isTrue);
+}
+
+Future<void> _focusControlAndExpectVisibleRing(
+  WidgetTester tester,
+  Finder tooltipFinder,
+) async {
+  // Estado inicial sem foco
+  _expectControlUnfocused(tester, tooltipFinder);
+
+  // Foca o controle, aplica a microtask de foco e desenha o frame com o anel
+  final focusNode = _controlFocusNode(tester, tooltipFinder);
+  focusNode.requestFocus();
+  await tester.pump();
+  await tester.pump();
+
+  _expectVisibleRingOnControl(tester, tooltipFinder);
+}
+
+FocusNode _photoSurfaceFocusNode(WidgetTester tester) {
+  final surfaceFinder = find.byKey(const ValueKey('carousel-photo-surface'));
+  expect(surfaceFinder, findsOneWidget);
+  final detectorFinder = find.descendant(
+    of: surfaceFinder,
+    matching: find.byType(FocusableActionDetector),
+  );
+  expect(detectorFinder, findsOneWidget);
+  return tester.widget<FocusableActionDetector>(detectorFinder).focusNode!;
+}
+
+void _expectPhotoSurfaceVisibleRing(
+  WidgetTester tester, {
+  required bool focused,
+}) {
+  final ringFinder = find.byKey(const ValueKey('carousel-photo-focus-ring'));
+  final borderFinder = find.byKey(const ValueKey('carousel-photo-focus-border'));
+  final surfaceFinder = find.byKey(const ValueKey('carousel-photo-surface'));
+  expect(ringFinder, findsOneWidget);
+  expect(borderFinder, findsOneWidget);
+  expect(surfaceFinder, findsOneWidget);
+
+  final photoFocusNode = _photoSurfaceFocusNode(tester);
+  final ringDecoration =
+      tester.widget<DecoratedBox>(ringFinder).decoration as BoxDecoration;
+  final borderWidget = tester.widget<DecoratedBox>(borderFinder);
+  expect(borderWidget.position, DecorationPosition.foreground);
+  final borderDecoration = borderWidget.decoration as BoxDecoration;
+  final semantics = tester.widget<Semantics>(
+    find.descendant(of: surfaceFinder, matching: find.byType(Semantics)).first,
+  );
+
+  if (focused) {
+    expect(photoFocusNode.hasPrimaryFocus, isTrue);
+    expect(ringDecoration.boxShadow, isNotNull);
+    expect(ringDecoration.boxShadow!.single.color, const Color(0xCC93C5FD));
+    expect(
+      borderDecoration.border,
+      Border.all(color: const Color(0xFF93C5FD), width: 2.5),
+    );
+    expect(semantics.properties.focused, isTrue);
+  } else {
+    expect(photoFocusNode.hasPrimaryFocus, isFalse);
+    expect(ringDecoration.boxShadow, isNull);
+    expect(borderDecoration.border, isNull);
+    expect(semantics.properties.focused, isFalse);
+  }
+}
+
+Future<void> _focusPhotoSurfaceAndExpectVisibleRing(WidgetTester tester) async {
+  final photoFocusNode = _photoSurfaceFocusNode(tester);
+  photoFocusNode.requestFocus();
+  await tester.pump();
+  await tester.pump();
+  _expectPhotoSurfaceVisibleRing(tester, focused: true);
+}
+
+Future<void> _pressTab(WidgetTester tester) async {
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.pump();
+  await tester.pump();
+}
+
+Future<void> _pressShiftTab(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.pump();
+  await tester.pump();
 }
 
 void main() {
@@ -600,7 +713,7 @@ void main() {
   });
 
   testWidgets(
-      'Foco visível e acionamento por teclado de Ampliar, Imagem anterior, Próxima imagem e Fechar visualizador',
+      'Foco visível, navegação por Tab, acionamento por teclado e retorno do foco à foto no carrossel e visualizador',
       (tester) async {
     await tester.runAsync(() async => loadRealTestFonts());
     addTearDown(tester.view.resetPhysicalSize);
@@ -620,40 +733,105 @@ void main() {
     expect(find.text('1/3'), findsOneWidget);
     expect(find.text('t-kbd • IMG_1'), findsOneWidget);
 
-    // 1) Carrossel — Próxima imagem por teclado (Enter)
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.byTooltip('Próxima imagem'),
-    );
+    final carouselPrev = find.byTooltip('Imagem anterior');
+    final carouselNext = find.byTooltip('Próxima imagem');
+    final carouselExpand = find.byTooltip('Ampliar imagem');
+
+    // Estado inicial sem foco na foto e nos controles
+    _expectPhotoSurfaceVisibleRing(tester, focused: false);
+    _expectControlUnfocused(tester, carouselNext);
+    _expectControlUnfocused(tester, carouselExpand);
+
+    // 1) Carrossel (1/3) — foco na foto -> Tab para Próxima imagem -> Enter (2/3)
+    await _focusPhotoSurfaceAndExpectVisibleRing(tester);
+    await _pressTab(tester);
+    _expectPhotoSurfaceVisibleRing(tester, focused: false);
+    _expectVisibleRingOnControl(tester, carouselNext);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_2'), findsOneWidget);
+    // Sem herança indevida de foco: Imagem anterior entra sem foco; Próxima imagem mantém foco
+    _expectControlUnfocused(tester, carouselPrev);
+    _expectVisibleRingOnControl(tester, carouselNext);
+
+    // 2) Ativa Próxima imagem até a última foto (3/3): botão desaparece e foco retorna à foto
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('3/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_3'), findsOneWidget);
+    expect(carouselNext, findsNothing);
+    _expectPhotoSurfaceVisibleRing(tester, focused: true);
+
+    // 3) Na última foto (3/3): Tab leva da foto para Imagem anterior; Space volta até 1/3 com retorno à foto
+    await _pressTab(tester);
+    _expectPhotoSurfaceVisibleRing(tester, focused: false);
+    _expectVisibleRingOnControl(tester, carouselPrev);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_2'), findsOneWidget);
+    _expectVisibleRingOnControl(tester, carouselPrev);
+    _expectControlUnfocused(tester, carouselNext);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_1'), findsOneWidget);
+    expect(carouselPrev, findsNothing);
+    _expectPhotoSurfaceVisibleRing(tester, focused: true);
+
+    // 4) Retorna para 2/3 e valida ciclo completo de Tab e Shift+Tab no carrossel:
+    //    Foto <-> Anterior <-> Próxima <-> Ampliar
+    await _pressTab(tester);
+    _expectVisibleRingOnControl(tester, carouselNext);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('2/3'), findsOneWidget);
     expect(find.text('t-kbd • IMG_2'), findsOneWidget);
 
-    // 2) Carrossel — Imagem anterior por teclado (Space)
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.byTooltip('Imagem anterior'),
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-    expect(find.text('1/3'), findsOneWidget);
-    expect(find.text('t-kbd • IMG_1'), findsOneWidget);
+    await _focusPhotoSurfaceAndExpectVisibleRing(tester);
+    await _pressTab(tester);
+    _expectPhotoSurfaceVisibleRing(tester, focused: false);
+    _expectVisibleRingOnControl(tester, carouselPrev);
 
-    // Retorna para 2/3 por teclado para validar retorno ao mesmo item após fechar visualizador
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.byTooltip('Próxima imagem'),
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.text('2/3'), findsOneWidget);
+    await _pressTab(tester);
+    _expectControlUnfocused(tester, carouselPrev);
+    _expectVisibleRingOnControl(tester, carouselNext);
 
-    // 3) Carrossel — Ampliar por teclado (Enter) com foco visível
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.byTooltip('Ampliar imagem'),
-    );
+    await _pressTab(tester);
+    _expectControlUnfocused(tester, carouselNext);
+    _expectVisibleRingOnControl(tester, carouselExpand);
+
+    // Ciclo reverso com Shift+Tab: Ampliar -> Próxima -> Anterior -> Foto
+    await _pressShiftTab(tester);
+    _expectControlUnfocused(tester, carouselExpand);
+    _expectVisibleRingOnControl(tester, carouselNext);
+
+    await _pressShiftTab(tester);
+    _expectControlUnfocused(tester, carouselNext);
+    _expectVisibleRingOnControl(tester, carouselPrev);
+
+    await _pressShiftTab(tester);
+    _expectControlUnfocused(tester, carouselPrev);
+    _expectPhotoSurfaceVisibleRing(tester, focused: true);
+
+    // Avança de volta para Ampliar via Tab (3 passos)
+    await _pressTab(tester);
+    _expectVisibleRingOnControl(tester, carouselPrev);
+    await _pressTab(tester);
+    _expectVisibleRingOnControl(tester, carouselNext);
+    await _pressTab(tester);
+    _expectVisibleRingOnControl(tester, carouselExpand);
+
+    // 5) Carrossel — Ampliar por teclado (Enter) com foco visível
+    await tester.pumpAndSettle();
+    _expectPhotoSurfaceVisibleRing(tester, focused: false);
+    _expectControlUnfocused(tester, carouselPrev);
+    _expectControlUnfocused(tester, carouselNext);
+    _expectVisibleRingOnControl(tester, carouselExpand);
     await _savePng(tester, key, '$outDir/carousel_focus_escuro_1440.png');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
@@ -667,15 +845,21 @@ void main() {
           matching: find.byType(Stack),
         )
         .first;
-
-    // 4) Visualizador — Próxima imagem por teclado (Enter)
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.descendant(
-        of: viewerStack,
-        matching: find.byTooltip('Próxima imagem'),
-      ),
+    final viewerPrev = find.descendant(
+      of: viewerStack,
+      matching: find.byTooltip('Imagem anterior'),
     );
+    final viewerNext = find.descendant(
+      of: viewerStack,
+      matching: find.byTooltip('Próxima imagem'),
+    );
+    final viewerClose = find.descendant(
+      of: viewerStack,
+      matching: find.byTooltip('Fechar visualizador'),
+    );
+
+    // 6) Visualizador — Próxima imagem por teclado (Enter) até 3/3 com fallback de foco para Fechar
+    await _focusControlAndExpectVisibleRing(tester, viewerNext);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('3 de 3'), findsOneWidget);
@@ -686,15 +870,11 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(viewerNext, findsNothing);
+    _expectVisibleRingOnControl(tester, viewerClose);
 
-    // 5) Visualizador — Imagem anterior por teclado (Space)
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.descendant(
-        of: viewerStack,
-        matching: find.byTooltip('Imagem anterior'),
-      ),
-    );
+    // 7) Visualizador — Imagem anterior por teclado (Space) -> 2/3 e Tab até Fechar visualizador
+    await _focusControlAndExpectVisibleRing(tester, viewerPrev);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(find.text('2 de 3'), findsOneWidget);
@@ -705,24 +885,70 @@ void main() {
       ),
       findsOneWidget,
     );
+    _expectVisibleRingOnControl(tester, viewerPrev);
 
-    // 6) Visualizador — Fechar visualizador por teclado (Enter) com foco visível
-    await _focusControlAndExpectVisibleRing(
-      tester,
-      find.descendant(
-        of: viewerStack,
-        matching: find.byTooltip('Fechar visualizador'),
-      ),
-    );
+    await _pressTab(tester);
+    _expectControlUnfocused(tester, viewerPrev);
+    _expectVisibleRingOnControl(tester, viewerNext);
+
+    await _pressTab(tester);
+    _expectControlUnfocused(tester, viewerNext);
+    _expectVisibleRingOnControl(tester, viewerClose);
+
+    // Ciclo reverso com Shift+Tab no visualizador: Fechar -> Próxima -> Anterior -> (Tab) -> Fechar
+    await _pressShiftTab(tester);
+    _expectControlUnfocused(tester, viewerClose);
+    _expectVisibleRingOnControl(tester, viewerNext);
+
+    await _pressShiftTab(tester);
+    _expectControlUnfocused(tester, viewerNext);
+    _expectVisibleRingOnControl(tester, viewerPrev);
+
+    await _pressTab(tester);
+    _expectVisibleRingOnControl(tester, viewerNext);
+    await _pressTab(tester);
+    _expectVisibleRingOnControl(tester, viewerClose);
+
+    // 8) Visualizador — Fechar visualizador por teclado (Enter) e retorno explícito do foco à foto
+    await tester.pumpAndSettle();
+    _expectControlUnfocused(tester, viewerPrev);
+    _expectControlUnfocused(tester, viewerNext);
+    _expectVisibleRingOnControl(tester, viewerClose);
     await _savePng(tester, key, '$outDir/viewer_focus_escuro_1440.png');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Fechar visualizador'), findsNothing);
     expect(find.byType(InteractiveViewer), findsNothing);
-    // Confirma retorno ao mesmo item no carrossel (2/3)
+    // Confirma retorno ao mesmo item no carrossel (2/3) com foco primário e halo visível na foto
     expect(find.text('2/3'), findsOneWidget);
     expect(find.text('t-kbd • IMG_2'), findsOneWidget);
+    _expectPhotoSurfaceVisibleRing(tester, focused: true);
+
+    // 9) Acionamento direto da foto focada por Enter reabre o visualizador em 2/3 e fechar retorna à foto
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('2 de 3'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+
+    final reopenedViewerStack = find
+        .ancestor(
+          of: find.byType(InteractiveViewer),
+          matching: find.byType(Stack),
+        )
+        .first;
+    final reopenedClose = find.descendant(
+      of: reopenedViewerStack,
+      matching: find.byTooltip('Fechar visualizador'),
+    );
+    await _focusControlAndExpectVisibleRing(tester, reopenedClose);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_2'), findsOneWidget);
+    _expectPhotoSurfaceVisibleRing(tester, focused: true);
   });
 
   testWidgets(
