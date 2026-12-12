@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -86,6 +87,7 @@ class TaskFormDialog extends StatefulWidget {
     this.initialFrotaIdToEdit,
     this.apoioController,
     this.onRascunhosApoiosReady,
+    this.maxDesktopWidth,
   });
 
   final int? initialTabIndex;
@@ -93,6 +95,7 @@ class TaskFormDialog extends StatefulWidget {
   final String? initialFrotaIdToEdit;
   final TaskApoioUiController? apoioController;
   final ValueChanged<List<TaskApoioSolicitacao>>? onRascunhosApoiosReady;
+  final double? maxDesktopWidth;
 
   @override
   State<TaskFormDialog> createState() => _TaskFormDialogState();
@@ -2187,6 +2190,22 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         ? (isSubtask ? 'Criar Subtarefa' : 'Criar Tarefa')
         : 'Editar Tarefa';
     final isMobile = Responsive.isMobile(context);
+    final screenSize = MediaQuery.of(context).size;
+    final dialogWidth = isMobile
+        ? double.infinity
+        : math.min(widget.maxDesktopWidth ?? 1000.0, screenSize.width * 0.94);
+    final isCompactHeight = screenSize.height < 820;
+    final isWideForm = !isMobile && dialogWidth >= 680;
+    final useScrollableTabs = isMobile || dialogWidth < 820;
+    final basicOuterPadding = EdgeInsets.symmetric(
+      horizontal: isMobile ? 16 : 20,
+      vertical: isCompactHeight ? 14 : 18,
+    );
+    final basicCardPadding = EdgeInsets.symmetric(
+      horizontal: 16,
+      vertical: isCompactHeight ? 12 : 14,
+    );
+    final basicSectionGap = isCompactHeight ? 10.0 : 12.0;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -2195,10 +2214,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       child: Transform.translate(
         offset: isMobile ? Offset.zero : _dragOffset,
         child: Container(
-          width: isMobile ? double.infinity : 700,
+          width: dialogWidth,
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.9,
-            maxWidth: MediaQuery.of(context).size.width * 0.95,
+            maxHeight: screenSize.height * 0.92,
+            maxWidth: screenSize.width * 0.95,
           ),
           decoration: BoxDecoration(
             color: colors.surface,
@@ -2313,18 +2332,21 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 indicatorColor: tabAccent,
                 indicatorWeight: 3,
                 indicatorSize: TabBarIndicatorSize.tab,
-                isScrollable: isMobile, // Apenas scroll no mobile
+                isScrollable: useScrollableTabs,
+                labelPadding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 12 : 10,
+                ),
                 labelStyle: TextStyle(
-                  fontSize: isMobile ? 12 : 14,
+                  fontSize: isMobile ? 12 : (dialogWidth < 900 ? 13 : 14),
                   fontWeight: FontWeight.w600,
                 ),
                 unselectedLabelStyle: TextStyle(
-                  fontSize: isMobile ? 12 : 14,
+                  fontSize: isMobile ? 12 : (dialogWidth < 900 ? 13 : 14),
                   fontWeight: FontWeight.w500,
                 ),
-                tabAlignment: isMobile
+                tabAlignment: useScrollableTabs
                     ? TabAlignment.start
-                    : TabAlignment.fill, // Fill no desktop
+                    : TabAlignment.fill, // Fill em janelas largas
                 tabs: [
                   const Tab(
                     icon: Icon(Icons.info_outline, size: 20),
@@ -2370,7 +2392,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     // Aba 1: Informações Básicas
                     SingleChildScrollView(
                       controller: _getScrollController(0),
-                      padding: const EdgeInsets.all(24),
+                      padding: basicOuterPadding,
                       child: _isLoading
                           ? const Center(
                               child: Padding(
@@ -2383,7 +2405,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                               children: [
                                 // Card: Status, Regional, Divisão
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: basicCardPadding,
                                   decoration: _tfSectionCardDecoration(context),
                                   child: Responsive.isMobile(context)
                                       ? Column(
@@ -2416,38 +2438,55 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                           ],
                                         ),
                                 ),
-                                const SizedBox(height: 16),
+                                SizedBox(height: basicSectionGap),
                                 // Card: Segmento e Tipo
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: basicCardPadding,
                                   decoration: _tfSectionCardDecoration(context),
                                   child: Column(
                                     children: [
-                                      _buildSegmentoDropdown(),
-                                      const SizedBox(height: 10),
-                                      _buildTipoAtividadeDropdown(),
+                                      if (isWideForm)
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: _buildSegmentoDropdown(),
+                                            ),
+                                            const SizedBox(width: 16),
+                                            Expanded(
+                                              child:
+                                                  _buildTipoAtividadeDropdown(),
+                                            ),
+                                          ],
+                                        )
+                                      else ...[
+                                        _buildSegmentoDropdown(),
+                                        const SizedBox(height: 10),
+                                        _buildTipoAtividadeDropdown(),
+                                      ],
                                       const SizedBox(height: 10),
                                       _buildPrecisaSISwitch(),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 16),
+                                SizedBox(height: basicSectionGap),
                                 // Card: Locais
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: basicCardPadding,
                                   decoration: _tfSectionCardDecoration(context),
                                   child: _buildLocalDropdown(),
                                 ),
-                                const SizedBox(height: 16),
+                                SizedBox(height: basicSectionGap),
                                 // Card: Tarefa
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: basicCardPadding,
                                   decoration: _tfSectionCardDecoration(context),
                                   child: _buildTextField(
                                     'Tarefa',
                                     _tarefa,
                                     (value) => _tarefa = value,
-                                    maxLines: 3,
+                                    maxLines: isCompactHeight ? 2 : 3,
                                     controller: _tarefaController,
                                   ),
                                 ),
@@ -2825,46 +2864,49 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       },
       dropdownBuilder: (context, Status? selectedItem) {
         final colors = context.tfColors;
+        final baseTextStyle =
+            Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
         if (selectedItem == null) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Text(
-              'Digite para buscar status...',
-              style: TextStyle(fontSize: 14, color: colors.textMuted),
-            ),
+          return Text(
+            'Selecionar status...',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: baseTextStyle.copyWith(fontSize: 14, color: colors.textMuted),
           );
         }
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              // Bolinha colorida
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: selectedItem.color,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: colors.borderDefault, width: 0.5),
+        return Row(
+          children: [
+            // Bolinha colorida
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: selectedItem.color,
+                shape: BoxShape.circle,
+                border: Border.all(color: colors.borderDefault, width: 0.5),
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Texto do status
+            Expanded(
+              child: Text(
+                selectedItem.status,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: baseTextStyle.copyWith(
+                  fontSize: 14,
+                  color: colors.textPrimary,
                 ),
               ),
-              const SizedBox(width: 12),
-              // Texto do status
-              Expanded(
-                child: Text(
-                  selectedItem.status,
-                  style: TextStyle(fontSize: 14, color: colors.textPrimary),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
       decoratorProps: DropDownDecoratorProps(
-        baseStyle: TextStyle(fontSize: 14, color: context.tfColors.textPrimary),
+        baseStyle: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+            .copyWith(fontSize: 14, color: context.tfColors.textPrimary),
         decoration: _tfInputDecoration(
           label: 'Status *',
-          hintText: 'Digite para buscar status...',
           suffixIcon: Icon(
             Icons.arrow_drop_down,
             color: context.tfColors.textSecondary,
@@ -3810,6 +3852,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     return InputDecoration(
       labelText: label,
       hintText: hintText,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
       labelStyle: TextStyle(
         color: colors.textSecondary,
         fontSize: 14,
@@ -3853,15 +3896,26 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     ValueChanged<String?> onChanged,
   ) {
     final colors = context.tfColors;
+    final baseTextStyle =
+        Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+    final itemStyle = baseTextStyle.copyWith(
+      fontSize: 14,
+      color: colors.textPrimary,
+    );
     return DropdownButtonFormField<String>(
       initialValue: value,
       dropdownColor: colors.surface,
       decoration: _tfInputDecoration(label: label),
       items: options
-          .map((option) => DropdownMenuItem(value: option, child: Text(option)))
+          .map(
+            (option) => DropdownMenuItem(
+              value: option,
+              child: Text(option, style: itemStyle),
+            ),
+          )
           .toList(),
       onChanged: onChanged,
-      style: TextStyle(fontSize: 14, color: colors.textPrimary),
+      style: itemStyle,
     );
   }
 
@@ -3930,7 +3984,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       },
       validator: validator,
       decoratorProps: DropDownDecoratorProps(
-        baseStyle: TextStyle(fontSize: 14, color: colors.textPrimary),
+        baseStyle: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+            .copyWith(fontSize: 14, color: colors.textPrimary),
         decoration: _tfInputDecoration(
           label: isRequired ? '$label *' : label,
           hintText: hintText ?? 'Digite para buscar...',
@@ -3954,7 +4009,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       decoration: _tfInputDecoration(label: label),
       maxLines: maxLines,
       onChanged: onChanged,
-      style: TextStyle(fontSize: 14, color: colors.textPrimary),
+      style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+          .copyWith(fontSize: 14, color: colors.textPrimary),
       validator: (value) {
         if (value == null || value.isEmpty) {
           if (label == 'Tarefa') {
@@ -4007,7 +4063,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         ),
         child: Text(
           '${startDate.day}/${startDate.month}/${startDate.year} - ${endDate.day}/${endDate.month}/${endDate.year}',
-          style: TextStyle(fontSize: 14, color: colors.textPrimary),
+          style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+              .copyWith(fontSize: 14, color: colors.textPrimary),
         ),
       ),
     );
@@ -4036,7 +4093,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         ),
         child: Text(
           '${value.day}/${value.month}/${value.year}',
-          style: TextStyle(fontSize: 14, color: colors.textPrimary),
+          style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+              .copyWith(fontSize: 14, color: colors.textPrimary),
         ),
       ),
     );
@@ -4052,7 +4110,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       initialValue: value?.toString() ?? '',
       decoration: _tfInputDecoration(label: label),
       keyboardType: TextInputType.number,
-      style: TextStyle(fontSize: 14, color: colors.textPrimary),
+      style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+          .copyWith(fontSize: 14, color: colors.textPrimary),
       onChanged: (value) {
         if (value.isEmpty) {
           onChanged(null);
@@ -6069,106 +6128,138 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               ],
             ),
             const SizedBox(height: 8),
-            // Para EXECUCAO e PLANEJAMENTO: usar DateRangePicker
-            // Para DESLOCAMENTO: usar dois DatePickers separados (ida e volta)
-            if (segment.tipoPeriodo == 'EXECUCAO' ||
-                segment.tipoPeriodo == 'PLANEJAMENTO')
-              _buildDateRangeField(
-                'Período',
-                segment.dataInicio,
-                segment.dataFim,
-                (start, end) {},
-                onMultiChanged: (ranges) {
-                  setState(() {
-                    _ganttSegments[index] = segment.copyWith(
-                      dataInicio: ranges.first.start,
-                      dataFim: ranges.first.end,
-                    );
-                    for (final extra in ranges.skip(1)) {
-                      _ganttSegments.add(
-                        GanttSegment(
-                          dataInicio: extra.start,
-                          dataFim: extra.end,
-                          label: segment.label,
-                          tipo: segment.tipo,
-                          tipoPeriodo: segment.tipoPeriodo,
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final dateField =
+                    (segment.tipoPeriodo == 'EXECUCAO' ||
+                            segment.tipoPeriodo == 'PLANEJAMENTO')
+                        ? _buildDateRangeField(
+                            'Período',
+                            segment.dataInicio,
+                            segment.dataFim,
+                            (start, end) {},
+                            onMultiChanged: (ranges) {
+                              setState(() {
+                                _ganttSegments[index] = segment.copyWith(
+                                  dataInicio: ranges.first.start,
+                                  dataFim: ranges.first.end,
+                                );
+                                for (final extra in ranges.skip(1)) {
+                                  _ganttSegments.add(
+                                    GanttSegment(
+                                      dataInicio: extra.start,
+                                      dataFim: extra.end,
+                                      label: segment.label,
+                                      tipo: segment.tipo,
+                                      tipoPeriodo: segment.tipoPeriodo,
+                                    ),
+                                  );
+                                }
+                                // Atualizar dataInicio e dataFim da tarefa
+                                if (_ganttSegments.isNotEmpty) {
+                                  _dataInicio = _ganttSegments
+                                      .map((s) => s.dataInicio)
+                                      .reduce((a, b) => a.isBefore(b) ? a : b);
+                                  _dataFim = _ganttSegments
+                                      .map((s) => s.dataFim)
+                                      .reduce((a, b) => a.isAfter(b) ? a : b);
+                                }
+                              });
+                            },
+                          )
+                        : Row(
+                            children: [
+                              Expanded(
+                                child: _buildDateField(
+                                  'Data de Ida',
+                                  segment.dataInicio,
+                                  (date) {
+                                    setState(() {
+                                      _ganttSegments[index] = segment.copyWith(
+                                        dataInicio: date,
+                                      );
+                                      // Atualizar dataInicio da tarefa
+                                      if (_ganttSegments.isNotEmpty) {
+                                        _dataInicio = _ganttSegments
+                                            .map((s) => s.dataInicio)
+                                            .reduce(
+                                              (a, b) => a.isBefore(b) ? a : b,
+                                            );
+                                      }
+                                    });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _buildDateField(
+                                  'Data de Volta',
+                                  segment.dataFim,
+                                  (date) {
+                                    setState(() {
+                                      _ganttSegments[index] = segment.copyWith(
+                                        dataFim: date,
+                                      );
+                                      // Atualizar dataFim da tarefa
+                                      if (_ganttSegments.isNotEmpty) {
+                                        _dataFim = _ganttSegments
+                                            .map((s) => s.dataFim)
+                                            .reduce(
+                                              (a, b) => a.isAfter(b) ? a : b,
+                                            );
+                                      }
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          );
+
+                final tipoField = _buildDropdown(
+                  'Tipo de Período',
+                  segment.tipoPeriodo,
+                  const ['EXECUCAO', 'PLANEJAMENTO', 'DESLOCAMENTO'],
+                  (value) {
+                    setState(() {
+                      // Se mudou para DESLOCAMENTO, garantir apenas que data fim não seja anterior à data início
+                      final newDataFim =
+                          (value == 'DESLOCAMENTO' &&
+                              segment.dataFim.isBefore(segment.dataInicio))
+                          ? segment.dataInicio
+                          : segment.dataFim;
+                      _ganttSegments[index] = segment.copyWith(
+                        tipoPeriodo: value,
+                        dataFim: newDataFim,
                       );
-                    }
-                    // Atualizar dataInicio e dataFim da tarefa
-                    if (_ganttSegments.isNotEmpty) {
-                      _dataInicio = _ganttSegments
-                          .map((s) => s.dataInicio)
-                          .reduce((a, b) => a.isBefore(b) ? a : b);
-                      _dataFim = _ganttSegments
-                          .map((s) => s.dataFim)
-                          .reduce((a, b) => a.isAfter(b) ? a : b);
-                    }
-                  });
-                },
-              )
-            else
-              // Para DESLOCAMENTO: dois campos separados (ida e volta)
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildDateField('Data de Ida', segment.dataInicio, (
-                      date,
-                    ) {
-                      setState(() {
-                        _ganttSegments[index] = segment.copyWith(
-                          dataInicio: date,
-                        );
-                        // Atualizar dataInicio da tarefa
-                        if (_ganttSegments.isNotEmpty) {
-                          _dataInicio = _ganttSegments
-                              .map((s) => s.dataInicio)
-                              .reduce((a, b) => a.isBefore(b) ? a : b);
-                        }
-                      });
-                    }),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildDateField('Data de Volta', segment.dataFim, (
-                      date,
-                    ) {
-                      setState(() {
-                        _ganttSegments[index] = segment.copyWith(dataFim: date);
-                        // Atualizar dataFim da tarefa
-                        if (_ganttSegments.isNotEmpty) {
-                          _dataFim = _ganttSegments
-                              .map((s) => s.dataFim)
-                              .reduce((a, b) => a.isAfter(b) ? a : b);
-                        }
-                      });
-                    }),
-                  ),
-                ],
-              ),
-            const SizedBox(height: 8),
-            _buildDropdown(
-              'Tipo de Período',
-              segment.tipoPeriodo,
-              const ['EXECUCAO', 'PLANEJAMENTO', 'DESLOCAMENTO'],
-              (value) {
-                setState(() {
-                  // Se mudou para DESLOCAMENTO, garantir apenas que data fim não seja anterior à data início
-                  final newDataFim = (value == 'DESLOCAMENTO' &&
-                          segment.dataFim.isBefore(segment.dataInicio))
-                      ? segment.dataInicio
-                      : segment.dataFim;
-                  _ganttSegments[index] = segment.copyWith(
-                    tipoPeriodo: value,
-                    dataFim: newDataFim,
+                      // Atualizar dataFim da tarefa
+                      if (_ganttSegments.isNotEmpty) {
+                        _dataFim = _ganttSegments
+                            .map((s) => s.dataFim)
+                            .reduce((a, b) => a.isAfter(b) ? a : b);
+                      }
+                    });
+                  },
+                );
+
+                if (constraints.maxWidth >= 560) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: dateField),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 2, child: tipoField),
+                    ],
                   );
-                  // Atualizar dataFim da tarefa
-                  if (_ganttSegments.isNotEmpty) {
-                    _dataFim = _ganttSegments
-                        .map((s) => s.dataFim)
-                        .reduce((a, b) => a.isAfter(b) ? a : b);
-                  }
-                });
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    dateField,
+                    const SizedBox(height: 8),
+                    tipoField,
+                  ],
+                );
               },
             ),
           ],
@@ -7970,13 +8061,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 ],
               ),
               SizedBox(width: isDesktop ? 6 : 4),
-              Flexible(
-                child: Text(
-                  'SAP',
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                  style: TextStyle(fontSize: isDesktop ? 13.0 : 11.0),
-                ),
+              Text(
+                'SAP',
+                softWrap: false,
+                maxLines: 1,
+                style: TextStyle(fontSize: isDesktop ? 13.0 : 11.0),
               ),
               SizedBox(width: isDesktop ? 2 : 1),
               Icon(Icons.arrow_drop_down, size: isDesktop ? 16.0 : 14.0),

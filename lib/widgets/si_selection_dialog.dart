@@ -478,8 +478,14 @@ class _SISelectionDialogState extends State<SISelectionDialog> {
             ),
           ),
           const SizedBox(width: 8),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: colors.surfaceSecondary,
+              foregroundColor: colors.textPrimary,
+              side: BorderSide(color: colors.borderStrong, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             onPressed: () => Navigator.of(context).pop<List<SI>>(null),
             child: const Text('Cancelar'),
           ),
@@ -559,8 +565,12 @@ class _SISelectionDialogState extends State<SISelectionDialog> {
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor:
+                  EntitySelectorDialogShell.resolveColors(context).textPrimary,
+            ),
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar', style: TextStyle(color: Colors.grey)),
+            child: const Text('Cancelar'),
           ),
           ElevatedButton.icon(
             onPressed: () {

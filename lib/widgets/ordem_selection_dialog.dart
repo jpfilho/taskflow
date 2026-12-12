@@ -548,8 +548,14 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
             ),
           ),
           const SizedBox(width: 8),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: colors.textSecondary),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: colors.surfaceSecondary,
+              foregroundColor: colors.textPrimary,
+              side: BorderSide(color: colors.borderStrong, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             onPressed: () => Navigator.of(context).pop<List<Ordem>>(null),
             child: const Text('Cancelar'),
           ),
