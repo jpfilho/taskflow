@@ -1526,9 +1526,9 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "fc59fad / 4575934",
+      "checkpoint": "fc59fad / 4575934 / 2d69146",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calendar/depois/notas_cal_dia15_sheet_escuro_1440.png",
-      "proxima_acao": "Validar zoom real de página a 125% no Chrome DEV e vínculos reais quando houver sessão autorizada.",
+      "proxima_acao": "Validar ao vivo no Chrome DEV: conferência com vínculos reais e zoom de página a 125%.",
       "evidencias_delta": [
         "docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calendar/depois/notas_cal_escuro_1440.png",
         "docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calendar/depois/notas_cal_dia15_sheet_escuro_1440.png",
