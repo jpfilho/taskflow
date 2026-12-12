@@ -499,10 +499,10 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9 / 1ba0d32 / 019460e / 830172f / eaf152a",
+      "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9 / 1ba0d32 / 019460e / 830172f / eaf152a / f0e119a / c035eba",
       "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_card/depois/card_multi_escuro_1440.png",
-      "proxima_acao": "Grade mensal, estrutura do modal Atividades do dia, card de atividade (_buildTaskCard) e mini-Gantt aceitos. Pendentes: zoom real de página a 125% no Chrome DEV, carrossel de imagens, subdiálogos, ações e decisão separada sobre o último dia de períodos com horários diferentes (qualquer novo recorte exige autorização separada).",
-      "detalhamento": "Grade mensal (cb16d4e), estrutura do modal (1ba0d32) e card de atividade/mini-Gantt (019460e / 830172f / eaf152a) aceitos com TFDS, chips legíveis sem overflow e contraste WCAG AA >= 4,5:1 nos badges. Carrossel, subdiálogos, ações e cálculo do último dia permanecem pendentes."
+      "proxima_acao": "Aguardando aceite da correção funcional do último dia do período em _getTasksForMonth (c035eba). Grade mensal, estrutura do modal, _buildTaskCard e mini-Gantt já aceitos. Pendentes: zoom real de página a 125% no Chrome DEV, carrossel de imagens, subdiálogos e ações (qualquer novo recorte exige autorização separada).",
+      "detalhamento": "Grade mensal (cb16d4e), estrutura do modal (1ba0d32) e card de atividade/mini-Gantt (f0e119a) aceitos. Correção de dias civis em _getTasksForMonth (c035eba) validada (8/8 testes, 0 erros analyze); aguardando aceite. Carrossel, subdiálogos e ações permanecem pendentes."
     },
     {
       "id": "UI-ATIV-005",
