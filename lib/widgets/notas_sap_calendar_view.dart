@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../design_system/taskflow_design_system.dart';
@@ -265,15 +266,19 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
       _failedNotaIds.removeAll(missingIds);
     }
 
-    final future = _executePrefetch(missingIds);
+    final completer = Completer<void>();
     for (final id in missingIds) {
-      _inFlightLoads[id] = future;
+      _inFlightLoads[id] = completer.future;
     }
-    pendingFutures.add(future);
+    pendingFutures.add(completer.future);
+    _executePrefetch(missingIds, completer);
     await Future.wait(pendingFutures);
   }
 
-  Future<void> _executePrefetch(List<String> missingIds) async {
+  Future<void> _executePrefetch(
+    List<String> missingIds,
+    Completer<void> completer,
+  ) async {
     try {
       if (widget.taskLinksLoader != null) {
         final loaded = await widget.taskLinksLoader!(missingIds);
@@ -346,6 +351,9 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     } finally {
       for (final id in missingIds) {
         _inFlightLoads.remove(id);
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
       }
     }
   }

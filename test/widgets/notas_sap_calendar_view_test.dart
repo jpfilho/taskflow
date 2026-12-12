@@ -448,5 +448,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(pendingCalls, 1);
     expect(find.textContaining('Tarefa da requisição pendente'), findsOneWidget);
+
+    // 4) Falha SÍNCRONA antes do primeiro await não deixa _inFlightLoads preso
+    var syncFailCalls = 0;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('sync-fail-test'),
+        theme: _withRealFonts(TaskFlowTheme.dark()),
+        home: Scaffold(
+          body: NotasSAPCalendarView(
+            notas: singleNota,
+            taskLinksLoader: (ids) {
+              syncFailCalls++;
+              if (syncFailCalls == 1) {
+                throw StateError('Falha síncrona antes do primeiro await');
+              }
+              return Future.value({
+                'n-async': {
+                  'tarefa_id': 't-sync-rec',
+                  'tarefa_nome': 'Tarefa recuperada após falha síncrona',
+                  'tarefa_status': 'PROG',
+                },
+              });
+            },
+          ),
+        ),
+      ),
+    );
+    await goToAug2026();
+    expect(syncFailCalls, 1); // não ficou em loop!
+    await tester.tap(find.textContaining('100055555').first);
+    await tester.pumpAndSettle();
+    expect(syncFailCalls, 2);
+    expect(
+      find.textContaining('Tarefa recuperada após falha síncrona'),
+      findsOneWidget,
+    );
   });
 }
