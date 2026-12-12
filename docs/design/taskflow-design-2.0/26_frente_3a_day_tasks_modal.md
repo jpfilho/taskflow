@@ -24,9 +24,16 @@ Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_day_tasks_mo
 
 ## 3. Validação técnica
 - `flutter analyze --no-pub lib/widgets/maintenance_calendar_view.dart` → **0 erros** (48 warnings/infos pré-existentes).
-- `run_flutter_test_safe.sh --dart-define=PHASE=depois test/widgets/day_tasks_modal_test.dart` → **`2 / 2` aprovados** (1 tarefa sem rodapé, 5 tarefas nos 3 temas e em `1366×768` escala `1.25`, 25 tarefas em `520×700` com `Página 1 / 25`, navegação `Anterior`/`Próxima` de `1 de 5` até `5 de 5`, estados desabilitados e `Fechar`).
+- `run_flutter_test_safe.sh --dart-define=PHASE=depois test/widgets/day_tasks_modal_test.dart` → **`2 / 2` aprovados** (1 tarefa sem rodapé, 5 tarefas nos 3 temas e em `1366×768` escala `1.25`, 25 tarefas em `520×700` com `Página 1 / 25`, avanço via `Próxima` de `1 de 5` até `5 de 5`, estados desabilitados nos extremos e `Fechar`). O retorno pelo botão `Anterior` não foi exercitado nessa sequência.
 
 ## 4. Separação escala × zoom real Chrome DEV e pendências
 - **Escala de texto (`TextScaler.linear(1.25)` em widget test):** validada em `1366×768`.
 - **Zoom real de página a 125% no Chrome DEV:** **pendente** (CDP indisponível nesta execução).
-- **Fora deste recorte (pendente de autorização separada):** conteúdo do `_buildTaskCard` (ainda claro no Dark Mode), subdiálogos, ações de tarefa, serviços, vínculos SAP e `_getTasksForMonth`.
+- **Fora deste recorte (pendente de autorização separada):** conteúdo do `_buildTaskCard` (ainda claro no Dark Mode), subdiálogos, ações de tarefa, serviços, vínculos SAP e decisão separada sobre o último dia de períodos com horários diferentes em `_getTasksForMonth`.
+
+## 5. Registro de aceite formal
+- **Situação:** **Aceito** como recorte parcial — `UI-ATIV-004` permanece como **`Parcialmente modernizada`** no Catálogo v2 (`40/114` interfaces com avanço — `35,1%`; `16/114` plenamente consolidadas — `14,0%`).
+- **Checkpoints de referência:** `6f69dec` (implementação, testes e capturas Antes × Depois) e `3c4e9b9` (atualização inicial do Catálogo v2).
+- **Cobertura confirmada no teste:** avanço via `Próxima` até a última atividade (`5 de 5`), estados desabilitados nos extremos e fechamento (`Fechar`). Retorno via `Anterior` não exercitado na sequência.
+- **Pendências preservadas:** zoom real de página a 125% no Chrome DEV, evolução visual do conteúdo de `_buildTaskCard` e decisão separada sobre o último dia de períodos com horários diferentes em `_getTasksForMonth`.
+- **Próximo passo:** a evolução de `_buildTaskCard`, dos subdiálogos e das ações exige **autorização separada**.
