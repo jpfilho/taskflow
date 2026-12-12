@@ -479,7 +479,7 @@
       ],
       "situacao": "Parcialmente modernizada",
       "maturidade_visual": null,
-      "tipo_avaliacao": "Widget tests e capturas (parcial — grade mensal, estrutura do modal e _buildTaskCard)",
+      "tipo_avaliacao": "Widget tests e capturas (parcial — grade mensal, modal, _buildTaskCard, datas e carrossel)",
       "indicador_codigo": "Crítico (auditoria estática)",
       "variacoes_estados": [
         "Padrão"
@@ -499,10 +499,10 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9 / 1ba0d32 / 019460e / 830172f / eaf152a / f0e119a / c035eba / 8074b14 / f742253",
-      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_card/depois/card_multi_escuro_1440.png",
-      "proxima_acao": "Grade mensal, estrutura do modal, _buildTaskCard, mini-Gantt e correção de dias civis em _getTasksForMonth (c035eba / f742253) aceitos. Pendentes: zoom real de página a 125% no Chrome DEV, carrossel de imagens, subdiálogos e ações (qualquer novo recorte exige autorização separada).",
-      "detalhamento": "Grade mensal (cb16d4e), estrutura do modal (1ba0d32), card de atividade/mini-Gantt (f0e119a) e correção de posicionamento por dias civis em _getTasksForMonth (c035eba / f742253 / 8074b14 / 6b65123) aceitos (8/8 testes, 0 erros analyze). Zoom 125% no Chrome DEV, carrossel, subdiálogos e ações permanecem pendentes."
+      "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9 / 1ba0d32 / 019460e / 830172f / eaf152a / f0e119a / c035eba / 8074b14 / f742253 / 6b65123 / dca6d78 / 7b1ded0",
+      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_carousel/depois/carousel_multi_escuro_1440.png",
+      "proxima_acao": "Aguardando aceite do carrossel de imagens e visualizador em tela cheia (7b1ded0). Grade mensal, estrutura do modal, _buildTaskCard, mini-Gantt e dias civis em _getTasksForMonth já aceitos. Pendentes: zoom real de página a 125% no Chrome DEV, subdiálogos SAP e ações (qualquer novo recorte exige autorização separada).",
+      "detalhamento": "Grade mensal (cb16d4e), estrutura do modal (1ba0d32), card/mini-Gantt (f0e119a) e dias civis em _getTasksForMonth (dca6d78) aceitos. Carrossel e visualizador (7b1ded0) evoluídos com TFDS, acessibilidade, contador adaptativo e guard mounted em _loadAnexos (3/3 testes, 0 erros analyze); aguardando aceite. Subdiálogos SAP e ações pendentes."
     },
     {
       "id": "UI-ATIV-005",
