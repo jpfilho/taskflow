@@ -1,16 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../models/nota_sap.dart';
 import '../utils/responsive.dart';
+import 'common/sap_table_style.dart';
 
 class NotasSAPCalendarView extends StatefulWidget {
   final List<NotaSAP> notas;
   final Function(NotaSAP)? onNotaTap;
 
+  /// Dependência opcional para testes simularem carregamento de vínculos
+  /// sem alterar a consulta de produção do Supabase.
+  final Future<Map<String, Map<String, String>>> Function(List<String> notaIds)?
+      taskLinksLoader;
+
   const NotasSAPCalendarView({
     super.key,
     required this.notas,
     this.onNotaTap,
+    this.taskLinksLoader,
   });
 
   @override
@@ -19,11 +27,21 @@ class NotasSAPCalendarView extends StatefulWidget {
 
 class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
   DateTime _currentMonth = DateTime.now();
-  final SupabaseClient _supabase = Supabase.instance.client;
-  // Cache de tarefas vinculadas por nota
+
+  SupabaseClient? get _supabaseOrNull {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Cache de tarefas vinculadas por ID de nota.
+  // A fonte do calendário é SEMPRE derivada de `widget.notas` (nunca de uma
+  // cópia congelada), garantindo que mudanças de filtro da tela pai reflitam
+  // imediatamente na grade e na lista do dia mesmo após o prefetch.
   final Map<String, Map<String, String>> _notaTarefaCache = {};
-  // Lista enriquecida com dados de tarefa
-  List<NotaSAP> _notasEnriquecidas = [];
+  final Set<String> _attemptedNotaIds = {};
 
   Color _getTaskStatusColor(String? status) {
     if (status == null) return Colors.grey;
@@ -35,56 +53,106 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     return Colors.blueGrey;
   }
 
+  List<NotaSAP> _composeNotasWithCache(List<NotaSAP> baseNotas) {
+    return baseNotas.map((n) {
+      final cache = _notaTarefaCache[n.id];
+      if (cache == null) return n;
+      return n.copyWith(
+        tarefaId: cache['tarefa_id'],
+        tarefaNome: cache['tarefa_nome'],
+        tarefaStatus: cache['tarefa_status'],
+      );
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isMobile = Responsive.isMobile(context);
-    final sourceNotas = _notasEnriquecidas.isNotEmpty ? _notasEnriquecidas : widget.notas;
+    final colors = context.tfColors;
+    final sourceNotas = _composeNotasWithCache(widget.notas);
     final notas = _getNotasForMonth(sourceNotas);
-    // Prefetch tarefas vinculadas para as notas do mês
+    // Prefetch tarefas vinculadas para as notas visíveis no mês
     _prefetchTarefasParaNotas(notas.values.expand((e) => e).toList());
 
-    return Column(
-      children: [
-        _buildMonthNavigator(isMobile),
-        Expanded(
-          child: _buildCalendar(notas, isMobile),
-        ),
-      ],
+    return ColoredBox(
+      color: colors.background,
+      child: Column(
+        children: [
+          _buildMonthNavigator(isMobile),
+          Expanded(
+            child: _buildCalendar(notas, isMobile),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildMonthNavigator(bool isMobile) {
-    final monthNames = [
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    const monthNames = [
       'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
     ];
 
     return Container(
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
-      color: Colors.grey[50],
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 10 : 14,
+        vertical: isMobile ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+        ),
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left),
+            tooltip: 'Mês anterior',
+            icon: Icon(Icons.chevron_left, color: colors.textPrimary),
             onPressed: () {
               setState(() {
-                _currentMonth = DateTime(_currentMonth.year, _currentMonth.month - 1);
+                _currentMonth =
+                    DateTime(_currentMonth.year, _currentMonth.month - 1);
               });
             },
           ),
-          Text(
-            '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
-            style: TextStyle(
-              fontSize: isMobile ? 16 : 20,
-              fontWeight: FontWeight.bold,
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.sectionTitle.copyWith(
+                    fontSize: isMobile ? 15 : 18,
+                    fontWeight: FontWeight.w800,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Notas posicionadas pela Data de Vencimento',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.micro.copyWith(
+                    fontSize: 11,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.chevron_right),
+            tooltip: 'Próximo mês',
+            icon: Icon(Icons.chevron_right, color: colors.textPrimary),
             onPressed: () {
               setState(() {
-                _currentMonth = DateTime(_currentMonth.year, _currentMonth.month + 1);
+                _currentMonth =
+                    DateTime(_currentMonth.year, _currentMonth.month + 1);
               });
             },
           ),
@@ -98,61 +166,63 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     final lastDay = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
     final daysInMonth = lastDay.day;
     final startWeekday = firstDay.weekday;
+    final spacing = 6.0;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final headerHeight = isMobile ? 40.0 : 50.0;
-        final padding = isMobile ? 16.0 : 24.0;
-        final spacing = 8.0;
-        final availableHeight = constraints.maxHeight - headerHeight - padding - spacing;
-        
-        final startWeekdayAdjusted = startWeekday % 7;
-        final totalCells = daysInMonth + startWeekdayAdjusted;
-        final weeksNeeded = (totalCells / 7).ceil();
-        
-        final cellSpacing = 4.0;
-        final totalSpacing = (weeksNeeded - 1) * cellSpacing;
-        final cellHeight = (availableHeight - totalSpacing) / weeksNeeded;
-        
-        final availableWidth = constraints.maxWidth - padding;
-        final totalCellSpacing = 6 * cellSpacing;
-        final cellWidth = (availableWidth - totalCellSpacing) / 7;
-        
-        return Padding(
-          padding: EdgeInsets.all(isMobile ? 8 : 12),
-          child: Column(
-            children: [
-              _buildWeekdayHeaders(isMobile),
-              SizedBox(height: spacing),
-              Expanded(
-                child: _buildCalendarGrid(
-                  notas, 
-                  daysInMonth, 
-                  startWeekday, 
+    return Padding(
+      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      child: Column(
+        children: [
+          _buildWeekdayHeaders(isMobile),
+          SizedBox(height: spacing),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final startWeekdayAdjusted = startWeekday % 7;
+                final totalCells = daysInMonth + startWeekdayAdjusted;
+                final weeksNeeded = (totalCells / 7).ceil();
+                final cellSpacing = isMobile ? 3.0 : 4.0;
+                final totalVSpacing = (weeksNeeded - 1) * cellSpacing;
+                final totalHSpacing = 6 * cellSpacing;
+                final cellHeight =
+                    ((constraints.maxHeight - totalVSpacing) / weeksNeeded)
+                        .clamp(1.0, double.infinity);
+                final cellWidth =
+                    ((constraints.maxWidth - totalHSpacing) / 7)
+                        .clamp(1.0, double.infinity);
+
+                return _buildCalendarGrid(
+                  notas,
+                  daysInMonth,
+                  startWeekday,
                   isMobile,
                   cellWidth: cellWidth,
                   cellHeight: cellHeight,
-                ),
-              ),
-            ],
+                  cellSpacing: cellSpacing,
+                );
+              },
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
   Widget _buildWeekdayHeaders(bool isMobile) {
-    final weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    final colors = context.tfColors;
+    const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     return Row(
       children: weekdays.map((day) {
         return Expanded(
           child: Center(
-            child: Text(
-              day,
-              style: TextStyle(
-                fontSize: isMobile ? 11 : 12,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[700],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                day,
+                style: TextStyle(
+                  fontSize: isMobile ? 11 : 12,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
+                ),
               ),
             ),
           ),
@@ -162,17 +232,30 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
   }
 
   Future<void> _prefetchTarefasParaNotas(List<NotaSAP> notas) async {
-    // Pegar IDs que ainda não temos em cache
     final missingIds = notas
-        .where((n) => !_notaTarefaCache.containsKey(n.id))
+        .where((n) =>
+            !_notaTarefaCache.containsKey(n.id) &&
+            !_attemptedNotaIds.contains(n.id))
         .map((n) => n.id)
         .where((id) => id.isNotEmpty)
+        .toSet()
         .toList();
 
     if (missingIds.isEmpty) return;
+    _attemptedNotaIds.addAll(missingIds);
 
     try {
-      dynamic query = _supabase
+      if (widget.taskLinksLoader != null) {
+        final loaded = await widget.taskLinksLoader!(missingIds);
+        _notaTarefaCache.addAll(loaded);
+        if (mounted) setState(() {});
+        return;
+      }
+
+      final supabase = _supabaseOrNull;
+      if (supabase == null) return;
+
+      dynamic query = supabase
           .from('tasks_notas_sap')
           .select('nota_sap_id, tasks(id, tarefa, status, coordenador, data_inicio, data_fim, tasks_executores(executores(nome)))')
           .inFilter('nota_sap_id', missingIds);
@@ -190,7 +273,6 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
         final tarefaInicio = task['data_inicio']?.toString();
         final tarefaFim = task['data_fim']?.toString();
 
-        // Montar executores
         String executoresStr = '';
         final tasksExecutores = task['tasks_executores'] as List<dynamic>?;
         if (tasksExecutores != null && tasksExecutores.isNotEmpty) {
@@ -218,54 +300,34 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
         }
       }
 
-      // Atualizar notas locais com a tarefa cacheada
-      for (var i = 0; i < notas.length; i++) {
-        final cache = _notaTarefaCache[notas[i].id];
-        if (cache != null) {
-          notas[i] = notas[i].copyWith(
-            tarefaId: cache['tarefa_id'],
-            tarefaNome: cache['tarefa_nome'],
-            tarefaStatus: cache['tarefa_status'],
-          );
-        }
-      }
-      // Atualizar lista enriquecida para todo o calendário
-      _notasEnriquecidas = widget.notas.map((n) {
-        final cache = _notaTarefaCache[n.id];
-        if (cache == null) return n;
-        return n.copyWith(
-          tarefaId: cache['tarefa_id'],
-          tarefaNome: cache['tarefa_nome'],
-          tarefaStatus: cache['tarefa_status'],
-        );
-      }).toList();
-
       if (mounted) setState(() {});
     } catch (e) {
-      // Falha silenciosa para não quebrar o calendário
       debugPrint('⚠️ Erro ao prefetch tarefas das notas: $e');
     }
   }
 
   Widget _buildCalendarGrid(
-    Map<int, List<NotaSAP>> notas, 
-    int daysInMonth, 
-    int startWeekday, 
-    bool isMobile,
-    {required double cellWidth, required double cellHeight}
-  ) {
+    Map<int, List<NotaSAP>> notas,
+    int daysInMonth,
+    int startWeekday,
+    bool isMobile, {
+    required double cellWidth,
+    required double cellHeight,
+    required double cellSpacing,
+  }) {
     final startWeekdayAdjusted = startWeekday % 7;
     final totalCells = daysInMonth + startWeekdayAdjusted;
     final weeksNeeded = (totalCells / 7).ceil();
     final itemCount = weeksNeeded * 7;
-    
+    final now = DateTime.now();
+
     return GridView.builder(
       shrinkWrap: false,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 7,
-        mainAxisSpacing: 4,
-        crossAxisSpacing: 4,
+        mainAxisSpacing: cellSpacing,
+        crossAxisSpacing: cellSpacing,
         childAspectRatio: cellWidth / cellHeight,
       ),
       itemCount: itemCount,
@@ -273,227 +335,288 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
         if (index < startWeekdayAdjusted) {
           return const SizedBox.shrink();
         }
-        
         final day = index - startWeekdayAdjusted + 1;
-        
         if (day > daysInMonth) {
           return const SizedBox.shrink();
         }
-
         final dayNotas = notas[day] ?? [];
-        final isToday = day == DateTime.now().day && 
-                       _currentMonth.month == DateTime.now().month &&
-                       _currentMonth.year == DateTime.now().year;
+        final isToday = day == now.day &&
+            _currentMonth.month == now.month &&
+            _currentMonth.year == now.year;
 
         return _buildDayCell(day, dayNotas, isToday, isMobile);
       },
     );
   }
 
-  Widget _buildDayCell(int day, List<NotaSAP> notas, bool isToday, bool isMobile) {
-    return InkWell(
-      onTap: () async {
-        if (notas.isNotEmpty) {
-          await _showDayNotas(day, notas);
-        }
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: isToday ? Colors.blue.withOpacity(0.1) : Colors.white,
-          border: Border.all(
-            color: isToday ? Colors.blue : Colors.grey[300]!,
-            width: isToday ? 2 : 1,
-          ),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(4),
-              child: Text(
-                day.toString(),
-                style: TextStyle(
-                  fontSize: isMobile ? 12 : 14,
-                  fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-                  color: isToday ? Colors.blue : Colors.grey[800],
-                ),
-              ),
-            ),
-            if (notas.isNotEmpty)
-              Expanded(
-                child: Column(
-                  children: notas.take(3).map((nota) {
-                    final diasRestantes = nota.diasRestantes;
-                    Color badgeColor;
-                    if (diasRestantes == null) {
-                      badgeColor = Colors.grey;
-                    } else if (diasRestantes <= 0) {
-                      badgeColor = Colors.black;
-                    } else if (diasRestantes <= 30) {
-                      badgeColor = Colors.red;
-                    } else if (diasRestantes <= 90) {
-                      badgeColor = Colors.yellow[700] ?? Colors.amber;
-                    } else {
-                      badgeColor = Colors.blue;
-                    }
-                    final taskColor = _getTaskStatusColor(nota.tarefaStatus);
+  Color _prazoBadgeColor(int? diasRestantes, bool isDark) {
+    if (diasRestantes == null) return Colors.grey;
+    if (diasRestantes <= 0) {
+      return isDark ? const Color(0xFF475569) : Colors.black;
+    }
+    if (diasRestantes <= 30) return Colors.red;
+    if (diasRestantes <= 90) return const Color(0xFFB45309); // >= 4.5:1 com branco
+    return TFPrimitiveColors.blue600;
+  }
 
-                    return Wrap(
-                      spacing: 2,
-                      runSpacing: 2,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: badgeColor,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: isMobile ? 60 : 70),
-                            child: Text(
-                              nota.sala != null && nota.sala!.isNotEmpty
-                                  ? '${nota.nota} · ${nota.sala}'
-                                  : nota.nota,
-                              style: TextStyle(
-                                fontSize: isMobile ? 7 : 8,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: false,
-                            ),
-                          ),
-                        ),
-                        if (nota.tarefaStatus != null || nota.tarefaNome != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: taskColor.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: taskColor, width: 0.6),
-                            ),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: isMobile ? 50 : 60),
-                              child: Text(
-                                nota.tarefaStatus ?? (nota.tarefaNome ?? ''),
-                                style: TextStyle(
-                                  fontSize: isMobile ? 6.5 : 7,
-                                  color: taskColor,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                softWrap: false,
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  }).toList(),
+  Widget _buildDayCell(
+    int day,
+    List<NotaSAP> notas,
+    bool isToday,
+    bool isMobile,
+  ) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final todayAccent = isDark ? colors.info : colors.primary;
+    final cellBg = isToday
+        ? todayAccent.withValues(alpha: isDark ? 0.14 : 0.08)
+        : colors.surface;
+    final borderColor =
+        isToday ? todayAccent : SapTableStyle.enabledBorderColor(context);
+
+    return Material(
+      color: cellBg,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: notas.isEmpty
+            ? null
+            : () async {
+                await _showDayNotas(day, notas);
+              },
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: borderColor,
+              width: isToday ? 1.8 : 1.0,
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isToday ? 6 : 0,
+                  vertical: isToday ? 1 : 0,
                 ),
-              ),
-            if (notas.length > 3)
-              Padding(
-                padding: const EdgeInsets.all(2),
+                decoration: isToday
+                    ? BoxDecoration(
+                        color: isDark
+                            ? TFPrimitiveColors.blue600
+                            : colors.primary,
+                        borderRadius: BorderRadius.circular(999),
+                      )
+                    : null,
                 child: Text(
-                  '+${notas.length - 3}',
+                  day.toString(),
                   style: TextStyle(
-                    fontSize: isMobile ? 8 : 9,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.bold,
+                    fontSize: isMobile ? 11.5 : 13,
+                    fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
+                    color: isToday
+                        ? colors.primaryForeground
+                        : colors.textPrimary,
                   ),
                 ),
               ),
-          ],
+              const SizedBox(height: 2),
+              if (notas.isNotEmpty)
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: notas.take(3).map((nota) {
+                        final badgeColor =
+                            _prazoBadgeColor(nota.diasRestantes, isDark);
+                        final taskColor =
+                            _getTaskStatusColor(nota.tarefaStatus);
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Wrap(
+                            spacing: 2,
+                            runSpacing: 2,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: isMobile ? 60 : 88,
+                                  ),
+                                  child: Text(
+                                    nota.sala != null && nota.sala!.isNotEmpty
+                                        ? '${nota.nota} · ${nota.sala}'
+                                        : nota.nota,
+                                    style: TextStyle(
+                                      fontSize: isMobile ? 7.5 : 8.5,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                  ),
+                                ),
+                              ),
+                              if (nota.tarefaStatus != null ||
+                                  nota.tarefaNome != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: taskColor.withValues(
+                                      alpha: isDark ? 0.22 : 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: taskColor,
+                                      width: 0.7,
+                                    ),
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: isMobile ? 50 : 68,
+                                    ),
+                                    child: Text(
+                                      nota.tarefaStatus ??
+                                          (nota.tarefaNome ?? ''),
+                                      style: TextStyle(
+                                        fontSize: isMobile ? 7 : 7.5,
+                                        color: colors.textPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      softWrap: false,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              if (notas.length > 3)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    '+${notas.length - 3}',
+                    style: TextStyle(
+                      fontSize: isMobile ? 8.5 : 9.5,
+                      color: todayAccent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Future<void> _showDayNotas(int day, List<NotaSAP> notas) async {
-    // Garantir tarefas carregadas para estas notas antes de abrir
     await _prefetchTarefasParaNotas(notas);
+    if (!mounted) return;
+    // Recompõe a lista do dia a partir do widget.notas atual + cache de vínculos
+    final currentNotas =
+        _getNotasForMonth(_composeNotasWithCache(widget.notas))[day] ?? [];
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: context.tfColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(20),
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Notas do dia $day',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+      builder: (sheetContext) {
+        final colors = sheetContext.tfColors;
+        return Container(
+          padding: const EdgeInsets.all(20),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.78,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Notas do dia $day/${_currentMonth.month.toString().padLeft(2, '0')}/${_currentMonth.year}',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      ),
+                    ),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ListView.builder(
-                itemCount: notas.length,
-                itemBuilder: (context, index) {
-                  final nota = notas[index];
-                  return _buildNotaCard(nota);
-                },
+                  IconButton(
+                    tooltip: 'Fechar lista do dia',
+                    icon: Icon(Icons.close, color: colors.textPrimary),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
-      ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: currentNotas.length,
+                  itemBuilder: (context, index) =>
+                      _buildNotaCard(currentNotas[index]),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
   Widget _buildNotaCard(NotaSAP nota) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final diasRestantes = nota.diasRestantes;
-    Color badgeColor;
+    final badgeColor = _prazoBadgeColor(diasRestantes, isDark);
     String badgeText;
-    
+
     if (diasRestantes == null) {
-      badgeColor = Colors.grey;
       badgeText = 'Sem prazo';
     } else if (diasRestantes <= 0) {
-      badgeColor = Colors.black;
       badgeText = diasRestantes == 0 ? 'Vence hoje' : '$diasRestantes dias';
-    } else if (diasRestantes <= 30) {
-      badgeColor = Colors.red;
-      badgeText = '$diasRestantes dias';
-    } else if (diasRestantes <= 90) {
-      badgeColor = Colors.yellow[700] ?? Colors.amber;
-      badgeText = '$diasRestantes dias';
     } else {
-      badgeColor = Colors.blue;
       badgeText = '$diasRestantes dias';
     }
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      color: colors.surfaceSecondary,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+      ),
       child: InkWell(
+        borderRadius: BorderRadius.circular(12),
         onTap: () {
           Navigator.of(context).pop();
           widget.onNotaTap?.call(nota);
         },
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -502,14 +625,18 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                   Expanded(
                     child: Text(
                       'Nota: ${nota.nota}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
                       ),
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: badgeColor,
                       borderRadius: BorderRadius.circular(4),
@@ -519,7 +646,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -529,70 +656,61 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                 const SizedBox(height: 4),
                 Text(
                   'Tipo: ${nota.tipo}',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[600],
-                  ),
+                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
                 ),
               ],
               if (nota.local != null && nota.local!.isNotEmpty) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   'Local: ${nota.local}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey[700],
-                  ),
+                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
                 ),
               ],
               if (nota.sala != null && nota.sala!.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
                   'Sala: ${nota.sala}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey[700],
-                  ),
+                  style: TextStyle(fontSize: 13, color: colors.textSecondary),
                 ),
               ],
-              if (nota.textPrioridade != null && nota.textPrioridade!.isNotEmpty) ...[
-                const SizedBox(height: 6),
+              if (nota.textPrioridade != null &&
+                  nota.textPrioridade!.isNotEmpty) ...[
+                const SizedBox(height: 5),
                 Text(
                   'Prioridade: ${nota.textPrioridade}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.deepOrange,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? const Color(0xFFFDBA74) : const Color(0xFF9A3412),
                   ),
                 ),
               ],
               if (nota.descricao != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   nota.descricao!,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey[700],
-                  ),
+                  style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
                 ),
               ],
-              // Vencimento da nota (antes das infos da tarefa)
               if (nota.dataVencimento != null) ...[
                 const SizedBox(height: 8),
-                _buildPrazoPill(nota),
+                _buildPrazoPill(nota, isDark),
               ],
-              // Detalhes da tarefa vinculada abaixo das infos da nota e vencimento
               if (nota.tarefaNome != null && nota.tarefaNome!.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                        color: _getTaskStatusColor(nota.tarefaStatus).withOpacity(0.15),
+                        color: _getTaskStatusColor(nota.tarefaStatus)
+                            .withValues(alpha: isDark ? 0.22 : 0.14),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: _getTaskStatusColor(nota.tarefaStatus),
@@ -604,7 +722,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: _getTaskStatusColor(nota.tarefaStatus),
+                          color: colors.textPrimary,
                         ),
                       ),
                     ),
@@ -612,10 +730,10 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                     Expanded(
                       child: Text(
                         nota.tarefaNome ?? '-',
-                        style: const TextStyle(
-                          fontSize: 14,
+                        style: TextStyle(
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: Colors.blueGrey,
+                          color: colors.textPrimary,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -630,9 +748,9 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
                       'Executores: ${_notaTarefaCache[nota.id]!['tarefa_executores']}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Colors.black87,
+                        color: colors.textSecondary,
                       ),
                     ),
                   ),
@@ -642,24 +760,35 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
                       'Coordenador: ${_notaTarefaCache[nota.id]!['tarefa_coordenador']}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Colors.black87,
+                        color: colors.textSecondary,
                       ),
                     ),
                   ),
-                if ((_notaTarefaCache[nota.id]?['tarefa_data_inicio']?.isNotEmpty ?? false) ||
-                    (_notaTarefaCache[nota.id]?['tarefa_data_fim']?.isNotEmpty ?? false))
+                if ((_notaTarefaCache[nota.id]?['tarefa_data_inicio']
+                            ?.isNotEmpty ??
+                        false) ||
+                    (_notaTarefaCache[nota.id]?['tarefa_data_fim']
+                            ?.isNotEmpty ??
+                        false))
                   Row(
                     children: [
-                      const Icon(Icons.event, size: 14, color: Colors.grey),
+                      Icon(Icons.event, size: 14, color: colors.textSecondary),
                       const SizedBox(width: 4),
                       Text(
                         [
-                          _formatDateString(_notaTarefaCache[nota.id]?['tarefa_data_inicio']),
-                          _formatDateString(_notaTarefaCache[nota.id]?['tarefa_data_fim'])
+                          _formatDateString(
+                            _notaTarefaCache[nota.id]?['tarefa_data_inicio'],
+                          ),
+                          _formatDateString(
+                            _notaTarefaCache[nota.id]?['tarefa_data_fim'],
+                          ),
                         ].where((e) => e.isNotEmpty).join(' - '),
-                        style: const TextStyle(fontSize: 12, color: Colors.grey),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -685,26 +814,10 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     }
   }
 
-  Widget _buildPrazoPill(NotaSAP nota) {
-    if (nota.dataVencimento == null) {
-      return const SizedBox.shrink();
-    }
-
+  Widget _buildPrazoPill(NotaSAP nota, bool isDark) {
+    if (nota.dataVencimento == null) return const SizedBox.shrink();
     final dias = nota.diasRestantes;
-    Color bg;
-    Color fg = Colors.white;
-    if (dias == null) {
-      bg = Colors.grey;
-    } else if (dias <= 0) {
-      bg = Colors.black;
-    } else if (dias <= 30) {
-      bg = Colors.red;
-    } else if (dias <= 90) {
-      bg = Colors.orange;
-    } else {
-      bg = Colors.blue;
-    }
-
+    final bg = _prazoBadgeColor(dias, isDark);
     final vencStr = _formatDate(nota.dataVencimento!);
     final diasStr = dias != null ? '${dias.abs()} dias' : '';
 
@@ -721,8 +834,8 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
           const SizedBox(width: 6),
           Text(
             diasStr.isNotEmpty ? '$vencStr  $diasStr' : vencStr,
-            style: TextStyle(
-              color: fg,
+            style: const TextStyle(
+              color: Colors.white,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -734,13 +847,9 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
 
   Map<int, List<NotaSAP>> _getNotasForMonth(List<NotaSAP> allNotas) {
     final notasByDay = <int, List<NotaSAP>>{};
-
     for (var nota in allNotas) {
-      // Usar dataVencimento para posicionar no calendário
       if (nota.dataVencimento != null) {
         final vencimento = nota.dataVencimento!;
-        
-        // Verificar se a data de vencimento está no mês atual
         if (vencimento.year == _currentMonth.year &&
             vencimento.month == _currentMonth.month) {
           final day = vencimento.day;
@@ -751,7 +860,6 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
         }
       }
     }
-
     return notasByDay;
   }
 }
