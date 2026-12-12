@@ -38,3 +38,15 @@ Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_car
 - **Escala de texto (`TextScaler.linear(1.25)` em widget test):** validada em `1366×768`.
 - **Zoom real de página a 125% no Chrome DEV:** **pendente** (CDP indisponível nesta execução).
 - **Fora deste recorte (pendente de autorização separada):** carrossel de imagens, subdiálogos, ações, serviços, permissões, vínculos SAP e decisão separada sobre o último dia de períodos com horários diferentes em `_getTasksForMonth`.
+
+## 5. Delta de fechamento (contraste dos badges + CSV)
+- **Contraste WCAG AA dos badges de status (`_getStatusBadgeTextColor`):** preservando a cor semântica da barra lateral e do fundo do badge (`alpha 0.12` no Claro/AXIA e `0.20` no Escuro).
+
+| Status | Antes Claro/AXIA | Depois Claro/AXIA | Antes Escuro | Depois Escuro |
+|---|---|---|---|---|
+| `PROG` | `#2196F3` / `#E4F2FE` (**2,74:1**) | `#1D4ED8` / `#E4F2FE` (**5,88:1**) | `5,23:1` | `#93C5FD` / `#1F3F60` (**6,01:1**) |
+| `ANDA` | `#FF9800` / `#FFF3E0` (**1,97:1**) | `#9A3412` / `#FFF3E0` (**6,66:1**) | `6,14:1` | `#FDBA74` / `#4B3F2F` (**6,07:1**) |
+| `CONC` | `#4CAF50` / `#EAF5EA` (**2,48:1**) | `#166534` / `#EAF5EA` (**6,37:1**) | `5,55:1` | `#86EFAC` / `#27443F` (**7,53:1**) |
+| Neutro | `#9E9E9E` / `#F3F3F3` (**2,41:1**) | `#475569` / `#F3F3F3` (**6,83:1**) | `5,73:1` | `#CBD5E1` / `#38404F` (**7,02:1**) |
+
+- **CSV corrigido (`03_catalogo_interfaces.csv`):** linha `UI-ATIV-004` re-serializada via `csv.writer` com aspas corretas em `tipo_avaliacao`. Validada com `csv.reader`: **27 campos**, correspondência exata com `02_catalogo_interfaces.json` em `situacao` (`Parcialmente modernizada`), `tipo_avaliacao`, `checkpoint`, `evidencia_visual` e `proxima_acao`.

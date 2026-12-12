@@ -489,9 +489,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final borderColor = SapTableStyle.enabledBorderColor(context);
     final cardSurface = isDark ? colors.surfaceElevated : colors.surface;
-    final statusBadgeText = isDark
-        ? Color.lerp(statusColor, Colors.white, 0.35)!
-        : statusColor;
+    final statusBadgeText = _getStatusBadgeTextColor(task.status, isDark: isDark);
     final subtaskColor =
         isDark ? const Color(0xFFC084FC) : const Color(0xFF7E22CE);
     final obsBg = isDark ? const Color(0xFF2D2208) : const Color(0xFFFFFBEB);
@@ -2938,6 +2936,33 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         return Colors.blue;
       default:
         return Colors.grey;
+    }
+  }
+
+  /// Cor acessível de texto (>= 4,5:1) para os badges de status em Claro/AXIA/Escuro,
+  /// preservando a cor semântica da barra lateral e do fundo do badge.
+  Color _getStatusBadgeTextColor(String status, {required bool isDark}) {
+    if (isDark) {
+      switch (status) {
+        case 'ANDA':
+          return const Color(0xFFFDBA74); // 6,07:1 sobre fundo ANDA escuro
+        case 'CONC':
+          return const Color(0xFF86EFAC); // 7,53:1 sobre fundo CONC escuro
+        case 'PROG':
+          return const Color(0xFF93C5FD); // 6,01:1 sobre fundo PROG escuro
+        default:
+          return const Color(0xFFCBD5E1); // 7,02:1 sobre fundo neutro escuro
+      }
+    }
+    switch (status) {
+      case 'ANDA':
+        return const Color(0xFF9A3412); // 6,66:1 sobre #FFF3E0
+      case 'CONC':
+        return const Color(0xFF166534); // 6,37:1 sobre #EAF5EA
+      case 'PROG':
+        return const Color(0xFF1D4ED8); // 5,88:1 sobre #E4F2FE
+      default:
+        return const Color(0xFF475569); // 6,83:1 sobre #F3F3F3
     }
   }
 
