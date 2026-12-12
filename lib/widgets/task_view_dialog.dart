@@ -1739,11 +1739,25 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             ),
             const SizedBox(width: 10),
           ],
-          TFButton(
-            label: 'Fechar',
-            leadingIcon: Icons.close,
-            variant: TFButtonVariant.secondary,
+          OutlinedButton.icon(
             onPressed: () => Navigator.of(context).pop(),
+            icon: Icon(Icons.close, size: 18, color: colors.textPrimary),
+            label: Text(
+              'Fechar',
+              style: typography.labelMedium.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: colors.surfaceSecondary,
+              foregroundColor: colors.textPrimary,
+              side: BorderSide(color: colors.borderStrong, width: 1.2),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: TFRadius.borderRadiusSm,
+              ),
+            ),
           ),
         ],
       ),

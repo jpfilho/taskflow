@@ -602,11 +602,19 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
           OutlinedButton(
             onPressed: () => Navigator.of(context).pop(),
             style: OutlinedButton.styleFrom(
-              foregroundColor: colors.textSecondary,
+              backgroundColor: colors.surfaceSecondary,
+              foregroundColor: colors.textPrimary,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              side: BorderSide(color: colors.borderStrong),
+              side: BorderSide(color: colors.borderStrong, width: 1.4),
             ),
-            child: const Text('Cancelar', style: TextStyle(fontSize: 14)),
+            child: Text(
+              'Cancelar',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: colors.textPrimary,
+              ),
+            ),
           ),
           const SizedBox(width: 10),
           ElevatedButton(
