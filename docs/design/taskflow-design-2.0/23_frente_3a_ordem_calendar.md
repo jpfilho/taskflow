@@ -30,3 +30,13 @@ Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calend
 
 ## 5. Próximo passo
 Aguardando aceite de **`UI-SAP-010`**. Os calendários de **Notas SAP (`UI-SAP-004`)** e **Manutenção (`UI-ATIV-004`)** exigem autorização posterior.
+
+
+## 6. Delta de fechamento (`UI-SAP-010`)
+- **Captura real do modal `dia15_sheet`:** `RepaintBoundary` movido para fora do `MaterialApp` — `depois/ordem_cal_dia15_sheet_escuro_1440.png` agora exibe o modal `Ordens em 15/08/2026` com as **5 ordens** (`400100001` a `400100005`) e ícones de cópia. SHA-256 distinto da grade (`ae608acd...` × `9c5ac8d1...`).
+- **Cópia real validada:** teste aciona `Copiar número da ordem` e verifica `Clipboard.setData` = `'400100001'`.
+- **6ª semana reforçada:** asserção geométrica mede o `Rect` da **célula inteira** (`InkWell`) do dia 31 contra o `Rect` da `GridView` em `1366×768` com escala de texto `1.25`.
+- **Acesso às 5 ordens em dia denso:** validado via `scrollUntilVisible` até `400100005` e `onOrdemTap` em `400100003`.
+- **Catálogo v2 reconciliado:** campos canônicos `situacao` (`Evoluída com ressalvas`), `checkpoint` (`b18e6be`), `evidencia_visual` e `proxima_acao` atualizados em **`02_catalogo_interfaces.json`** e **`03_catalogo_interfaces.csv`**.
+- **Pendência mantida:** zoom real de página a `125%` no Chrome DEV e conferência ao vivo de dia denso quando houver sessão autorizada.
+- **Fora do escopo:** Notas SAP e Manutenção permanecem inalterados.

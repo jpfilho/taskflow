@@ -1752,7 +1752,7 @@
       "componentes_utilizados": [
         "showModalBottomSheet"
       ],
-      "situacao": "Não avaliada",
+      "situacao": "Evoluída com ressalvas",
       "maturidade_visual": null,
       "tipo_avaliacao": "Auditoria estática (código)",
       "indicador_codigo": "Alta dívida (auditoria estática)",
@@ -1771,9 +1771,9 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "-",
-      "evidencia_visual": "",
-      "proxima_acao": "Padronizar com o modelo dos Calendários SI/AT.",
+      "checkpoint": "b18e6be",
+      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/depois/ (Claro/Escuro/AXIA, 6 semanas, dia15_sheet)",
+      "proxima_acao": "Validar zoom real de página a 125% no Chrome DEV e acesso às 5 ordens em dia denso quando houver sessão autorizada.",
       "status": "Consolidado com ressalva (validação widget 3 temas + 6 semanas; pendente zoom real 125% Chrome DEV)",
       "evidencias_frente3a": [
         "docs/design/taskflow-design-2.0/live_audit/frente3a_ordem_calendar/antes/",

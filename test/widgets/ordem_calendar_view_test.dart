@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/models/ordem.dart';
@@ -130,19 +131,19 @@ void main() {
       tester.view.physicalSize = size;
       final key = GlobalKey(debugLabel: 'rb-$id');
       await tester.pumpWidget(
-        MaterialApp(
-          key: ValueKey('app-$id'),
-          debugShowCheckedModeBanner: false,
-          theme: _withRealFonts(theme),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(textScale),
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            key: ValueKey('app-$id'),
+            debugShowCheckedModeBanner: false,
+            theme: _withRealFonts(theme),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(textScale),
+              ),
+              child: child!,
             ),
-            child: child!,
-          ),
-          home: RepaintBoundary(
-            key: key,
-            child: Scaffold(
+            home: Scaffold(
               body: OrdemCalendarView(ordens: ordens),
             ),
           ),
@@ -203,12 +204,26 @@ void main() {
     await _savePng(tester, listKey, '$outDir/ordem_cal_dia15_sheet_escuro_1440.png');
   });
 
-  testWidgets('Frente 3A: tooltips, subtítulo, 6ª semana inteira e callback onOrdemTap', (tester) async {
+  testWidgets('Frente 3A: tooltips, subtítulo, 6ª semana inteira (célula), clipboard e onOrdemTap', (tester) async {
     await tester.runAsync(() async => loadRealTestFonts());
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(1366, 768);
+
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>;
+        copiedText = args['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
 
     final targetMonth = DateTime(2026, 8, 1);
     final now = DateTime.now();
@@ -219,6 +234,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: _withRealFonts(TaskFlowTheme.dark()),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.25),
+          ),
+          child: child!,
+        ),
         home: Scaffold(
           body: OrdemCalendarView(
             ordens: _fixtureOrdens(targetMonth),
@@ -242,21 +263,45 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // Asserção geométrica: dia 31 (6ª linha) precisa caber inteiro em 1366x768!
-    final day31Rect = tester.getRect(find.text('31'));
-    expect(
-      day31Rect.bottom,
-      lessThanOrEqualTo(768.0),
-      reason: '6ª semana (dia 31) foi cortada fora de 768px: bottom=${day31Rect.bottom}',
+    // Asserção geométrica: a CÉLULA INTEIRA do dia 31 (6ª semana) cabe dentro da GridView
+    // mesmo em 1366x768 com escala de texto 1.25!
+    final gridRect = tester.getRect(find.byType(GridView));
+    final day31CellRect = tester.getRect(
+      find.ancestor(of: find.text('31'), matching: find.byType(InkWell)).first,
     );
+    expect(
+      day31CellRect.bottom,
+      lessThanOrEqualTo(gridRect.bottom + 0.5),
+      reason: 'Célula do dia 31 extrapolou a GridView: cell=${day31CellRect.bottom} grid=${gridRect.bottom}',
+    );
+    expect(day31CellRect.bottom, lessThanOrEqualTo(768.0));
     expect(find.text('400100031'), findsOneWidget);
     expect(find.text('+2 ordens'), findsOneWidget);
     expect(find.text('400999999'), findsNothing);
 
-    // Abrir dia 15 e acionar onOrdemTap
+    // Abrir dia 15, validar acesso às 5 ordens (rolando a lista), acionar cópia (clipboard real) e onOrdemTap
     await tester.tap(find.text('400100001'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Copiar número da ordem'), findsNWidgets(5));
+    expect(find.text('Ordens em 15/08/2026'), findsOneWidget);
+    expect(find.byTooltip('Copiar número da ordem'), findsWidgets);
+
+    await tester.tap(find.byTooltip('Copiar número da ordem').first);
+    await tester.pumpAndSettle();
+    expect(copiedText, '400100001');
+
+    // Garante acesso à 5ª ordem via rolagem do ListView no bottom sheet
+    await tester.scrollUntilVisible(
+      find.textContaining('400100005'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.textContaining('400100005'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.textContaining('400100003').last,
+      -120,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.textContaining('400100003').last);
     await tester.pumpAndSettle();
     expect(tappedOrdem?.ordem, '400100003');
