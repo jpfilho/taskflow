@@ -499,10 +499,10 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "3f90bcf / c2892d1",
-      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_maintenance_calendar/depois/maint_cal_escuro_1440.png",
+      "checkpoint": "3f90bcf / c2892d1 / 6f69dec",
+      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_tasks_modal/depois/day_modal_5_escuro_1440.png",
       "proxima_acao": "Grade mensal aceita, diálogos pendentes. Pendente zoom real 125% no Chrome DEV e decisão sobre último dia de períodos com horários diferentes.",
-      "detalhamento": "Grade mensal aceita, diálogos pendentes."
+      "detalhamento": "Grade mensal e estrutura do modal Atividades do dia aceitas/evoluídas; conteúdo do card, subdiálogos e ações pendentes."
     },
     {
       "id": "UI-ATIV-005",
