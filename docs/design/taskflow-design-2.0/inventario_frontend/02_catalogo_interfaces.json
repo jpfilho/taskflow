@@ -479,7 +479,7 @@
       ],
       "situacao": "Parcialmente modernizada",
       "maturidade_visual": null,
-      "tipo_avaliacao": "Widget tests e capturas (parcial — grade mensal e estrutura do modal)",
+      "tipo_avaliacao": "Widget tests e capturas (parcial — grade mensal, estrutura do modal e _buildTaskCard)",
       "indicador_codigo": "Crítico (auditoria estática)",
       "variacoes_estados": [
         "Padrão"
@@ -499,10 +499,10 @@
       "dependencias": [
         "UI-SHARED-008"
       ],
-      "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9",
-      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_tasks_modal/depois/day_modal_5_escuro_1440.png",
-      "proxima_acao": "Grade mensal e estrutura do modal Atividades do dia aceitas. Pendentes: evolução visual do conteúdo de _buildTaskCard, subdiálogos e ações (exigem autorização separada), zoom real de página a 125% no Chrome DEV e decisão separada sobre o último dia de períodos com horários diferentes.",
-      "detalhamento": "Grade mensal (cb16d4e) e estrutura do modal Atividades do dia (6f69dec / 3c4e9b9) aceitas; teste confirmou avanço via Próxima até a última atividade, estados desabilitados e fechamento. Conteúdo de _buildTaskCard, subdiálogos e ações pendentes de autorização separada."
+      "checkpoint": "3f90bcf / c2892d1 / 6f69dec / 3c4e9b9 / 1ba0d32 / 019460e",
+      "evidencia_visual": "docs/design/taskflow-design-2.0/live_audit/frente3a_day_task_card/depois/card_multi_escuro_1440.png",
+      "proxima_acao": "Aguardando aceite do recorte visual de _buildTaskCard e mini-Gantt (019460e). Grade mensal e estrutura do modal já aceitas. Pendentes: carrossel de imagens, subdiálogos e ações (exigem autorização separada), zoom real de página a 125% no Chrome DEV e decisão separada sobre o último dia de períodos com horários diferentes.",
+      "detalhamento": "Grade mensal (cb16d4e) e estrutura do modal Atividades do dia (1ba0d32) aceitas. Apresentação visual de _buildTaskCard e mini-Gantt (019460e) evoluída com TFDS, chips legíveis sem overflow e navegação avanço/retorno validada; aguardando aceite. Carrossel, subdiálogos e ações fora do recorte."
     },
     {
       "id": "UI-ATIV-005",
