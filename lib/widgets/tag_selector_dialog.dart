@@ -87,7 +87,9 @@ class _TagSelectorDialogState extends State<TagSelectorDialog> {
               foregroundColor: colors.textPrimary,
               side: BorderSide(color: colors.borderStrong, width: 1.2),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+              textStyle: (Theme.of(context).textTheme.labelLarge ??
+                      const TextStyle())
+                  .copyWith(fontWeight: FontWeight.w600),
             ),
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar'),

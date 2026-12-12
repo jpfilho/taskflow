@@ -831,7 +831,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         icon: Icons.date_range_outlined,
         accent: colors.primary,
         title: 'Período ($duracaoLabel)',
-        value: '${_formatDate(task.dataInicio)} → ${_formatDate(task.dataFim)}',
+        value: '${_formatDate(task.dataInicio)} - ${_formatDate(task.dataFim)}',
       ),
       _buildKpiTile(
         context,
@@ -1184,7 +1184,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         seg.dataInicio.day == seg.dataFim.day;
     final dateText = isSameDay
         ? _formatDateShort(seg.dataInicio)
-        : '${_formatDateShort(seg.dataInicio)} → ${_formatDateShort(seg.dataFim)}';
+        : '${_formatDateShort(seg.dataInicio)} - ${_formatDateShort(seg.dataFim)}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

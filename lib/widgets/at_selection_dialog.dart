@@ -485,7 +485,9 @@ class _ATSelectionDialogState extends State<ATSelectionDialog> {
               foregroundColor: colors.textPrimary,
               side: BorderSide(color: colors.borderStrong, width: 1.2),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+              textStyle: (Theme.of(context).textTheme.labelLarge ??
+                      const TextStyle())
+                  .copyWith(fontWeight: FontWeight.w600),
             ),
             onPressed: () => Navigator.of(context).pop<List<AT>>(null),
             child: const Text('Cancelar'),
