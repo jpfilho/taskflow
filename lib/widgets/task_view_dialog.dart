@@ -1186,6 +1186,12 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         ? _formatDateShort(seg.dataInicio)
         : '${_formatDateShort(seg.dataInicio)} - ${_formatDateShort(seg.dataFim)}';
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final labelTextColor =
+        (!isDark && seg.tipoPeriodo.toUpperCase().trim() == 'PLANEJAMENTO')
+            ? const Color(0xFF92400E)
+            : badgeColor;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -1208,7 +1214,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           Text(
             periodoLabel,
             style: typography.caption.copyWith(
-              color: badgeColor,
+              color: labelTextColor,
               fontWeight: FontWeight.w700,
             ),
           ),

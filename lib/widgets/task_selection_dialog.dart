@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../design_system/foundations/tf_colors.dart';
 import '../models/task.dart';
 import '../utils/responsive.dart';
 import 'common/sap_selector_dialog_shell.dart';
@@ -624,7 +625,9 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
                   }
                 : null,
             style: ElevatedButton.styleFrom(
-              backgroundColor: colors.primary,
+              backgroundColor: Theme.of(context).brightness == Brightness.dark
+                  ? TFPrimitiveColors.blue600
+                  : colors.primary,
               foregroundColor: colors.primaryForeground,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             ),

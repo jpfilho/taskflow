@@ -2867,11 +2867,15 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         final baseTextStyle =
             Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
         if (selectedItem == null) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
           return Text(
             'Selecionar status...',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: baseTextStyle.copyWith(fontSize: 14, color: colors.textMuted),
+            style: baseTextStyle.copyWith(
+              fontSize: 14,
+              color: isDark ? colors.textMuted : TFPrimitiveColors.slate500,
+            ),
           );
         }
         return Row(
@@ -3858,7 +3862,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         fontSize: 14,
         fontWeight: FontWeight.w500,
       ),
-      hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
+      hintStyle: TextStyle(
+        color: isDark ? colors.textMuted : TFPrimitiveColors.slate500,
+        fontSize: 13,
+      ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: enabledBorderColor),
@@ -6328,7 +6335,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       )
                     : const Text('Adicionar Nota'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
+                  backgroundColor: Theme.of(context).brightness == Brightness.dark
+                      ? TFPrimitiveColors.blue600
+                      : TFPrimitiveColors.blue700,
                   foregroundColor: Colors.white,
                 ),
               ),
@@ -7007,7 +7016,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       )
                     : const Text('Adicionar Ordem'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
+                  backgroundColor: Theme.of(context).brightness == Brightness.dark
+                      ? TFPrimitiveColors.blue600
+                      : TFPrimitiveColors.blue700,
                   foregroundColor: Colors.white,
                 ),
               ),
@@ -7391,7 +7402,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       )
                     : const Text('Adicionar AT'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
+                  backgroundColor: Theme.of(context).brightness == Brightness.dark
+                      ? TFPrimitiveColors.blue600
+                      : TFPrimitiveColors.blue700,
                   foregroundColor: Colors.white,
                 ),
               ),
@@ -7761,7 +7774,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       )
                     : const Text('Adicionar SI'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
+                  backgroundColor: Theme.of(context).brightness == Brightness.dark
+                      ? TFPrimitiveColors.blue600
+                      : TFPrimitiveColors.blue700,
                   foregroundColor: Colors.white,
                 ),
               ),

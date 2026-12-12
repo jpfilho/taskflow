@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../design_system/foundations/tf_colors.dart';
 import 'package:flutter/services.dart';
 import '../models/si.dart';
 import '../utils/responsive.dart';
@@ -494,7 +495,9 @@ class _SISelectionDialogState extends State<SISelectionDialog> {
           const SizedBox(width: 8),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: colors.primary,
+              backgroundColor: Theme.of(context).brightness == Brightness.dark
+                  ? TFPrimitiveColors.blue600
+                  : colors.primary,
               foregroundColor: colors.primaryForeground,
             ),
             onPressed: _selectedSIIds.isEmpty
