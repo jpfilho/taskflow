@@ -422,19 +422,28 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
 
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        insetPadding: EdgeInsets.symmetric(
-          horizontal: isMobile ? 12 : 24,
-          vertical: isMobile ? 16 : 24,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Container(
-          width: isMobile ? double.infinity : 780,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.85,
+      builder: (dialogContext) {
+        final colors = dialogContext.tfColors;
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+        return Dialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: isDark
+                ? BorderSide(color: SapTableStyle.enabledBorderColor(dialogContext))
+                : BorderSide.none,
           ),
-          child: _DayTasksModal(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 12 : 24,
+            vertical: isMobile ? 16 : 24,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Container(
+            width: isMobile ? double.infinity : 780,
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.85,
+            ),
+            child: _DayTasksModal(
             day: day,
             selectedDate: date,
             tasks: tasks,
@@ -458,7 +467,8 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
             onCreateSubtask: widget.onCreateSubtask,
           ),
         ),
-      ),
+      );
+      },
     );
   }
 
@@ -3046,177 +3056,240 @@ class _DayTasksModalState extends State<_DayTasksModal> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? colors.info : colors.primary;
     const monthNames = [
       'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
     ];
-    final dateStr = '${widget.selectedDate.day} de ${monthNames[widget.selectedDate.month - 1]} de ${widget.selectedDate.year}';
+    final dateStr =
+        '${widget.selectedDate.day} de ${monthNames[widget.selectedDate.month - 1]} de ${widget.selectedDate.year}';
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Header com título, data completa, contador e botão fechar
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.calendar_today_rounded, color: Colors.blue, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Atividades do dia ${widget.day}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      dateStr,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.grey[600],
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (widget.tasks.length > 1)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                  ),
-                  child: Text(
-                    '${_currentIndex + 1} de ${widget.tasks.length}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF334155),
-                    ),
-                  ),
-                ),
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 22, color: Colors.grey),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                onPressed: () => Navigator.of(context).pop(),
-                tooltip: 'Fechar',
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // Conteúdo: PageView se houver múltiplas tarefas, ou card simples
-          if (widget.tasks.length > 1)
-            Expanded(
-              child: PageView.builder(
-                controller: _pageController,
-                itemCount: widget.tasks.length,
-                onPageChanged: (index) {
-                  setState(() {
-                    _currentIndex = index;
-                  });
-                },
-                itemBuilder: (context, index) {
-                  final task = widget.tasks[index];
-                  final imagens = _imagensPorTarefa[task.id] ?? [];
-                  return SingleChildScrollView(
-                    child: widget.buildTaskCard(
-                      task,
-                      imagens: imagens,
-                      onEdit: widget.onEdit,
-                      onDelete: widget.onDelete,
-                      onDuplicate: widget.onDuplicate,
-                      onCreateSubtask: widget.onCreateSubtask,
-                      imagePageControllers: _imagePageControllers,
-                      currentImageIndex: _currentImageIndex,
-                    ),
-                  );
-                },
-              ),
-            )
-          else
-            Expanded(
-              child: SingleChildScrollView(
-                child: widget.buildTaskCard(
-                  widget.tasks.first,
-                  imagens: _imagensPorTarefa[widget.tasks.first.id] ?? [],
-                  onEdit: widget.onEdit,
-                  onDelete: widget.onDelete,
-                  onDuplicate: widget.onDuplicate,
-                  onCreateSubtask: widget.onCreateSubtask,
-                  imagePageControllers: _imagePageControllers,
-                  currentImageIndex: _currentImageIndex,
-                ),
-              ),
-            ),
-          // Indicadores e navegação (apenas se houver múltiplas tarefas)
-          if (widget.tasks.length > 1) ...[
-            const SizedBox(height: 12),
+    return ColoredBox(
+      color: colors.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header TFDS: título, data completa, contador e botão fechar
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                TextButton.icon(
-                  icon: const Icon(Icons.chevron_left, size: 18),
-                  label: const Text('Anterior'),
-                  onPressed: _currentIndex > 0
-                      ? () {
-                          _pageController.previousPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          );
-                        }
-                      : null,
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: isDark ? 0.18 : 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.calendar_today_rounded,
+                    color: accent,
+                    size: 20,
+                  ),
                 ),
-                // Indicadores de página
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: List.generate(
-                    widget.tasks.length,
-                    (index) => Container(
-                      width: _currentIndex == index ? 18 : 7,
-                      height: 7,
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(4),
-                        color: _currentIndex == index
-                            ? Colors.blue
-                            : Colors.grey[300],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Atividades do dia ${widget.day}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.sectionTitle.copyWith(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        dateStr,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.tasks.length > 1)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceSecondary,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: SapTableStyle.enabledBorderColor(context),
+                      ),
+                    ),
+                    child: Text(
+                      '${_currentIndex + 1} de ${widget.tasks.length}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
                       ),
                     ),
                   ),
-                ),
-                TextButton.icon(
-                  label: const Text('Próxima'),
-                  icon: const Icon(Icons.chevron_right, size: 18),
-                  onPressed: _currentIndex < widget.tasks.length - 1
-                      ? () {
-                          _pageController.nextPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          );
-                        }
-                      : null,
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 22,
+                    color: colors.textPrimary,
+                  ),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  onPressed: () => Navigator.of(context).pop(),
+                  tooltip: 'Fechar',
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Divider(
+              height: 1,
+              color: SapTableStyle.enabledBorderColor(context),
+            ),
+            const SizedBox(height: 12),
+            // Conteúdo: PageView se houver múltiplas tarefas, ou card simples
+            if (widget.tasks.length > 1)
+              Expanded(
+                child: PageView.builder(
+                  controller: _pageController,
+                  itemCount: widget.tasks.length,
+                  onPageChanged: (index) {
+                    setState(() {
+                      _currentIndex = index;
+                    });
+                  },
+                  itemBuilder: (context, index) {
+                    final task = widget.tasks[index];
+                    final imagens = _imagensPorTarefa[task.id] ?? [];
+                    return SingleChildScrollView(
+                      child: widget.buildTaskCard(
+                        task,
+                        imagens: imagens,
+                        onEdit: widget.onEdit,
+                        onDelete: widget.onDelete,
+                        onDuplicate: widget.onDuplicate,
+                        onCreateSubtask: widget.onCreateSubtask,
+                        imagePageControllers: _imagePageControllers,
+                        currentImageIndex: _currentImageIndex,
+                      ),
+                    );
+                  },
+                ),
+              )
+            else
+              Expanded(
+                child: SingleChildScrollView(
+                  child: widget.buildTaskCard(
+                    widget.tasks.first,
+                    imagens: _imagensPorTarefa[widget.tasks.first.id] ?? [],
+                    onEdit: widget.onEdit,
+                    onDelete: widget.onDelete,
+                    onDuplicate: widget.onDuplicate,
+                    onCreateSubtask: widget.onCreateSubtask,
+                    imagePageControllers: _imagePageControllers,
+                    currentImageIndex: _currentImageIndex,
+                  ),
+                ),
+              ),
+            // Indicadores e navegação (apenas se houver múltiplas tarefas)
+            if (widget.tasks.length > 1) ...[
+              const SizedBox(height: 10),
+              Divider(
+                height: 1,
+                color: SapTableStyle.enabledBorderColor(context),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: accent,
+                      disabledForegroundColor: colors.textMuted,
+                    ),
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Anterior'),
+                    onPressed: _currentIndex > 0
+                        ? () {
+                            _pageController.previousPage(
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOut,
+                            );
+                          }
+                        : null,
+                  ),
+                  // Indicador adaptativo: pontos até 10 itens, badge compacto acima de 10
+                  Expanded(
+                    child: Center(
+                      child: widget.tasks.length <= 10
+                          ? SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: List.generate(
+                                  widget.tasks.length,
+                                  (index) => Container(
+                                    width: _currentIndex == index ? 18 : 7,
+                                    height: 7,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(4),
+                                      color: _currentIndex == index
+                                          ? accent
+                                          : colors.borderStrong,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Text(
+                              'Página ${_currentIndex + 1} / ${widget.tasks.length}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: accent,
+                      disabledForegroundColor: colors.textMuted,
+                    ),
+                    label: const Text('Próxima'),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    onPressed: _currentIndex < widget.tasks.length - 1
+                        ? () {
+                            _pageController.nextPage(
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOut,
+                            );
+                          }
+                        : null,
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
