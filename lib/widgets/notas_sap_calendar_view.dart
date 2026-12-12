@@ -41,7 +41,9 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
   // cópia congelada), garantindo que mudanças de filtro da tela pai reflitam
   // imediatamente na grade e na lista do dia mesmo após o prefetch.
   final Map<String, Map<String, String>> _notaTarefaCache = {};
-  final Set<String> _attemptedNotaIds = {};
+  final Set<String> _loadedNotaIds = {};
+  final Set<String> _failedNotaIds = {};
+  final Map<String, Future<void>> _inFlightLoads = {};
 
   Color _getTaskStatusColor(String? status) {
     if (status == null) return Colors.grey;
@@ -231,29 +233,64 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     );
   }
 
-  Future<void> _prefetchTarefasParaNotas(List<NotaSAP> notas) async {
-    final missingIds = notas
-        .where((n) =>
-            !_notaTarefaCache.containsKey(n.id) &&
-            !_attemptedNotaIds.contains(n.id))
-        .map((n) => n.id)
-        .where((id) => id.isNotEmpty)
+  Future<void> _prefetchTarefasParaNotas(
+    List<NotaSAP> notas, {
+    bool retryFailed = false,
+  }) async {
+    final ids = notas.map((n) => n.id).where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) return;
+
+    // Aguarda eventuais consultas já em andamento para os mesmos IDs
+    final pendingFutures = ids
+        .map((id) => _inFlightLoads[id])
+        .whereType<Future<void>>()
         .toSet()
         .toList();
 
-    if (missingIds.isEmpty) return;
-    _attemptedNotaIds.addAll(missingIds);
+    final missingIds = ids.where((id) {
+      if (_loadedNotaIds.contains(id)) return false;
+      if (_inFlightLoads.containsKey(id)) return false;
+      if (_failedNotaIds.contains(id) && !retryFailed) return false;
+      return true;
+    }).toList();
 
+    if (missingIds.isEmpty) {
+      if (pendingFutures.isNotEmpty) {
+        await Future.wait(pendingFutures);
+      }
+      return;
+    }
+
+    if (retryFailed) {
+      _failedNotaIds.removeAll(missingIds);
+    }
+
+    final future = _executePrefetch(missingIds);
+    for (final id in missingIds) {
+      _inFlightLoads[id] = future;
+    }
+    pendingFutures.add(future);
+    await Future.wait(pendingFutures);
+  }
+
+  Future<void> _executePrefetch(List<String> missingIds) async {
     try {
       if (widget.taskLinksLoader != null) {
         final loaded = await widget.taskLinksLoader!(missingIds);
         _notaTarefaCache.addAll(loaded);
+        _loadedNotaIds.addAll(missingIds);
+        _failedNotaIds.removeAll(missingIds);
         if (mounted) setState(() {});
         return;
       }
 
       final supabase = _supabaseOrNull;
-      if (supabase == null) return;
+      if (supabase == null) {
+        // Cliente indisponível: marca como falha transitória para nova tentativa
+        // previsível (ex.: ao reabrir o dia), sem entrar em loop no build.
+        _failedNotaIds.addAll(missingIds);
+        return;
+      }
 
       dynamic query = supabase
           .from('tasks_notas_sap')
@@ -300,9 +337,16 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
         }
       }
 
+      _loadedNotaIds.addAll(missingIds);
+      _failedNotaIds.removeAll(missingIds);
       if (mounted) setState(() {});
     } catch (e) {
+      _failedNotaIds.addAll(missingIds);
       debugPrint('⚠️ Erro ao prefetch tarefas das notas: $e');
+    } finally {
+      for (final id in missingIds) {
+        _inFlightLoads.remove(id);
+      }
     }
   }
 
@@ -350,13 +394,14 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
   }
 
   Color _prazoBadgeColor(int? diasRestantes, bool isDark) {
-    if (diasRestantes == null) return Colors.grey;
+    // Todas as cores garantem contraste >= 4.5:1 com texto Colors.white.
+    if (diasRestantes == null) return const Color(0xFF475569); // slate600 (7.58:1)
     if (diasRestantes <= 0) {
-      return isDark ? const Color(0xFF475569) : Colors.black;
+      return isDark ? const Color(0xFF334155) : const Color(0xFF0F172A);
     }
-    if (diasRestantes <= 30) return Colors.red;
-    if (diasRestantes <= 90) return const Color(0xFFB45309); // >= 4.5:1 com branco
-    return TFPrimitiveColors.blue600;
+    if (diasRestantes <= 30) return const Color(0xFFB91C1C); // red700 (6.47:1)
+    if (diasRestantes <= 90) return const Color(0xFFB45309); // amber700 (5.02:1)
+    return const Color(0xFF1D4ED8); // blue700 (6.70:1)
   }
 
   Widget _buildDayCell(
@@ -528,7 +573,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
   }
 
   Future<void> _showDayNotas(int day, List<NotaSAP> notas) async {
-    await _prefetchTarefasParaNotas(notas);
+    await _prefetchTarefasParaNotas(notas, retryFailed: true);
     if (!mounted) return;
     // Recompõe a lista do dia a partir do widget.notas atual + cache de vínculos
     final currentNotas =

@@ -31,3 +31,23 @@ Evidências em `docs/design/taskflow-design-2.0/live_audit/frente3a_notas_calend
 ## 4. Pendências (Chrome DEV)
 - **Zoom real de página a 125%** no Chrome DEV e conferência com vínculos reais do Supabase (escala de texto `1.25` já validada em widget test).
 - **Manutenção (`UI-ATIV-004`)** continua fora desta autorização.
+
+
+## 5. Delta de fechamento (`UI-SAP-004`)
+- **Separação de estados de carregamento (`_prefetchTarefasParaNotas`):**
+  - `_loadedNotaIds`: consultas concluídas (resposta vazia estabiliza sem loop).
+  - `_failedNotaIds`: falhas transitórias / cliente indisponível (não redisparam a cada `build()`, permitem retry previsível ao reabrir o dia com `retryFailed: true`).
+  - `_inFlightLoads`: mapa de requisições em andamento — ao abrir o modal durante uma consulta pendente, aguarda `Future.wait` da requisição existente sem disparar chamada duplicada.
+- **Contraste WCAG AA (≥ 4,5:1) corrigido em todos os badges de prazo/número/data (grade e modal):**
+  - `diasRestantes == null` → `#475569` (`slate600`, **`7.58:1`**)
+  - `diasRestantes <= 0` → `#0F172A` Light / `#334155` Dark (**`≥ 10.3:1`**)
+  - `diasRestantes <= 30` → `#B91C1C` (`red700`, **`6.47:1`**)
+  - `diasRestantes <= 90` → `#B45309` (`amber700`, **`5.02:1`**)
+  - `diasRestantes > 90` → `#1D4ED8` (`blue700`, **`6.70:1`**)
+- **Testes (`notas_sap_calendar_view_test.dart`):** **`3 / 3` aprovados**, cobrindo:
+  1. 3 temas, 6 semanas, saldo disponível (`15`, `60`, `120` dias) e indisponível (`null`), modal capturado com sobreposição real.
+  2. Troca de filtro do pai após prefetch, deduplicação por ID, célula inteira do dia 31 e `onNotaTap`.
+  3. **Resposta vazia sem loop** (`1` chamada), **falha seguida de sucesso** ao reabrir o dia (`2` chamadas e vínculo recuperado) e **abertura do dia com consulta pendente** (`1` chamada reutilizada via `Completer`).
+- **`flutter analyze --no-pub lib/widgets/notas_sap_calendar_view.dart`:** **`No issues found!`**
+- **Pendências mantidas:** vínculos reais do Supabase e **zoom real de página a 125% no Chrome DEV**.
+- **Fora do escopo:** **Manutenção (`UI-ATIV-004`)** continua intacta.

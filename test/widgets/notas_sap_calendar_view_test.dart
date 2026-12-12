@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -60,6 +61,7 @@ List<NotaSAP> _fixtureNotas(DateTime month) {
       local: 'TSD',
       descricao: 'Vazamento de óleo isolante no radiador 05T2',
       dataVencimento: DateTime(y, m, 15),
+      diasRestantes: 15,
     ),
     NotaSAP(
       id: 'n-3',
@@ -68,6 +70,7 @@ List<NotaSAP> _fixtureNotas(DateTime month) {
       local: 'THE',
       descricao: 'Ponto quente em seccionadora 29E1',
       dataVencimento: DateTime(y, m, 15),
+      diasRestantes: 60,
     ),
     NotaSAP(
       id: 'n-4',
@@ -76,6 +79,7 @@ List<NotaSAP> _fixtureNotas(DateTime month) {
       local: 'TSA',
       descricao: 'Inspeção de relé Buchholz 01T1',
       dataVencimento: DateTime(y, m, 15),
+      diasRestantes: 120,
     ),
     NotaSAP(
       id: 'n-5',
@@ -322,5 +326,127 @@ void main() {
     await tester.tap(find.text('Nota: 100023456'));
     await tester.pumpAndSettle();
     expect(tappedNota?.id, 'n-1');
+  });
+
+  testWidgets('Frente 3A delta: resposta vazia sem loop, falha->sucesso ao reabrir e consulta pendente no modal', (tester) async {
+    await tester.runAsync(() async => loadRealTestFonts());
+    final targetMonth = DateTime(2026, 8, 1);
+    final now = DateTime.now();
+    final diffMonths =
+        (targetMonth.year - now.year) * 12 + (targetMonth.month - now.month);
+    final singleNota = [
+      NotaSAP(
+        id: 'n-async',
+        nota: '100055555',
+        tipo: 'NM',
+        local: 'TSD',
+        descricao: 'Nota teste async',
+        dataVencimento: DateTime(2026, 8, 15),
+        diasRestantes: 15,
+      ),
+    ];
+
+    Future<void> goToAug2026() async {
+      final navIcon = diffMonths >= 0 ? Icons.chevron_right : Icons.chevron_left;
+      for (var i = 0; i < diffMonths.abs(); i++) {
+        await tester.tap(find.byIcon(navIcon));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    // 1) Resposta vazia estabiliza sem loop (chamada única!)
+    var emptyCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: _withRealFonts(TaskFlowTheme.dark()),
+        home: Scaffold(
+          body: NotasSAPCalendarView(
+            notas: singleNota,
+            taskLinksLoader: (ids) async {
+              emptyCalls++;
+              return {};
+            },
+          ),
+        ),
+      ),
+    );
+    await goToAug2026();
+    expect(emptyCalls, 1);
+
+    // 2) Falha transitória não dispara em loop, mas reabrir o dia tenta novamente e recupera
+    var retryCalls = 0;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('retry-test'),
+        theme: _withRealFonts(TaskFlowTheme.dark()),
+        home: Scaffold(
+          body: NotasSAPCalendarView(
+            notas: singleNota,
+            taskLinksLoader: (ids) async {
+              retryCalls++;
+              if (retryCalls == 1) {
+                throw Exception('Falha transitória simulada');
+              }
+              return {
+                'n-async': {
+                  'tarefa_id': 't-rec',
+                  'tarefa_nome': 'Tarefa recuperada após falha',
+                  'tarefa_status': 'PROG',
+                },
+              };
+            },
+          ),
+        ),
+      ),
+    );
+    await goToAug2026();
+    expect(retryCalls, 1); // não ficou em loop!
+    await tester.tap(find.textContaining('100055555').first);
+    await tester.pumpAndSettle();
+    expect(retryCalls, 2);
+    expect(find.textContaining('Tarefa recuperada após falha'), findsOneWidget);
+
+    // 3) Abertura do dia durante consulta pendente aguarda a requisição em andamento
+    final completer = Completer<Map<String, Map<String, String>>>();
+    var pendingCalls = 0;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('pending-test'),
+        theme: _withRealFonts(TaskFlowTheme.dark()),
+        home: Scaffold(
+          body: NotasSAPCalendarView(
+            notas: singleNota,
+            taskLinksLoader: (ids) {
+              pendingCalls++;
+              return completer.future;
+            },
+          ),
+        ),
+      ),
+    );
+    final navIcon = diffMonths >= 0 ? Icons.chevron_right : Icons.chevron_left;
+    for (var i = 0; i < diffMonths.abs(); i++) {
+      await tester.tap(find.byIcon(navIcon));
+      await tester.pump();
+    }
+    expect(pendingCalls, 1);
+    await tester.tap(find.textContaining('100055555').first);
+    await tester.pump();
+    // Completa a consulta pendente — não dispara uma segunda chamada!
+    completer.complete({
+      'n-async': {
+        'tarefa_id': 't-pend',
+        'tarefa_nome': 'Tarefa da requisição pendente',
+        'tarefa_status': 'CONC',
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(pendingCalls, 1);
+    expect(find.textContaining('Tarefa da requisição pendente'), findsOneWidget);
   });
 }
