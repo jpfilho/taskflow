@@ -30,6 +30,8 @@ class MaintenanceCalendarView extends StatefulWidget {
   final Function(Task)? onDelete;
   final Function(Task)? onDuplicate;
   final Function(Task)? onCreateSubtask;
+  final AnexoService? anexoService;
+  final Widget? Function(BuildContext context, String imageUrl)? imageBuilder;
 
   const MaintenanceCalendarView({
     super.key,
@@ -39,6 +41,8 @@ class MaintenanceCalendarView extends StatefulWidget {
     this.onDelete,
     this.onDuplicate,
     this.onCreateSubtask,
+    this.anexoService,
+    this.imageBuilder,
   });
 
   @override
@@ -465,6 +469,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
             onDelete: widget.onDelete,
             onDuplicate: widget.onDuplicate,
             onCreateSubtask: widget.onCreateSubtask,
+            anexoService: widget.anexoService,
           ),
         ),
       );
@@ -1338,26 +1343,38 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     }
   }
 
-  Widget _buildImageViewer(String imageUrl) {
+  Widget _buildImageViewer(String imageUrl, {bool darkOverlay = false}) {
+    final overrideWidget = widget.imageBuilder?.call(context, imageUrl);
+    if (overrideWidget != null) return overrideWidget;
+
+    final colors = context.tfColors;
+    final loadingBg = darkOverlay ? const Color(0xFF0F172A) : colors.background;
+    final spinnerColor = darkOverlay ? const Color(0xFF93C5FD) : colors.primary;
+
+    Widget loadingBox() => Container(
+          color: loadingBg,
+          child: Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: spinnerColor,
+              ),
+            ),
+          ),
+        );
+
     if (kIsWeb) {
       return Image.network(
         imageUrl,
         fit: BoxFit.contain,
         loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
-          return Container(
-            color: const Color(0xFFF8FAFC),
-            child: const Center(
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          );
+          return loadingBox();
         },
         errorBuilder: (context, error, stackTrace) {
-          return _buildImageErrorWidget();
+          return _buildImageErrorWidget(darkOverlay: darkOverlay);
         },
       );
     }
@@ -1365,46 +1382,46 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     return CachedNetworkImage(
       imageUrl: imageUrl,
       fit: BoxFit.contain,
-      placeholder: (context, url) => Container(
-        color: const Color(0xFFF8FAFC),
-        child: const Center(
-          child: SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      ),
-      errorWidget: (context, url, error) => _buildImageErrorWidget(),
+      placeholder: (context, url) => loadingBox(),
+      errorWidget: (context, url, error) =>
+          _buildImageErrorWidget(darkOverlay: darkOverlay),
     );
   }
 
-  Widget _buildImageErrorWidget() {
+  Widget _buildImageErrorWidget({bool darkOverlay = false}) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final bg = darkOverlay ? const Color(0xFF0F172A) : colors.background;
+    final iconColor = darkOverlay ? const Color(0xFF94A3B8) : colors.textMuted;
+    final titleColor = darkOverlay ? const Color(0xFFF1F5F9) : colors.textPrimary;
+    final subtitleColor =
+        darkOverlay ? const Color(0xFFCBD5E1) : colors.textSecondary;
+
     return Container(
-      color: const Color(0xFFF8FAFC),
+      color: bg,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.broken_image_outlined, size: 38, color: Colors.grey[400]),
+            Icon(Icons.broken_image_outlined, size: 38, color: iconColor),
             const SizedBox(height: 8),
             Text(
               'Imagem indisponível no servidor',
-              style: TextStyle(
+              style: typography.labelSmall.copyWith(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey[700],
+                color: titleColor,
               ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 4),
             Text(
               'Arquivo não encontrado no armazenamento',
-              style: TextStyle(
+              style: typography.labelSmall.copyWith(
                 fontSize: 10,
-                color: Colors.grey[500],
+                color: subtitleColor,
               ),
               textAlign: TextAlign.center,
             ),
@@ -1415,13 +1432,13 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   }
 
   void _showFullscreenImages(List<String> imagens, int initialIndex) {
+    final PageController fullController = PageController(initialPage: initialIndex);
+    int currentFullIdx = initialIndex;
+
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.88),
+      barrierColor: Colors.black.withValues(alpha: 0.90),
       builder: (dialogContext) {
-        final PageController fullController = PageController(initialPage: initialIndex);
-        int currentFullIdx = initialIndex;
-
         return StatefulBuilder(
           builder: (context, setFullState) {
             return Stack(
@@ -1439,7 +1456,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       minScale: 0.8,
                       maxScale: 4.0,
                       child: Center(
-                        child: _buildImageViewer(imagens[index]),
+                        child: _buildImageViewer(imagens[index], darkOverlay: true),
                       ),
                     );
                   },
@@ -1448,15 +1465,26 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                 Positioned(
                   top: 24,
                   right: 24,
-                  child: Material(
-                    color: Colors.black54,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => Navigator.of(dialogContext).pop(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: Icon(Icons.close, color: Colors.white, size: 24),
+                  child: Semantics(
+                    button: true,
+                    label: 'Fechar visualizador',
+                    child: Tooltip(
+                      message: 'Fechar',
+                      child: Material(
+                        color: const Color(0xCC0F172A),
+                        shape: const CircleBorder(
+                          side: BorderSide(color: Colors.white24),
+                        ),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          focusColor: Colors.white30,
+                          hoverColor: Colors.white24,
+                          onTap: () => Navigator.of(dialogContext).pop(),
+                          child: const Padding(
+                            padding: EdgeInsets.all(10),
+                            child: Icon(Icons.close, color: Colors.white, size: 24),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1469,18 +1497,29 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       top: 0,
                       bottom: 0,
                       child: Center(
-                        child: Material(
-                          color: Colors.black54,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => fullController.previousPage(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                            ),
-                            child: const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: Icon(Icons.chevron_left, color: Colors.white, size: 28),
+                        child: Semantics(
+                          button: true,
+                          label: 'Imagem anterior',
+                          child: Tooltip(
+                            message: 'Imagem anterior',
+                            child: Material(
+                              color: const Color(0xCC0F172A),
+                              shape: const CircleBorder(
+                                side: BorderSide(color: Colors.white24),
+                              ),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                focusColor: Colors.white30,
+                                hoverColor: Colors.white24,
+                                onTap: () => fullController.previousPage(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
+                                ),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: Icon(Icons.chevron_left, color: Colors.white, size: 28),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1492,18 +1531,29 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       top: 0,
                       bottom: 0,
                       child: Center(
-                        child: Material(
-                          color: Colors.black54,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => fullController.nextPage(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                            ),
-                            child: const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: Icon(Icons.chevron_right, color: Colors.white, size: 28),
+                        child: Semantics(
+                          button: true,
+                          label: 'Próxima imagem',
+                          child: Tooltip(
+                            message: 'Próxima imagem',
+                            child: Material(
+                              color: const Color(0xCC0F172A),
+                              shape: const CircleBorder(
+                                side: BorderSide(color: Colors.white24),
+                              ),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                focusColor: Colors.white30,
+                                hoverColor: Colors.white24,
+                                onTap: () => fullController.nextPage(
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
+                                ),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: Icon(Icons.chevron_right, color: Colors.white, size: 28),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1517,15 +1567,17 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
-                          color: Colors.black54,
+                          color: const Color(0xCC0F172A),
                           borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white24),
                         ),
                         child: Text(
                           '${currentFullIdx + 1} de ${imagens.length}',
-                          style: const TextStyle(
+                          style: context.tfTypography.labelSmall.copyWith(
                             color: Colors.white,
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
+                            decoration: TextDecoration.none,
                           ),
                         ),
                       ),
@@ -1537,7 +1589,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
           },
         );
       },
-    );
+    ).whenComplete(fullController.dispose);
   }
 
   Widget _buildImageCarousel(Task task, List<String> imagens, {
@@ -1545,6 +1597,8 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     ValueChanged<int>? onPageChanged,
     int? currentIndex,
   }) {
+    final colors = context.tfColors;
+    final borderColor = SapTableStyle.enabledBorderColor(context);
     final hasMultipleImages = imagens.length > 1;
     final activeIndex = currentIndex ?? 0;
 
@@ -1554,9 +1608,9 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         height: 230,
         width: double.infinity,
         decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
+          color: colors.background,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          border: Border.all(color: borderColor),
         ),
         clipBehavior: Clip.antiAlias,
         child: Stack(
@@ -1572,21 +1626,30 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
             Positioned(
               top: 8,
               right: 8,
-              child: Material(
-                color: Colors.black.withOpacity(0.5),
-                borderRadius: BorderRadius.circular(20),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => _showFullscreenImages(imagens, 0),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.fullscreen, color: Colors.white, size: 16),
-                        SizedBox(width: 4),
-                        Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
-                      ],
+              child: Semantics(
+                button: true,
+                label: 'Ampliar imagem',
+                child: Tooltip(
+                  message: 'Ampliar imagem',
+                  child: Material(
+                    color: const Color(0xB30F172A),
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      focusColor: Colors.white30,
+                      hoverColor: Colors.white24,
+                      onTap: () => _showFullscreenImages(imagens, 0),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.fullscreen, color: Colors.white, size: 16),
+                            SizedBox(width: 4),
+                            Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1597,14 +1660,14 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
       );
     }
 
-    // Se houver múltiplas imagens, criar carrossel elegante com botões de navegação, dots e zoom
+    // Se houver múltiplas imagens, criar carrossel elegante com botões de navegação, dots/contador adaptativo e zoom
     return Container(
       height: 230,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: colors.background,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: borderColor),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -1629,20 +1692,31 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               top: 0,
               bottom: 0,
               child: Center(
-                child: Material(
-                  color: Colors.black.withOpacity(0.45),
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () {
-                      controller.previousPage(
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOut,
-                      );
-                    },
-                    child: const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(Icons.chevron_left, color: Colors.white, size: 22),
+                child: Semantics(
+                  button: true,
+                  label: 'Imagem anterior',
+                  child: Tooltip(
+                    message: 'Imagem anterior',
+                    child: Material(
+                      color: const Color(0xB30F172A),
+                      shape: const CircleBorder(
+                        side: BorderSide(color: Colors.white24),
+                      ),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        focusColor: Colors.white30,
+                        hoverColor: Colors.white24,
+                        onTap: () {
+                          controller.previousPage(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOut,
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: Icon(Icons.chevron_left, color: Colors.white, size: 22),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1655,20 +1729,31 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               top: 0,
               bottom: 0,
               child: Center(
-                child: Material(
-                  color: Colors.black.withOpacity(0.45),
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () {
-                      controller.nextPage(
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeInOut,
-                      );
-                    },
-                    child: const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Icon(Icons.chevron_right, color: Colors.white, size: 22),
+                child: Semantics(
+                  button: true,
+                  label: 'Próxima imagem',
+                  child: Tooltip(
+                    message: 'Próxima imagem',
+                    child: Material(
+                      color: const Color(0xB30F172A),
+                      shape: const CircleBorder(
+                        side: BorderSide(color: Colors.white24),
+                      ),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        focusColor: Colors.white30,
+                        hoverColor: Colors.white24,
+                        onTap: () {
+                          controller.nextPage(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOut,
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: Icon(Icons.chevron_right, color: Colors.white, size: 22),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1678,64 +1763,78 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
           Positioned(
             top: 8,
             right: 8,
-            child: Material(
-              color: Colors.black.withOpacity(0.5),
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => _showFullscreenImages(imagens, activeIndex),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.fullscreen, color: Colors.white, size: 16),
-                      SizedBox(width: 4),
-                      Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
-                    ],
+            child: Semantics(
+              button: true,
+              label: 'Ampliar imagem',
+              child: Tooltip(
+                message: 'Ampliar imagem',
+                child: Material(
+                  color: const Color(0xB30F172A),
+                  borderRadius: BorderRadius.circular(20),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    focusColor: Colors.white30,
+                    hoverColor: Colors.white24,
+                    onTap: () => _showFullscreenImages(imagens, activeIndex),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.fullscreen, color: Colors.white, size: 16),
+                          SizedBox(width: 4),
+                          Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-          // Indicador de página elegante na parte inferior
+          // Indicador de página adaptativo (pontos até 10 fotos; contador compacto acima de 10)
           Positioned(
             bottom: 8,
-            left: 0,
-            right: 0,
+            left: 8,
+            right: 8,
             child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.6),
+                  color: const Color(0xCC0F172A),
                   borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white24),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${activeIndex + 1}/${imagens.length}',
+                      imagens.length > 10
+                          ? '${activeIndex + 1} / ${imagens.length}'
+                          : '${activeIndex + 1}/${imagens.length}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    ...List.generate(
-                      imagens.length,
-                      (index) => Container(
-                        width: 6,
-                        height: 6,
-                        margin: const EdgeInsets.symmetric(horizontal: 2),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: activeIndex == index
-                              ? Colors.white
-                              : Colors.white.withOpacity(0.4),
+                    if (imagens.length <= 10) ...[
+                      const SizedBox(width: 6),
+                      ...List.generate(
+                        imagens.length,
+                        (index) => Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: activeIndex == index
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.4),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -3049,6 +3148,7 @@ class _DayTasksModal extends StatefulWidget {
   final Function(Task)? onDelete;
   final Function(Task)? onDuplicate;
   final Function(Task)? onCreateSubtask;
+  final AnexoService? anexoService;
 
   const _DayTasksModal({
     required this.day,
@@ -3060,6 +3160,7 @@ class _DayTasksModal extends StatefulWidget {
     this.onDelete,
     this.onDuplicate,
     this.onCreateSubtask,
+    this.anexoService,
   });
 
   @override
@@ -3069,7 +3170,7 @@ class _DayTasksModal extends StatefulWidget {
 class _DayTasksModalState extends State<_DayTasksModal> {
   late PageController _pageController;
   int _currentIndex = 0;
-  final AnexoService _anexoService = AnexoService();
+  late final AnexoService _anexoService = widget.anexoService ?? AnexoService();
   final Map<String, List<String>> _imagensPorTarefa = {};
   final Map<String, PageController> _imagePageControllers = {};
   final Map<String, int> _currentImageIndex = {};
@@ -3092,14 +3193,16 @@ class _DayTasksModalState extends State<_DayTasksModal> {
 
   Future<void> _loadAnexos() async {
     try {
-      for (var task in widget.tasks) {
+      for (final task in widget.tasks) {
+        if (!mounted) return;
         try {
           final anexos = await _anexoService.getAnexosByTaskId(task.id);
+          if (!mounted) return;
           final imagens = anexos
               .where((anexo) => anexo.tipoArquivo == 'imagem')
               .map((img) => _anexoService.getPublicUrl(img))
               .toList();
-          
+
           setState(() {
             _imagensPorTarefa[task.id] = imagens;
             if (imagens.length > 1) {
@@ -3109,6 +3212,7 @@ class _DayTasksModalState extends State<_DayTasksModal> {
           });
         } catch (e) {
           print('Erro ao carregar anexos da tarefa ${task.id}: $e');
+          if (!mounted) return;
           setState(() {
             _imagensPorTarefa[task.id] = [];
           });
