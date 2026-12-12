@@ -32,6 +32,7 @@ class MaintenanceCalendarView extends StatefulWidget {
   final Function(Task)? onCreateSubtask;
   final AnexoService? anexoService;
   final Widget? Function(BuildContext context, String imageUrl)? imageBuilder;
+  final ImageProvider? Function(String imageUrl)? imageProviderBuilder;
 
   const MaintenanceCalendarView({
     super.key,
@@ -43,6 +44,7 @@ class MaintenanceCalendarView extends StatefulWidget {
     this.onCreateSubtask,
     this.anexoService,
     this.imageBuilder,
+    this.imageProviderBuilder,
   });
 
   @override
@@ -52,11 +54,11 @@ class MaintenanceCalendarView extends StatefulWidget {
 class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   DateTime _currentMonth = DateTime.now();
   
-  // Serviços do SAP
-  final NotaSAPService _notaSAPService = NotaSAPService();
-  final OrdemService _ordemService = OrdemService();
-  final ATService _atService = ATService();
-  final SIService _siService = SIService();
+  // Serviços do SAP (inicialização sob demanda preserva produção e evita dependência de backend em testes)
+  late final NotaSAPService _notaSAPService = NotaSAPService();
+  late final OrdemService _ordemService = OrdemService();
+  late final ATService _atService = ATService();
+  late final SIService _siService = SIService();
 
   // Mapas para armazenar contagens do SAP por tarefa
   final Map<String, int> _notasSAPCount = {};
@@ -1343,27 +1345,48 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     }
   }
 
-  Widget _buildImageViewer(String imageUrl, {bool darkOverlay = false}) {
-    final overrideWidget = widget.imageBuilder?.call(context, imageUrl);
-    if (overrideWidget != null) return overrideWidget;
-
+  Widget _buildImageLoadingWidget({bool darkOverlay = false}) {
     final colors = context.tfColors;
     final loadingBg = darkOverlay ? const Color(0xFF0F172A) : colors.background;
     final spinnerColor = darkOverlay ? const Color(0xFF93C5FD) : colors.primary;
 
-    Widget loadingBox() => Container(
-          color: loadingBg,
-          child: Center(
-            child: SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: spinnerColor,
-              ),
-            ),
+    return Container(
+      color: loadingBg,
+      child: Center(
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: spinnerColor,
           ),
-        );
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImageViewer(String imageUrl, {bool darkOverlay = false}) {
+    final overrideWidget = widget.imageBuilder?.call(context, imageUrl);
+    if (overrideWidget != null) return overrideWidget;
+
+    final customProvider = widget.imageProviderBuilder?.call(imageUrl);
+    if (customProvider != null) {
+      return Image(
+        image: customProvider,
+        fit: BoxFit.contain,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return _buildImageLoadingWidget(darkOverlay: darkOverlay);
+        },
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return _buildImageLoadingWidget(darkOverlay: darkOverlay);
+        },
+        errorBuilder: (context, error, stackTrace) {
+          return _buildImageErrorWidget(darkOverlay: darkOverlay);
+        },
+      );
+    }
 
     if (kIsWeb) {
       return Image.network(
@@ -1371,7 +1394,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         fit: BoxFit.contain,
         loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
-          return loadingBox();
+          return _buildImageLoadingWidget(darkOverlay: darkOverlay);
         },
         errorBuilder: (context, error, stackTrace) {
           return _buildImageErrorWidget(darkOverlay: darkOverlay);
@@ -1382,7 +1405,8 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     return CachedNetworkImage(
       imageUrl: imageUrl,
       fit: BoxFit.contain,
-      placeholder: (context, url) => loadingBox(),
+      placeholder: (context, url) =>
+          _buildImageLoadingWidget(darkOverlay: darkOverlay),
       errorWidget: (context, url, error) =>
           _buildImageErrorWidget(darkOverlay: darkOverlay),
     );
@@ -1465,27 +1489,13 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                 Positioned(
                   top: 24,
                   right: 24,
-                  child: Semantics(
-                    button: true,
-                    label: 'Fechar visualizador',
-                    child: Tooltip(
-                      message: 'Fechar',
-                      child: Material(
-                        color: const Color(0xCC0F172A),
-                        shape: const CircleBorder(
-                          side: BorderSide(color: Colors.white24),
-                        ),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          focusColor: Colors.white30,
-                          hoverColor: Colors.white24,
-                          onTap: () => Navigator.of(dialogContext).pop(),
-                          child: const Padding(
-                            padding: EdgeInsets.all(10),
-                            child: Icon(Icons.close, color: Colors.white, size: 24),
-                          ),
-                        ),
-                      ),
+                  child: _CarouselOverlayButton(
+                    semanticsLabel: 'Fechar visualizador',
+                    tooltip: 'Fechar visualizador',
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Icon(Icons.close, color: Colors.white, size: 24),
                     ),
                   ),
                 ),
@@ -1497,30 +1507,16 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       top: 0,
                       bottom: 0,
                       child: Center(
-                        child: Semantics(
-                          button: true,
-                          label: 'Imagem anterior',
-                          child: Tooltip(
-                            message: 'Imagem anterior',
-                            child: Material(
-                              color: const Color(0xCC0F172A),
-                              shape: const CircleBorder(
-                                side: BorderSide(color: Colors.white24),
-                              ),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                focusColor: Colors.white30,
-                                hoverColor: Colors.white24,
-                                onTap: () => fullController.previousPage(
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.easeInOut,
-                                ),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Icon(Icons.chevron_left, color: Colors.white, size: 28),
-                                ),
-                              ),
-                            ),
+                        child: _CarouselOverlayButton(
+                          semanticsLabel: 'Imagem anterior',
+                          tooltip: 'Imagem anterior',
+                          onPressed: () => fullController.previousPage(
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeInOut,
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Icon(Icons.chevron_left, color: Colors.white, size: 28),
                           ),
                         ),
                       ),
@@ -1531,30 +1527,16 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       top: 0,
                       bottom: 0,
                       child: Center(
-                        child: Semantics(
-                          button: true,
-                          label: 'Próxima imagem',
-                          child: Tooltip(
-                            message: 'Próxima imagem',
-                            child: Material(
-                              color: const Color(0xCC0F172A),
-                              shape: const CircleBorder(
-                                side: BorderSide(color: Colors.white24),
-                              ),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                focusColor: Colors.white30,
-                                hoverColor: Colors.white24,
-                                onTap: () => fullController.nextPage(
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.easeInOut,
-                                ),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Icon(Icons.chevron_right, color: Colors.white, size: 28),
-                                ),
-                              ),
-                            ),
+                        child: _CarouselOverlayButton(
+                          semanticsLabel: 'Próxima imagem',
+                          tooltip: 'Próxima imagem',
+                          onPressed: () => fullController.nextPage(
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeInOut,
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Icon(Icons.chevron_right, color: Colors.white, size: 28),
                           ),
                         ),
                       ),
@@ -1626,31 +1608,28 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
             Positioned(
               top: 8,
               right: 8,
-              child: Semantics(
-                button: true,
-                label: 'Ampliar imagem',
-                child: Tooltip(
-                  message: 'Ampliar imagem',
-                  child: Material(
-                    color: const Color(0xB30F172A),
-                    borderRadius: BorderRadius.circular(20),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      focusColor: Colors.white30,
-                      hoverColor: Colors.white24,
-                      onTap: () => _showFullscreenImages(imagens, 0),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.fullscreen, color: Colors.white, size: 16),
-                            SizedBox(width: 4),
-                            Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
-                          ],
+              child: _CarouselOverlayButton(
+                semanticsLabel: 'Ampliar imagem',
+                tooltip: 'Ampliar imagem',
+                isCircle: false,
+                backgroundColor: const Color(0xB30F172A),
+                onPressed: () => _showFullscreenImages(imagens, 0),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fullscreen, color: Colors.white, size: 16),
+                      SizedBox(width: 4),
+                      Text(
+                        'Ampliar',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
@@ -1692,32 +1671,19 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               top: 0,
               bottom: 0,
               child: Center(
-                child: Semantics(
-                  button: true,
-                  label: 'Imagem anterior',
-                  child: Tooltip(
-                    message: 'Imagem anterior',
-                    child: Material(
-                      color: const Color(0xB30F172A),
-                      shape: const CircleBorder(
-                        side: BorderSide(color: Colors.white24),
-                      ),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        focusColor: Colors.white30,
-                        hoverColor: Colors.white24,
-                        onTap: () {
-                          controller.previousPage(
-                            duration: const Duration(milliseconds: 250),
-                            curve: Curves.easeInOut,
-                          );
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.all(6),
-                          child: Icon(Icons.chevron_left, color: Colors.white, size: 22),
-                        ),
-                      ),
-                    ),
+                child: _CarouselOverlayButton(
+                  semanticsLabel: 'Imagem anterior',
+                  tooltip: 'Imagem anterior',
+                  backgroundColor: const Color(0xB30F172A),
+                  onPressed: () {
+                    controller.previousPage(
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                    );
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.chevron_left, color: Colors.white, size: 22),
                   ),
                 ),
               ),
@@ -1729,32 +1695,19 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               top: 0,
               bottom: 0,
               child: Center(
-                child: Semantics(
-                  button: true,
-                  label: 'Próxima imagem',
-                  child: Tooltip(
-                    message: 'Próxima imagem',
-                    child: Material(
-                      color: const Color(0xB30F172A),
-                      shape: const CircleBorder(
-                        side: BorderSide(color: Colors.white24),
-                      ),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        focusColor: Colors.white30,
-                        hoverColor: Colors.white24,
-                        onTap: () {
-                          controller.nextPage(
-                            duration: const Duration(milliseconds: 250),
-                            curve: Curves.easeInOut,
-                          );
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.all(6),
-                          child: Icon(Icons.chevron_right, color: Colors.white, size: 22),
-                        ),
-                      ),
-                    ),
+                child: _CarouselOverlayButton(
+                  semanticsLabel: 'Próxima imagem',
+                  tooltip: 'Próxima imagem',
+                  backgroundColor: const Color(0xB30F172A),
+                  onPressed: () {
+                    controller.nextPage(
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                    );
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.chevron_right, color: Colors.white, size: 22),
                   ),
                 ),
               ),
@@ -1763,31 +1716,28 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
           Positioned(
             top: 8,
             right: 8,
-            child: Semantics(
-              button: true,
-              label: 'Ampliar imagem',
-              child: Tooltip(
-                message: 'Ampliar imagem',
-                child: Material(
-                  color: const Color(0xB30F172A),
-                  borderRadius: BorderRadius.circular(20),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    focusColor: Colors.white30,
-                    hoverColor: Colors.white24,
-                    onTap: () => _showFullscreenImages(imagens, activeIndex),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.fullscreen, color: Colors.white, size: 16),
-                          SizedBox(width: 4),
-                          Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500)),
-                        ],
+            child: _CarouselOverlayButton(
+              semanticsLabel: 'Ampliar imagem',
+              tooltip: 'Ampliar imagem',
+              isCircle: false,
+              backgroundColor: const Color(0xB30F172A),
+              onPressed: () => _showFullscreenImages(imagens, activeIndex),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.fullscreen, color: Colors.white, size: 16),
+                    SizedBox(width: 4),
+                    Text(
+                      'Ampliar',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -3458,6 +3408,99 @@ class _DayTasksModalState extends State<_DayTasksModal> {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CarouselOverlayButton extends StatefulWidget {
+  final String semanticsLabel;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final Widget child;
+  final bool isCircle;
+  final Color backgroundColor;
+
+  const _CarouselOverlayButton({
+    required this.semanticsLabel,
+    required this.tooltip,
+    required this.onPressed,
+    required this.child,
+    this.isCircle = true,
+    this.backgroundColor = const Color(0xCC0F172A),
+  });
+
+  @override
+  State<_CarouselOverlayButton> createState() => _CarouselOverlayButtonState();
+}
+
+class _CarouselOverlayButtonState extends State<_CarouselOverlayButton> {
+  late final FocusNode _focusNode = FocusNode(
+    debugLabel: widget.semanticsLabel,
+  );
+  bool _hasFocus = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final borderSide = _hasFocus
+        ? const BorderSide(color: Color(0xFF93C5FD), width: 2.5)
+        : const BorderSide(color: Colors.white24, width: 1);
+    final shape = widget.isCircle
+        ? CircleBorder(side: borderSide)
+        : RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: borderSide,
+          );
+
+    return Semantics(
+      button: true,
+      label: widget.semanticsLabel,
+      focused: _hasFocus,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: widget.isCircle ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: widget.isCircle ? null : BorderRadius.circular(20),
+            boxShadow: _hasFocus
+                ? const [
+                    BoxShadow(
+                      color: Color(0xCC93C5FD),
+                      blurRadius: 0,
+                      spreadRadius: 2,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Material(
+            color: widget.backgroundColor,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              focusNode: _focusNode,
+              customBorder: widget.isCircle
+                  ? const CircleBorder()
+                  : RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+              focusColor: Colors.white30,
+              hoverColor: Colors.white24,
+              onFocusChange: (focused) {
+                if (_hasFocus != focused) {
+                  setState(() => _hasFocus = focused);
+                }
+              },
+              onTap: widget.onPressed,
+              child: widget.child,
+            ),
+          ),
         ),
       ),
     );

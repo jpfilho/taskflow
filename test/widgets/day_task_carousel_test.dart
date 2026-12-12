@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:task2026/config/supabase_config.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/models/anexo.dart';
 import 'package:task2026/models/task.dart';
@@ -21,19 +19,38 @@ ThemeData _withRealFonts(ThemeData base) => base.copyWith(
       primaryTextTheme: base.primaryTextTheme.apply(fontFamily: 'Roboto'),
     );
 
-Future<void> _savePng(WidgetTester tester, GlobalKey key, String path) async {
+Future<Uint8List> _savePng(
+  WidgetTester tester,
+  GlobalKey key,
+  String path,
+) async {
+  late Uint8List pngBytes;
   await tester.runAsync(() async {
     final boundary =
         key.currentContext!.findRenderObject() as RenderRepaintBoundary;
     final image = await boundary.toImage(pixelRatio: 1.0);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    pngBytes = bytes!.buffer.asUint8List();
     final f = File(path);
     f.parent.createSync(recursive: true);
-    await f.writeAsBytes(bytes!.buffer.asUint8List());
+    await f.writeAsBytes(pngBytes);
   });
+  return pngBytes;
 }
 
-class _FakeAnexoService extends AnexoService {
+class _FakeTaskService implements TaskService {
+  @override
+  Future<List<Task>> getAllTasks({
+    bool aplicarPerfil = true,
+    bool ignoreCache = false,
+  }) async =>
+      const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeAnexoService implements AnexoService {
   final Map<String, List<Anexo>> byTask;
   final Completer<List<Anexo>>? pendingCompleter;
 
@@ -47,27 +64,98 @@ class _FakeAnexoService extends AnexoService {
 
   @override
   String getPublicUrl(Anexo anexo) => anexo.caminhoArquivo;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-List<Anexo> _imgs(String taskId, int count, {bool includeBroken = false}) {
+class _PendingImageStreamCompleter extends ImageStreamCompleter {}
+
+class _PendingImageProvider extends ImageProvider<_PendingImageProvider> {
+  final String tag;
+
+  const _PendingImageProvider(this.tag);
+
+  @override
+  Future<_PendingImageProvider> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<_PendingImageProvider>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _PendingImageProvider key,
+    ImageDecoderCallback decode,
+  ) =>
+      _PendingImageStreamCompleter();
+
+  @override
+  bool operator ==(Object other) =>
+      other is _PendingImageProvider && other.tag == tag;
+
+  @override
+  int get hashCode => tag.hashCode;
+}
+
+class _FailingImageStreamCompleter extends ImageStreamCompleter {
+  final String tag;
+
+  _FailingImageStreamCompleter(this.tag);
+
+  @override
+  void addListener(ImageStreamListener listener) {
+    super.addListener(listener);
+    scheduleMicrotask(() {
+      reportError(
+        exception: StateError('Falha determinística simulada para $tag'),
+        silent: true,
+      );
+    });
+  }
+}
+
+class _FailingImageProvider extends ImageProvider<_FailingImageProvider> {
+  final String tag;
+
+  const _FailingImageProvider(this.tag);
+
+  @override
+  Future<_FailingImageProvider> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<_FailingImageProvider>(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _FailingImageProvider key,
+    ImageDecoderCallback decode,
+  ) =>
+      _FailingImageStreamCompleter(tag);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _FailingImageProvider && other.tag == tag;
+
+  @override
+  int get hashCode => tag.hashCode;
+}
+
+List<Anexo> _imgs(
+  String taskId,
+  int count, {
+  String scheme = 'mem',
+}) {
   return List.generate(count, (i) {
-    final isBroken = includeBroken && i == 0;
     return Anexo(
       id: '$taskId-a-${i + 1}',
       taskId: taskId,
       nomeArquivo: 'foto_${i + 1}.png',
       tipoArquivo: 'imagem',
-      caminhoArquivo: isBroken
-          ? 'https://invalid.local/$taskId/broken.png'
-          : 'mem://$taskId/img_${i + 1}',
+      caminhoArquivo: '$scheme://$taskId/img_${i + 1}',
       tamanhoBytes: 1024,
     );
   });
 }
 
 Widget? _fakeImageWidget(BuildContext context, String url) {
-  if (url.startsWith('https://invalid.local/')) {
-    return null; // cai no fluxo real do _buildImageViewer -> _buildImageErrorWidget
+  if (!url.startsWith('mem://')) {
+    return null; // delega ao fluxo real de Image + loading/error do componente
   }
   final parts = url.replaceFirst('mem://', '').split('/');
   final taskLabel = parts.first;
@@ -87,7 +175,11 @@ Widget? _fakeImageWidget(BuildContext context, String url) {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.photo_camera_outlined, color: Colors.white70, size: 36),
+          const Icon(
+            Icons.photo_camera_outlined,
+            color: Colors.white70,
+            size: 36,
+          ),
           const SizedBox(height: 6),
           Text(
             '$taskLabel • $imgLabel',
@@ -104,6 +196,16 @@ Widget? _fakeImageWidget(BuildContext context, String url) {
   );
 }
 
+ImageProvider? _deterministicImageProvider(String url) {
+  if (url.startsWith('pending://')) {
+    return _PendingImageProvider(url);
+  }
+  if (url.startsWith('error://')) {
+    return _FailingImageProvider(url);
+  }
+  return null;
+}
+
 Task _task(String id, String title) => Task(
       id: id,
       status: 'PROG',
@@ -117,26 +219,70 @@ Task _task(String id, String title) => Task(
       dataFim: DateTime(2026, 8, 15),
     );
 
+Future<void> _focusControlAndExpectVisibleRing(
+  WidgetTester tester,
+  Finder tooltipFinder,
+) async {
+  expect(tooltipFinder, findsOneWidget);
+
+  final decoratedFinder = find.descendant(
+    of: tooltipFinder,
+    matching: find.byType(DecoratedBox),
+  );
+  final materialFinder = find.descendant(
+    of: tooltipFinder,
+    matching: find.byType(Material),
+  );
+  final inkWellFinder = find.descendant(
+    of: tooltipFinder,
+    matching: find.byType(InkWell),
+  );
+  final focusFinder = find.descendant(
+    of: inkWellFinder,
+    matching: find.byType(Focus),
+  );
+
+  // Estado inicial sem foco
+  final beforeDecoration =
+      tester.widget<DecoratedBox>(decoratedFinder.first).decoration
+          as BoxDecoration;
+  expect(beforeDecoration.boxShadow, isNull);
+
+  // Foca o controle e verifica anel visível de foco + semântica
+  final focusWidget = tester.widget<Focus>(focusFinder);
+  final focusNode = focusWidget.focusNode!;
+  focusNode.requestFocus();
+  await tester.pump();
+
+  expect(focusNode.hasPrimaryFocus, isTrue);
+
+  final afterDecoration =
+      tester.widget<DecoratedBox>(decoratedFinder.first).decoration
+          as BoxDecoration;
+  expect(afterDecoration.boxShadow, isNotNull);
+  expect(afterDecoration.boxShadow!.single.color, const Color(0xCC93C5FD));
+
+  final material = tester.widget<Material>(materialFinder.first);
+  final shape = material.shape;
+  if (shape is CircleBorder) {
+    expect(shape.side.color, const Color(0xFF93C5FD));
+    expect(shape.side.width, 2.5);
+  } else if (shape is RoundedRectangleBorder) {
+    expect(shape.side.color, const Color(0xFF93C5FD));
+    expect(shape.side.width, 2.5);
+  } else {
+    fail('Shape inesperado para anel de foco visível: $shape');
+  }
+
+  final semantics = tester.widget<Semantics>(
+    find.ancestor(of: tooltipFinder, matching: find.byType(Semantics)).first,
+  );
+  expect(semantics.properties.focused, isTrue);
+}
+
 void main() {
-  setUpAll(() async {
+  setUpAll(() {
     TestWidgetsFlutterBinding.ensureInitialized();
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-    SharedPreferences.setMockInitialValues({});
-    final tempDir = Directory.systemTemp.createTempSync('tf_carousel_test_');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (call) async => tempDir.path,
-    );
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('com.llfbandit.app_links/events'),
-      (call) async => null,
-    );
-    try {
-      await SupabaseConfig.initialize();
-    } catch (_) {}
   });
 
   final phase = const String.fromEnvironment('PHASE', defaultValue: 'depois');
@@ -151,6 +297,7 @@ void main() {
     required List<Task> tasks,
     required AnexoService anexoService,
     Widget? Function(BuildContext, String)? imageBuilder,
+    ImageProvider? Function(String)? imageProviderBuilder,
   }) async {
     final targetMonth = DateTime(2026, 8, 1);
     final now = DateTime.now();
@@ -172,10 +319,12 @@ void main() {
           theme: _withRealFonts(theme),
           home: Scaffold(
             body: MaintenanceCalendarView(
-              taskService: TaskService(),
+              taskService: _FakeTaskService(),
               filteredTasks: tasks,
               anexoService: anexoService,
               imageBuilder: imageBuilder ?? _fakeImageWidget,
+              imageProviderBuilder:
+                  imageProviderBuilder ?? _deterministicImageProvider,
             ),
           ),
         ),
@@ -197,7 +346,8 @@ void main() {
     return key;
   }
 
-  testWidgets('Capturar carrossel e visualizador ($phase) — Claro, Escuro e AXIA',
+  testWidgets(
+      'Capturar carrossel e visualizador ($phase) — Claro, Escuro e AXIA, ordem, gestos e contador compacto',
       (tester) async {
     await tester.runAsync(() async => loadRealTestFonts());
     addTearDown(tester.view.resetPhysicalSize);
@@ -216,6 +366,8 @@ void main() {
       },
     );
 
+    final viewerBytesByTheme = <String, Uint8List>{};
+
     for (final entry in <String, ThemeData>{
       'claro': TaskFlowTheme.light(),
       'escuro': TaskFlowTheme.dark(),
@@ -231,32 +383,60 @@ void main() {
       );
       expect(find.text('t-multi • IMG_1'), findsOneWidget);
       expect(find.text('1/3'), findsOneWidget);
-      await _savePng(tester, key, '$outDir/carousel_multi_${entry.key}_1440.png');
-
-      // Avança para imagem 2 no carrossel (chevron dentro do card, acima do rodapé "Próxima")
-      final modal = find.byType(Dialog);
-      final chevrons = find.descendant(
-        of: modal,
-        matching: find.byIcon(Icons.chevron_right),
+      await _savePng(
+        tester,
+        key,
+        '$outDir/carousel_multi_${entry.key}_1440.png',
       );
-      await tester.tap(chevrons.first);
+
+      // Preserva ordem: 1 -> 2 -> 3 -> 2
+      await tester.tap(find.byTooltip('Próxima imagem'));
       await tester.pumpAndSettle();
       expect(find.text('t-multi • IMG_2'), findsOneWidget);
       expect(find.text('2/3'), findsOneWidget);
 
+      await tester.tap(find.byTooltip('Próxima imagem'));
+      await tester.pumpAndSettle();
+      expect(find.text('t-multi • IMG_3'), findsOneWidget);
+      expect(find.text('3/3'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Imagem anterior'));
+      await tester.pumpAndSettle();
+      expect(find.text('t-multi • IMG_2'), findsOneWidget);
+      expect(find.text('2/3'), findsOneWidget);
+
+      // Abre visualizador na posição 2/3 e confirma InteractiveViewer (gestos de ampliação)
       await tester.tap(find.text('Ampliar'));
       await tester.pumpAndSettle();
       expect(find.text('2 de 3'), findsOneWidget);
-      await _savePng(tester, key, '$outDir/viewer_${entry.key}_1440.png');
+      final viewer = tester.widget<InteractiveViewer>(
+        find.byType(InteractiveViewer),
+      );
+      expect(viewer.minScale, 0.8);
+      expect(viewer.maxScale, 4.0);
+      viewerBytesByTheme[entry.key] =
+          await _savePng(tester, key, '$outDir/viewer_${entry.key}_1440.png');
 
-      // Fecha visualizador e confirma que manteve posição 2/3 no carrossel
-      await tester.tap(find.byIcon(Icons.close).last);
+      // Fecha visualizador e confirma retorno ao mesmo item (2/3)
+      await tester.tap(find.byTooltip('Fechar visualizador'));
       await tester.pumpAndSettle();
       expect(find.text('2/3'), findsOneWidget);
       expect(find.text('t-multi • IMG_2'), findsOneWidget);
     }
 
-    // Imagem única e zero imagens
+    // Registra equivalência entre temas dos PNGs do visualizador
+    expect(viewerBytesByTheme['claro'], isNotEmpty);
+    expect(viewerBytesByTheme['escuro'], isNotEmpty);
+    expect(viewerBytesByTheme['axia'], isNotEmpty);
+    final claroVsEscuro =
+        listEquals(viewerBytesByTheme['claro'], viewerBytesByTheme['escuro']);
+    final claroVsAxia =
+        listEquals(viewerBytesByTheme['claro'], viewerBytesByTheme['axia']);
+    debugPrint(
+      '[UI-ATIV-004] Viewer PNG equivalence: claro==escuro=$claroVsEscuro, claro==axia=$claroVsAxia',
+    );
+
+    // Imagem única: valida gesto de toque direto na imagem para ampliar
     final kSingle = await openModalWithAnexos(
       tester,
       id: '$phase-single',
@@ -269,6 +449,15 @@ void main() {
     expect(find.text('Ampliar'), findsOneWidget);
     await _savePng(tester, kSingle, '$outDir/carousel_single_escuro_1440.png');
 
+    await tester.tap(find.text('t-single • IMG_1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(find.byTooltip('Fechar visualizador'), findsOneWidget);
+    await tester.tap(find.byTooltip('Fechar visualizador'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
+
+    // Zero imagens
     await openModalWithAnexos(
       tester,
       id: '$phase-zero',
@@ -279,7 +468,7 @@ void main() {
     );
     expect(find.text('Ampliar'), findsNothing);
 
-    // 20 imagens em tela estreita (520x700) — rola até o indicador para evidência visual
+    // 20 imagens em tela estreita (520x700) — contador compacto preservado
     final kMany = await openModalWithAnexos(
       tester,
       id: '$phase-20',
@@ -298,32 +487,246 @@ void main() {
     await _savePng(tester, kMany, '$outDir/carousel_20_escuro_520.png');
   });
 
-  testWidgets('Falha de imagem exibe estado de erro TFDS sem exceção', (tester) async {
+  testWidgets(
+      'Carregamento e falha determinística de imagem em carrossel e visualizador (sem spinner no erro)',
+      (tester) async {
+    await tester.runAsync(() async => loadRealTestFonts());
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // 1) Carregamento determinístico em carrossel e visualizador
+    final kLoading = await openModalWithAnexos(
+      tester,
+      id: '$phase-loading',
+      theme: TaskFlowTheme.dark(),
+      size: const Size(1440, 900),
+      tasks: [_task('t-load', 'TSD: Carregamento de imagem')],
+      anexoService: _FakeAnexoService(
+        byTask: {'t-load': _imgs('t-load', 1, scheme: 'pending')},
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Imagem indisponível no servidor'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await _savePng(tester, kLoading, '$outDir/carousel_loading_escuro_1440.png');
+
+    await tester.tap(find.byTooltip('Ampliar imagem'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final loadingViewer = find.byType(InteractiveViewer);
+    expect(loadingViewer, findsOneWidget);
+    expect(
+      find.descendant(
+        of: loadingViewer,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: loadingViewer,
+        matching: find.text('Imagem indisponível no servidor'),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+    await _savePng(tester, kLoading, '$outDir/viewer_loading_escuro_1440.png');
+
+    await tester.tap(find.byTooltip('Fechar visualizador'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // 2) Falha determinística em carrossel e visualizador (sem spinner)
+    final kError = await openModalWithAnexos(
+      tester,
+      id: '$phase-error',
+      theme: TaskFlowTheme.dark(),
+      size: const Size(1440, 900),
+      tasks: [_task('t-err', 'TSD: Falha determinística de imagem')],
+      anexoService: _FakeAnexoService(
+        byTask: {'t-err': _imgs('t-err', 1, scheme: 'error')},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Imagem indisponível no servidor'), findsOneWidget);
+    expect(
+      find.text('Arquivo não encontrado no armazenamento'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+    await _savePng(tester, kError, '$outDir/carousel_error_escuro_1440.png');
+
+    // Abre visualizador da imagem com erro e afirma mensagem final sem spinner
+    await tester.tap(find.byTooltip('Ampliar imagem'));
+    await tester.pumpAndSettle();
+
+    final errorViewer = find.byType(InteractiveViewer);
+    expect(errorViewer, findsOneWidget);
+    expect(
+      find.descendant(
+        of: errorViewer,
+        matching: find.text('Imagem indisponível no servidor'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: errorViewer,
+        matching: find.text('Arquivo não encontrado no armazenamento'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: errorViewer,
+        matching: find.byIcon(Icons.broken_image_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(
+      find.descendant(
+        of: errorViewer,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+    await _savePng(tester, kError, '$outDir/viewer_error_escuro_1440.png');
+  });
+
+  testWidgets(
+      'Foco visível e acionamento por teclado de Ampliar, Imagem anterior, Próxima imagem e Fechar visualizador',
+      (tester) async {
     await tester.runAsync(() async => loadRealTestFonts());
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final key = await openModalWithAnexos(
       tester,
-      id: '$phase-error',
+      id: '$phase-keyboard',
       theme: TaskFlowTheme.dark(),
       size: const Size(1440, 900),
-      tasks: [_task('t-err', 'TSD: Falha de imagem')],
+      tasks: [_task('t-kbd', 'TSD: Navegação por teclado e foco visível')],
       anexoService: _FakeAnexoService(
-        byTask: {'t-err': _imgs('t-err', 1, includeBroken: true)},
+        byTask: {'t-kbd': _imgs('t-kbd', 3)},
       ),
-      imageBuilder: _fakeImageWidget,
     );
-    // Aguarda falha determinística HTTP 400 do binding de teste (sem usar pumpAndSettle pelo spinner)
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byType(CircularProgressIndicator).evaluate().length +
-        find.text('Imagem indisponível no servidor').evaluate().length, greaterThanOrEqualTo(1));
-    await _savePng(tester, key, '$outDir/carousel_error_escuro_1440.png');
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_1'), findsOneWidget);
+
+    // 1) Carrossel — Próxima imagem por teclado (Enter)
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.byTooltip('Próxima imagem'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_2'), findsOneWidget);
+
+    // 2) Carrossel — Imagem anterior por teclado (Space)
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.byTooltip('Imagem anterior'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_1'), findsOneWidget);
+
+    // Retorna para 2/3 por teclado para validar retorno ao mesmo item após fechar visualizador
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.byTooltip('Próxima imagem'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+
+    // 3) Carrossel — Ampliar por teclado (Enter) com foco visível
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.byTooltip('Ampliar imagem'),
+    );
+    await _savePng(tester, key, '$outDir/carousel_focus_escuro_1440.png');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('2 de 3'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+
+    // Isola os controles do visualizador (rota superior)
+    final viewerStack = find
+        .ancestor(
+          of: find.byType(InteractiveViewer),
+          matching: find.byType(Stack),
+        )
+        .first;
+
+    // 4) Visualizador — Próxima imagem por teclado (Enter)
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.descendant(
+        of: viewerStack,
+        matching: find.byTooltip('Próxima imagem'),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('3 de 3'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(InteractiveViewer),
+        matching: find.text('t-kbd • IMG_3'),
+      ),
+      findsOneWidget,
+    );
+
+    // 5) Visualizador — Imagem anterior por teclado (Space)
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.descendant(
+        of: viewerStack,
+        matching: find.byTooltip('Imagem anterior'),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('2 de 3'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(InteractiveViewer),
+        matching: find.text('t-kbd • IMG_2'),
+      ),
+      findsOneWidget,
+    );
+
+    // 6) Visualizador — Fechar visualizador por teclado (Enter) com foco visível
+    await _focusControlAndExpectVisibleRing(
+      tester,
+      find.descendant(
+        of: viewerStack,
+        matching: find.byTooltip('Fechar visualizador'),
+      ),
+    );
+    await _savePng(tester, key, '$outDir/viewer_focus_escuro_1440.png');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Fechar visualizador'), findsNothing);
+    expect(find.byType(InteractiveViewer), findsNothing);
+    // Confirma retorno ao mesmo item no carrossel (2/3)
+    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('t-kbd • IMG_2'), findsOneWidget);
   });
 
-  testWidgets('Fechar modal durante carregamento pendente não chama setState após dispose',
+  testWidgets(
+      'Fechar modal durante carregamento pendente não chama setState após dispose',
       (tester) async {
     await tester.runAsync(() async => loadRealTestFonts());
     addTearDown(tester.view.resetPhysicalSize);
