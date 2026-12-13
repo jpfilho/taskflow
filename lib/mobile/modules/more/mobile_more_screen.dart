@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../design_system/foundations/tf_colors.dart';
 import '../../core/theme/tf_mobile_spacing.dart';
 import '../../core/theme/tf_mobile_typography.dart';
 import '../../core/theme/tf_mobile_colors.dart';
@@ -191,9 +192,25 @@ class MobileMoreScreen extends StatelessWidget {
     );
   }
 
+  bool _shouldWrapSubtitlesInLightTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    final isClaroTheme =
+        theme.brightness == Brightness.light &&
+        theme.colorScheme.primary != TFPrimitiveColors.axiaBlue;
+    if (!isClaroTheme) return false;
+
+    final subtitleFontSize = TFMobileTypography.caption.fontSize ?? 11.0;
+    final scaledSubtitleSize =
+        MediaQuery.textScalerOf(context).scale(subtitleFontSize);
+    final isEnlargedText = scaledSubtitleSize > subtitleFontSize + 0.01;
+    final isCompactWidth = MediaQuery.sizeOf(context).width < 360.0;
+    return isEnlargedText || isCompactWidth;
+  }
+
   Widget _buildCategoryCard(BuildContext context, {required List<_MoreItem> items}) {
     final surfaceColor = TFMobileColors.surface(context);
     final borderColor = TFMobileColors.border(context);
+    final allowSubtitleWrap = _shouldWrapSubtitlesInLightTheme(context);
 
     return Container(
       decoration: BoxDecoration(
@@ -240,17 +257,20 @@ class MobileMoreScreen extends StatelessWidget {
                               item.title,
                               style: TFMobileTypography.titleMedium.copyWith(fontWeight: FontWeight.w600),
                             ),
+                            if (allowSubtitleWrap) const SizedBox(height: TFMobileSpacing.xxs),
                             Text(
                               item.subtitle,
                               style: TFMobileTypography.caption.copyWith(
                                 color: TFMobileColors.textSecondary(context),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              softWrap: allowSubtitleWrap ? true : null,
+                              maxLines: allowSubtitleWrap ? null : 1,
+                              overflow: allowSubtitleWrap ? null : TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
+                      if (allowSubtitleWrap) const SizedBox(width: TFMobileSpacing.xs),
                       const Icon(Icons.chevron_right_rounded, color: Colors.grey, size: 20.0),
                     ],
                   ),
