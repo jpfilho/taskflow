@@ -11,6 +11,7 @@ import '../../services/task_service.dart';
 import '../../models/capacidade_operacional_models.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/capacidade_service.dart';
+import '../../services/theme_service.dart';
 import 'capacidade_balanceamento_panel.dart';
 import '../nota_analise_workspace.dart';
 import '../task_form_dialog.dart';
@@ -512,7 +513,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
       body: Column(
         children: [
           // 1. Cabeçalho Oficial
-          _buildHeader(context, ext, isDesktop),
+          _buildHeader(context, isDesktop),
 
           // 2. Barra de Navegação Temporal / Meses
           if (!_carregando && _resultado != null)
@@ -530,106 +531,21 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   // ===========================================================================
   // 1. CABEÇALHO
   // ===========================================================================
-  Widget _buildHeader(BuildContext context, TaskFlowThemeExtension? ext, bool isDesktop) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isDesktop ? 24 : 16,
-        vertical: 14,
-      ),
-      decoration: BoxDecoration(
-        color: ext?.colors.surface ?? Theme.of(context).cardColor,
-        border: Border(
-          bottom: BorderSide(
-            color: ext?.colors.borderSubtle ?? Colors.grey.shade300,
-            width: 1,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: (ext?.colors.primary ?? Theme.of(context).primaryColor).withOpacity(0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.calendar_month_outlined,
-              color: ext?.colors.primary ?? Theme.of(context).primaryColor,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Planejamento Macro',
-                  style: (ext?.typography.pageTitle ?? Theme.of(context).textTheme.titleLarge)?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'Grupos de Notas SAP organizados por previsão de programação mensal.',
-                  style: (ext?.typography.bodySmall ?? Theme.of(context).textTheme.bodySmall)?.copyWith(
-                    color: ext?.colors.textSecondary ?? Colors.grey.shade600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          // Campo de busca rápida
-          if (isDesktop)
-            SizedBox(
-              width: 240,
-              height: 38,
-              child: TextField(
-                controller: _buscaController,
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'Buscar grupo ou nota...',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: _buscaController.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () {
-                            _buscaController.clear();
-                            _filtro = _filtro.copyWith(buscaTexto: '');
-                            _carregarDados();
-                          },
-                        )
-                      : null,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: ext?.colors.borderSubtle ?? Colors.grey.shade300),
-                  ),
-                ),
-                onSubmitted: (val) {
-                  _filtro = _filtro.copyWith(buscaTexto: val);
-                  _carregarDados();
-                },
-              ),
-            ),
-          const SizedBox(width: 8),
-          // Botão Parâmetros de Capacidade
-          IconButton(
-            tooltip: 'Parâmetros de Capacidade & Balanceamento',
-            icon: const Icon(Icons.tune_outlined, size: 20),
-            onPressed: _exibirDialogConfigCapacidade,
-          ),
-          const SizedBox(width: 4),
-          // Botão Atualizar
-          IconButton(
-            tooltip: 'Atualizar dados (ignora cache)',
-            icon: const Icon(Icons.refresh, size: 20),
-            onPressed: () => _carregarDados(forcar: true),
-          ),
-        ],
-      ),
+  Widget _buildHeader(BuildContext context, bool isDesktop) {
+    return PlanejamentoMacroHeader(
+      searchController: _buscaController,
+      appTheme: ThemeService.getCurrentTheme(),
+      isDesktop: isDesktop,
+      onSearchSubmitted: (val) {
+        _filtro = _filtro.copyWith(buscaTexto: val);
+        _carregarDados();
+      },
+      onSearchCleared: () {
+        _filtro = _filtro.copyWith(buscaTexto: '');
+        _carregarDados();
+      },
+      onOpenCapacityConfig: _exibirDialogConfigCapacidade,
+      onRefresh: () => _carregarDados(forcar: true),
     );
   }
 
@@ -4317,5 +4233,240 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     );
 
     _carregarDados(forcar: true);
+  }
+}
+
+/// Cabeçalho puro e reutilizável da tela de Planejamento Macro.
+///
+/// No tema Claro (`AppTheme.light`) em larguras estreitas (< 900px), expõe o
+/// campo de busca em uma linha separada abaixo do cabeçalho, preservando o
+/// layout desktop (>= 900px) e os demais temas.
+class PlanejamentoMacroHeader extends StatelessWidget {
+  static const Key desktopSearchFieldKey = Key('planejamento_macro_search_desktop');
+  static const Key narrowSearchFieldKey = Key('planejamento_macro_search_narrow_light');
+  static const Key clearSearchButtonKey = Key('planejamento_macro_search_clear');
+
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchSubmitted;
+  final VoidCallback onSearchCleared;
+  final VoidCallback onOpenCapacityConfig;
+  final VoidCallback onRefresh;
+  final AppTheme appTheme;
+  final bool? isDesktop;
+
+  const PlanejamentoMacroHeader({
+    super.key,
+    required this.searchController,
+    required this.onSearchSubmitted,
+    required this.onSearchCleared,
+    required this.onOpenCapacityConfig,
+    required this.onRefresh,
+    required this.appTheme,
+    this.isDesktop,
+  });
+
+  bool get _isLightTheme => appTheme == AppTheme.light;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ext = theme.extension<TaskFlowThemeExtension>();
+    final resolvedIsDesktop = isDesktop ?? MediaQuery.of(context).size.width >= 900;
+    final showNarrowLightSearch = !resolvedIsDesktop && _isLightTheme;
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: resolvedIsDesktop ? 24 : 16,
+        vertical: 14,
+      ),
+      decoration: BoxDecoration(
+        color: ext?.colors.surface ?? theme.cardColor,
+        border: Border(
+          bottom: BorderSide(
+            color: ext?.colors.borderSubtle ?? Colors.grey.shade300,
+            width: 1,
+          ),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: (ext?.colors.primary ?? theme.primaryColor).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.calendar_month_outlined,
+                  color: ext?.colors.primary ?? theme.primaryColor,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Planejamento Macro',
+                      style: (ext?.typography.pageTitle ?? theme.textTheme.titleLarge)?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Grupos de Notas SAP organizados por previsão de programação mensal.',
+                      style: (ext?.typography.bodySmall ?? theme.textTheme.bodySmall)?.copyWith(
+                        color: ext?.colors.textSecondary ?? Colors.grey.shade600,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              // Campo de busca rápida (desktop)
+              if (resolvedIsDesktop)
+                SizedBox(
+                  width: 240,
+                  height: 38,
+                  child: _buildDesktopSearchField(context, ext),
+                ),
+              const SizedBox(width: 8),
+              // Botão Parâmetros de Capacidade
+              IconButton(
+                tooltip: 'Parâmetros de Capacidade & Balanceamento',
+                icon: const Icon(Icons.tune_outlined, size: 20),
+                onPressed: onOpenCapacityConfig,
+              ),
+              const SizedBox(width: 4),
+              // Botão Atualizar
+              IconButton(
+                tooltip: 'Atualizar dados (ignora cache)',
+                icon: const Icon(Icons.refresh, size: 20),
+                onPressed: onRefresh,
+              ),
+            ],
+          ),
+          if (showNarrowLightSearch) ...[
+            const SizedBox(height: 12),
+            _buildNarrowLightSearchField(context, theme, ext),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopSearchField(
+    BuildContext context,
+    TaskFlowThemeExtension? ext,
+  ) {
+    return TextField(
+      key: desktopSearchFieldKey,
+      controller: searchController,
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        hintText: 'Buscar grupo ou nota...',
+        prefixIcon: const Icon(Icons.search, size: 18),
+        suffixIcon: searchController.text.isNotEmpty
+            ? IconButton(
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: _handleClear,
+              )
+            : null,
+        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 10),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: ext?.colors.borderSubtle ?? Colors.grey.shade300),
+        ),
+      ),
+      onSubmitted: onSearchSubmitted,
+    );
+  }
+
+  Widget _buildNarrowLightSearchField(
+    BuildContext context,
+    ThemeData theme,
+    TaskFlowThemeExtension? ext,
+  ) {
+    final baseStyle = ext?.typography.bodyLarge ??
+        theme.textTheme.bodyLarge ??
+        const TextStyle(fontSize: 14, height: 1.4);
+    final borderColor = ext?.colors.borderDefault ??
+        ext?.colors.borderSubtle ??
+        Colors.grey.shade300;
+    final focusColor = ext?.colors.borderFocus ??
+        ext?.colors.primary ??
+        theme.primaryColor;
+    final secondaryColor = ext?.colors.textSecondary ?? Colors.grey.shade600;
+
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: searchController,
+      builder: (context, value, _) {
+        return SizedBox(
+          width: double.infinity,
+          child: TextField(
+            key: narrowSearchFieldKey,
+            controller: searchController,
+            textInputAction: TextInputAction.search,
+            style: baseStyle.copyWith(
+              color: ext?.colors.textPrimary ?? theme.colorScheme.onSurface,
+            ),
+            decoration: InputDecoration(
+              hintText: 'Buscar grupo ou nota...',
+              hintStyle: baseStyle.copyWith(color: secondaryColor),
+              filled: true,
+              fillColor: ext?.colors.surfaceSecondary ?? const Color(0xFFF1F5F9),
+              prefixIcon: Icon(
+                Icons.search,
+                size: 20,
+                color: secondaryColor,
+              ),
+              suffixIcon: value.text.isNotEmpty
+                  ? IconButton(
+                      key: clearSearchButtonKey,
+                      tooltip: 'Limpar busca',
+                      icon: Icon(
+                        Icons.close,
+                        size: 20,
+                        color: secondaryColor,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: _handleClear,
+                    )
+                  : null,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: borderColor),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: borderColor),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: focusColor, width: 1.5),
+              ),
+            ),
+            onSubmitted: onSearchSubmitted,
+          ),
+        );
+      },
+    );
+  }
+
+  void _handleClear() {
+    searchController.clear();
+    onSearchCleared();
   }
 }
