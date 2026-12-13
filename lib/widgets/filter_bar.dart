@@ -928,218 +928,370 @@ class _FilterBarState extends State<FilterBar> {
     
     // Sempre mostrar os filtros, mesmo durante o carregamento
     // Os dados serão atualizados em background quando chegarem
-    
+    final isLight = _isLightActivitiesTheme(context);
+    final tf = context.tfColors;
+    final activeFiltersCount = _activitiesActiveFiltersCount();
+
     if (isCompact) {
-      // Contar quantos filtros estão ativos (multiseleção: conjunto não vazio; não inclui Minhas Tarefas)
-      final activeFiltersCount = [
-        _selectedRegional.isNotEmpty,
-        _selectedDivisao.isNotEmpty,
-        _selectedStatus.isNotEmpty,
-        _selectedLocal.isNotEmpty,
-        _selectedTipo.isNotEmpty,
-        _selectedEquipe.isNotEmpty,
-        _selectedExecutor.isNotEmpty,
-        _selectedFrota.isNotEmpty,
-        _selectedCoordenador.isNotEmpty,
-        widget.filterOnlyWithWarnings == true,
-      ].where((f) => f).length;
+      final hasActiveFilters = activeFiltersCount > 0;
+      final expandActive = _isExpanded || hasActiveFilters;
+      final filterFields = _buildActivityFilterFields(isMobile: true);
 
       return Container(
-        color: Colors.grey[200],
+        width: isLight ? double.infinity : null,
+        decoration: isLight
+            ? BoxDecoration(
+                color: tf.surface,
+                border: Border(
+                  bottom: BorderSide(color: tf.borderDefault, width: 1),
+                ),
+              )
+            : BoxDecoration(color: Colors.grey[200]),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: isLight
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
           children: [
             // Indicador de loading
             if (widget.isFiltering)
               SizedBox(
                 height: 3,
                 child: LinearProgressIndicator(
-                  backgroundColor: Colors.grey[300],
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+                  backgroundColor: isLight ? tf.borderSubtle : Colors.grey[300],
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    isLight ? tf.primary : Colors.blue,
+                  ),
                 ),
               ),
-            // Botão para expandir/colapsar
-            InkWell(
-              onTap: () {
-                setState(() {
-                  _isExpanded = !_isExpanded;
-                });
-              },
-              child: Container(
-                width: MediaQuery.of(context).size.width,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            if (isLight) ...[
+              // Tema Claro: Linha 1 mantém Ordenação, "Filtros" e "Limpar" sempre atingíveis
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Esquerda: ordenação e toggles (gaps uniformes)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildSortSelector(isMobile: true),
-                        const SizedBox(width: 8),
-                        _buildMinhasTarefasToggle(label: false),
-                        if (widget.onFilterOnlyWithWarnings != null) ...[
-                          const SizedBox(width: 8),
-                          _buildAlertasToggle(label: false),
-                        ],
-                        if (widget.onToggleGantt != null && widget.currentViewMode == 'split') ...[
-                          const SizedBox(width: 8),
-                          _buildGanttToggle(),
-                        ],
-                      ],
-                    ),
-                    // Direita: filtro, indicador e limpar (gaps uniformes)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isExpanded ? Icons.expand_less : Icons.expand_more,
-                          size: 16,
-                          color: Colors.grey[700],
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Filtros',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey[700],
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        if (activeFiltersCount > 0) ...[
-                          const SizedBox(width: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: Colors.blue[600],
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              '$activeFiltersCount',
-                              style: const TextStyle(
-                                fontSize: 9,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
+                    _buildSortSelector(isMobile: true),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        toggled: _isExpanded,
+                        label: hasActiveFilters
+                            ? 'Filtros, $activeFiltersCount ativos'
+                            : 'Filtros',
+                        child: Material(
+                          color: expandActive
+                              ? TFPrimitiveColors.navy50
+                              : tf.background,
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                            hoverColor: tf.hover,
+                            focusColor: tf.focus,
+                            onTap: () {
+                              setState(() {
+                                _isExpanded = !_isExpanded;
+                              });
+                            },
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(TFRadius.r8),
+                                border: Border.all(
+                                  color: expandActive
+                                      ? TFPrimitiveColors.navy800
+                                      : tf.borderDefault,
+                                  width: _isExpanded ? 1.4 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.tune_rounded,
+                                          size: 16,
+                                          color: expandActive
+                                              ? TFPrimitiveColors.navy800
+                                              : tf.textSecondary,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Flexible(
+                                          child: Text(
+                                            'Filtros',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: expandActive
+                                                  ? TFPrimitiveColors.navy800
+                                                  : tf.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                              height: 1.15,
+                                            ),
+                                          ),
+                                        ),
+                                        if (hasActiveFilters) ...[
+                                          const SizedBox(width: 5),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 1,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: TFPrimitiveColors.navy800,
+                                              borderRadius: BorderRadius.circular(
+                                                TFRadius.rFull,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              '$activeFiltersCount',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.1,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        if (widget.isFiltering) ...[
+                                          const SizedBox(width: 5),
+                                          SizedBox(
+                                            width: 12,
+                                            height: 12,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                tf.primary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    _isExpanded
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
+                                    size: 18,
+                                    color: expandActive
+                                        ? TFPrimitiveColors.navy800
+                                        : tf.textSecondary,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
-                        if (widget.isFiltering)
-                          SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
-                            ),
-                          ),
-                        const SizedBox(width: 8),
-                        if (activeFiltersCount > 0)
-                          TextButton(
-                            onPressed: () {
-                              setState(() {
-                                _selectedRegional = {};
-                                _selectedDivisao = {};
-                                _selectedStatus = {};
-                                _selectedLocal = {};
-                                _selectedTipo = {};
-                                _selectedEquipe = {};
-                                _selectedExecutor = {};
-                                _selectedFrota = {};
-                                _selectedCoordenador = {};
-                                _minhasTarefas = false;
-                                widget.onFilterOnlyWithWarnings?.call(false);
-                                _updateFilters();
-                              });
-                            },
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: Text(
-                              'Limpar',
-                              style: TextStyle(fontSize: 10, color: Colors.blue[700]),
-                            ),
-                          ),
-                      ],
+                        ),
+                      ),
                     ),
+                    if (hasActiveFilters) ...[
+                      const SizedBox(width: 6),
+                      _buildLightClearButton(
+                        activeFiltersCount,
+                        isMobile: true,
+                      ),
+                    ],
                   ],
                 ),
               ),
-            ),
+              // Tema Claro: Linha 2 distribui toggles com rótulos e quebra fluida
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _buildMinhasTarefasToggle(label: true),
+                    if (widget.onFilterOnlyWithWarnings != null)
+                      _buildAlertasToggle(label: true),
+                    if (widget.onToggleGantt != null &&
+                        widget.currentViewMode == 'split')
+                      _buildGanttToggle(),
+                  ],
+                ),
+              ),
+            ] else
+              // Escuro e AXIA preservados
+              InkWell(
+                onTap: () {
+                  setState(() {
+                    _isExpanded = !_isExpanded;
+                  });
+                },
+                child: Container(
+                  width: MediaQuery.of(context).size.width,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // Esquerda: ordenação e toggles (gaps uniformes)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildSortSelector(isMobile: true),
+                          const SizedBox(width: 8),
+                          _buildMinhasTarefasToggle(label: false),
+                          if (widget.onFilterOnlyWithWarnings != null) ...[
+                            const SizedBox(width: 8),
+                            _buildAlertasToggle(label: false),
+                          ],
+                          if (widget.onToggleGantt != null && widget.currentViewMode == 'split') ...[
+                            const SizedBox(width: 8),
+                            _buildGanttToggle(),
+                          ],
+                        ],
+                      ),
+                      // Direita: filtro, indicador e limpar (gaps uniformes)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _isExpanded ? Icons.expand_less : Icons.expand_more,
+                            size: 16,
+                            color: Colors.grey[700],
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Filtros',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey[700],
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          if (activeFiltersCount > 0) ...[
+                            const SizedBox(width: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.blue[600],
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '$activeFiltersCount',
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (widget.isFiltering)
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+                              ),
+                            ),
+                          const SizedBox(width: 8),
+                          if (activeFiltersCount > 0)
+                            TextButton(
+                              onPressed: _clearActivitiesFilters,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                'Limpar',
+                                style: TextStyle(fontSize: 10, color: Colors.blue[700]),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             // Filtros expansíveis
             if (_isExpanded)
               Container(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  children: [
-                    // Toggle Minhas Tarefas removido daqui pois já está no cabeçalho
-                    GridView.count(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 6,
-                      crossAxisSpacing: 6,
-                      childAspectRatio: 2.8,
-                      physics: const NeverScrollableScrollPhysics(),
-                      shrinkWrap: true,
-                      children: [
-                    _buildMultiSelectFilterField('REGIONAL', _regionaisTotais, _selectedRegional, (v) {
-                      setState(() { _selectedRegional = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('DIVISAO', _divisoesTotais, _selectedDivisao, (v) {
-                      setState(() { _selectedDivisao = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('STATUS', _statusTotais, _selectedStatus, (v) {
-                      setState(() { _selectedStatus = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('LOCAL', _locaisTotais, _selectedLocal, (v) {
-                      setState(() { _selectedLocal = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('TIPO', _tiposTotais, _selectedTipo, (v) {
-                      setState(() { _selectedTipo = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('EQUIPE', _equipesTotais, _selectedEquipe, (v) {
-                      setState(() { _selectedEquipe = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('EXECUTOR', _executoresTotais, _selectedExecutor, (v) {
-                      setState(() { _selectedExecutor = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('FROTA', _frotasTotais, _selectedFrota, (v) {
-                      setState(() { _selectedFrota = v; _updateFilters(); });
-                    }, isMobile: true),
-                    _buildMultiSelectFilterField('COORDENADOR', _coordenadoresTotais, _selectedCoordenador, (v) {
-                      setState(() { _selectedCoordenador = v; _updateFilters(); });
-                    }, isMobile: true),
-                      ],
-                  ),
-                ],
+                padding: isLight
+                    ? const EdgeInsets.fromLTRB(10, 8, 10, 10)
+                    : const EdgeInsets.all(8),
+                decoration: isLight
+                    ? BoxDecoration(
+                        color: tf.background,
+                        border: Border(
+                          top: BorderSide(color: tf.borderSubtle, width: 1),
+                        ),
+                      )
+                    : null,
+                child: isLight
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < filterFields.length; i += 2) ...[
+                            if (i > 0) const SizedBox(height: 6),
+                            if (i + 1 < filterFields.length)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: filterFields[i]),
+                                  const SizedBox(width: 6),
+                                  Expanded(child: filterFields[i + 1]),
+                                ],
+                              )
+                            else
+                              filterFields[i],
+                          ],
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          // Toggle Minhas Tarefas removido daqui pois já está no cabeçalho
+                          GridView.count(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 6,
+                            crossAxisSpacing: 6,
+                            childAspectRatio: 2.8,
+                            physics: const NeverScrollableScrollPhysics(),
+                            shrinkWrap: true,
+                            children: filterFields,
+                          ),
+                        ],
+                      ),
               ),
-            ),
           ],
         ),
       );
     } else {
       // Desktop e tablet: usar todo o espaço horizontal com Expanded
-      final activeFiltersCount = [
-        _selectedRegional.isNotEmpty,
-        _selectedDivisao.isNotEmpty,
-        _selectedStatus.isNotEmpty,
-        _selectedLocal.isNotEmpty,
-        _selectedTipo.isNotEmpty,
-        _selectedEquipe.isNotEmpty,
-        _selectedExecutor.isNotEmpty,
-        _selectedFrota.isNotEmpty,
-        _selectedCoordenador.isNotEmpty,
-        widget.filterOnlyWithWarnings == true,
-      ].where((f) => f).length;
+      final double textScale = isLight
+          ? (MediaQuery.textScalerOf(context).scale(12.0) / 12.0)
+              .clamp(1.0, 2.0)
+              .toDouble()
+          : 1.0;
+      final double computedMinHeight = 24.0 + textScale * 18.0;
+      final double controlMinHeight =
+          computedMinHeight > 42.0 ? computedMinHeight : 42.0;
 
       return Container(
         width: double.infinity,
-        height: 56,
+        height: isLight ? null : 56,
+        constraints: isLight ? const BoxConstraints(minHeight: 56) : null,
         decoration: BoxDecoration(
-          color: context.tfColors.surface,
+          color: tf.surface,
           border: Border(
-            bottom: BorderSide(color: context.tfColors.borderDefault, width: 1),
+            bottom: BorderSide(color: tf.borderDefault, width: 1),
           ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -1153,8 +1305,10 @@ class _FilterBarState extends State<FilterBar> {
                     child: SizedBox(
                       height: 3,
                       child: LinearProgressIndicator(
-                        backgroundColor: Colors.grey[300],
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+                        backgroundColor: isLight ? tf.borderSubtle : Colors.grey[300],
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isLight ? tf.primary : Colors.blue,
+                        ),
                       ),
                     ),
                   ),
@@ -1162,219 +1316,162 @@ class _FilterBarState extends State<FilterBar> {
                   padding: EdgeInsets.only(top: widget.isFiltering ? 3 : 0),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final bool isNarrow = constraints.maxWidth < 1500;
+                      final double narrowThreshold = isLight
+                          ? 1500.0 * (1.0 + (textScale - 1.0) * 0.35)
+                          : 1500.0;
+                      final bool isNarrow = constraints.maxWidth < narrowThreshold;
 
-                      final sortField = _buildSortSelector(isMobile: false);
-                      final minhasTarefasField = _buildMinhasTarefasToggle(label: false);
+                      final sortField = _buildSortSelector(
+                        isMobile: false,
+                        minHeight: isLight ? controlMinHeight : null,
+                      );
+                      final minhasTarefasField = _buildMinhasTarefasToggle(
+                        label: isLight,
+                        minHeight: isLight ? controlMinHeight : null,
+                      );
                       final alertasField = widget.onFilterOnlyWithWarnings != null
-                          ? _buildAlertasToggle(label: false)
+                          ? _buildAlertasToggle(
+                              label: isLight,
+                              minHeight: isLight ? controlMinHeight : null,
+                            )
                           : null;
 
-                      final regionalField = _buildMultiSelectFilterField(
-                        'REGIONAL', _regionaisTotais, _selectedRegional, (v) {
-                          setState(() { _selectedRegional = v; _updateFilters(); });
-                        },
+                      final filterFields = _buildActivityFilterFields(
                         isMobile: false,
-                      );
-
-                      final divisaoField = _buildMultiSelectFilterField(
-                        'DIVISAO', _divisoesTotais, _selectedDivisao, (v) {
-                          setState(() { _selectedDivisao = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final statusField = _buildMultiSelectFilterField(
-                        'STATUS', _statusTotais, _selectedStatus, (v) {
-                          setState(() { _selectedStatus = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final localField = _buildMultiSelectFilterField(
-                        'LOCAL', _locaisTotais, _selectedLocal, (v) {
-                          setState(() { _selectedLocal = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final tipoField = _buildMultiSelectFilterField(
-                        'TIPO', _tiposTotais, _selectedTipo, (v) {
-                          setState(() { _selectedTipo = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final equipeField = _buildMultiSelectFilterField(
-                        'EQUIPE', _equipesTotais, _selectedEquipe, (v) {
-                          setState(() { _selectedEquipe = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final executorField = _buildMultiSelectFilterField(
-                        'EXECUTOR', _executoresTotais, _selectedExecutor, (v) {
-                          setState(() { _selectedExecutor = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final frotaField = _buildMultiSelectFilterField(
-                        'FROTA', _frotasTotais, _selectedFrota, (v) {
-                          setState(() { _selectedFrota = v; _updateFilters(); });
-                        },
-                        isMobile: false,
-                      );
-
-                      final coordenadorField = _buildMultiSelectFilterField(
-                        'COORDENADOR', _coordenadoresTotais, _selectedCoordenador, (v) {
-                          setState(() { _selectedCoordenador = v; _updateFilters(); });
-                        },
-                        isMobile: false,
+                        minHeight: isLight ? controlMinHeight : null,
                       );
 
                       Widget? clearButton;
                       if (activeFiltersCount > 0) {
-                        clearButton = Center(
-                          child: InkWell(
-                            onTap: () {
-                              setState(() {
-                                _selectedRegional = {};
-                                _selectedDivisao = {};
-                                _selectedStatus = {};
-                                _selectedLocal = {};
-                                _selectedTipo = {};
-                                _selectedEquipe = {};
-                                _selectedExecutor = {};
-                                _selectedFrota = {};
-                                _selectedCoordenador = {};
-                                _minhasTarefas = false;
-                                widget.onFilterOnlyWithWarnings?.call(false);
-                                _updateFilters();
-                              });
-                            },
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: Colors.red[50],
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: Colors.red[200]!, width: 1),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.filter_alt_off, size: 13, color: Colors.red[700]),
-                                      const SizedBox(width: 3),
-                                      // Badge com contagem
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: Colors.red[600],
-                                          borderRadius: BorderRadius.circular(8),
+                        clearButton = isLight
+                            ? _buildLightClearButton(
+                                activeFiltersCount,
+                                isMobile: false,
+                                minHeight: controlMinHeight,
+                              )
+                            : Center(
+                                child: InkWell(
+                                  onTap: _clearActivitiesFilters,
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red[50],
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: Colors.red[200]!, width: 1),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.filter_alt_off, size: 13, color: Colors.red[700]),
+                                            const SizedBox(width: 3),
+                                            // Badge com contagem
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: Colors.red[600],
+                                                borderRadius: BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                '$activeFiltersCount',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        child: Text(
-                                          '$activeFiltersCount',
-                                          style: const TextStyle(
-                                            color: Colors.white,
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Limpar',
+                                          style: TextStyle(
                                             fontSize: 9,
-                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red[700],
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.1,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Limpar',
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      color: Colors.red[700],
-                                      fontWeight: FontWeight.w600,
-                                      height: 1.1,
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
+                                ),
+                              );
                       }
 
                       if (isNarrow) {
-                        return SingleChildScrollView(
+                        const narrowWidths = <double>[
+                          120, 120, 120, 120, 120, 120, 125, 120, 125,
+                        ];
+                        final scrollRow = SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            crossAxisAlignment: isLight
+                                ? CrossAxisAlignment.center
+                                : CrossAxisAlignment.stretch,
                             children: [
                               sortField,
-                              const SizedBox(width: 12),
+                              SizedBox(width: isLight ? 8 : 12),
                               minhasTarefasField,
                               if (alertasField != null) ...[
-                                const SizedBox(width: 12),
+                                SizedBox(width: isLight ? 8 : 12),
                                 alertasField,
                               ],
-                              const SizedBox(width: 12),
-                              SizedBox(width: 120, child: regionalField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 120, child: divisaoField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 120, child: statusField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 120, child: localField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 120, child: tipoField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 120, child: equipeField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 125, child: executorField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 120, child: frotaField),
-                              const SizedBox(width: 8),
-                              SizedBox(width: 125, child: coordenadorField),
-                              if (clearButton != null) ...[
+                              SizedBox(width: isLight ? 10 : 12),
+                              for (var i = 0; i < filterFields.length; i++) ...[
+                                if (i > 0) SizedBox(width: isLight ? 6 : 8),
+                                SizedBox(
+                                  width: isLight
+                                      ? narrowWidths[i] + 2 + (textScale - 1.0) * 52.0
+                                      : narrowWidths[i],
+                                  child: filterFields[i],
+                                ),
+                              ],
+                              if (!isLight && clearButton != null) ...[
                                 const SizedBox(width: 10),
                                 clearButton,
                               ],
                             ],
                           ),
                         );
+
+                        if (!isLight) return scrollRow;
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(child: scrollRow),
+                            if (clearButton != null) ...[
+                              const SizedBox(width: 8),
+                              clearButton,
+                            ],
+                          ],
+                        );
                       }
 
                       return Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        crossAxisAlignment: isLight
+                            ? CrossAxisAlignment.center
+                            : CrossAxisAlignment.stretch,
                         children: [
                           sortField,
-                          const SizedBox(width: 12),
+                          SizedBox(width: isLight ? 8 : 12),
                           minhasTarefasField,
                           if (alertasField != null) ...[
-                            const SizedBox(width: 12),
+                            SizedBox(width: isLight ? 8 : 12),
                             alertasField,
                           ],
-                          const SizedBox(width: 12),
-                          Expanded(child: regionalField),
-                          const SizedBox(width: 8),
-                          Expanded(child: divisaoField),
-                          const SizedBox(width: 8),
-                          Expanded(child: statusField),
-                          const SizedBox(width: 8),
-                          Expanded(child: localField),
-                          const SizedBox(width: 8),
-                          Expanded(child: tipoField),
-                          const SizedBox(width: 8),
-                          Expanded(child: equipeField),
-                          const SizedBox(width: 8),
-                          Expanded(child: executorField),
-                          const SizedBox(width: 8),
-                          Expanded(child: frotaField),
-                          const SizedBox(width: 8),
-                          Expanded(child: coordenadorField),
+                          SizedBox(width: isLight ? 10 : 12),
+                          for (var i = 0; i < filterFields.length; i++) ...[
+                            if (i > 0) SizedBox(width: isLight ? 6 : 8),
+                            Expanded(child: filterFields[i]),
+                          ],
                           if (clearButton != null) ...[
-                            const SizedBox(width: 10),
+                            SizedBox(width: isLight ? 8 : 10),
                             clearButton,
                           ],
                         ],
@@ -1396,38 +1493,53 @@ class _FilterBarState extends State<FilterBar> {
     Set<String> selectedValues,
     ValueChanged<Set<String>> onChanged, {
     bool isMobile = false,
+    double? minHeight,
   }) {
     final hasSelection = selectedValues.isNotEmpty;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isLight = _isLightActivitiesTheme(context);
     final tf = context.tfColors;
-    final activeAccent = isDark ? tf.primary : const Color(0xFF1E3A5F);
-    final horizontalPad = isMobile ? 6.0 : 10.0;
-    final verticalPad = isMobile ? 6.0 : 4.0;
-    final fontSize = isMobile ? 9.0 : 11.5;
-    final labelSize = isMobile ? 7.0 : 9.5;
-    final iconSize = isMobile ? 14.0 : 18.0;
-    final bgColor = hasSelection
-        ? activeAccent.withValues(alpha: isDark ? 0.24 : 0.09)
-        : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC));
-    final borderColor = hasSelection
-        ? activeAccent
-        : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1));
+    final activeAccent = isDark ? tf.primary : TFPrimitiveColors.navy800;
+    final horizontalPad = isLight ? 10.0 : (isMobile ? 6.0 : 10.0);
+    final verticalPad = isLight ? (isMobile ? 6.0 : 5.0) : (isMobile ? 6.0 : 4.0);
+    final fontSize = isLight ? (isMobile ? 12.0 : 11.5) : (isMobile ? 9.0 : 11.5);
+    final labelSize = isLight ? (isMobile ? 10.0 : 9.5) : (isMobile ? 7.0 : 9.5);
+    final iconSize = isLight ? 18.0 : (isMobile ? 14.0 : 18.0);
+    final radius = isLight ? TFRadius.r8 : 6.0;
+    final bgColor = isLight
+        ? (hasSelection ? TFPrimitiveColors.navy50 : tf.background)
+        : (hasSelection
+            ? activeAccent.withValues(alpha: isDark ? 0.24 : 0.09)
+            : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC)));
+    final borderColor = isLight
+        ? (hasSelection ? activeAccent : tf.borderDefault)
+        : (hasSelection
+            ? activeAccent
+            : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1)));
     return Container(
-      constraints: isMobile ? null : const BoxConstraints(minWidth: 56),
+      constraints: isMobile
+          ? (isLight ? BoxConstraints(minHeight: minHeight ?? 46.0) : null)
+          : BoxConstraints(
+              minWidth: 56,
+              minHeight: isLight ? (minHeight ?? 42.0) : 0.0,
+            ),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: borderColor,
-          width: isMobile ? 1 : (hasSelection ? 1.6 : 1.0),
+          width: isLight
+              ? (hasSelection ? 1.4 : 1.0)
+              : (isMobile ? 1 : (hasSelection ? 1.6 : 1.0)),
         ),
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(radius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(radius),
           hoverColor: tf.hover,
+          focusColor: isLight ? tf.focus : null,
           onTap: () {
             showDialog(
               context: context,
@@ -1439,6 +1551,7 @@ class _FilterBarState extends State<FilterBar> {
                   onChanged(newValues);
                 },
                 searchHint: 'Pesquisar...',
+                responsiveActions: isLight,
               ),
             );
           },
@@ -1467,12 +1580,13 @@ class _FilterBarState extends State<FilterBar> {
                           Expanded(
                             child: Text(
                               label,
+                              maxLines: isLight ? 1 : null,
                               style: TextStyle(
                                 fontSize: labelSize,
                                 color: hasSelection ? activeAccent : tf.textSecondary,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 0.4,
-                                height: 1.1,
+                                letterSpacing: isLight ? 0.35 : 0.4,
+                                height: isLight ? 1.15 : 1.1,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -1502,11 +1616,12 @@ class _FilterBarState extends State<FilterBar> {
                             : selectedValues.length == 1
                                 ? selectedValues.first
                                 : '${selectedValues.length} selecionado(s)',
+                        maxLines: isLight ? 1 : null,
                         style: TextStyle(
                           fontSize: fontSize,
                           color: selectedValues.isEmpty ? tf.textPrimary : activeAccent,
                           fontWeight: hasSelection ? FontWeight.w700 : FontWeight.w500,
-                          height: 1.15,
+                          height: isLight ? 1.2 : 1.15,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1526,13 +1641,19 @@ class _FilterBarState extends State<FilterBar> {
     );
   }
 
-  Widget _buildSortSelector({bool isMobile = false}) {
+  Widget _buildSortSelector({bool isMobile = false, double? minHeight}) {
     final currentSortColumn = widget.currentSortColumn ?? 'PERÍODO';
     final currentSortAscending = widget.currentSortAscending ?? true;
+    final isLight = _isLightActivitiesTheme(context);
+    final tf = context.tfColors;
+    final accentColor = isLight ? TFPrimitiveColors.navy800 : Colors.blue[700]!;
+
     if (isMobile) {
       // Versão ultra-compacta: ícone abre popup com colunas e toggle de ordem.
       return PopupMenuButton<String>(
-        icon: Icon(Icons.sort, size: 18, color: Colors.blue[700]),
+        tooltip: isLight ? 'Ordenar' : null,
+        color: isLight ? tf.surfaceElevated : null,
+        icon: isLight ? null : Icon(Icons.sort, size: 18, color: accentColor),
         padding: EdgeInsets.zero,
         itemBuilder: (context) => [
           ..._sortOptions.map(
@@ -1540,7 +1661,15 @@ class _FilterBarState extends State<FilterBar> {
               value: o,
               child: Text(
                 o,
-                style: const TextStyle(fontSize: 12),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isLight
+                      ? (o == currentSortColumn ? accentColor : tf.textPrimary)
+                      : null,
+                  fontWeight: isLight && o == currentSortColumn
+                      ? FontWeight.w700
+                      : null,
+                ),
               ),
             ),
           ),
@@ -1552,14 +1681,17 @@ class _FilterBarState extends State<FilterBar> {
                 Icon(
                   Icons.low_priority_rounded,
                   size: 16,
-                  color: Colors.blue[700],
+                  color: accentColor,
                 ),
                 const SizedBox(width: 8),
                 Text(
                   TaskSortService.instance.rules.length > 1
                       ? 'Sub-ordenações (${TaskSortService.instance.rules.length} níveis)...'
                       : 'Sub-ordenações...',
-                  style: const TextStyle(fontSize: 12),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isLight ? tf.textPrimary : null,
+                  ),
                 ),
               ],
             ),
@@ -1571,12 +1703,15 @@ class _FilterBarState extends State<FilterBar> {
                 Icon(
                   currentSortAscending ? Icons.arrow_upward : Icons.arrow_downward,
                   size: 16,
-                  color: Colors.blue[700],
+                  color: accentColor,
                 ),
                 const SizedBox(width: 8),
                 Text(
                   currentSortAscending ? 'Ordem: Crescente' : 'Ordem: Decrescente',
-                  style: const TextStyle(fontSize: 12),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isLight ? tf.textPrimary : null,
+                  ),
                 ),
               ],
             ),
@@ -1591,34 +1726,53 @@ class _FilterBarState extends State<FilterBar> {
             widget.onSortChanged?.call(value, currentSortAscending);
           }
         },
+        child: isLight
+            ? Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tf.background,
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(color: tf.borderDefault, width: 1.0),
+                ),
+                child: Icon(Icons.sort, size: 18, color: accentColor),
+              )
+            : null,
       );
     }
 
     // Versão desktop/tablet permanece mais completa.
     final padH = 10.0;
-    final padV = 8.0;
-    const iconSz = 20.0;
+    final padV = isLight ? 4.0 : 8.0;
+    final iconSz = isLight ? 18.0 : 20.0;
     const fontSz = 12.0;
     return Container(
+      constraints: minHeight != null ? BoxConstraints(minHeight: minHeight) : null,
       padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: Colors.blue, width: 1.2),
+        color: isLight ? tf.surface : Colors.white,
+        borderRadius: BorderRadius.circular(isLight ? TFRadius.r8 : 6),
+        border: Border.all(
+          color: isLight ? tf.borderDefault : Colors.blue,
+          width: isLight ? 1.0 : 1.2,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.sort, size: iconSz, color: Colors.blue[700]),
+          Icon(Icons.sort, size: iconSz, color: accentColor),
           const SizedBox(width: 6),
           DropdownButton<String>(
             value: currentSortColumn,
             isDense: true,
             underline: const SizedBox.shrink(),
+            dropdownColor: isLight ? tf.surfaceElevated : null,
+            iconEnabledColor: isLight ? accentColor : null,
             style: TextStyle(
               fontSize: fontSz,
-              color: Colors.blue[700],
-              fontWeight: FontWeight.bold,
+              color: accentColor,
+              fontWeight: isLight ? FontWeight.w600 : FontWeight.bold,
             ),
             items: _sortOptions.map((option) {
               return DropdownMenuItem<String>(
@@ -1632,12 +1786,12 @@ class _FilterBarState extends State<FilterBar> {
               }
             },
           ),
-          const SizedBox(width: 4),
+          SizedBox(width: isLight ? 2 : 4),
           IconButton(
             icon: Icon(
               currentSortAscending ? Icons.arrow_upward : Icons.arrow_downward,
               size: iconSz,
-              color: Colors.blue[700],
+              color: accentColor,
             ),
             onPressed: () {
               if (widget.onSortChanged != null) {
@@ -1649,9 +1803,9 @@ class _FilterBarState extends State<FilterBar> {
             tooltip: currentSortAscending ? 'Crescente' : 'Decrescente',
           ),
           Container(
-            height: 16,
+            height: isLight ? 18 : 16,
             width: 1,
-            color: Colors.blue.withValues(alpha: 0.3),
+            color: isLight ? tf.borderDefault : Colors.blue.withValues(alpha: 0.3),
             margin: const EdgeInsets.symmetric(horizontal: 4),
           ),
           Tooltip(
@@ -1669,14 +1823,14 @@ class _FilterBarState extends State<FilterBar> {
                     Icon(
                       Icons.low_priority_rounded,
                       size: iconSz,
-                      color: Colors.blue[700],
+                      color: accentColor,
                     ),
                     if (TaskSortService.instance.rules.length > 1) ...[
                       const SizedBox(width: 4),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
-                          color: Colors.blue[700],
+                          color: accentColor,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
@@ -1699,61 +1853,111 @@ class _FilterBarState extends State<FilterBar> {
     );
   }
 
-  Widget _buildMinhasTarefasToggle({bool label = true}) {
+  Widget _buildMinhasTarefasToggle({bool label = true, double? minHeight}) {
     final isCompact = Responsive.isMobile(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isLight = _isLightActivitiesTheme(context);
     final tf = context.tfColors;
-    final padH = isCompact ? 6.0 : 8.0;
-    final padV = isCompact ? 3.0 : 2.0;
-    final iconSz = isCompact ? 14.0 : 16.0;
-    final fontSz = isCompact ? 10.0 : 11.0;
-    final sw = Switch(
-      value: _minhasTarefas,
-      onChanged: (value) {
-        setState(() {
-          _minhasTarefas = value;
-          _updateFilters();
-        });
-      },
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
-      decoration: BoxDecoration(
-        color: _minhasTarefas
-            ? tf.primary.withValues(alpha: 0.14)
-            : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC)),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: _minhasTarefas
-              ? tf.primary
-              : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1)),
-          width: _minhasTarefas ? 1.5 : 1.0,
-        ),
+    final padH = isLight ? (isCompact ? 8.0 : 9.0) : (isCompact ? 6.0 : 8.0);
+    final padV = isLight ? 5.0 : (isCompact ? 3.0 : 2.0);
+    final iconSz = isLight ? 15.0 : (isCompact ? 14.0 : 16.0);
+    final fontSz = isLight ? 11.0 : (isCompact ? 10.0 : 11.0);
+    void onToggle(bool value) {
+      setState(() {
+        _minhasTarefas = value;
+        _updateFilters();
+      });
+    }
+
+    final sw = isLight
+        ? _buildLightCompactSwitch(value: _minhasTarefas, onChanged: onToggle)
+        : Switch(
+            value: _minhasTarefas,
+            onChanged: onToggle,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          );
+    final labelText = Text(
+      isLight && !isCompact ? 'Minhas' : 'Minhas Tarefas',
+      maxLines: isLight ? 1 : null,
+      overflow: isLight ? TextOverflow.ellipsis : null,
+      softWrap: isLight ? false : null,
+      style: TextStyle(
+        fontSize: fontSz,
+        fontWeight: _minhasTarefas
+            ? (isLight ? FontWeight.w600 : FontWeight.bold)
+            : FontWeight.w500,
+        color: isLight
+            ? (_minhasTarefas ? TFPrimitiveColors.navy800 : tf.textPrimary)
+            : (_minhasTarefas ? tf.primary : tf.textSecondary),
+        height: isLight ? 1.15 : null,
       ),
+    );
+
+    final rowContent = Padding(
+      padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             Icons.person_outline_rounded,
             size: iconSz,
-            color: _minhasTarefas ? tf.primary : tf.textSecondary,
+            color: _minhasTarefas
+                ? (isLight ? TFPrimitiveColors.navy800 : tf.primary)
+                : tf.textSecondary,
           ),
           if (label) ...[
-            SizedBox(width: isCompact ? 6 : 8),
-            Text(
-              'Minhas Tarefas',
-              style: TextStyle(
-                fontSize: fontSz,
-                fontWeight: _minhasTarefas ? FontWeight.bold : FontWeight.w500,
-                color: _minhasTarefas ? tf.primary : tf.textSecondary,
-              ),
-            ),
-            SizedBox(width: isCompact ? 6 : 8),
+            SizedBox(width: isLight ? 5 : (isCompact ? 6 : 8)),
+            if (isLight && isCompact) Flexible(child: labelText) else labelText,
+            SizedBox(width: isLight ? 6 : (isCompact ? 6 : 8)),
           ] else
             SizedBox(width: isCompact ? 4 : 2),
-          isCompact ? sw : Transform.scale(scale: 0.78, child: sw),
+          isLight || isCompact ? sw : Transform.scale(scale: 0.78, child: sw),
         ],
+      ),
+    );
+
+    final content = Container(
+      constraints: isLight
+          ? BoxConstraints(minHeight: minHeight ?? 36.0)
+          : null,
+      decoration: BoxDecoration(
+        color: isLight
+            ? (_minhasTarefas ? TFPrimitiveColors.navy50 : tf.background)
+            : (_minhasTarefas
+                ? tf.primary.withValues(alpha: 0.14)
+                : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC))),
+        borderRadius: BorderRadius.circular(isLight ? TFRadius.r8 : 6),
+        border: Border.all(
+          color: _minhasTarefas
+              ? tf.primary
+              : (isLight
+                  ? tf.borderDefault
+                  : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1))),
+          width: _minhasTarefas ? (isLight ? 1.3 : 1.5) : 1.0,
+        ),
+      ),
+      child: isLight
+          ? Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                hoverColor: tf.hover,
+                focusColor: tf.focus,
+                onTap: () => onToggle(!_minhasTarefas),
+                child: rowContent,
+              ),
+            )
+          : rowContent,
+    );
+
+    if (!isLight) return content;
+    return Tooltip(
+      message: 'Filtrar apenas minhas tarefas',
+      child: Semantics(
+        toggled: _minhasTarefas,
+        label: 'Minhas Tarefas',
+        child: content,
       ),
     );
   }
@@ -1770,79 +1974,424 @@ class _FilterBarState extends State<FilterBar> {
     return Text('$count', style: textStyle);
   }
 
-  Widget _buildAlertasToggle({bool label = true}) {
+  Widget _buildAlertasToggle({bool label = true, double? minHeight}) {
     final isCompact = Responsive.isMobile(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isLight = _isLightActivitiesTheme(context);
     final tf = context.tfColors;
-    final padH = isCompact ? 6.0 : 8.0;
-    final padV = isCompact ? 3.0 : 2.0;
-    final iconSz = isCompact ? 14.0 : 16.0;
-    final fontSz = isCompact ? 10.0 : 11.0;
+    final padH = isLight ? (isCompact ? 8.0 : 9.0) : (isCompact ? 6.0 : 8.0);
+    final padV = isLight ? 5.0 : (isCompact ? 3.0 : 2.0);
+    final iconSz = isLight ? 15.0 : (isCompact ? 14.0 : 16.0);
+    final fontSz = isLight ? 11.0 : (isCompact ? 10.0 : 11.0);
     final value = widget.filterOnlyWithWarnings ?? false;
-    final sw = Switch(
-      value: value,
-      onChanged: (v) => widget.onFilterOnlyWithWarnings?.call(v),
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
-      decoration: BoxDecoration(
-        color: value
-            ? tf.warningBackground
-            : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC)),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: value
-              ? tf.warning
-              : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1)),
-          width: value ? 1.5 : 1.0,
-        ),
+    final count = widget.warningsCountInTable ?? 0;
+    final sw = isLight
+        ? _buildLightCompactSwitch(
+            value: value,
+            activeTrackColor: TFPrimitiveColors.amber700,
+            onChanged: (v) => widget.onFilterOnlyWithWarnings?.call(v),
+          )
+        : Switch(
+            value: value,
+            onChanged: (v) => widget.onFilterOnlyWithWarnings?.call(v),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          );
+    final labelText = Text(
+      'Alertas',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: TextStyle(
+        fontSize: fontSz,
+        fontWeight: value ? FontWeight.w600 : FontWeight.w500,
+        color: value ? tf.warningForeground : tf.textPrimary,
+        height: 1.15,
       ),
+    );
+
+    final rowContent = Padding(
+      padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             Icons.warning_amber_rounded,
             size: iconSz,
-            color: value ? tf.warning : tf.textSecondary,
+            color: value
+                ? (isLight ? TFPrimitiveColors.amber700 : tf.warning)
+                : tf.textSecondary,
           ),
-          SizedBox(width: isCompact ? 4 : 5),
-          _buildAlertasCountText(value: value, fontSz: fontSz),
-          SizedBox(width: isCompact ? 6 : 2),
-          isCompact ? sw : Transform.scale(scale: 0.78, child: sw),
+          if (isLight && label) ...[
+            const SizedBox(width: 5),
+            if (isCompact) Flexible(child: labelText) else labelText,
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: value
+                    ? TFPrimitiveColors.amber700
+                    : tf.surfaceSecondary,
+                borderRadius: BorderRadius.circular(TFRadius.rFull),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: value ? Colors.white : tf.textPrimary,
+                  height: 1.1,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ] else ...[
+            SizedBox(width: isCompact ? 4 : 5),
+            _buildAlertasCountText(value: value, fontSz: fontSz),
+            SizedBox(width: isCompact ? 6 : 2),
+          ],
+          isLight || isCompact ? sw : Transform.scale(scale: 0.78, child: sw),
         ],
+      ),
+    );
+
+    final content = Container(
+      constraints: isLight
+          ? BoxConstraints(minHeight: minHeight ?? 36.0)
+          : null,
+      decoration: BoxDecoration(
+        color: value
+            ? tf.warningBackground
+            : (isLight
+                ? tf.background
+                : (isDark ? tf.surfaceSecondary : const Color(0xFFF8FAFC))),
+        borderRadius: BorderRadius.circular(isLight ? TFRadius.r8 : 6),
+        border: Border.all(
+          color: value
+              ? tf.warning
+              : (isLight
+                  ? tf.borderDefault
+                  : (isDark ? tf.borderStrong : const Color(0xFFCBD5E1))),
+          width: value ? (isLight ? 1.3 : 1.5) : 1.0,
+        ),
+      ),
+      child: isLight
+          ? Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                hoverColor: tf.hover,
+                focusColor: tf.focus,
+                onTap: () => widget.onFilterOnlyWithWarnings?.call(!value),
+                child: rowContent,
+              ),
+            )
+          : rowContent,
+    );
+
+    if (!isLight) return content;
+    final tooltipMsg = widget.warningsTotalCount != null
+        ? 'Mostrar apenas tarefas com alerta ($count de ${widget.warningsTotalCount})'
+        : 'Mostrar apenas tarefas com alerta ($count)';
+    return Tooltip(
+      message: tooltipMsg,
+      child: Semantics(
+        toggled: value,
+        label: 'Alertas, $count',
+        child: content,
       ),
     );
   }
 
   Widget _buildGanttToggle() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: widget.showGantt == true ? Colors.blue[100] : Colors.white,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: widget.showGantt == true ? Colors.blue : Colors.grey[300]!,
-          width: widget.showGantt == true ? 2 : 1,
-        ),
+    final isLight = _isLightActivitiesTheme(context);
+    final tf = context.tfColors;
+    final active = widget.showGantt == true;
+
+    final rowContent = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: isLight ? 8 : 6,
+        vertical: isLight ? 5 : 3,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            widget.showGantt == true ? Icons.timeline : Icons.timeline_outlined,
-            size: 14,
-            color: widget.showGantt == true ? Colors.blue[700] : Colors.grey[600],
+            active ? Icons.timeline : Icons.timeline_outlined,
+            size: isLight ? 15 : 14,
+            color: isLight
+                ? (active ? TFPrimitiveColors.navy800 : tf.textSecondary)
+                : (active ? Colors.blue[700] : Colors.grey[600]),
           ),
-          const SizedBox(width: 4),
-          Switch(
-            value: widget.showGantt ?? false,
-            onChanged: (value) {
-              widget.onToggleGantt?.call();
-            },
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
+          if (isLight) ...[
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                'Gantt',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? TFPrimitiveColors.navy800 : tf.textPrimary,
+                  height: 1.15,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            _buildLightCompactSwitch(
+              value: active,
+              onChanged: (_) => widget.onToggleGantt?.call(),
+            ),
+          ] else ...[
+            const SizedBox(width: 4),
+            Switch(
+              value: active,
+              onChanged: (value) {
+                widget.onToggleGantt?.call();
+              },
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ],
         ],
+      ),
+    );
+
+    final content = Container(
+      constraints: isLight ? const BoxConstraints(minHeight: 36.0) : null,
+      decoration: BoxDecoration(
+        color: isLight
+            ? (active ? TFPrimitiveColors.navy50 : tf.background)
+            : (active ? Colors.blue[100] : Colors.white),
+        borderRadius: BorderRadius.circular(isLight ? TFRadius.r8 : 4),
+        border: Border.all(
+          color: isLight
+              ? (active ? tf.primary : tf.borderDefault)
+              : (active ? Colors.blue : Colors.grey[300]!),
+          width: isLight ? (active ? 1.3 : 1.0) : (active ? 2 : 1),
+        ),
+      ),
+      child: isLight
+          ? Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                hoverColor: tf.hover,
+                focusColor: tf.focus,
+                onTap: () => widget.onToggleGantt?.call(),
+                child: rowContent,
+              ),
+            )
+          : rowContent,
+    );
+
+    if (!isLight) return content;
+    return Tooltip(
+      message: active ? 'Ocultar Gantt' : 'Mostrar Gantt',
+      child: Semantics(
+        toggled: active,
+        label: 'Gantt',
+        child: content,
+      ),
+    );
+  }
+
+  /// Identifica exclusivamente o tema Claro do TFDS no modo Atividades,
+  /// preservando Escuro e AXIA intactos.
+  bool _isLightActivitiesTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final colors = context.tfColors;
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  int _activitiesActiveFiltersCount() {
+    return [
+      _selectedRegional.isNotEmpty,
+      _selectedDivisao.isNotEmpty,
+      _selectedStatus.isNotEmpty,
+      _selectedLocal.isNotEmpty,
+      _selectedTipo.isNotEmpty,
+      _selectedEquipe.isNotEmpty,
+      _selectedExecutor.isNotEmpty,
+      _selectedFrota.isNotEmpty,
+      _selectedCoordenador.isNotEmpty,
+      widget.filterOnlyWithWarnings == true,
+    ].where((f) => f).length;
+  }
+
+  void _clearActivitiesFilters() {
+    setState(() {
+      _selectedRegional = {};
+      _selectedDivisao = {};
+      _selectedStatus = {};
+      _selectedLocal = {};
+      _selectedTipo = {};
+      _selectedEquipe = {};
+      _selectedExecutor = {};
+      _selectedFrota = {};
+      _selectedCoordenador = {};
+      _minhasTarefas = false;
+      widget.onFilterOnlyWithWarnings?.call(false);
+      _updateFilters();
+    });
+  }
+
+  List<Widget> _buildActivityFilterFields({
+    required bool isMobile,
+    double? minHeight,
+  }) {
+    return [
+      _buildMultiSelectFilterField('REGIONAL', _regionaisTotais, _selectedRegional, (v) {
+        setState(() { _selectedRegional = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('DIVISAO', _divisoesTotais, _selectedDivisao, (v) {
+        setState(() { _selectedDivisao = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('STATUS', _statusTotais, _selectedStatus, (v) {
+        setState(() { _selectedStatus = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('LOCAL', _locaisTotais, _selectedLocal, (v) {
+        setState(() { _selectedLocal = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('TIPO', _tiposTotais, _selectedTipo, (v) {
+        setState(() { _selectedTipo = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('EQUIPE', _equipesTotais, _selectedEquipe, (v) {
+        setState(() { _selectedEquipe = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('EXECUTOR', _executoresTotais, _selectedExecutor, (v) {
+        setState(() { _selectedExecutor = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('FROTA', _frotasTotais, _selectedFrota, (v) {
+        setState(() { _selectedFrota = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+      _buildMultiSelectFilterField('COORDENADOR', _coordenadoresTotais, _selectedCoordenador, (v) {
+        setState(() { _selectedCoordenador = v; _updateFilters(); });
+      }, isMobile: isMobile, minHeight: minHeight),
+    ];
+  }
+
+  Widget _buildLightClearButton(
+    int activeFiltersCount, {
+    required bool isMobile,
+    double? minHeight,
+  }) {
+    final tf = context.tfColors;
+    return Semantics(
+      button: true,
+      label: 'Limpar filtros ($activeFiltersCount ativos)',
+      child: Material(
+        color: TFPrimitiveColors.red50,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        child: InkWell(
+          onTap: _clearActivitiesFilters,
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          hoverColor: tf.dangerBackground,
+          focusColor: tf.focus,
+          child: Container(
+            constraints: BoxConstraints(minHeight: minHeight ?? 38.0),
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 9 : 10,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              border: Border.all(
+                color: TFPrimitiveColors.red600.withValues(alpha: 0.35),
+                width: 1.0,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.filter_alt_off_rounded,
+                  size: 14,
+                  color: TFPrimitiveColors.red700,
+                ),
+                const SizedBox(width: 4),
+                const Text(
+                  'Limpar',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: TFPrimitiveColors.red700,
+                    fontWeight: FontWeight.w600,
+                    height: 1.15,
+                  ),
+                ),
+                if (!isMobile) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: TFPrimitiveColors.red700,
+                      borderRadius: BorderRadius.circular(TFRadius.rFull),
+                    ),
+                    child: Text(
+                      '$activeFiltersCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLightCompactSwitch({
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    Color? activeTrackColor,
+  }) {
+    final tf = context.tfColors;
+    final trackActive = activeTrackColor ?? tf.primary;
+    return SizedBox(
+      width: 38,
+      height: 24,
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: Switch(
+          value: value,
+          onChanged: onChanged,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          thumbColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return Colors.white;
+            }
+            return tf.textSecondary;
+          }),
+          trackColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return trackActive;
+            }
+            return tf.surfaceSecondary;
+          }),
+          trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return Colors.transparent;
+            }
+            return tf.borderDefault;
+          }),
+        ),
       ),
     );
   }
