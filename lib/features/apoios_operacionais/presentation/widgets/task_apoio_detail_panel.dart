@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../design_system/taskflow_design_system.dart';
 import '../../../../models/task.dart';
+import '../../../../services/theme_service.dart';
 import '../../../../widgets/task_view_dialog.dart';
 import '../../domain/enums/task_apoio_enums.dart';
 import '../../domain/models/task_apoio_historico.dart';
@@ -236,85 +237,117 @@ class _TaskApoioDetailPanelState extends State<TaskApoioDetailPanel> {
         ? widget.controller.tasksConhecidas[sol.taskSolicitanteId!]
         : null;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(left: BorderSide(color: colors.borderSubtle)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Cabeçalho do painel lateral
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: colors.borderSubtle)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Detalhamento do Apoio',
-                        style: typo.labelSmall.copyWith(
-                          color: colors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        sol.descricao,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: typo.cardTitle.copyWith(color: colors.textPrimary),
-                      ),
-                    ],
-                  ),
-                ),
-                TFIconButton(
-                  icon: Icons.close,
-                  tooltip: 'Fechar painel de detalhamento',
-                  onPressed: widget.onFechar,
-                ),
-              ],
-            ),
-          ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.of(context).size.width;
+        final isClaroEstreito =
+            ThemeService.getCurrentTheme() == AppTheme.light &&
+            Theme.of(context).brightness == Brightness.light &&
+            localWidth < TFBreakpoints.sm;
 
-          // Conteúdo rolável
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 2. Situação atual + 7. Criticidade (somente ESSENCIAL / COMPLEMENTAR)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+        return Container(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(left: BorderSide(color: colors.borderSubtle)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Cabeçalho do painel lateral
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Detalhamento do Apoio',
+                            style: typo.labelSmall.copyWith(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            sol.descricao,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: typo.cardTitle.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TFIconButton(
+                      icon: Icons.close,
+                      tooltip: 'Fechar painel de detalhamento',
+                      onPressed: widget.onFechar,
+                    ),
+                  ],
+                ),
+              ),
+
+              // Conteúdo rolável
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      TFStatusBadge(
-                        label: badgeInfo.label,
-                        severity: badgeInfo.severity,
-                        icon: badgeInfo.icon,
+                      // 2. Situação atual + 7. Criticidade (somente ESSENCIAL / COMPLEMENTAR)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (isClaroEstreito)
+                            _buildStatusBadgeClaroEstreito(
+                              context,
+                              label: badgeInfo.label,
+                              severity: badgeInfo.severity,
+                              icon: badgeInfo.icon,
+                            )
+                          else
+                            TFStatusBadge(
+                              label: badgeInfo.label,
+                              severity: badgeInfo.severity,
+                              icon: badgeInfo.icon,
+                            ),
+                          if (isClaroEstreito)
+                            _buildStatusBadgeClaroEstreito(
+                              context,
+                              label: sol.criticidade.label,
+                              severity: sol.criticidade ==
+                                      TaskApoioCriticidade.essencial
+                                  ? TFStatusSeverity.warning
+                                  : TFStatusSeverity.neutral,
+                              compact: true,
+                            )
+                          else
+                            TFStatusBadge(
+                              label: sol.criticidade.label,
+                              severity: sol.criticidade ==
+                                      TaskApoioCriticidade.essencial
+                                  ? TFStatusSeverity.warning
+                                  : TFStatusSeverity.neutral,
+                              compact: true,
+                            ),
+                          Text(
+                            'Prioridade: ${sol.prioridade.label}',
+                            style: typo.labelSmall.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                      TFStatusBadge(
-                        label: sol.criticidade.label,
-                        severity: sol.criticidade == TaskApoioCriticidade.essencial
-                            ? TFStatusSeverity.warning
-                            : TFStatusSeverity.neutral,
-                        compact: true,
-                      ),
-                      Text(
-                        'Prioridade: ${sol.prioridade.label}',
-                        style: typo.labelSmall.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
                   const SizedBox(height: 16),
 
                   // 8. Próxima providência & 9. Responsável
@@ -625,6 +658,88 @@ class _TaskApoioDetailPanelState extends State<TaskApoioDetailPanel> {
               ),
             ),
         ],
+      ),
+    );
+      },
+    );
+  }
+
+  Widget _buildStatusBadgeClaroEstreito(
+    BuildContext context, {
+    required String label,
+    required TFStatusSeverity severity,
+    IconData? icon,
+    bool compact = false,
+  }) {
+    final colors = context.tfColors;
+    final typo = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final (Color bg, Color fg, Color border) = switch (severity) {
+      TFStatusSeverity.neutral => (
+          colors.surfaceSecondary,
+          colors.textSecondary,
+          colors.borderDefault,
+        ),
+      TFStatusSeverity.info => (
+          colors.infoBackground,
+          colors.info,
+          colors.info,
+        ),
+      TFStatusSeverity.success => (
+          colors.successBackground,
+          colors.success,
+          colors.success,
+        ),
+      TFStatusSeverity.warning => (
+          colors.warningBackground,
+          colors.warning,
+          colors.warning,
+        ),
+      TFStatusSeverity.danger => (
+          colors.dangerBackground,
+          colors.danger,
+          colors.danger,
+        ),
+    };
+
+    final textStyle = compact ? typo.micro : typo.labelSmall;
+    final iconSize = compact ? 12.0 : 14.0;
+    final hPadding = compact ? spacing.xs : spacing.sm;
+    final vPadding = compact ? spacing.xxs : spacing.xs;
+
+    return Semantics(
+      label: 'Status: $label',
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: vPadding),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: TFRadius.borderRadiusXs,
+          border: Border.all(
+            color: border.withValues(alpha: 0.35),
+            width: 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: iconSize, color: fg),
+              SizedBox(width: spacing.xs),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                softWrap: true,
+                style: textStyle.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

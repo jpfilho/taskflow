@@ -5,6 +5,7 @@ import '../../../../design_system/taskflow_design_system.dart';
 import '../../../../models/task.dart';
 import '../../../../services/segmento_service.dart';
 import '../../../../services/task_service.dart';
+import '../../../../services/theme_service.dart';
 import '../../../../widgets/task_form_dialog.dart';
 import '../../../../widgets/task_view_dialog.dart';
 import '../../domain/enums/task_apoio_enums.dart';
@@ -100,6 +101,7 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
 
   // Layout e seleção
   bool _indicadoresExpandidos = true;
+  bool? _indicadoresExpandidosClaroEstreito;
   String? _solicitacaoSelecionadaId;
   double _larguraPainelLateral = 410;
   int _paginaAtual = 0;
@@ -1322,183 +1324,215 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     final isDesktop = width >= 1024;
     final isMobile = width < 600;
 
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        final universo = _universoEscopoEPeriodo;
-        final tabIndex = _tabController.index;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth =
+            constraints.maxWidth.isFinite ? constraints.maxWidth : width;
+        final isClaroEstreito =
+            ThemeService.getCurrentTheme() == AppTheme.light &&
+            Theme.of(context).brightness == Brightness.light &&
+            localWidth < TFBreakpoints.sm;
 
-        final recebidasList = universo.where(_ehRecebidaPeloUsuario).toList();
-        final enviadasList = universo.where(_ehEnviadaPeloUsuario).toList();
-        final programadasList = universo.where(_ehProgramada).toList();
-        final pendenciasList = universo.where(_ehPendenteDeResolucao).toList();
-        final aguardandoCount = universo
-            .where(
-              (s) =>
-                  s.status == TaskApoioStatus.pendente ||
-                  s.status == TaskApoioStatus.emAnalise ||
-                  s.status == TaskApoioStatus.contraproposta,
-            )
-            .length;
-        final aceitasSemProgCount = universo
-            .where(
-              (s) =>
-                  _situacoes[s.id]?.situacaoOperacional ==
-                  TaskApoioSituacaoOperacional.aceitaSemProgramacao,
-            )
-            .length;
-        final riscoCount = universo.where(_ehEssencialEmRisco).length;
+        return ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            final universo = _universoEscopoEPeriodo;
+            final tabIndex = _tabController.index;
 
-        final listaAba = _listaPorAba(tabIndex);
-        final listaFiltrada = _aplicarFiltrosEOrdenacao(listaAba);
+            final recebidasList = universo.where(_ehRecebidaPeloUsuario).toList();
+            final enviadasList = universo.where(_ehEnviadaPeloUsuario).toList();
+            final programadasList = universo.where(_ehProgramada).toList();
+            final pendenciasList = universo.where(_ehPendenteDeResolucao).toList();
+            final aguardandoCount = universo
+                .where(
+                  (s) =>
+                      s.status == TaskApoioStatus.pendente ||
+                      s.status == TaskApoioStatus.emAnalise ||
+                      s.status == TaskApoioStatus.contraproposta,
+                )
+                .length;
+            final aceitasSemProgCount = universo
+                .where(
+                  (s) =>
+                      _situacoes[s.id]?.situacaoOperacional ==
+                      TaskApoioSituacaoOperacional.aceitaSemProgramacao,
+                )
+                .length;
+            final riscoCount = universo.where(_ehEssencialEmRisco).length;
 
-        final totalPaginas =
-            (listaFiltrada.length / _itensPorPagina).ceil().clamp(1, 9999);
-        final paginaSegura = _paginaAtual.clamp(0, totalPaginas - 1);
-        final inicioIdx = paginaSegura * _itensPorPagina;
-        final fimIdx =
-            (inicioIdx + _itensPorPagina).clamp(0, listaFiltrada.length);
-        final itensPagina = listaFiltrada.sublist(inicioIdx, fimIdx);
+            final listaAba = _listaPorAba(tabIndex);
+            final listaFiltrada = _aplicarFiltrosEOrdenacao(listaAba);
 
-        final selecionada = _solicitacaoSelecionadaId == null
-            ? null
-            : universo
-                .where((s) => s.id == _solicitacaoSelecionadaId)
-                .firstOrNull;
+            final totalPaginas =
+                (listaFiltrada.length / _itensPorPagina).ceil().clamp(1, 9999);
+            final paginaSegura = _paginaAtual.clamp(0, totalPaginas - 1);
+            final inicioIdx = paginaSegura * _itensPorPagina;
+            final fimIdx =
+                (inicioIdx + _itensPorPagina).clamp(0, listaFiltrada.length);
+            final itensPagina = listaFiltrada.sublist(inicioIdx, fimIdx);
 
-        final nomes = widget.controller.nomesUnidades;
-        final unidadeContexto = TaskApoioFormatters.formatarUnidade(
-          regionalId: widget.regionalAtualId,
-          divisaoId: widget.divisaoAtualId,
-          nomesUnidades: nomes,
-        );
-        final periodoTexto =
-            widget.periodoInicio != null && widget.periodoFim != null
-                ? TaskApoioFormatters.formatarPeriodoHumano(
-                    widget.periodoInicio!,
-                    widget.periodoFim!,
-                  )
-                : 'Todos os períodos';
+            final selecionada = _solicitacaoSelecionadaId == null
+                ? null
+                : universo
+                    .where((s) => s.id == _solicitacaoSelecionadaId)
+                    .firstOrNull;
 
-        return Container(
-          color: colors.background,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. Cabeçalho corporativo compacto
-              _buildCabecalho(
-                context,
-                isMobile: isMobile,
-                unidadeContexto: unidadeContexto,
-                periodoTexto: periodoTexto,
-              ),
-
-              if (widget.controller.isBackendProtegido)
-                _buildBannerProtegido(context)
-              else if (widget.controller.isModoDemonstracao)
-                _buildBannerDemo(context),
-
-              // 2. Indicadores Gerenciais (6 KPIs recolhíveis e consistentes)
-              if (!widget.controller.isBackendProtegido)
-                _buildIndicadoresSection(
-                  context,
-                  isMobile: isMobile,
-                  recebidas: recebidasList.length,
-                  enviadas: enviadasList.length,
-                  aguardando: aguardandoCount,
-                  aceitasSemProg: aceitasSemProgCount,
-                  programadas: programadasList.length,
-                  risco: riscoCount,
-                ),
-
-              // 3. Navegação por Abas
-              Container(
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  border: Border(
-                    top: BorderSide(color: colors.borderSubtle),
-                    bottom: BorderSide(color: colors.borderSubtle),
-                  ),
-                ),
-                child: TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  labelStyle: typo.labelMedium.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                  tabs: [
-                    Tab(text: 'Recebidas (${recebidasList.length})'),
-                    Tab(text: 'Enviadas (${enviadasList.length})'),
-                    Tab(text: 'Programados (${programadasList.length})'),
-                    Tab(text: 'Pendências e riscos (${pendenciasList.length})'),
-                    const Tab(text: 'Gestão & Reunião'),
-                  ],
-                ),
-              ),
-
-              // 4. Barra de Filtros Compacta (oculta na aba Gestão & Reunião)
-              if (tabIndex != 4 && !widget.controller.isBackendProtegido)
-                _buildBarraFiltros(context, isMobile: isMobile),
-
-              // 5. Área de Trabalho Principal
-              Expanded(
-                child: _carregando
-                    ? const Center(
-                        child: TFLoading(message: 'Carregando apoios operacionais...'),
+            final nomes = widget.controller.nomesUnidades;
+            final unidadeContexto = TaskApoioFormatters.formatarUnidade(
+              regionalId: widget.regionalAtualId,
+              divisaoId: widget.divisaoAtualId,
+              nomesUnidades: nomes,
+            );
+            final periodoTexto =
+                widget.periodoInicio != null && widget.periodoFim != null
+                    ? TaskApoioFormatters.formatarPeriodoHumano(
+                        widget.periodoInicio!,
+                        widget.periodoFim!,
                       )
-                    : _erro != null
-                        ? Center(
-                            child: TFEmptyState(
-                              icon: Icons.cloud_off_outlined,
-                              title: 'Não foi possível carregar os apoios',
-                              description: _erro!,
-                              action: TFButton(
-                                label: 'Tentar novamente',
-                                variant: TFButtonVariant.secondary,
-                                onPressed: _carregar,
-                              ),
+                    : 'Todos os períodos';
+
+            return Container(
+              color: colors.background,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 1. Cabeçalho corporativo compacto
+                  _buildCabecalho(
+                    context,
+                    isMobile: isMobile,
+                    isClaroEstreito: isClaroEstreito,
+                    unidadeContexto: unidadeContexto,
+                    periodoTexto: periodoTexto,
+                  ),
+
+                  if (widget.controller.isBackendProtegido)
+                    _buildBannerProtegido(
+                      context,
+                      isClaroEstreito: isClaroEstreito,
+                    )
+                  else if (widget.controller.isModoDemonstracao)
+                    _buildBannerDemo(
+                      context,
+                      isClaroEstreito: isClaroEstreito,
+                    ),
+
+                  // 2. Indicadores Gerenciais (6 KPIs recolhíveis e consistentes)
+                  if (!widget.controller.isBackendProtegido)
+                    _buildIndicadoresSection(
+                      context,
+                      isMobile: isMobile,
+                      isClaroEstreito: isClaroEstreito,
+                      recebidas: recebidasList.length,
+                      enviadas: enviadasList.length,
+                      aguardando: aguardandoCount,
+                      aceitasSemProg: aceitasSemProgCount,
+                      programadas: programadasList.length,
+                      risco: riscoCount,
+                    ),
+
+                  // 3. Navegação por Abas
+                  Container(
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      border: Border(
+                        top: BorderSide(color: colors.borderSubtle),
+                        bottom: BorderSide(color: colors.borderSubtle),
+                      ),
+                    ),
+                    child: TabBar(
+                      controller: _tabController,
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      labelPadding: isClaroEstreito
+                          ? const EdgeInsets.symmetric(horizontal: 12)
+                          : null,
+                      labelStyle: typo.labelMedium.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                      tabs: [
+                        Tab(text: 'Recebidas (${recebidasList.length})'),
+                        Tab(text: 'Enviadas (${enviadasList.length})'),
+                        Tab(text: 'Programados (${programadasList.length})'),
+                        Tab(
+                          text:
+                              'Pendências e riscos (${pendenciasList.length})',
+                        ),
+                        const Tab(text: 'Gestão & Reunião'),
+                      ],
+                    ),
+                  ),
+
+                  // 4. Barra de Filtros Compacta (oculta na aba Gestão & Reunião)
+                  if (tabIndex != 4 && !widget.controller.isBackendProtegido)
+                    _buildBarraFiltros(
+                      context,
+                      isMobile: isMobile,
+                      isClaroEstreito: isClaroEstreito,
+                    ),
+
+                  // 5. Área de Trabalho Principal
+                  Expanded(
+                    child: _carregando
+                        ? const Center(
+                            child: TFLoading(
+                              message: 'Carregando apoios operacionais...',
                             ),
                           )
-                        : tabIndex == 4
-                            ? ApoiosGerencialDashboardView(
-                                controller: widget.controller,
-                                solicitacoes: universo,
-                                situacoes: _situacoes,
-                                usuarioAtualId: widget.usuarioAtualId,
-                                usuarioAtualNome: widget.usuarioAtualNome,
-                                divisaoAtualId: widget.divisaoAtualId,
-                                onSelecionarIndicador: (cat) {
-                                  _tabController.animateTo(3);
-                                  setState(() {
-                                    _filtroKpiAtivo = cat == 'emRisco'
-                                        ? 'risco'
-                                        : (cat == 'aceitosSemProg'
-                                            ? 'aceitos_sem_prog'
-                                            : null);
-                                  });
-                                },
-                                onAbrirAtividade: widget.onAbrirAtividade,
-                              )
-                            : isDesktop
-                                ? _buildDesktopWorkspace(
-                                    context,
-                                    itensPagina: itensPagina,
-                                    totalItens: listaFiltrada.length,
-                                    paginaAtual: paginaSegura,
-                                    totalPaginas: totalPaginas,
-                                    selecionada: selecionada,
-                                  )
-                                : _buildMobileList(
-                                    context,
-                                    itensPagina: itensPagina,
-                                    totalItens: listaFiltrada.length,
-                                    paginaAtual: paginaSegura,
-                                    totalPaginas: totalPaginas,
+                        : _erro != null
+                            ? Center(
+                                child: TFEmptyState(
+                                  icon: Icons.cloud_off_outlined,
+                                  title: 'Não foi possível carregar os apoios',
+                                  description: _erro!,
+                                  action: TFButton(
+                                    label: 'Tentar novamente',
+                                    variant: TFButtonVariant.secondary,
+                                    onPressed: _carregar,
                                   ),
+                                ),
+                              )
+                            : tabIndex == 4
+                                ? ApoiosGerencialDashboardView(
+                                    controller: widget.controller,
+                                    solicitacoes: universo,
+                                    situacoes: _situacoes,
+                                    usuarioAtualId: widget.usuarioAtualId,
+                                    usuarioAtualNome: widget.usuarioAtualNome,
+                                    divisaoAtualId: widget.divisaoAtualId,
+                                    onSelecionarIndicador: (cat) {
+                                      _tabController.animateTo(3);
+                                      setState(() {
+                                        _filtroKpiAtivo = cat == 'emRisco'
+                                            ? 'risco'
+                                            : (cat == 'aceitosSemProg'
+                                                ? 'aceitos_sem_prog'
+                                                : null);
+                                      });
+                                    },
+                                    onAbrirAtividade: widget.onAbrirAtividade,
+                                  )
+                                : (isDesktop && !isClaroEstreito)
+                                    ? _buildDesktopWorkspace(
+                                        context,
+                                        itensPagina: itensPagina,
+                                        totalItens: listaFiltrada.length,
+                                        paginaAtual: paginaSegura,
+                                        totalPaginas: totalPaginas,
+                                        selecionada: selecionada,
+                                      )
+                                    : _buildMobileList(
+                                        context,
+                                        itensPagina: itensPagina,
+                                        totalItens: listaFiltrada.length,
+                                        paginaAtual: paginaSegura,
+                                        totalPaginas: totalPaginas,
+                                        isClaroEstreito: isClaroEstreito,
+                                      ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -1507,11 +1541,90 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
   Widget _buildCabecalho(
     BuildContext context, {
     required bool isMobile,
+    bool isClaroEstreito = false,
     required String unidadeContexto,
     required String periodoTexto,
   }) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
+
+    if (isClaroEstreito) {
+      return Container(
+        color: colors.surface,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Central de Apoios Operacionais',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.cardTitle.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Unidade: $unidadeContexto • Período: $periodoTexto',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                TFIconButton(
+                  icon: Icons.refresh,
+                  tooltip: 'Atualizar',
+                  variant: TFIconButtonVariant.subtle,
+                  onPressed: _carregando ? null : _carregar,
+                ),
+              ],
+            ),
+            if (widget.podeEditar) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.icon(
+                  onPressed: widget.controller.isBackendProtegido
+                      ? null
+                      : _abrirNovaSolicitacao,
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Nova solicitação'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.primaryForeground,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: TFRadius.borderRadiusSm,
+                    ),
+                    textStyle: typo.labelSmall.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Container(
       color: colors.surface,
@@ -1567,9 +1680,99 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     );
   }
 
-  Widget _buildBannerProtegido(BuildContext context) {
+  Widget _buildBannerProtegido(
+    BuildContext context, {
+    bool isClaroEstreito = false,
+  }) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
+
+    if (isClaroEstreito) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: colors.warning.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: colors.warning.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lock_outline, color: colors.warning, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Apoios Operacionais protegidos — autentique-se para consultar e gerenciar solicitações reais.',
+                    style: typo.bodySmall.copyWith(color: colors.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: () async {
+                    final ok = await ApoiosReauthDialog.show(context);
+                    if (ok && mounted) {
+                      await _carregar();
+                    }
+                  },
+                  icon: const Icon(Icons.lock_open_outlined, size: 16),
+                  label: const Text('Autenticar nos Apoios'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.primaryForeground,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: TFRadius.borderRadiusSm,
+                    ),
+                    textStyle: typo.labelSmall.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (TaskApoioDemoFixtures.isDevDemoAllowed)
+                  OutlinedButton(
+                    onPressed: () async {
+                      await widget.controller.ativarModoDemonstracaoDev();
+                      await _carregar();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      side: BorderSide(color: colors.borderDefault),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(0, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: TFRadius.borderRadiusSm,
+                      ),
+                      textStyle: typo.labelSmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Ativar Modo Demonstração (DEV)'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       padding: const EdgeInsets.all(12),
@@ -1615,12 +1818,18 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     );
   }
 
-  Widget _buildBannerDemo(BuildContext context) {
+  Widget _buildBannerDemo(
+    BuildContext context, {
+    bool isClaroEstreito = false,
+  }) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
     return Container(
       color: colors.info.withValues(alpha: 0.1),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: isClaroEstreito ? 12 : 20,
+        vertical: isClaroEstreito ? 4 : 6,
+      ),
       child: Row(
         children: [
           Icon(Icons.science_outlined, size: 16, color: colors.info),
@@ -1628,6 +1837,8 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
           Expanded(
             child: Text(
               'MODO DEMONSTRAÇÃO (DEV) — Dados simulados para homologação visual.',
+              maxLines: isClaroEstreito ? 2 : null,
+              overflow: isClaroEstreito ? TextOverflow.ellipsis : null,
               style: typo.labelSmall.copyWith(
                 color: colors.info,
                 fontWeight: FontWeight.w600,
@@ -1642,6 +1853,7 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
   Widget _buildIndicadoresSection(
     BuildContext context, {
     required bool isMobile,
+    bool isClaroEstreito = false,
     required int recebidas,
     required int enviadas,
     required int aguardando,
@@ -1696,6 +1908,150 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         3,
       ),
     ];
+
+    if (isClaroEstreito) {
+      final expandidos = _indicadoresExpandidosClaroEstreito ?? false;
+      return Container(
+        color: colors.surface,
+        padding: EdgeInsets.fromLTRB(12, 2, 12, expandidos ? 8 : 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(
+                () => _indicadoresExpandidosClaroEstreito = !expandidos,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        expandidos ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          expandidos
+                              ? 'Indicadores do período'
+                              : 'Mostrar indicadores do período',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: typo.labelSmall.copyWith(
+                            color: colors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (!expandidos && _filtroKpiAtivo != null) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'KPI ativo',
+                            style: typo.micro.copyWith(color: colors.primary),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (expandidos) ...[
+              const SizedBox(height: 6),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < kpis.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Builder(
+                          builder: (_) {
+                            final k = kpis[i];
+                            final ativo = _filtroKpiAtivo == k.$1;
+                            return SizedBox(
+                              width: 164,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  setState(() {
+                                    _filtroKpiAtivo = ativo ? null : k.$1;
+                                    _paginaAtual = 0;
+                                  });
+                                  if (!ativo) {
+                                    _tabController.animateTo(k.$5);
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: ativo
+                                        ? colors.primary.withValues(alpha: 0.08)
+                                        : colors.background,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: ativo
+                                          ? colors.primary
+                                          : colors.borderSubtle,
+                                      width: ativo ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${k.$3}',
+                                        style: typo.sectionTitle.copyWith(
+                                          color: k.$4,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        k.$2,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: typo.labelSmall.copyWith(
+                                          color: colors.textSecondary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Container(
       color: colors.surface,
@@ -1831,9 +2187,122 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     );
   }
 
-  Widget _buildBarraFiltros(BuildContext context, {required bool isMobile}) {
+  Widget _buildBarraFiltros(
+    BuildContext context, {
+    required bool isMobile,
+    bool isClaroEstreito = false,
+  }) {
     final colors = context.tfColors;
+    final typo = context.tfTypography;
     final filtrosAtivos = _qtdFiltrosAtivos;
+
+    if (isClaroEstreito) {
+      return Container(
+        decoration: BoxDecoration(
+          color: colors.surface,
+          border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _buscaCtrl,
+              onChanged: (_) => setState(() => _paginaAtual = 0),
+              style: typo.bodyMedium.copyWith(color: colors.textPrimary),
+              decoration: InputDecoration(
+                labelText: 'Buscar apoio',
+                hintText: 'Descrição, atividade ou unidade',
+                prefixIcon: const Icon(Icons.search, size: 18),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 38,
+                  minHeight: 38,
+                ),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _abrirFiltrosAvancados,
+                  icon: Icon(
+                    Icons.tune,
+                    size: 16,
+                    color: filtrosAtivos > 0
+                        ? colors.primary
+                        : colors.textPrimary,
+                  ),
+                  label: Text(
+                    filtrosAtivos > 0 ? 'Filtros ($filtrosAtivos)' : 'Filtros',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: filtrosAtivos > 0
+                        ? colors.primary
+                        : colors.textPrimary,
+                    backgroundColor: filtrosAtivos > 0
+                        ? colors.primary.withValues(alpha: 0.08)
+                        : colors.surface,
+                    side: BorderSide(
+                      color: filtrosAtivos > 0
+                          ? colors.primary
+                          : colors.borderDefault,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: TFRadius.borderRadiusSm,
+                    ),
+                    textStyle: typo.labelSmall.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (filtrosAtivos > 0)
+                  TextButton.icon(
+                    onPressed: _limparFiltros,
+                    icon: const Icon(Icons.clear_all, size: 16),
+                    label: const Text('Limpar'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(0, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: typo.labelSmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (_incluirPendenciasAnteriores)
+                  Text(
+                    'Inclui anteriores',
+                    style: typo.caption.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       color: colors.surface,
@@ -2399,6 +2868,7 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     required int totalItens,
     required int paginaAtual,
     required int totalPaginas,
+    bool isClaroEstreito = false,
   }) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
@@ -2451,33 +2921,49 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            s.descricao,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: typo.cardTitle.copyWith(
-                              color: colors.textPrimary,
+                    if (isClaroEstreito) ...[
+                      Text(
+                        s.descricao,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.cardTitle.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _buildStatusBadgeClaroEstreito(
+                        context,
+                        label: info.label,
+                        severity: info.severity,
+                      ),
+                    ] else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.descricao,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: typo.cardTitle.copyWith(
+                                color: colors.textPrimary,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
-                            child: TFStatusBadge(
-                              label: info.label,
-                              severity: info.severity,
-                              compact: true,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: TFStatusBadge(
+                                label: info.label,
+                                severity: info.severity,
+                                compact: true,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     const SizedBox(height: 6),
                     Text(
                       '$orig -> $dest',
@@ -2494,16 +2980,31 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                     ),
                     const SizedBox(height: 8),
                     Row(
+                      mainAxisAlignment: isClaroEstreito
+                          ? MainAxisAlignment.spaceBetween
+                          : MainAxisAlignment.start,
                       children: [
                         if (principal != null)
-                          TFButton(
-                            label: principal.label,
-                            leadingIcon: principal.icon,
-                            variant: TFButtonVariant.secondary,
-                            size: TFButtonSize.small,
-                            onPressed: principal.onPressed,
-                          ),
-                        const Spacer(),
+                          isClaroEstreito
+                              ? Flexible(
+                                  child: TFButton(
+                                    label: principal.label,
+                                    leadingIcon: principal.icon,
+                                    variant: TFButtonVariant.secondary,
+                                    size: TFButtonSize.small,
+                                    onPressed: principal.onPressed,
+                                  ),
+                                )
+                              : TFButton(
+                                  label: principal.label,
+                                  leadingIcon: principal.icon,
+                                  variant: TFButtonVariant.secondary,
+                                  size: TFButtonSize.small,
+                                  onPressed: principal.onPressed,
+                                )
+                        else if (isClaroEstreito)
+                          const SizedBox.shrink(),
+                        if (!isClaroEstreito) const Spacer(),
                         if (secundarias.isNotEmpty)
                           PopupMenuButton<int>(
                             icon: const Icon(Icons.more_vert, size: 20),
@@ -2529,8 +3030,80 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
           totalItens: totalItens,
           paginaAtual: paginaAtual,
           totalPaginas: totalPaginas,
+          isClaroEstreito: isClaroEstreito,
         ),
       ],
+    );
+  }
+
+  Widget _buildStatusBadgeClaroEstreito(
+    BuildContext context, {
+    required String label,
+    required TFStatusSeverity severity,
+  }) {
+    final colors = context.tfColors;
+    final typo = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final (Color bg, Color fg, Color border) = switch (severity) {
+      TFStatusSeverity.neutral => (
+          colors.surfaceSecondary,
+          colors.textSecondary,
+          colors.borderDefault,
+        ),
+      TFStatusSeverity.info => (
+          colors.infoBackground,
+          colors.info,
+          colors.info,
+        ),
+      TFStatusSeverity.success => (
+          colors.successBackground,
+          colors.success,
+          colors.success,
+        ),
+      TFStatusSeverity.warning => (
+          colors.warningBackground,
+          colors.warning,
+          colors.warning,
+        ),
+      TFStatusSeverity.danger => (
+          colors.dangerBackground,
+          colors.danger,
+          colors.danger,
+        ),
+    };
+
+    return Semantics(
+      label: 'Status: $label',
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.xs,
+          vertical: spacing.xxs,
+        ),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: TFRadius.borderRadiusXs,
+          border: Border.all(
+            color: border.withValues(alpha: 0.35),
+            width: 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                softWrap: true,
+                style: typo.micro.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2539,11 +3112,15 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     required int totalItens,
     required int paginaAtual,
     required int totalPaginas,
+    bool isClaroEstreito = false,
   }) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: isClaroEstreito ? 12 : 16,
+        vertical: isClaroEstreito ? 4 : 8,
+      ),
       decoration: BoxDecoration(
         color: colors.surface,
         border: Border(top: BorderSide(color: colors.borderSubtle)),
@@ -2558,7 +3135,7 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
               style: typo.labelSmall.copyWith(color: colors.textSecondary),
             ),
           ),
-          if (MediaQuery.of(context).size.width >= 520) ...[
+          if (!isClaroEstreito && MediaQuery.of(context).size.width >= 520) ...[
             const SizedBox(width: 8),
             DropdownButton<CentralApoiosOrdenacao>(
               value: _ordenacao,
