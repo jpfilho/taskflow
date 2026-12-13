@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:photo_view/photo_view.dart';
 import '../design_system/taskflow_design_system.dart';
+import '../services/theme_service.dart';
 import 'common/activity_table_style.dart';
 
 class AnexosSection extends StatefulWidget {
@@ -32,6 +33,7 @@ class _AnexosSectionState extends State<AnexosSection> {
   bool _isLoading = false;
   bool _isUploading = false;
   final PageController _carouselController = PageController();
+  final ScrollController _listScrollController = ScrollController();
   int _currentCarouselIndex = 0;
 
   @override
@@ -46,6 +48,7 @@ class _AnexosSectionState extends State<AnexosSection> {
   @override
   void dispose() {
     _carouselController.dispose();
+    _listScrollController.dispose();
     super.dispose();
   }
 
@@ -529,9 +532,155 @@ class _AnexosSectionState extends State<AnexosSection> {
     );
   }
 
+  bool _isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) {
+      return false;
+    }
+    final colors = context.tfColors;
+    final isAxiaTheme =
+        colors.primary == ThemeService.axiaBlue ||
+        colors.background == ThemeService.axiaOffWhite ||
+        colors.textPrimary == ThemeService.axiaNavy;
+    if (isAxiaTheme) {
+      return false;
+    }
+    final hasTfExtension = theme.extension<TaskFlowThemeExtension>() != null;
+    if (!hasTfExtension) {
+      return ThemeService.getCurrentTheme() == AppTheme.light;
+    }
+    return true;
+  }
+
+  List<Widget> _buildAnexoActions(Anexo anexo, TFSemanticColors colors) {
+    return [
+      IconButton(
+        icon: Icon(Icons.visibility, size: 20, color: colors.info),
+        onPressed: () => _visualizarAnexo(anexo),
+        tooltip: 'Visualizar',
+      ),
+      IconButton(
+        icon: Icon(Icons.download, size: 20, color: colors.textSecondary),
+        onPressed: () => _downloadAnexo(anexo),
+        tooltip: 'Download',
+      ),
+      IconButton(
+        icon: Icon(Icons.delete, size: 20, color: colors.danger),
+        onPressed: () => _deleteAnexo(anexo),
+        tooltip: 'Excluir',
+      ),
+    ];
+  }
+
+  Widget _buildLegacyAnexoTile(Anexo anexo, TFSemanticColors colors) {
+    return ListTile(
+      dense: true,
+      leading: Icon(
+        _getIconePorTipo(anexo.tipoArquivo),
+        color: _getCorPorTipo(anexo.tipoArquivo),
+        size: 24,
+      ),
+      title: Text(
+        anexo.nomeArquivo,
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
+        style: TextStyle(fontSize: 13, color: colors.textPrimary),
+      ),
+      subtitle: Text(
+        AnexoService.formatarTamanho(anexo.tamanhoBytes),
+        style: TextStyle(fontSize: 11, color: colors.textSecondary),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: _buildAnexoActions(anexo, colors),
+      ),
+    );
+  }
+
+  Widget _buildCompactAnexoItem(
+    BuildContext context,
+    Anexo anexo,
+    TFSemanticColors colors,
+    TFSpacing spacing,
+  ) {
+    final typography = context.tfTypography;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        spacing.md,
+        spacing.sm,
+        spacing.sm,
+        spacing.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: spacing.xxs),
+                child: Icon(
+                  _getIconePorTipo(anexo.tipoArquivo),
+                  color: _getCorPorTipo(anexo.tipoArquivo),
+                  size: 24,
+                ),
+              ),
+              SizedBox(width: spacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: anexo.nomeArquivo,
+                      triggerMode: TooltipTriggerMode.tap,
+                      child: Text(
+                        anexo.nomeArquivo,
+                        softWrap: true,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.bodyMedium.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: spacing.xxs),
+                    Text(
+                      AnexoService.formatarTamanho(anexo.tamanhoBytes),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.caption.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: spacing.xs),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: spacing.xs,
+              runSpacing: spacing.xs,
+              children: _buildAnexoActions(anexo, colors),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
+    final isClaro = _isClaroTheme(context);
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+    final typography = context.tfTypography;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -541,16 +690,18 @@ class _AnexosSectionState extends State<AnexosSection> {
           child: Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+            spacing: isClaro ? spacing.sm : 8,
+            runSpacing: isClaro ? spacing.sm : 8,
             children: [
               Text(
                 'Anexos',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
+                style: isClaro
+                    ? typography.cardTitle.copyWith(color: colors.textPrimary)
+                    : TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
               ),
               ElevatedButton.icon(
                 onPressed: _isUploading ? null : _uploadArquivo,
@@ -567,92 +718,147 @@ class _AnexosSectionState extends State<AnexosSection> {
                       ? const Color(0xFF1D4ED8)
                       : colors.primary,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: isClaro
+                      ? EdgeInsets.symmetric(
+                          horizontal: spacing.md,
+                          vertical: spacing.sm,
+                        )
+                      : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: isClaro ? spacing.sm : 8),
         if (_isLoading)
           const Center(child: CircularProgressIndicator())
         else if (_anexos.isEmpty)
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(isClaro ? spacing.lg : 16),
             decoration: BoxDecoration(
               color: colors.surfaceSecondary,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: isClaro ? radius.borderSm : BorderRadius.circular(8),
               border: Border.all(color: colors.borderDefault),
             ),
             child: Center(
               child: Text(
                 'Nenhum arquivo anexado',
-                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                textAlign: isClaro ? TextAlign.center : null,
+                style: isClaro
+                    ? typography.bodySmall.copyWith(
+                        color: colors.textSecondary,
+                      )
+                    : TextStyle(color: colors.textSecondary, fontSize: 12),
               ),
             ),
           )
         else ...[
           // Carrossel de preview para imagens e vídeos
           _buildCarrosselPreview(),
-          const SizedBox(height: 8),
+          SizedBox(height: isClaro ? spacing.sm : 8),
           // Lista de todos os anexos
-          Container(
-            constraints: const BoxConstraints(maxHeight: 200),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              border: Border.all(color: colors.borderDefault),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              itemCount: _anexos.length,
-              separatorBuilder: (ctx, _) {
-                final side = ActivityTableStyle.taskRowHorizontalBorder(ctx);
-                return Divider(height: 1, thickness: side.width, color: side.color);
-              },
-              itemBuilder: (context, index) {
-                final anexo = _anexos[index];
-                return ListTile(
-                  dense: true,
-                  leading: Icon(
-                    _getIconePorTipo(anexo.tipoArquivo),
-                    color: _getCorPorTipo(anexo.tipoArquivo),
-                    size: 24,
-                  ),
-                  title: Text(
-                    anexo.nomeArquivo,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                    style: TextStyle(fontSize: 13, color: colors.textPrimary),
-                  ),
-                  subtitle: Text(
-                    AnexoService.formatarTamanho(anexo.tamanhoBytes),
-                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: Icon(Icons.visibility, size: 20, color: colors.info),
-                        onPressed: () => _visualizarAnexo(anexo),
-                        tooltip: 'Visualizar',
+          if (!isClaro)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 200),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border.all(color: colors.borderDefault),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _anexos.length,
+                separatorBuilder: (ctx, _) {
+                  final side = ActivityTableStyle.taskRowHorizontalBorder(ctx);
+                  return Divider(
+                    height: 1,
+                    thickness: side.width,
+                    color: side.color,
+                  );
+                },
+                itemBuilder: (context, index) =>
+                    _buildLegacyAnexoTile(_anexos[index], colors),
+              ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < TFBreakpoints.xs;
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final listMaxHeight =
+                    isCompact && textScale > 1.2 ? 260.0 : 200.0;
+
+                final listView = ListView.separated(
+                  controller: isCompact ? _listScrollController : null,
+                  shrinkWrap: true,
+                  itemCount: _anexos.length,
+                  separatorBuilder: (ctx, _) {
+                    final side = ActivityTableStyle.taskRowHorizontalBorder(ctx);
+                    return Divider(
+                      height: 1,
+                      thickness: side.width,
+                      color: side.color,
+                    );
+                  },
+                  itemBuilder: (context, index) {
+                    final anexo = _anexos[index];
+                    if (isCompact) {
+                      return _buildCompactAnexoItem(
+                        context,
+                        anexo,
+                        colors,
+                        spacing,
+                      );
+                    }
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(
+                        _getIconePorTipo(anexo.tipoArquivo),
+                        color: _getCorPorTipo(anexo.tipoArquivo),
+                        size: 24,
                       ),
-                      IconButton(
-                        icon: Icon(Icons.download, size: 20, color: colors.textSecondary),
-                        onPressed: () => _downloadAnexo(anexo),
-                        tooltip: 'Download',
+                      title: Tooltip(
+                        message: anexo.nomeArquivo,
+                        child: Text(
+                          anexo.nomeArquivo,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: typography.bodyMedium.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
                       ),
-                      IconButton(
-                        icon: Icon(Icons.delete, size: 20, color: colors.danger),
-                        onPressed: () => _deleteAnexo(anexo),
-                        tooltip: 'Excluir',
+                      subtitle: Text(
+                        AnexoService.formatarTamanho(anexo.tamanhoBytes),
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
                       ),
-                    ],
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _buildAnexoActions(anexo, colors),
+                      ),
+                    );
+                  },
+                );
+
+                return Container(
+                  constraints: BoxConstraints(maxHeight: listMaxHeight),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border.all(color: colors.borderDefault),
+                    borderRadius: radius.borderSm,
                   ),
+                  child: isCompact
+                      ? Scrollbar(
+                          controller: _listScrollController,
+                          thumbVisibility: _anexos.length > 1,
+                          child: listView,
+                        )
+                      : listView,
                 );
               },
             ),
-          ),
         ],
       ],
     );
