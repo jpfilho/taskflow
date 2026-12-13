@@ -17,6 +17,8 @@ class ConfirmacaoFormDialog extends StatefulWidget {
   final String? initialOrdem;
   final String? initialNPessoal;
   final String? initialNomes;
+  final ConfirmacaoService? service;
+  final ConfirmacaoSapService? sapService;
 
   const ConfirmacaoFormDialog({
     super.key,
@@ -25,6 +27,8 @@ class ConfirmacaoFormDialog extends StatefulWidget {
     this.initialOrdem,
     this.initialNPessoal,
     this.initialNomes,
+    this.service,
+    this.sapService,
   });
 
   @override
@@ -33,8 +37,8 @@ class ConfirmacaoFormDialog extends StatefulWidget {
 
 class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  final ConfirmacaoService _service = ConfirmacaoService();
-  final ConfirmacaoSapService _sapService = ConfirmacaoSapService();
+  late final ConfirmacaoService _service;
+  late final ConfirmacaoSapService _sapService;
 
   bool _isSaving = false;
 
@@ -120,6 +124,8 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
   @override
   void initState() {
     super.initState();
+    _service = widget.service ?? ConfirmacaoService();
+    _sapService = widget.sapService ?? ConfirmacaoSapService();
     if (widget.confirmacao != null) _loadConfirmacao(widget.confirmacao!);
     _dataLancamento ??= DateTime.now();
 
@@ -392,8 +398,279 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  InputDecoration _fieldDecoration(BuildContext context, String labelText) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    return InputDecoration(
+      labelText: labelText,
+      labelStyle: typography.bodyMedium.copyWith(color: colors.textSecondary),
+      border: const OutlineInputBorder(),
+      errorMaxLines: 2,
+      helperMaxLines: 2,
+      filled: true,
+      fillColor: colors.surface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
+  }
+
+  Widget _buildPickerButton({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required String value,
+    required bool hasValue,
+    required VoidCallback onPressed,
+    bool hasError = false,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.textPrimary,
+        side: BorderSide(
+          color: hasError ? colors.danger : colors.borderDefault,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.md,
+          vertical: spacing.md,
+        ),
+        minimumSize: const Size(0, 48),
+        alignment: Alignment.centerLeft,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 18,
+            color: hasError ? colors.danger : TFPrimitiveColors.navy800,
+          ),
+          SizedBox(width: spacing.sm),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  softWrap: true,
+                  style: typography.caption.copyWith(
+                    color: hasError ? colors.danger : colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: spacing.xxs),
+                Text(
+                  value,
+                  softWrap: true,
+                  style: typography.bodyLarge.copyWith(
+                    color: hasValue ? colors.textPrimary : colors.textSecondary,
+                    fontWeight: hasValue ? FontWeight.w500 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDateTimeGroup({
+    required BuildContext context,
+    required String groupTitle,
+    required String dateLabel,
+    required DateTime? dateValue,
+    required VoidCallback onPickDate,
+    required String timeLabel,
+    required TimeOfDay? timeValue,
+    required VoidCallback onPickTime,
+    required bool stackFields,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final dateButton = _buildPickerButton(
+      context: context,
+      icon: Icons.calendar_today_outlined,
+      label: dateLabel,
+      value: _formatDate(dateValue),
+      hasValue: dateValue != null,
+      onPressed: onPickDate,
+    );
+
+    final timeButton = _buildPickerButton(
+      context: context,
+      icon: Icons.access_time_outlined,
+      label: timeLabel,
+      value: _formatTime(timeValue),
+      hasValue: timeValue != null,
+      onPressed: onPickTime,
+    );
+
+    return Container(
+      padding: EdgeInsets.all(spacing.md),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            groupTitle,
+            style: typography.labelMedium.copyWith(
+              color: TFPrimitiveColors.navy800,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          SizedBox(height: spacing.sm),
+          if (stackFields) ...[
+            dateButton,
+            SizedBox(height: spacing.sm),
+            timeButton,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: dateButton),
+                SizedBox(width: spacing.sm),
+                Expanded(child: timeButton),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopHeader(BuildContext context, String title) {
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    return Container(
+      key: const ValueKey('confirmacao_form_desktop_header'),
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.xl,
+        vertical: spacing.md,
+      ),
+      decoration: const BoxDecoration(
+        color: TFPrimitiveColors.navy800,
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.fact_check_outlined, color: Colors.white, size: 20),
+          SizedBox(width: spacing.sm),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: typography.sectionTitle.copyWith(color: Colors.white),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Fechar',
+            onPressed: _isSaving ? null : () => Navigator.pop(context),
+            icon: const Icon(Icons.close, color: Colors.white, size: 20),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionFooter(BuildContext context, {required bool isMobile}) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return Container(
+      key: const ValueKey('confirmacao_form_action_footer'),
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? spacing.lg : spacing.xl,
+        vertical: spacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.borderSubtle)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackActions =
+              constraints.maxWidth < 260 ||
+              (constraints.maxWidth < 300 && textScale >= 1.5);
+
+          final cancelButton = TFButton(
+            label: 'Cancelar',
+            variant: TFButtonVariant.secondary,
+            fullWidth: isMobile || stackActions,
+            onPressed: _isSaving ? null : () => Navigator.pop(context),
+          );
+
+          final saveButton = TFButton(
+            label: 'Salvar',
+            variant: TFButtonVariant.primary,
+            fullWidth: isMobile || stackActions,
+            loading: _isSaving,
+            onPressed: _isSaving ? null : _save,
+          );
+
+          if (stackActions) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                saveButton,
+                SizedBox(height: spacing.sm),
+                cancelButton,
+              ],
+            );
+          }
+
+          if (isMobile) {
+            return Row(
+              children: [
+                Expanded(child: cancelButton),
+                SizedBox(width: spacing.md),
+                Expanded(child: saveButton),
+              ],
+            );
+          }
+
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              cancelButton,
+              SizedBox(width: spacing.md),
+              saveButton,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  bool _isLightClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final colors = context.tfColors;
+    final isAxia =
+        colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  Widget _buildLegacyDialog(BuildContext context) {
     final isMobile = Responsive.isMobile(context);
 
     final formContent = Form(
@@ -577,7 +854,8 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _tipoAtividadeOptions.contains(_tipoAtividadeController.text)
+            initialValue:
+                _tipoAtividadeOptions.contains(_tipoAtividadeController.text)
                 ? _tipoAtividadeController.text
                 : null,
             items: _tipoAtividadeOptions
@@ -601,7 +879,8 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _simNaoOptions.contains(_confirmacaoFinalController.text)
+            initialValue:
+                _simNaoOptions.contains(_confirmacaoFinalController.text)
                 ? _confirmacaoFinalController.text
                 : null,
             items: _simNaoOptions
@@ -625,7 +904,8 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _simNaoOptions.contains(_sTrabRestanteController.text)
+            initialValue:
+                _simNaoOptions.contains(_sTrabRestanteController.text)
                 ? _sTrabRestanteController.text
                 : null,
             items: _simNaoOptions
@@ -793,6 +1073,418 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
         width: 600,
         height: MediaQuery.of(context).size.height * 0.9,
         child: formContent,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isLightClaroTheme(context)) {
+      return _buildLegacyDialog(context);
+    }
+
+    final isMobile = Responsive.isMobile(context);
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final horizontalPadding = isMobile ? spacing.lg : spacing.xl;
+    final dialogTitle = widget.confirmacao == null
+        ? 'Nova Confirmação'
+        : 'Editar Confirmação';
+
+    final trabRealField = TextFormField(
+      controller: _trabRealController,
+      decoration: _fieldDecoration(context, 'Trabalho Real *'),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
+      ],
+      validator: (v) {
+        if (v == null || v.trim().isEmpty) {
+          return 'Campo obrigatório';
+        }
+        final n = double.tryParse(v.trim());
+        if (n == null || n < 0) return 'Valor inválido';
+        return null;
+      },
+    );
+
+    final unidField = TextFormField(
+      controller: _unidController,
+      decoration: _fieldDecoration(context, 'Unidade *'),
+      validator: (v) => v == null || v.trim().isEmpty ? 'Obrigatório' : null,
+    );
+
+    final formContent = Form(
+      key: _formKey,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final availableWidth =
+              (constraints.maxWidth - (horizontalPadding * 2)).clamp(
+            0.0,
+            double.infinity,
+          );
+          final stackPairFields =
+              availableWidth < 380 ||
+              (availableWidth < 480 && textScale >= 1.3);
+
+          return SingleChildScrollView(
+            key: const ValueKey('confirmacao_form_scroll'),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              spacing.lg,
+              horizontalPadding,
+              spacing.xl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Campos obrigatórios
+                TextFormField(
+                  controller: _ordemController,
+                  decoration: _fieldDecoration(context, 'Ordem *'),
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? 'Campo obrigatório' : null,
+                ),
+                SizedBox(height: spacing.lg),
+
+                TextFormField(
+                  controller: _nPessoalController,
+                  decoration: _fieldDecoration(
+                    context,
+                    'Nº Pessoal (Matrícula) *',
+                  ),
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? 'Campo obrigatório' : null,
+                ),
+                SizedBox(height: spacing.lg),
+
+                if (stackPairFields) ...[
+                  trabRealField,
+                  SizedBox(height: spacing.lg),
+                  unidField,
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 2, child: trabRealField),
+                      SizedBox(width: spacing.lg),
+                      Expanded(child: unidField),
+                    ],
+                  ),
+
+                SizedBox(height: spacing.lg),
+
+                _buildPickerButton(
+                  context: context,
+                  icon: Icons.calendar_today_outlined,
+                  label: 'Data Lançamento *',
+                  value: _formatDate(_dataLancamento),
+                  hasValue: _dataLancamento != null,
+                  hasError: _dataLancamento == null,
+                  onPressed: () => _selectDate(
+                    context,
+                    _dataLancamento,
+                    (d) => setState(() => _dataLancamento = d),
+                  ),
+                ),
+                if (_dataLancamento == null)
+                  Padding(
+                    padding: EdgeInsets.only(left: spacing.md, top: spacing.xs),
+                    child: Text(
+                      'Campo obrigatório',
+                      style: typography.caption.copyWith(color: colors.danger),
+                    ),
+                  ),
+                SizedBox(height: spacing.xxl),
+
+                const Divider(),
+                SizedBox(height: spacing.lg),
+                Text(
+                  'Informações Adicionais',
+                  style: typography.sectionTitle.copyWith(
+                    color: TFPrimitiveColors.navy800,
+                  ),
+                ),
+                SizedBox(height: spacing.lg),
+
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  initialValue: _operacaoKeySelecionada,
+                  items: _operacoesDaOrdem
+                      .map(
+                        (it) => DropdownMenuItem<String>(
+                          value: _opKey(it),
+                          child: Text(
+                            '${it.operacao ?? ''} — ${it.textoBreveOperacao ?? ''}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _operacoesDaOrdem.isEmpty
+                      ? null
+                      : (v) {
+                          if (v == null) return;
+                          final sel = _operacoesDaOrdem.firstWhere(
+                            (e) => _opKey(e) == v,
+                            orElse: () => _operacoesDaOrdem.first,
+                          );
+                          _aplicarSelecaoSap(sel);
+                        },
+                  decoration: _fieldDecoration(context, 'Operação'),
+                  hint: const Text(
+                    'Selecione uma operação',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  disabledHint: const Text(
+                    'Informe a ordem para carregar operações',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                SizedBox(height: spacing.md),
+                TextFormField(
+                  controller: _textoBreveOperacaoController,
+                  readOnly: true,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: _fieldDecoration(
+                    context,
+                    'Texto Breve da Operação',
+                  ),
+                ),
+                SizedBox(height: spacing.lg),
+                // Campo "Sub Operação" oculto (preenchido internamente quando a Operação é escolhida)
+                TextFormField(
+                  controller: _centroDeTrabalhoController,
+                  decoration: _fieldDecoration(context, 'Centro de Trabalho'),
+                ),
+                SizedBox(height: spacing.lg),
+                TextFormField(
+                  controller: _centroController,
+                  decoration: _fieldDecoration(context, 'Centro'),
+                ),
+                SizedBox(height: spacing.lg),
+                TextFormField(
+                  controller: _nomesController,
+                  decoration: _fieldDecoration(context, 'Nomes'),
+                ),
+                SizedBox(height: spacing.lg),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  initialValue:
+                      _tipoAtividadeOptions.contains(
+                        _tipoAtividadeController.text,
+                      )
+                      ? _tipoAtividadeController.text
+                      : null,
+                  items: _tipoAtividadeOptions
+                      .map(
+                        (opt) => DropdownMenuItem<String>(
+                          value: opt,
+                          child: Text(opt, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    setState(() {
+                      _tipoAtividadeController.text = v ?? '';
+                    });
+                  },
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Obrigatório' : null,
+                  decoration: _fieldDecoration(context, 'Tipo de Atividade'),
+                  hint: const Text('Selecione', overflow: TextOverflow.ellipsis),
+                ),
+                SizedBox(height: spacing.lg),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  initialValue:
+                      _simNaoOptions.contains(_confirmacaoFinalController.text)
+                      ? _confirmacaoFinalController.text
+                      : null,
+                  items: _simNaoOptions
+                      .map(
+                        (opt) => DropdownMenuItem<String>(
+                          value: opt,
+                          child: Text(opt, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    setState(() {
+                      _confirmacaoFinalController.text = v ?? '';
+                    });
+                  },
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Obrigatório' : null,
+                  decoration: _fieldDecoration(
+                    context,
+                    'Confirmação Final (S/N)',
+                  ),
+                  hint: const Text('Selecione', overflow: TextOverflow.ellipsis),
+                ),
+                SizedBox(height: spacing.lg),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  initialValue:
+                      _simNaoOptions.contains(_sTrabRestanteController.text)
+                      ? _sTrabRestanteController.text
+                      : null,
+                  items: _simNaoOptions
+                      .map(
+                        (opt) => DropdownMenuItem<String>(
+                          value: opt,
+                          child: Text(opt, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    setState(() {
+                      _sTrabRestanteController.text = v ?? '';
+                    });
+                  },
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Obrigatório' : null,
+                  decoration: _fieldDecoration(context, 'S Trab Restante'),
+                  hint: const Text('Selecione', overflow: TextOverflow.ellipsis),
+                ),
+                SizedBox(height: spacing.xxl),
+
+                const Divider(),
+                SizedBox(height: spacing.lg),
+                Text(
+                  'Datas e Horários',
+                  style: typography.sectionTitle.copyWith(
+                    color: TFPrimitiveColors.navy800,
+                  ),
+                ),
+                SizedBox(height: spacing.lg),
+
+                _buildDateTimeGroup(
+                  context: context,
+                  groupTitle: 'Início da Execução',
+                  dateLabel: 'Data de Início',
+                  dateValue: _datInicioExec,
+                  onPickDate: () => _selectDate(
+                    context,
+                    _datInicioExec,
+                    (d) => setState(() => _datInicioExec = d),
+                  ),
+                  timeLabel: 'Hora de Início',
+                  timeValue: _horaInicio,
+                  onPickTime: () => _selectTime(
+                    context,
+                    _horaInicio,
+                    (t) => setState(() => _horaInicio = t),
+                  ),
+                  stackFields: stackPairFields,
+                ),
+
+                SizedBox(height: spacing.md),
+
+                _buildDateTimeGroup(
+                  context: context,
+                  groupTitle: 'Fim da Execução',
+                  dateLabel: 'Data de Fim',
+                  dateValue: _datFimExec,
+                  onPickDate: () => _selectDate(
+                    context,
+                    _datFimExec,
+                    (d) => setState(() => _datFimExec = d),
+                  ),
+                  timeLabel: 'Hora de Fim',
+                  timeValue: _horaFim,
+                  onPickTime: () => _selectTime(
+                    context,
+                    _horaFim,
+                    (t) => setState(() => _horaFim = t),
+                  ),
+                  stackFields: stackPairFields,
+                ),
+
+                SizedBox(height: spacing.xxl),
+
+                TextFormField(
+                  controller: _textoConfirmacaoController,
+                  decoration: _fieldDecoration(context, 'Texto Confirmação'),
+                  maxLines: 4,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+
+    final actionFooter = _buildActionFooter(context, isMobile: isMobile);
+
+    if (isMobile) {
+      return Scaffold(
+        backgroundColor: colors.background,
+        resizeToAvoidBottomInset: true,
+        appBar: AppBar(
+          backgroundColor: TFPrimitiveColors.navy800,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: Text(
+            dialogTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: typography.sectionTitle.copyWith(color: Colors.white),
+          ),
+        ),
+        body: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: formContent),
+              actionFooter,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Dialog(
+      backgroundColor: colors.surface,
+      clipBehavior: Clip.antiAlias,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: spacing.lg,
+        vertical: spacing.lg,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TFRadius.r16),
+        side: BorderSide(color: colors.borderSubtle),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 640,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildDesktopHeader(context, dialogTitle),
+            Flexible(child: formContent),
+            actionFooter,
+          ],
+        ),
       ),
     );
   }
