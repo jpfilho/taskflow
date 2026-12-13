@@ -935,55 +935,10 @@ class _TaskTableState extends State<TaskTable> {
       decoration: BoxDecoration(border: Border.all(color: colors.borderSubtle)),
       child: Column(
         children: [
-          Container(
-            height: Responsive.kActivitiesHeaderTopHeight,
-            decoration: BoxDecoration(
-              color: Colors.grey[100],
-              border: Border(bottom: BorderSide(color: Colors.grey[300]!, width: 1)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      'ATIVIDADES',
-                      style: TextStyle(
-                        fontSize: isMobile ? 9 : 10,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey[600],
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                ),
-                Tooltip(
-                  message: 'Personalizar colunas (expandir área do Gantt)',
-                  child: InkWell(
-                    onTap: () => TaskTableColumnPickerDialog.show(context, isMobile: isMobile),
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.tune_rounded, size: isMobile ? 13 : 15, color: Colors.blue[800]),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Colunas',
-                            style: TextStyle(
-                              fontSize: isMobile ? 9 : 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.blue[800],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          TaskTableHeaderBar(
+            isMobile: isMobile,
+            onConfigureColumns: () =>
+                TaskTableColumnPickerDialog.show(context, isMobile: isMobile),
           ),
           // Cabeçalho da tabela: mesma altura que a linha de dias do Gantt (kActivitiesHeaderRowHeight)
           ActivityTableStyle.columnHeaderContainer(
@@ -4280,5 +4235,190 @@ class _TaskTableState extends State<TaskTable> {
       return SizedBox(width: width, child: cellWidget);
     }
     return cellWidget;
+  }
+}
+
+/// Faixa superior fixa da tabela de atividades (`ATIVIDADES` + comando `Colunas`).
+///
+/// Preserva altura exata de [Responsive.kActivitiesHeaderTopHeight] (25 px) para
+/// alinhamento contínuo com a faixa de mês do GanttChart, utilizando tokens TFDS
+/// legíveis nos temas Light, Dark e AXIA.
+class TaskTableHeaderBar extends StatefulWidget {
+  static const String titleText = 'ATIVIDADES';
+  static const String columnsLabel = 'Colunas';
+  static const String columnsTooltip =
+      'Personalizar colunas (expandir área do Gantt)';
+  static const Key columnsButtonKey = Key('task_table_header_columns_button');
+
+  final bool isMobile;
+  final VoidCallback? onConfigureColumns;
+  final FocusNode? columnsFocusNode;
+
+  const TaskTableHeaderBar({
+    super.key,
+    required this.isMobile,
+    required this.onConfigureColumns,
+    this.columnsFocusNode,
+  });
+
+  @override
+  State<TaskTableHeaderBar> createState() => _TaskTableHeaderBarState();
+}
+
+class _TaskTableHeaderBarState extends State<TaskTableHeaderBar> {
+  bool _isHovered = false;
+  bool _isFocused = false;
+  bool _isPressed = false;
+
+  bool get _isEnabled => widget.onConfigureColumns != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+    final borders = context.tfBorders;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final Color barBackground = colors.surfaceSecondary;
+    final Color barBottomBorder = colors.borderDefault;
+    final Color titleColor = colors.textSecondary;
+
+    final Color actionForeground = !_isEnabled
+        ? colors.textDisabled
+        : (_isHovered || _isFocused || _isPressed)
+            ? (isDark ? colors.textPrimary : colors.primaryPressed)
+            : colors.primaryHover;
+
+    final Color actionBackground = !_isEnabled
+        ? Colors.transparent
+        : (_isPressed
+            ? colors.selected
+            : (_isHovered || _isFocused ? colors.hover : Colors.transparent));
+
+    final Border actionBorder = _isFocused
+        ? Border.all(
+            color: colors.borderFocus,
+            width: borders.widthDefault,
+          )
+        : Border.all(
+            color: Colors.transparent,
+            width: borders.widthDefault,
+          );
+
+    return Container(
+      height: Responsive.kActivitiesHeaderTopHeight,
+      decoration: BoxDecoration(
+        color: barBackground,
+        border: Border(
+          bottom: BorderSide(
+            color: barBottomBorder,
+            width: borders.widthSubtle,
+          ),
+        ),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: spacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              container: true,
+              header: true,
+              child: Center(
+                child: Text(
+                  TaskTableHeaderBar.titleText,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: widget.isMobile ? 9 : 10,
+                    fontWeight: FontWeight.w600,
+                    color: titleColor,
+                    letterSpacing: 1.0,
+                    height: 1.15,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(width: spacing.xs),
+          Semantics(
+            container: true,
+            button: true,
+            enabled: _isEnabled,
+            child: Tooltip(
+              message: TaskTableHeaderBar.columnsTooltip,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: TaskTableHeaderBar.columnsButtonKey,
+                  focusNode: widget.columnsFocusNode,
+                  canRequestFocus: _isEnabled,
+                  mouseCursor: _isEnabled
+                      ? SystemMouseCursors.click
+                      : SystemMouseCursors.basic,
+                  onTap: widget.onConfigureColumns,
+                  onHover: (hovered) {
+                    if (_isHovered != hovered) {
+                      setState(() => _isHovered = hovered);
+                    }
+                  },
+                  onFocusChange: (focused) {
+                    if (_isFocused != focused) {
+                      setState(() => _isFocused = focused);
+                    }
+                  },
+                  onHighlightChanged: (pressed) {
+                    if (_isPressed != pressed) {
+                      setState(() => _isPressed = pressed);
+                    }
+                  },
+                  borderRadius: radius.borderXs,
+                  hoverColor: Colors.transparent,
+                  focusColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  splashColor: colors.selected,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minWidth: 24,
+                      minHeight: 24,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: actionBackground,
+                      borderRadius: radius.borderXs,
+                      border: actionBorder,
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.tune_rounded,
+                          size: widget.isMobile ? 13 : 15,
+                          color: actionForeground,
+                        ),
+                        SizedBox(width: spacing.xs),
+                        Text(
+                          TaskTableHeaderBar.columnsLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: widget.isMobile ? 9 : 11,
+                            fontWeight: FontWeight.bold,
+                            color: actionForeground,
+                            height: 1.15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
