@@ -65,6 +65,7 @@ import 'common/activity_split_layout.dart';
 import '../services/theme_service.dart';
 import '../providers/theme_provider.dart';
 import 'notas_sap_vinculadas_dialog.dart';
+import 'task_table.dart' show TaskTableHierarchyTitle, TaskTableRowKind;
 
 /// Widget unificado: tabela de atividades + Gantt numa única rolagem vertical.
 class ActivityGanttView extends StatefulWidget {
@@ -2624,15 +2625,6 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   _TableColWidths _tableColWidths(bool isMobile) => _TableColWidths(isMobile);
   double _calcTableWidth(bool isMobile) => TaskTableColumnService.instance.calculateTotalWidth(isMobile);
 
-  String _formatDateRange(DateTime start, DateTime end) {
-    final sDay = start.day.toString().padLeft(2, '0');
-    final sMonth = start.month.toString().padLeft(2, '0');
-    final eDay = end.day.toString().padLeft(2, '0');
-    final eMonth = end.month.toString().padLeft(2, '0');
-    final days = end.difference(start).inDays + 1;
-    return '$sDay/$sMonth a $eDay/$eMonth (${days}d)';
-  }
-
   Widget _buildTaskTitleCell(
     Task task,
     double width,
@@ -2642,173 +2634,13 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     required bool isFrotaRow,
     required Color statusBg,
   }) {
-    Widget content;
-
-    if (isExecutorRow) {
-      final periodStr = _formatDateRange(task.dataInicio, task.dataFim);
-      content = Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.orange[50],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.orange[300]!, width: 0.8),
-            ),
-            child: Tooltip(
-              message: 'Período por executor',
-              child: Icon(
-                Icons.person,
-                size: isMobile ? 12 : 14,
-                color: Colors.orange[800],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.executor.isNotEmpty ? task.executor : task.tarefa,
-                  style: TextStyle(
-                    fontSize: isMobile ? 10 : 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Período: $periodStr',
-                  style: TextStyle(
-                    fontSize: isMobile ? 8.5 : 9.5,
-                    color: Colors.grey[600],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    } else if (isFrotaRow) {
-      final periodStr = _formatDateRange(task.dataInicio, task.dataFim);
-      content = Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.green[50],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.green[300]!, width: 0.8),
-            ),
-            child: Tooltip(
-              message: 'Período por frota',
-              child: Icon(
-                Icons.directions_car,
-                size: isMobile ? 12 : 14,
-                color: Colors.green[800],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.frota.isNotEmpty ? task.frota : task.tarefa,
-                  style: TextStyle(
-                    fontSize: isMobile ? 10 : 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Período: $periodStr',
-                  style: TextStyle(
-                    fontSize: isMobile ? 8.5 : 9.5,
-                    color: Colors.grey[600],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    } else if (isSubtask) {
-      content = Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.blue[50],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.blue[300]!, width: 0.8),
-            ),
-            child: Tooltip(
-              message: 'Subtarefa',
-              child: Icon(
-                Icons.subdirectory_arrow_right,
-                size: isMobile ? 12 : 14,
-                color: Colors.blue[800],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              task.tarefa,
-              style: TextStyle(
-                fontSize: isMobile ? 10.5 : 11.5,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      );
-    } else {
-      final textWidget = Text(
-        task.tarefa,
-        style: ActivityTableStyle.taskTitleStyle(context, isMobile: isMobile, status: task.status),
-        maxLines: 2,
-        softWrap: true,
-        overflow: ActivityTableStyle.taskTitleOverflow,
-      );
-      content = task.tarefa.length > 34
-          ? Tooltip(
-              message: task.tarefa,
-              waitDuration: const Duration(milliseconds: 550),
-              child: textWidget,
-            )
-          : textWidget;
-    }
-
-    return Container(
+    return ActivityGanttTaskTitleCell(
+      task: task,
       width: width,
-      height: 50,
-      padding: EdgeInsets.only(
-        left: (isSubtask || isExecutorRow || isFrotaRow) ? (isMobile ? 10 : 14) : (isMobile ? 4 : 6),
-        right: isMobile ? 4 : 6,
-        top: 4,
-        bottom: 4,
-      ),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5)),
-      ),
-      child: content,
+      isMobile: isMobile,
+      isSubtask: isSubtask,
+      isExecutorRow: isExecutorRow,
+      isFrotaRow: isFrotaRow,
     );
   }
 
@@ -4005,29 +3837,26 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   }
 
   Widget _buildAlertasCell(Task task, double width, bool isMobile, Color statusBg, List<TaskWarning> warnings) {
-    return SizedBox(
+    return ActivityGanttAlertasCell(
       width: width,
-      height: 50,
-      child: WarningsBadge(
-        warnings: warnings,
-        isMobile: isMobile,
-        rowBackgroundColor: statusBg,
-        onTap: () {
-          if (warnings.isEmpty) return;
-          showWarningsPanel(
-            context: context,
-            taskTarefaLabel: task.tarefa,
-            warnings: warnings,
-            task: task,
-            allTasks: widget.tasks,
-            debugTaskId: task.id,
-            debugTaskStatus: task.status,
-            debugTaskStatusId: task.statusId,
-            onUpdateStatus: () { if (context.mounted) { Navigator.of(context).pop(); widget.onEdit?.call(task); } },
-            onAdjustDates: () { if (context.mounted) { Navigator.of(context).pop(); widget.onEdit?.call(task); } },
-          );
-        },
-      ),
+      isMobile: isMobile,
+      statusBg: statusBg,
+      warnings: warnings,
+      onTap: () {
+        if (warnings.isEmpty) return;
+        showWarningsPanel(
+          context: context,
+          taskTarefaLabel: task.tarefa,
+          warnings: warnings,
+          task: task,
+          allTasks: widget.tasks,
+          debugTaskId: task.id,
+          debugTaskStatus: task.status,
+          debugTaskStatusId: task.statusId,
+          onUpdateStatus: () { if (context.mounted) { Navigator.of(context).pop(); widget.onEdit?.call(task); } },
+          onAdjustDates: () { if (context.mounted) { Navigator.of(context).pop(); widget.onEdit?.call(task); } },
+        );
+      },
     );
   }
 
@@ -5835,6 +5664,126 @@ class _SplitQuickActions extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Célula real da coluna `TAREFA` do painel esquerdo de [ActivityGanttView].
+///
+/// Reaproveita [TaskTableHierarchyTitle] e [TaskTableRowKind] garantindo
+/// legibilidade nos 3 temas TFDS, mantendo todos os textos, fallbacks de
+/// executor/frota, altura fixa de 50 px, largura, recuo dos níveis, tooltips de
+/// hierarquia e o [Tooltip] de 550 ms em títulos principais com mais de 34 caracteres.
+class ActivityGanttTaskTitleCell extends StatelessWidget {
+  static const int mainTitleTooltipThreshold = 34;
+  static const Duration mainTitleTooltipWaitDuration = Duration(
+    milliseconds: 550,
+  );
+
+  final Task task;
+  final double width;
+  final bool isMobile;
+  final bool isSubtask;
+  final bool isExecutorRow;
+  final bool isFrotaRow;
+
+  const ActivityGanttTaskTitleCell({
+    super.key,
+    required this.task,
+    required this.width,
+    this.isMobile = false,
+    this.isSubtask = false,
+    this.isExecutorRow = false,
+    this.isFrotaRow = false,
+  });
+
+  static String formatDateRange(DateTime start, DateTime end) {
+    final sDay = start.day.toString().padLeft(2, '0');
+    final sMonth = start.month.toString().padLeft(2, '0');
+    final eDay = end.day.toString().padLeft(2, '0');
+    final eMonth = end.month.toString().padLeft(2, '0');
+    final days = end.difference(start).inDays + 1;
+    return '$sDay/$sMonth a $eDay/$eMonth (${days}d)';
+  }
+
+  TaskTableRowKind get rowKind {
+    if (isExecutorRow) return TaskTableRowKind.executor;
+    if (isFrotaRow) return TaskTableRowKind.frota;
+    if (isSubtask) return TaskTableRowKind.subtask;
+    return TaskTableRowKind.main;
+  }
+
+  String get resolvedTitle => switch (rowKind) {
+    TaskTableRowKind.executor =>
+      task.executor.isNotEmpty ? task.executor : task.tarefa,
+    TaskTableRowKind.frota =>
+      task.frota.isNotEmpty ? task.frota : task.tarefa,
+    TaskTableRowKind.subtask || TaskTableRowKind.main => task.tarefa,
+  };
+
+  String? get resolvedPeriodText =>
+      (rowKind == TaskTableRowKind.executor ||
+          rowKind == TaskTableRowKind.frota)
+      ? formatDateRange(task.dataInicio, task.dataFim)
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = rowKind;
+    final titleCell = TaskTableHierarchyTitle(
+      title: resolvedTitle,
+      status: task.status,
+      kind: kind,
+      isMobile: isMobile,
+      width: width,
+      periodText: resolvedPeriodText,
+    );
+
+    if (kind == TaskTableRowKind.main &&
+        task.tarefa.length > mainTitleTooltipThreshold) {
+      return Tooltip(
+        message: task.tarefa,
+        waitDuration: mainTitleTooltipWaitDuration,
+        child: titleCell,
+      );
+    }
+
+    return titleCell;
+  }
+}
+
+/// Célula real da coluna `ALERTAS` do painel esquerdo de [ActivityGanttView].
+///
+/// Usa [WarningsBadge] com altura fixa de 50 px e `useThemeColors: true`,
+/// permitindo montagem offline em testes sem inicializar serviços.
+class ActivityGanttAlertasCell extends StatelessWidget {
+  final double width;
+  final bool isMobile;
+  final Color statusBg;
+  final List<TaskWarning> warnings;
+  final VoidCallback onTap;
+
+  const ActivityGanttAlertasCell({
+    super.key,
+    required this.width,
+    this.isMobile = false,
+    required this.statusBg,
+    required this.warnings,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      height: 50,
+      child: WarningsBadge(
+        warnings: warnings,
+        isMobile: isMobile,
+        rowBackgroundColor: statusBg,
+        useThemeColors: true,
+        onTap: onTap,
       ),
     );
   }
