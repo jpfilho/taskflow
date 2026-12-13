@@ -18,9 +18,11 @@ class EntitySelectorDialogShell extends StatelessWidget {
   final Widget? searchAndFilters;
   final Widget body;
   final Widget? footer;
+  final Widget? compactFooter;
   final double? maxWidth;
   final double? maxHeight;
   final bool useExpandedBody;
+  final bool constrainFiltersWhenHeightReduced;
 
   const EntitySelectorDialogShell({
     super.key,
@@ -31,9 +33,11 @@ class EntitySelectorDialogShell extends StatelessWidget {
     this.searchAndFilters,
     required this.body,
     this.footer,
+    this.compactFooter,
     this.maxWidth,
     this.maxHeight,
     this.useExpandedBody = true,
+    this.constrainFiltersWhenHeightReduced = false,
   });
 
   /// Resolve [TFSemanticColors] com fallback seguro para contextos sem extension.
@@ -180,6 +184,151 @@ class EntitySelectorDialogShell extends StatelessWidget {
     final resolvedHeight =
         maxHeight ?? (isMobile ? size.height * 0.92 : size.height * 0.88);
 
+    Widget buildContents({
+      required bool useAdaptiveLayout,
+      bool compactHeight = false,
+      double? compactFooterHeight,
+    }) {
+      final filters = searchAndFilters == null
+          ? null
+          : Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 16,
+                vertical: compactHeight ? 4 : 10,
+              ),
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                border: Border(
+                  bottom: BorderSide(color: colors.borderSubtle),
+                ),
+              ),
+              child: searchAndFilters!,
+            );
+
+      final effectiveFooter =
+          compactHeight && compactFooter != null ? compactFooter : footer;
+
+      return Column(
+        mainAxisSize: useExpandedBody ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Cabeçalho navy corporativo
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 14 : 20,
+              vertical: compactHeight ? 4 : (isMobile ? 12 : 14),
+            ),
+            decoration: BoxDecoration(
+              color: headerBg,
+              border: Border(
+                bottom: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.12),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: isMobile ? 15 : 17,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.82),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (headerExtra != null) ...[
+                  const SizedBox(width: 8),
+                  headerExtra!,
+                ],
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Fechar',
+                  icon: const Icon(Icons.close, color: Colors.white, size: 20),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+
+          // Barra de busca e filtros (opcional)
+          if (filters != null)
+            if (useAdaptiveLayout)
+              Flexible(
+                flex: compactHeight ? 1 : 2,
+                child: filters,
+              )
+            else
+              filters,
+
+          // Conteúdo principal
+          if (useExpandedBody)
+            Expanded(
+              flex: useAdaptiveLayout ? (compactHeight ? 1 : 3) : 1,
+              child: body,
+            )
+          else
+            Flexible(child: body),
+
+          // Rodapé (opcional)
+          if (effectiveFooter != null)
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 16,
+                vertical: compactHeight ? 4 : 10,
+              ),
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                border: Border(
+                  top: BorderSide(color: colors.borderSubtle),
+                ),
+              ),
+              child: useAdaptiveLayout
+                  ? ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: compactFooterHeight ?? double.infinity,
+                      ),
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: effectiveFooter,
+                      ),
+                    )
+                  : effectiveFooter,
+            ),
+        ],
+      );
+    }
+
     return Dialog(
       backgroundColor: colors.surfaceElevated,
       surfaceTintColor: Colors.transparent,
@@ -197,118 +346,23 @@ class EntitySelectorDialogShell extends StatelessWidget {
           maxWidth: resolvedWidth,
           maxHeight: resolvedHeight,
         ),
-        child: Column(
-          mainAxisSize: useExpandedBody ? MainAxisSize.max : MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Cabeçalho navy corporativo
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: isMobile ? 14 : 20,
-                vertical: isMobile ? 12 : 14,
-              ),
-              decoration: BoxDecoration(
-                color: headerBg,
-                border: Border(
-                  bottom: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.12),
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          style: TextStyle(
-                            fontSize: isMobile ? 15 : 17,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (subtitle != null && subtitle!.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            subtitle!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white.withValues(alpha: 0.82),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (headerExtra != null) ...[
-                    const SizedBox(width: 8),
-                    headerExtra!,
-                  ],
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Fechar',
-                    icon: const Icon(Icons.close, color: Colors.white, size: 20),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-
-            // Barra de busca e filtros (opcional)
-            if (searchAndFilters != null)
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 12 : 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceSecondary,
-                  border: Border(
-                    bottom: BorderSide(color: colors.borderSubtle),
-                  ),
-                ),
-                child: searchAndFilters!,
-              ),
-
-            // Conteúdo principal
-            if (useExpandedBody)
-              Expanded(child: body)
-            else
-              Flexible(child: body),
-
-            // Rodapé (opcional)
-            if (footer != null)
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 12 : 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceSecondary,
-                  border: Border(
-                    top: BorderSide(color: colors.borderSubtle),
-                  ),
-                ),
-                child: footer!,
-              ),
-          ],
-        ),
+        child: constrainFiltersWhenHeightReduced
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final hasBoundedHeight = constraints.hasBoundedHeight;
+                  final height = constraints.maxHeight;
+                  final compactHeight = hasBoundedHeight && height < 400;
+                  final compactFooterHeight = compactHeight
+                      ? (height * 0.26).clamp(0.0, 90.0)
+                      : null;
+                  return buildContents(
+                    useAdaptiveLayout: hasBoundedHeight,
+                    compactHeight: compactHeight,
+                    compactFooterHeight: compactFooterHeight,
+                  );
+                },
+              )
+            : buildContents(useAdaptiveLayout: false),
       ),
     );
   }
