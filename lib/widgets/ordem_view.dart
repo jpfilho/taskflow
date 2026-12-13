@@ -31,6 +31,7 @@ import '../features/media_albums/presentation/pages/gallery_page.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../utils/clipboard_helper.dart';
 import '../services/screen_filter_cache_service.dart';
+import '../services/theme_service.dart';
 
 /// Info de álbum (imagens) para uma ordem: contagem e filtros para abrir a galeria.
 class _AlbumInfo {
@@ -2452,324 +2453,24 @@ class _OrdemViewState extends State<OrdemView> {
   }
 
   Widget _buildOrdemCard(Ordem ordem) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
     final isProgramada = _ordensProgramadasIds.contains(ordem.id);
     final programadasList = isProgramada ? _ordensProgramadasInfo[ordem.id] : null;
-    final programadaInfo = programadasList?.isNotEmpty == true ? programadasList!.first : null;
-    final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
-    final tarefaStatus = tarefa?['status'] as String?;
-    
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      elevation: 0,
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(TFRadius.r8),
-        side: BorderSide(color: colors.borderSubtle),
-      ),
-      child: ExpansionTile(
-        leading: Stack(
-          children: [
-            CircleAvatar(
-              backgroundColor: colors.surfaceSecondary,
-              child: Text(
-                ordem.tipo ?? '?',
-                style: typography.labelMedium.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            if (isProgramada && tarefaStatus != null)
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: colors.primary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.check,
-                    color: Colors.white,
-                    size: 10,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Ordem: ${ordem.ordem}',
-                style: typography.labelLarge.copyWith(fontWeight: FontWeight.bold),
-              ),
-            ),
-            IconButton(
-              icon: Icon(Icons.copy, size: 16, color: colors.primary),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () => _copiarOrdem(ordem.ordem),
-              tooltip: 'Copiar ordem',
-            ),
-            if (isProgramada && tarefaStatus != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: TFStatusBadge(
-                  label: tarefaStatus,
-                  severity: _getTaskStatusSeverity(tarefaStatus),
-                  icon: Icons.task_alt,
-                ),
-              ),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (ordem.textoBreve != null)
-              Text(
-                ordem.textoBreve!,
-                style: typography.bodyMedium,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            if (isProgramada && tarefa != null) ...[
-              const SizedBox(height: 4),
-              InkWell(
-                onTap: () => _navegarParaTarefa(tarefa['id'] as String?),
-                borderRadius: BorderRadius.circular(TFRadius.r4),
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(TFRadius.r4),
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: 0.3),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.open_in_new,
-                        size: 14,
-                        color: colors.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          tarefa['tarefa']?.toString() ?? '-',
-                          style: typography.labelMedium.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: SapTableStyle.linkColor(context),
-                            decoration: TextDecoration.underline,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (ordem.inicioBase != null)
-                  Text(
-                    'Início: ${_formatDate(ordem.inicioBase!)}',
-                    style: typography.labelSmall.copyWith(color: colors.textSecondary),
-                  ),
-                if (ordem.statusSistema != null)
-                  TFStatusBadge(
-                    label: ordem.statusSistema!,
-                    severity: _getSystemStatusSeverity(ordem.statusSistema),
-                  ),
-                if (ordem.local != null && ordem.local!.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceSecondary,
-                      borderRadius: BorderRadius.circular(TFRadius.r4),
-                      border: Border.all(color: colors.borderSubtle),
-                    ),
-                    child: Text(
-                      ordem.local!,
-                      style: typography.labelSmall.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRow('Tipo', ordem.tipo),
-                _buildInfoRow('Status Sistema', ordem.statusSistema),
-                _buildInfoRow('Status Usuário', ordem.statusUsuario),
-                _buildInfoRow('Denominação Local', ordem.denominacaoLocalInstalacao),
-                _buildInfoRow('Denominação Objeto', ordem.denominacaoObjeto),
-                _buildInfoRow('Texto Breve', ordem.textoBreve),
-                _buildInfoRow('Local Instalação', ordem.localInstalacao),
-                _buildInfoRow('Local', ordem.local),
-                _buildInfoRow('Código SI', ordem.codigoSI),
-                _buildInfoRow('GPM', ordem.gpm),
-                if (ordem.inicioBase != null)
-                  _buildInfoRow('Início Base', _formatDate(ordem.inicioBase!)),
-                if (ordem.fimBase != null)
-                  _buildInfoRow('Fim Base', _formatDate(ordem.fimBase!)),
-                
-                // Botões de ação
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed: _canEditTasks ? () => _criarTarefaDaOrdem(ordem) : null,
-                      icon: const Icon(Icons.add_task, size: 18),
-                      label: const Text('Criar Tarefa'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.success,
-                        foregroundColor: colors.surface,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _ordensVinculando.contains(ordem.id) 
-                          ? null 
-                          : () => _vincularOrdemATarefaExistente(ordem),
-                      icon: _ordensVinculando.contains(ordem.id)
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: colors.primary),
-                            )
-                          : const Icon(Icons.link, size: 18),
-                      label: const Text('Vincular a Tarefa'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.primary,
-                        side: BorderSide(color: colors.borderSubtle),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                      ),
-                    ),
-                  ],
-                ),
-                
-                // Mostrar tarefas vinculadas se houver
-                if (isProgramada && programadasList != null && programadasList.isNotEmpty) ...[
-                  const Divider(height: 32),
-                  Text(
-                    'Tarefas Vinculadas (${programadasList.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 8),
-                  ...programadasList.asMap().entries.map((entry) {
-                    final index = entry.key;
-                    final vinculacao = entry.value;
-                    final tarefaVinculada = vinculacao['tarefa'] as Map<String, dynamic>?;
-                    final statusTarefa = tarefaVinculada?['status'] as String?;
-                    final statusColorTarefa = statusTarefa != null ? _getTaskStatusColor(statusTarefa) : null;
-                    final vinculadoEm = vinculacao['vinculado_em'] as DateTime?;
-                    
-                    return Card(
-                      margin: EdgeInsets.only(bottom: index < programadasList.length - 1 ? 16 : 0),
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: statusColorTarefa?.withOpacity(0.1) ?? Colors.grey[50],
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: statusColorTarefa ?? Colors.grey[300]!,
-                            width: 1,
-                          ),
-                        ),
-                        child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => _navegarParaTarefa(tarefaVinculada?['id'] as String?),
-                                  child: Text(
-                                    tarefaVinculada?['tarefa']?.toString() ?? '-',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: statusColorTarefa ?? Colors.blue[700],
-                                      decoration: TextDecoration.underline,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (statusTarefa != null && statusColorTarefa != null)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: statusColorTarefa,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    statusTarefa,
-                                    style: const TextStyle(color: Colors.white, fontSize: 10),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          if (vinculadoEm != null) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              'Vinculado em: ${vinculadoEm.day}/${vinculadoEm.month}/${vinculadoEm.year}',
-                              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                            ),
-                          ],
-                        ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+    final isVinculando = _ordensVinculando.contains(ordem.id);
 
-  Widget _buildInfoRow(String label, String? value) {
-    if (value == null || value.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 150,
-            child: Text(
-              '$label:',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          Expanded(
-            child: Text(value),
-          ),
-        ],
-      ),
+    return OrdemCardVisual(
+      ordem: ordem,
+      isProgramada: isProgramada,
+      programadasList: programadasList,
+      isVinculando: isVinculando,
+      taskStatusColorResolver: _getTaskStatusColor,
+      systemStatusSeverityResolver: _getSystemStatusSeverity,
+      taskStatusSeverityResolver: _getTaskStatusSeverity,
+      formatDate: _formatDate,
+      onCopyOrdem: () => _copiarOrdem(ordem.ordem),
+      onCriarTarefa: _canEditTasks ? () => _criarTarefaDaOrdem(ordem) : null,
+      onVincularTarefa:
+          isVinculando ? null : () => _vincularOrdemATarefaExistente(ordem),
+      onOpenTask: _navegarParaTarefa,
     );
   }
 
@@ -3656,63 +3357,12 @@ class _OrdemViewState extends State<OrdemView> {
   }
 
   void _mostrarDetalhesOrdem(Ordem ordem) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(TFRadius.r12),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Detalhes da Ordem: ${ordem.ordem}',
-                style: typography.sectionTitle,
-              ),
-            ),
-            IconButton(
-              icon: Icon(Icons.copy, size: 18, color: colors.primary),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () => _copiarOrdem(ordem.ordem),
-              tooltip: 'Copiar ordem',
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildInfoRow('Ordem', ordem.ordem),
-              _buildInfoRow('Tipo', ordem.tipo),
-              _buildInfoRow('Status Sistema', ordem.statusSistema),
-              _buildInfoRow('Status Usuário', ordem.statusUsuario),
-              _buildInfoRow('Texto Breve', ordem.textoBreve),
-              _buildInfoRow('Denominação Local', ordem.denominacaoLocalInstalacao),
-              _buildInfoRow('Denominação Objeto', ordem.denominacaoObjeto),
-              _buildInfoRow('Local Instalação', ordem.localInstalacao),
-              _buildInfoRow('Local', ordem.local),
-              _buildInfoRow('Código SI', ordem.codigoSI),
-              _buildInfoRow('GPM', ordem.gpm),
-              if (ordem.inicioBase != null)
-                _buildInfoRow('Início Base', _formatDate(ordem.inicioBase!)),
-              if (ordem.fimBase != null)
-                _buildInfoRow('Fim Base', _formatDate(ordem.fimBase!)),
-              if (ordem.dataImportacao != null)
-                _buildInfoRow('Data Importação', _formatDate(ordem.dataImportacao!)),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text('Fechar', style: TextStyle(color: colors.primary)),
-          ),
-        ],
+      builder: (dialogContext) => OrdemDetalhesDialog(
+        ordem: ordem,
+        formatDate: _formatDate,
+        onCopyOrdem: () => _copiarOrdem(ordem.ordem),
       ),
     );
   }
@@ -3783,6 +3433,1156 @@ class _OrdemViewState extends State<OrdemView> {
       subject: 'Exportação de Ordens SAP',
       headers: _colunasExportacaoOrdens,
       rows: ordensParaExportar.map(_montarLinhaExportacaoOrdem).toList(),
+    );
+  }
+}
+
+bool _isOrdemTemaClaroAtivo(BuildContext context) {
+  final theme = Theme.of(context);
+  final colors = context.tfColors;
+  final isAxiaTheme = ThemeService.getCurrentTheme() == AppTheme.axia ||
+      colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite;
+  return ThemeService.getCurrentTheme() == AppTheme.light &&
+      theme.brightness == Brightness.light &&
+      !isAxiaTheme;
+}
+
+Widget _buildOrdemInfoRow(
+  BuildContext context,
+  String label,
+  String? value, {
+  bool claroStyle = false,
+  bool stacked = false,
+}) {
+  if (value == null || (claroStyle ? value.trim().isEmpty : value.isEmpty)) {
+    return const SizedBox.shrink();
+  }
+
+  if (claroStyle) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final cleanValue = value.trim();
+
+    if (stacked) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: spacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$label:',
+              style: typography.caption.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colors.textSecondary,
+              ),
+            ),
+            SizedBox(height: spacing.xxs),
+            Text(
+              cleanValue,
+              style: typography.bodyMedium.copyWith(color: colors.textPrimary),
+              softWrap: true,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: spacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 160,
+            child: Text(
+              '$label:',
+              style: typography.bodySmall.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+          SizedBox(width: spacing.sm),
+          Expanded(
+            child: Text(
+              cleanValue,
+              style: typography.bodyMedium.copyWith(color: colors.textPrimary),
+              softWrap: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 150,
+          child: Text(
+            '$label:',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        Expanded(
+          child: Text(value),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Widget visual puro do cartão de Ordem SAP, reutilizado pelo fluxo normal de
+/// [OrdemView] e testável de forma determinística sem dependências de serviço.
+class OrdemCardVisual extends StatelessWidget {
+  final Ordem ordem;
+  final bool isProgramada;
+  final List<Map<String, dynamic>>? programadasList;
+  final bool isVinculando;
+  final Color Function(String? status) taskStatusColorResolver;
+  final TFStatusSeverity Function(String? status) systemStatusSeverityResolver;
+  final TFStatusSeverity Function(String? status) taskStatusSeverityResolver;
+  final String Function(DateTime date) formatDate;
+  final VoidCallback onCopyOrdem;
+  final VoidCallback? onCriarTarefa;
+  final VoidCallback? onVincularTarefa;
+  final void Function(String? taskId) onOpenTask;
+
+  const OrdemCardVisual({
+    super.key,
+    required this.ordem,
+    this.isProgramada = false,
+    this.programadasList,
+    this.isVinculando = false,
+    required this.taskStatusColorResolver,
+    required this.systemStatusSeverityResolver,
+    required this.taskStatusSeverityResolver,
+    required this.formatDate,
+    required this.onCopyOrdem,
+    this.onCriarTarefa,
+    this.onVincularTarefa,
+    required this.onOpenTask,
+  });
+
+  Widget _buildAvatar(
+    BuildContext context, {
+    required String? tarefaStatus,
+    required bool isClaro,
+    bool compact = false,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    return Stack(
+      clipBehavior: isClaro ? Clip.none : Clip.hardEdge,
+      children: [
+        CircleAvatar(
+          radius: isClaro && compact ? 16 : 20,
+          backgroundColor: colors.surfaceSecondary,
+          child: isClaro
+              ? Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      ordem.tipo ?? '?',
+                      style: (compact ? typography.micro : typography.labelSmall)
+                          .copyWith(
+                        color: SapTableStyle.headerNavy(context),
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                    ),
+                  ),
+                )
+              : Text(
+                  ordem.tipo ?? '?',
+                  style: typography.labelMedium.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+        ),
+        if (isProgramada && tarefaStatus != null)
+          Positioned(
+            right: isClaro ? -2 : 0,
+            top: isClaro ? -2 : 0,
+            child: Container(
+              padding: EdgeInsets.all(isClaro ? 2 : 3),
+              decoration: BoxDecoration(
+                color: colors.primary,
+                shape: BoxShape.circle,
+                border: isClaro
+                    ? Border.all(color: colors.surface, width: 1.5)
+                    : null,
+              ),
+              child: const Icon(
+                Icons.check,
+                color: Colors.white,
+                size: 10,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final isClaro = _isOrdemTemaClaroAtivo(context);
+    final programadaInfo =
+        programadasList?.isNotEmpty == true ? programadasList!.first : null;
+    final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
+    final tarefaStatus = tarefa?['status'] as String?;
+
+    if (!isClaro) {
+      return Card(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        elevation: 0,
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          side: BorderSide(color: colors.borderSubtle),
+        ),
+        child: ExpansionTile(
+          leading: _buildAvatar(
+            context,
+            tarefaStatus: tarefaStatus,
+            isClaro: false,
+          ),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Ordem: ${ordem.ordem}',
+                  style: typography.labelLarge.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              IconButton(
+                icon: Icon(Icons.copy, size: 16, color: colors.primary),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                onPressed: onCopyOrdem,
+                tooltip: 'Copiar ordem',
+              ),
+              if (isProgramada && tarefaStatus != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: TFStatusBadge(
+                    label: tarefaStatus,
+                    severity: taskStatusSeverityResolver(tarefaStatus),
+                    icon: Icons.task_alt,
+                  ),
+                ),
+            ],
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (ordem.textoBreve != null)
+                Text(
+                  ordem.textoBreve!,
+                  style: typography.bodyMedium,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              if (isProgramada && tarefa != null) ...[
+                const SizedBox(height: 4),
+                InkWell(
+                  onTap: () => onOpenTask(tarefa['id'] as String?),
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: colors.primary.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(TFRadius.r4),
+                      border: Border.all(
+                        color: colors.primary.withValues(alpha: 0.3),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.open_in_new,
+                          size: 14,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            tarefa['tarefa']?.toString() ?? '-',
+                            style: typography.labelMedium.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: SapTableStyle.linkColor(context),
+                              decoration: TextDecoration.underline,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (ordem.inicioBase != null)
+                    Text(
+                      'Início: ${formatDate(ordem.inicioBase!)}',
+                      style: typography.labelSmall.copyWith(color: colors.textSecondary),
+                    ),
+                  if (ordem.statusSistema != null)
+                    TFStatusBadge(
+                      label: ordem.statusSistema!,
+                      severity: systemStatusSeverityResolver(ordem.statusSistema),
+                    ),
+                  if (ordem.local != null && ordem.local!.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(TFRadius.r4),
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                      child: Text(
+                        ordem.local!,
+                        style: typography.labelSmall.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildOrdemInfoRow(context, 'Tipo', ordem.tipo),
+                  _buildOrdemInfoRow(context, 'Status Sistema', ordem.statusSistema),
+                  _buildOrdemInfoRow(context, 'Status Usuário', ordem.statusUsuario),
+                  _buildOrdemInfoRow(
+                    context,
+                    'Denominação Local',
+                    ordem.denominacaoLocalInstalacao,
+                  ),
+                  _buildOrdemInfoRow(
+                    context,
+                    'Denominação Objeto',
+                    ordem.denominacaoObjeto,
+                  ),
+                  _buildOrdemInfoRow(context, 'Texto Breve', ordem.textoBreve),
+                  _buildOrdemInfoRow(
+                    context,
+                    'Local Instalação',
+                    ordem.localInstalacao,
+                  ),
+                  _buildOrdemInfoRow(context, 'Local', ordem.local),
+                  _buildOrdemInfoRow(context, 'Código SI', ordem.codigoSI),
+                  _buildOrdemInfoRow(context, 'GPM', ordem.gpm),
+                  if (ordem.inicioBase != null)
+                    _buildOrdemInfoRow(
+                      context,
+                      'Início Base',
+                      formatDate(ordem.inicioBase!),
+                    ),
+                  if (ordem.fimBase != null)
+                    _buildOrdemInfoRow(
+                      context,
+                      'Fim Base',
+                      formatDate(ordem.fimBase!),
+                    ),
+
+                  // Botões de ação
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: onCriarTarefa,
+                        icon: const Icon(Icons.add_task, size: 18),
+                        label: const Text('Criar Tarefa'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colors.success,
+                          foregroundColor: colors.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: onVincularTarefa,
+                        icon: isVinculando
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.primary,
+                                ),
+                              )
+                            : const Icon(Icons.link, size: 18),
+                        label: const Text('Vincular a Tarefa'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.primary,
+                          side: BorderSide(color: colors.borderSubtle),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Mostrar tarefas vinculadas se houver
+                  if (isProgramada &&
+                      programadasList != null &&
+                      programadasList!.isNotEmpty) ...[
+                    const Divider(height: 32),
+                    Text(
+                      'Tarefas Vinculadas (${programadasList!.length})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const SizedBox(height: 8),
+                    ...programadasList!.asMap().entries.map((entry) {
+                      final index = entry.key;
+                      final vinculacao = entry.value;
+                      final tarefaVinculada =
+                          vinculacao['tarefa'] as Map<String, dynamic>?;
+                      final statusTarefa = tarefaVinculada?['status'] as String?;
+                      final statusColorTarefa = statusTarefa != null
+                          ? taskStatusColorResolver(statusTarefa)
+                          : null;
+                      final vinculadoEm = vinculacao['vinculado_em'] as DateTime?;
+
+                      return Card(
+                        margin: EdgeInsets.only(
+                          bottom: index < programadasList!.length - 1 ? 16 : 0,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: statusColorTarefa?.withOpacity(0.1) ?? Colors.grey[50],
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: statusColorTarefa ?? Colors.grey[300]!,
+                              width: 1,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: () => onOpenTask(
+                                        tarefaVinculada?['id'] as String?,
+                                      ),
+                                      child: Text(
+                                        tarefaVinculada?['tarefa']?.toString() ?? '-',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: statusColorTarefa ?? Colors.blue[700],
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (statusTarefa != null && statusColorTarefa != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: statusColorTarefa,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        statusTarefa,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (vinculadoEm != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Vinculado em: ${vinculadoEm.day}/${vinculadoEm.month}/${vinculadoEm.year}',
+                                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+        final isCompact = localWidth < TFBreakpoints.xs;
+        final stackDetails = isCompact || textScale >= 1.3;
+
+        Widget infoRow(String label, String? value) => _buildOrdemInfoRow(
+              context,
+              label,
+              value,
+              claroStyle: true,
+              stacked: stackDetails,
+            );
+
+        final outlinedStyle = OutlinedButton.styleFrom(
+          foregroundColor: colors.primary,
+          side: BorderSide(color: colors.borderDefault),
+          minimumSize: const Size(48, 48),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          padding: EdgeInsets.symmetric(
+            horizontal: spacing.md,
+            vertical: spacing.sm,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TFRadius.r8),
+          ),
+        );
+
+        final elevatedStyle = ElevatedButton.styleFrom(
+          backgroundColor: TFPrimitiveColors.green700,
+          foregroundColor: colors.successForeground,
+          disabledBackgroundColor: colors.disabled,
+          disabledForegroundColor: colors.textSecondary,
+          elevation: 0,
+          minimumSize: const Size(48, 48),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          padding: EdgeInsets.symmetric(
+            horizontal: spacing.md,
+            vertical: spacing.sm,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TFRadius.r8),
+          ),
+        );
+
+        return Card(
+          key: ValueKey('ordem_card_${ordem.id}'),
+          margin: EdgeInsets.symmetric(
+            horizontal: isCompact ? spacing.md : spacing.lg,
+            vertical: spacing.sm,
+          ),
+          elevation: 0,
+          clipBehavior: Clip.antiAlias,
+          color: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TFRadius.r12),
+            side: BorderSide(color: colors.borderDefault),
+          ),
+          child: ExpansionTile(
+            key: ValueKey('ordem_card_tile_${ordem.id}'),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: EdgeInsets.symmetric(
+              horizontal: isCompact ? spacing.md : spacing.lg,
+              vertical: spacing.xs,
+            ),
+            childrenPadding: EdgeInsets.zero,
+            iconColor: colors.textSecondary,
+            collapsedIconColor: colors.textSecondary,
+            leading: isCompact
+                ? null
+                : _buildAvatar(
+                    context,
+                    tarefaStatus: tarefaStatus,
+                    isClaro: true,
+                  ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (isCompact) ...[
+                      _buildAvatar(
+                        context,
+                        tarefaStatus: tarefaStatus,
+                        isClaro: true,
+                        compact: true,
+                      ),
+                      SizedBox(width: spacing.sm),
+                    ],
+                    Expanded(
+                      child: Text(
+                        'Ordem: ${ordem.ordem}',
+                        style: typography.cardTitle.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      key: ValueKey('ordem_card_copy_${ordem.id}'),
+                      icon: Icon(Icons.copy, size: 18, color: colors.primary),
+                      padding: EdgeInsets.all(spacing.sm),
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: onCopyOrdem,
+                      tooltip: 'Copiar ordem',
+                    ),
+                    if (!stackDetails && isProgramada && tarefaStatus != null) ...[
+                      SizedBox(width: spacing.xs),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: TFStatusBadge(
+                          label: tarefaStatus,
+                          severity: taskStatusSeverityResolver(tarefaStatus),
+                          icon: Icons.task_alt,
+                          compact: true,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (stackDetails && isProgramada && tarefaStatus != null) ...[
+                  SizedBox(height: spacing.xs),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: TFStatusBadge(
+                      label: tarefaStatus,
+                      severity: taskStatusSeverityResolver(tarefaStatus),
+                      icon: Icons.task_alt,
+                      compact: true,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            subtitle: Padding(
+              padding: EdgeInsets.only(top: spacing.xs),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (ordem.textoBreve != null && ordem.textoBreve!.trim().isNotEmpty)
+                    Text(
+                      ordem.textoBreve!.trim(),
+                      style: typography.bodyMedium.copyWith(color: colors.textSecondary),
+                      maxLines: stackDetails ? 3 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
+                    ),
+                  if (isProgramada && tarefa != null) ...[
+                    SizedBox(height: spacing.xs),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: ValueKey('ordem_card_tarefa_link_${ordem.id}'),
+                        onTap: () => onOpenTask(tarefa['id'] as String?),
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: spacing.sm,
+                              vertical: spacing.xs + 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Color.alphaBlend(
+                                colors.primary.withValues(alpha: 0.08),
+                                colors.surface,
+                              ),
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                              border: Border.all(
+                                color: colors.primary.withValues(alpha: 0.35),
+                                width: 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.open_in_new,
+                                  size: 16,
+                                  color: colors.primary,
+                                ),
+                                SizedBox(width: spacing.xs + 2),
+                                Flexible(
+                                  child: Text(
+                                    tarefa['tarefa']?.toString() ?? '-',
+                                    style: typography.bodySmall.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: SapTableStyle.linkColor(context),
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                    maxLines: stackDetails ? 2 : 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: spacing.sm),
+                  Wrap(
+                    spacing: spacing.sm,
+                    runSpacing: spacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (ordem.inicioBase != null)
+                        Text(
+                          'Início: ${formatDate(ordem.inicioBase!)}',
+                          style: typography.caption.copyWith(color: colors.textSecondary),
+                        ),
+                      if (ordem.statusSistema != null &&
+                          ordem.statusSistema!.trim().isNotEmpty)
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: TFStatusBadge(
+                            label: ordem.statusSistema!.trim(),
+                            severity: systemStatusSeverityResolver(ordem.statusSistema),
+                            compact: true,
+                          ),
+                        ),
+                      if (ordem.local != null && ordem.local!.trim().isNotEmpty)
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.sm,
+                            vertical: spacing.xxs + 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                            border: Border.all(color: colors.borderDefault),
+                          ),
+                          child: Text(
+                            ordem.local!.trim(),
+                            style: typography.labelSmall.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: stackDetails ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: true,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            children: [
+              Divider(height: 1, color: colors.borderSubtle),
+              Padding(
+                padding: EdgeInsets.all(isCompact ? spacing.md : spacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    infoRow('Tipo', ordem.tipo),
+                    infoRow('Status Sistema', ordem.statusSistema),
+                    infoRow('Status Usuário', ordem.statusUsuario),
+                    infoRow('Denominação Local', ordem.denominacaoLocalInstalacao),
+                    infoRow('Denominação Objeto', ordem.denominacaoObjeto),
+                    infoRow('Texto Breve', ordem.textoBreve),
+                    infoRow('Local Instalação', ordem.localInstalacao),
+                    infoRow('Local', ordem.local),
+                    infoRow('Código SI', ordem.codigoSI),
+                    infoRow('GPM', ordem.gpm),
+                    if (ordem.inicioBase != null)
+                      infoRow('Início Base', formatDate(ordem.inicioBase!)),
+                    if (ordem.fimBase != null)
+                      infoRow('Fim Base', formatDate(ordem.fimBase!)),
+
+                    Divider(height: spacing.xl, color: colors.borderSubtle),
+
+                    // Botões de ação com quebra responsiva no tema Claro
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        key: ValueKey('ordem_card_actions_${ordem.id}'),
+                        alignment: isCompact ? WrapAlignment.start : WrapAlignment.end,
+                        spacing: spacing.sm,
+                        runSpacing: spacing.sm,
+                        children: [
+                          ElevatedButton.icon(
+                            key: ValueKey('ordem_card_btn_criar_tarefa_${ordem.id}'),
+                            onPressed: onCriarTarefa,
+                            icon: const Icon(Icons.add_task, size: 18),
+                            label: const Text('Criar Tarefa'),
+                            style: elevatedStyle,
+                          ),
+                          OutlinedButton.icon(
+                            key: ValueKey('ordem_card_btn_vincular_${ordem.id}'),
+                            onPressed: onVincularTarefa,
+                            icon: isVinculando
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: colors.primary,
+                                    ),
+                                  )
+                                : const Icon(Icons.link, size: 18),
+                            label: const Text('Vincular a Tarefa'),
+                            style: outlinedStyle,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Mostrar tarefas vinculadas se houver
+                    if (isProgramada &&
+                        programadasList != null &&
+                        programadasList!.isNotEmpty) ...[
+                      Divider(height: spacing.xxl, color: colors.borderSubtle),
+                      Text(
+                        'Tarefas Vinculadas (${programadasList!.length})',
+                        style: typography.sectionTitle.copyWith(color: colors.textPrimary),
+                      ),
+                      SizedBox(height: spacing.sm),
+                      ...programadasList!.asMap().entries.map((entry) {
+                        final index = entry.key;
+                        final vinculacao = entry.value;
+                        final tarefaVinculada =
+                            vinculacao['tarefa'] as Map<String, dynamic>?;
+                        final statusTarefa = tarefaVinculada?['status'] as String?;
+                        final statusColorTarefa = statusTarefa != null
+                            ? taskStatusColorResolver(statusTarefa)
+                            : null;
+                        final vinculadoEm = vinculacao['vinculado_em'] as DateTime?;
+
+                        return Container(
+                          margin: EdgeInsets.only(
+                            bottom: index < programadasList!.length - 1
+                                ? spacing.md
+                                : 0,
+                          ),
+                          padding: EdgeInsets.all(spacing.md),
+                          decoration: BoxDecoration(
+                            color: statusColorTarefa != null
+                                ? Color.alphaBlend(
+                                    statusColorTarefa.withValues(alpha: 0.08),
+                                    colors.surface,
+                                  )
+                                : colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                            border: Border.all(
+                              color: (statusColorTarefa ?? colors.borderDefault)
+                                  .withValues(alpha: 0.45),
+                              width: 1,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () => onOpenTask(
+                                    tarefaVinculada?['id'] as String?,
+                                  ),
+                                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(minHeight: 44),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        tarefaVinculada?['tarefa']?.toString() ?? '-',
+                                        style: typography.bodyMedium.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: SapTableStyle.linkColor(context),
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                        softWrap: true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (statusTarefa != null || vinculadoEm != null) ...[
+                                SizedBox(height: spacing.xs),
+                                Wrap(
+                                  spacing: spacing.sm,
+                                  runSpacing: spacing.xs,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (statusTarefa != null)
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: TFStatusBadge(
+                                          label: statusTarefa,
+                                          severity:
+                                              taskStatusSeverityResolver(statusTarefa),
+                                          compact: true,
+                                        ),
+                                      ),
+                                    if (vinculadoEm != null)
+                                      Text(
+                                        'Vinculado em: ${formatDate(vinculadoEm)}',
+                                        style: typography.caption.copyWith(
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Diálogo visual puro de detalhes da Ordem SAP, reutilizado pelo fluxo normal
+/// de [OrdemView] e testável de forma determinística sem dependências de serviço.
+class OrdemDetalhesDialog extends StatelessWidget {
+  final Ordem ordem;
+  final String Function(DateTime date) formatDate;
+  final VoidCallback onCopyOrdem;
+
+  const OrdemDetalhesDialog({
+    super.key,
+    required this.ordem,
+    required this.formatDate,
+    required this.onCopyOrdem,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final isClaro = _isOrdemTemaClaroAtivo(context);
+
+    if (!isClaro) {
+      return AlertDialog(
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TFRadius.r12),
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Detalhes da Ordem: ${ordem.ordem}',
+                style: typography.sectionTitle,
+              ),
+            ),
+            IconButton(
+              icon: Icon(Icons.copy, size: 18, color: colors.primary),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              onPressed: onCopyOrdem,
+              tooltip: 'Copiar ordem',
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildOrdemInfoRow(context, 'Ordem', ordem.ordem),
+              _buildOrdemInfoRow(context, 'Tipo', ordem.tipo),
+              _buildOrdemInfoRow(context, 'Status Sistema', ordem.statusSistema),
+              _buildOrdemInfoRow(context, 'Status Usuário', ordem.statusUsuario),
+              _buildOrdemInfoRow(context, 'Texto Breve', ordem.textoBreve),
+              _buildOrdemInfoRow(
+                context,
+                'Denominação Local',
+                ordem.denominacaoLocalInstalacao,
+              ),
+              _buildOrdemInfoRow(
+                context,
+                'Denominação Objeto',
+                ordem.denominacaoObjeto,
+              ),
+              _buildOrdemInfoRow(
+                context,
+                'Local Instalação',
+                ordem.localInstalacao,
+              ),
+              _buildOrdemInfoRow(context, 'Local', ordem.local),
+              _buildOrdemInfoRow(context, 'Código SI', ordem.codigoSI),
+              _buildOrdemInfoRow(context, 'GPM', ordem.gpm),
+              if (ordem.inicioBase != null)
+                _buildOrdemInfoRow(
+                  context,
+                  'Início Base',
+                  formatDate(ordem.inicioBase!),
+                ),
+              if (ordem.fimBase != null)
+                _buildOrdemInfoRow(
+                  context,
+                  'Fim Base',
+                  formatDate(ordem.fimBase!),
+                ),
+              if (ordem.dataImportacao != null)
+                _buildOrdemInfoRow(
+                  context,
+                  'Data Importação',
+                  formatDate(ordem.dataImportacao!),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('Fechar', style: TextStyle(color: colors.primary)),
+          ),
+        ],
+      );
+    }
+
+    final mediaWidth = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+    final isCompactDialog = mediaWidth < TFBreakpoints.sm;
+    final stackDialogRows = isCompactDialog || textScale >= 1.3;
+
+    Widget detailRow(String label, String? value) => _buildOrdemInfoRow(
+          context,
+          label,
+          value,
+          claroStyle: true,
+          stacked: stackDialogRows,
+        );
+
+    return AlertDialog(
+      key: ValueKey('ordem_detalhe_dialog_${ordem.id}'),
+      backgroundColor: colors.surface,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isCompactDialog ? spacing.md : spacing.xxl,
+        vertical: spacing.lg,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TFRadius.r12),
+        side: BorderSide(color: colors.borderDefault),
+      ),
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Text(
+              'Detalhes da Ordem: ${ordem.ordem}',
+              style: typography.sectionTitle.copyWith(color: colors.textPrimary),
+              softWrap: true,
+            ),
+          ),
+          SizedBox(width: spacing.xs),
+          IconButton(
+            key: ValueKey('ordem_detalhe_copy_${ordem.id}'),
+            icon: Icon(Icons.copy, size: 18, color: colors.primary),
+            padding: EdgeInsets.all(spacing.sm),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: onCopyOrdem,
+            tooltip: 'Copiar ordem',
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: isCompactDialog ? double.maxFinite : 520,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              detailRow('Ordem', ordem.ordem),
+              detailRow('Tipo', ordem.tipo),
+              detailRow('Status Sistema', ordem.statusSistema),
+              detailRow('Status Usuário', ordem.statusUsuario),
+              detailRow('Texto Breve', ordem.textoBreve),
+              detailRow('Denominação Local', ordem.denominacaoLocalInstalacao),
+              detailRow('Denominação Objeto', ordem.denominacaoObjeto),
+              detailRow('Local Instalação', ordem.localInstalacao),
+              detailRow('Local', ordem.local),
+              detailRow('Código SI', ordem.codigoSI),
+              detailRow('GPM', ordem.gpm),
+              if (ordem.inicioBase != null)
+                detailRow('Início Base', formatDate(ordem.inicioBase!)),
+              if (ordem.fimBase != null)
+                detailRow('Fim Base', formatDate(ordem.fimBase!)),
+              if (ordem.dataImportacao != null)
+                detailRow('Data Importação', formatDate(ordem.dataImportacao!)),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: ValueKey('ordem_detalhe_fechar_${ordem.id}'),
+          onPressed: () => Navigator.of(context).pop(),
+          style: TextButton.styleFrom(
+            foregroundColor: colors.primary,
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            padding: EdgeInsets.symmetric(
+              horizontal: spacing.md,
+              vertical: spacing.sm,
+            ),
+          ),
+          child: Text(
+            'Fechar',
+            style: typography.labelLarge.copyWith(color: colors.primary),
+          ),
+        ),
+      ],
     );
   }
 }
