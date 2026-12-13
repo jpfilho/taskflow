@@ -2317,7 +2317,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 child: MouseRegion(
                   cursor: isMobile ? SystemMouseCursors.basic : SystemMouseCursors.move,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                    padding: isClaro && isNarrowDialog
+                        ? EdgeInsets.symmetric(
+                            horizontal: spacing.lg,
+                            vertical: (isKeyboardOpen || effectiveTextScale >= 1.3)
+                                ? spacing.md
+                                : spacing.lg,
+                          )
+                        : const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
                     decoration: BoxDecoration(
                       color: SapTableStyle.headerNavy(context),
                       borderRadius: const BorderRadius.only(
@@ -2343,9 +2350,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                         Expanded(
                           child: Text(
                             title,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 22,
+                              fontSize: isClaro && isNarrowDialog ? 18 : 22,
                               fontWeight: FontWeight.w600,
                               letterSpacing: 0.5,
                             ),
@@ -2380,6 +2387,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                               color: Colors.white,
                               size: 20,
                             ),
+                            tooltip: isClaro ? 'Fechar' : null,
                             onPressed: () => Navigator.of(context).pop(),
                           ),
                         ),
@@ -2630,40 +2638,59 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     // Aba 4: Datas e Horas (Períodos de Execução)
                     SingleChildScrollView(
                       controller: _getScrollController(3),
-                      padding: const EdgeInsets.all(24),
+                      padding: EdgeInsets.all(
+                        isClaro && isNarrowDialog ? spacing.lg : 24,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(16),
+                            padding: EdgeInsets.all(
+                              isClaro && isNarrowDialog ? spacing.md : 16,
+                            ),
                             decoration: _tfSectionCardDecoration(context),
                             child: _buildPeriodosSection(),
                           ),
                           const SizedBox(height: 20),
                           Container(
-                            padding: const EdgeInsets.all(16),
+                            padding: EdgeInsets.all(
+                              isClaro && isNarrowDialog ? spacing.md : 16,
+                            ),
                             decoration: _tfSectionCardDecoration(context),
                             child: Column(
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _buildNumberField(
-                                        'Horas Previstas',
-                                        _horasPrevistas,
-                                        (value) => _horasPrevistas = value,
+                                if (isClaro && !isWideForm) ...[
+                                  _buildNumberField(
+                                    'Horas Previstas',
+                                    _horasPrevistas,
+                                    (value) => _horasPrevistas = value,
+                                  ),
+                                  SizedBox(height: spacing.md),
+                                  _buildNumberField(
+                                    'Horas Executadas',
+                                    _horasExecutadas,
+                                    (value) => _horasExecutadas = value,
+                                  ),
+                                ] else
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _buildNumberField(
+                                          'Horas Previstas',
+                                          _horasPrevistas,
+                                          (value) => _horasPrevistas = value,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 16),
-                                    Expanded(
-                                      child: _buildNumberField(
-                                        'Horas Executadas',
-                                        _horasExecutadas,
-                                        (value) => _horasExecutadas = value,
+                                      const SizedBox(width: 16),
+                                      Expanded(
+                                        child: _buildNumberField(
+                                          'Horas Executadas',
+                                          _horasExecutadas,
+                                          (value) => _horasExecutadas = value,
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
+                                    ],
+                                  ),
                               ],
                             ),
                           ),
@@ -4068,6 +4095,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     ValueChanged<String?> onChanged,
   ) {
     final colors = context.tfColors;
+    final isClaro = _isClaroTheme(context);
     final baseTextStyle =
         Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
     final itemStyle = baseTextStyle.copyWith(
@@ -4076,13 +4104,31 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     );
     return DropdownButtonFormField<String>(
       initialValue: value,
+      isExpanded: isClaro,
       dropdownColor: colors.surface,
       decoration: _tfInputDecoration(label: label),
+      selectedItemBuilder: isClaro
+          ? (context) => options
+              .map(
+                (option) => Text(
+                  option,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: itemStyle,
+                ),
+              )
+              .toList()
+          : null,
       items: options
           .map(
             (option) => DropdownMenuItem(
               value: option,
-              child: Text(option, style: itemStyle),
+              child: Text(
+                option,
+                maxLines: isClaro ? 1 : null,
+                overflow: isClaro ? TextOverflow.ellipsis : null,
+                style: itemStyle,
+              ),
             ),
           )
           .toList(),
@@ -4652,6 +4698,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                               ))
                       ? null
                       : _selectedEquipe,
+                  isExpanded: isClaro,
                   dropdownColor: colors.surface,
                   style: TextStyle(fontSize: 14, color: colors.textPrimary),
                   decoration: _tfInputDecoration(label: 'Equipe *').copyWith(
@@ -4665,18 +4712,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   ),
                   items: _equipesList.isEmpty
                       ? [
-                          const DropdownMenuItem<Equipe>(
+                          DropdownMenuItem<Equipe>(
                             value: null,
                             enabled: false,
                             child: Text(
                               'Nenhuma equipe disponível para os filtros selecionados',
+                              maxLines: isClaro ? 1 : null,
+                              overflow: isClaro ? TextOverflow.ellipsis : null,
                             ),
                           ),
                         ]
                       : [
-                          const DropdownMenuItem<Equipe>(
+                          DropdownMenuItem<Equipe>(
                             value: null,
-                            child: Text('Selecione uma equipe'),
+                            child: Text(
+                              'Selecione uma equipe',
+                              maxLines: isClaro ? 1 : null,
+                              overflow: isClaro ? TextOverflow.ellipsis : null,
+                            ),
                           ),
                           ..._equipesList.map((equipe) {
                             return DropdownMenuItem<Equipe>(
@@ -4690,7 +4743,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                           )
                                           .join('\n')
                                     : 'Sem executores',
-                                child: Text(equipe.nome),
+                                child: Text(
+                                  equipe.nome,
+                                  maxLines: isClaro ? 1 : null,
+                                  overflow:
+                                      isClaro ? TextOverflow.ellipsis : null,
+                                ),
                               ),
                             );
                           }),
@@ -5225,6 +5283,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   // Widget para gerenciar períodos específicos por executor
   Widget _buildExecutorPeriodsSection() {
     final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final isClaro = _isClaroTheme(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -5244,11 +5304,15 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         const SizedBox(height: 12),
         if (_executorPeriods.isEmpty)
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: EdgeInsets.all(isClaro ? spacing.md : 16.0),
             child: Column(
+              crossAxisAlignment: isClaro
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
               children: [
                 Text(
                   'Nenhum período por executor configurado.',
+                  textAlign: isClaro ? TextAlign.center : TextAlign.start,
                   style: TextStyle(color: colors.textSecondary),
                 ),
                 const SizedBox(height: 8),
@@ -5292,6 +5356,15 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   },
                   icon: const Icon(Icons.person_add),
                   label: const Text('Adicionar Períodos por Executor'),
+                  style: isClaro
+                      ? ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.lg,
+                            vertical: spacing.md,
+                          ),
+                        )
+                      : null,
                 ),
               ],
             ),
@@ -5300,32 +5373,56 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 8.0,
-                runSpacing: 8.0,
-                children: List.generate(_executorPeriods.length, (index) {
-                  final ep = _executorPeriods[index];
-                  final isSelected = _selectedExecutorPeriodIndex == index;
-                  final hasConflict = _executoresComConflito.contains(ep.executorId);
-                  
-                  return ChoiceChip(
-                    label: Text(ep.executorNome.split(' - ').first),
-                    selected: isSelected,
-                    shape: hasConflict 
-                        ? RoundedRectangleBorder(
-                            side: const BorderSide(color: Colors.red, width: 2),
-                            borderRadius: BorderRadius.circular(8),
-                          )
-                        : null,
-                    onSelected: (selected) {
-                      if (selected) {
-                        setState(() {
-                          _selectedExecutorPeriodIndex = index;
-                        });
-                      }
-                    },
+              LayoutBuilder(
+                builder: (context, chipConstraints) {
+                  final maxChipLabelWidth = chipConstraints.maxWidth.isFinite
+                      ? math.max(120.0, chipConstraints.maxWidth - 56.0)
+                      : 260.0;
+                  return Wrap(
+                    spacing: 8.0,
+                    runSpacing: 8.0,
+                    children: List.generate(_executorPeriods.length, (index) {
+                      final ep = _executorPeriods[index];
+                      final isSelected = _selectedExecutorPeriodIndex == index;
+                      final hasConflict =
+                          _executoresComConflito.contains(ep.executorId);
+                      final chipText = ep.executorNome.split(' - ').first;
+
+                      return ChoiceChip(
+                        tooltip: isClaro ? ep.executorNome : null,
+                        label: isClaro
+                            ? ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: maxChipLabelWidth,
+                                ),
+                                child: Text(
+                                  chipText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              )
+                            : Text(chipText),
+                        selected: isSelected,
+                        shape: hasConflict
+                            ? RoundedRectangleBorder(
+                                side: const BorderSide(
+                                  color: Colors.red,
+                                  width: 2,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              )
+                            : null,
+                        onSelected: (selected) {
+                          if (selected) {
+                            setState(() {
+                              _selectedExecutorPeriodIndex = index;
+                            });
+                          }
+                        },
+                      );
+                    }),
                   );
-                }),
+                },
               ),
               const SizedBox(height: 12),
               if (_selectedExecutorPeriodIndex >= 0 && _selectedExecutorPeriodIndex < _executorPeriods.length)
@@ -5390,9 +5487,19 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 },
                 icon: const Icon(Icons.add),
                 label: const Text('Adicionar Executor'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue[100],
-                ),
+                style: isClaro
+                    ? ElevatedButton.styleFrom(
+                        backgroundColor: TFPrimitiveColors.blue100,
+                        foregroundColor: TFPrimitiveColors.blue800,
+                        minimumSize: const Size(0, 44),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: spacing.lg,
+                          vertical: spacing.md,
+                        ),
+                      )
+                    : ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue[100],
+                      ),
               ),
             ],
           ),
@@ -5403,10 +5510,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   // Widget para exibir e editar períodos de um executor específico
   Widget _buildExecutorPeriodCard(int index) {
     final executorPeriod = _executorPeriods[index];
+    final colors = context.tfColors;
+    final isClaro = _isClaroTheme(context);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      color: Colors.blue[50],
+      color: isClaro ? TFPrimitiveColors.blue50 : Colors.blue[50],
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -5418,10 +5527,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 Expanded(
                   child: Text(
                     executorPeriod.executorNome,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Colors.blue,
+                      color: isClaro ? TFPrimitiveColors.blue800 : Colors.blue,
                     ),
                   ),
                 ),
@@ -5443,43 +5552,113 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               ],
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Períodos deste executor:',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: isClaro ? colors.textPrimary : null,
+              ),
             ),
             const SizedBox(height: 8),
             if (executorPeriod.periods.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(8.0),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline,
-                      size: 16,
-                      color: context.tfColors.textMuted,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Nenhum período configurado. Use os períodos gerais da tarefa.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.tfColors.textSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _executorPeriods[index] = executorPeriod.copyWith(
-                            periods: _cloneTaskSegmentsOrFallback(),
+                child: isClaro
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final effectiveTextScale = math.max(
+                            1.0,
+                            MediaQuery.of(context).textScaler.scale(1.0),
                           );
-                        });
-                      },
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Adicionar Período'),
-                    ),
-                  ],
-                ),
+                          final infoRow = Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  Icons.info_outline,
+                                  size: 16,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Nenhum período configurado. Use os períodos gerais da tarefa.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                          final addButton = TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _executorPeriods[index] =
+                                    executorPeriod.copyWith(
+                                  periods: _cloneTaskSegmentsOrFallback(),
+                                );
+                              });
+                            },
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Adicionar Período'),
+                          );
+                          if (constraints.maxWidth >=
+                              520 * effectiveTextScale) {
+                            return Row(
+                              children: [
+                                Expanded(child: infoRow),
+                                const SizedBox(width: 8),
+                                addButton,
+                              ],
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              infoRow,
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: addButton,
+                              ),
+                            ],
+                          );
+                        },
+                      )
+                    : Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 16,
+                            color: context.tfColors.textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Nenhum período configurado. Use os períodos gerais da tarefa.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.tfColors.textSecondary,
+                            ),
+                          ),
+                          const Spacer(),
+                          TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _executorPeriods[index] =
+                                    executorPeriod.copyWith(
+                                  periods: _cloneTaskSegmentsOrFallback(),
+                                );
+                              });
+                            },
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Adicionar Período'),
+                          ),
+                        ],
+                      ),
               )
             else
               Column(
@@ -5549,6 +5728,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   Widget _buildExecutorPeriodItemCard(int executorIndex, int periodIndex) {
     final executorPeriod = _executorPeriods[executorIndex];
     final segment = executorPeriod.periods[periodIndex];
+    final isClaro = _isClaroTheme(context);
 
     String formatDateTime(DateTime dt) {
       final day = dt.day.toString().padLeft(2, '0');
@@ -5558,6 +5738,90 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       final minute = dt.minute.toString().padLeft(2, '0');
       return '$day/$month/$year $hour:$minute';
     }
+
+    final startTimeButton = OutlinedButton.icon(
+      icon: const Icon(Icons.access_time),
+      label: Text(
+        'Início ${formatDateTime(segment.dataInicio).split(' ').last}',
+      ),
+      onPressed: () async {
+        final picked = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay(
+            hour: segment.dataInicio.hour,
+            minute: segment.dataInicio.minute,
+          ),
+        );
+        if (picked != null) {
+          setState(() {
+            final newStart = DateTime(
+              segment.dataInicio.year,
+              segment.dataInicio.month,
+              segment.dataInicio.day,
+              picked.hour,
+              picked.minute,
+            );
+            DateTime newEnd = segment.dataFim;
+            if (newEnd.isBefore(newStart)) {
+              newEnd = newStart.add(const Duration(hours: 1));
+            }
+            final periods = List<GanttSegment>.from(
+              executorPeriod.periods,
+            );
+            periods[periodIndex] = segment.copyWith(
+              dataInicio: newStart,
+              dataFim: newEnd,
+            );
+            _executorPeriods[executorIndex] = executorPeriod.copyWith(
+              periods: periods,
+            );
+          });
+        }
+      },
+    );
+
+    final endTimeButton = OutlinedButton.icon(
+      icon: const Icon(Icons.access_time_filled),
+      label: Text(
+        'Fim ${formatDateTime(segment.dataFim).split(' ').last}',
+      ),
+      onPressed: () async {
+        final picked = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay(
+            hour: segment.dataFim.hour,
+            minute: segment.dataFim.minute,
+          ),
+        );
+        if (picked != null) {
+          setState(() {
+            final newEnd = DateTime(
+              segment.dataFim.year,
+              segment.dataFim.month,
+              segment.dataFim.day,
+              picked.hour,
+              picked.minute,
+            );
+            DateTime newStart = segment.dataInicio;
+            if (newEnd.isBefore(newStart)) {
+              newStart = newEnd.subtract(
+                const Duration(hours: 1),
+              );
+            }
+            final periods = List<GanttSegment>.from(
+              executorPeriod.periods,
+            );
+            periods[periodIndex] = segment.copyWith(
+              dataInicio: newStart,
+              dataFim: newEnd,
+            );
+            _executorPeriods[executorIndex] = executorPeriod.copyWith(
+              periods: periods,
+            );
+          });
+        }
+      },
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -5569,13 +5833,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Período ${periodIndex + 1}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                if (isClaro)
+                  Expanded(
+                    child: Text(
+                      'Período ${periodIndex + 1}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    'Período ${periodIndex + 1}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
                 IconButton(
                   icon: const Icon(
                     Icons.delete_outline,
@@ -5666,108 +5941,64 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       color: context.tfColors.textSecondary,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      '${formatDateTime(segment.dataInicio)} - ${formatDateTime(segment.dataFim)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.tfColors.textPrimary,
+                    if (isClaro)
+                      Expanded(
+                        child: Text(
+                          '${formatDateTime(segment.dataInicio)} - ${formatDateTime(segment.dataFim)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.tfColors.textPrimary,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        '${formatDateTime(segment.dataInicio)} - ${formatDateTime(segment.dataFim)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.tfColors.textPrimary,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 8),
             // Seletor de horas início/fim
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.access_time),
-                    label: Text(
-                      'Início ${formatDateTime(segment.dataInicio).split(' ').last}',
-                    ),
-                    onPressed: () async {
-                      final picked = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay(
-                          hour: segment.dataInicio.hour,
-                          minute: segment.dataInicio.minute,
-                        ),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          final newStart = DateTime(
-                            segment.dataInicio.year,
-                            segment.dataInicio.month,
-                            segment.dataInicio.day,
-                            picked.hour,
-                            picked.minute,
-                          );
-                          DateTime newEnd = segment.dataFim;
-                          if (newEnd.isBefore(newStart)) {
-                            newEnd = newStart.add(const Duration(hours: 1));
-                          }
-                          final periods = List<GanttSegment>.from(
-                            executorPeriod.periods,
-                          );
-                          periods[periodIndex] = segment.copyWith(
-                            dataInicio: newStart,
-                            dataFim: newEnd,
-                          );
-                          _executorPeriods[executorIndex] = executorPeriod
-                              .copyWith(periods: periods);
-                        });
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.access_time_filled),
-                    label: Text(
-                      'Fim ${formatDateTime(segment.dataFim).split(' ').last}',
-                    ),
-                    onPressed: () async {
-                      final picked = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay(
-                          hour: segment.dataFim.hour,
-                          minute: segment.dataFim.minute,
-                        ),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          final newEnd = DateTime(
-                            segment.dataFim.year,
-                            segment.dataFim.month,
-                            segment.dataFim.day,
-                            picked.hour,
-                            picked.minute,
-                          );
-                          DateTime newStart = segment.dataInicio;
-                          if (newEnd.isBefore(newStart)) {
-                            newStart = newEnd.subtract(
-                              const Duration(hours: 1),
-                            );
-                          }
-                          final periods = List<GanttSegment>.from(
-                            executorPeriod.periods,
-                          );
-                          periods[periodIndex] = segment.copyWith(
-                            dataInicio: newStart,
-                            dataFim: newEnd,
-                          );
-                          _executorPeriods[executorIndex] = executorPeriod
-                              .copyWith(periods: periods);
-                        });
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
+            if (isClaro)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final effectiveTextScale = math.max(
+                    1.0,
+                    MediaQuery.of(context).textScaler.scale(1.0),
+                  );
+                  if (constraints.maxWidth >= 320 * effectiveTextScale) {
+                    return Row(
+                      children: [
+                        Expanded(child: startTimeButton),
+                        const SizedBox(width: 8),
+                        Expanded(child: endTimeButton),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      startTimeButton,
+                      const SizedBox(height: 8),
+                      endTimeButton,
+                    ],
+                  );
+                },
+              )
+            else
+              Row(
+                children: [
+                  Expanded(child: startTimeButton),
+                  const SizedBox(width: 8),
+                  Expanded(child: endTimeButton),
+                ],
+              ),
             const SizedBox(height: 8),
             _buildDropdown(
               'Tipo Período',
@@ -5799,27 +6030,43 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   // Widget para gerenciar períodos específicos por frota
   Widget _buildFrotaPeriodsSection() {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final isClaro = _isClaroTheme(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Períodos Específicos por Frota',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: isClaro ? colors.textPrimary : null,
+          ),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Configure períodos diferentes para cada frota nesta tarefa',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+          style: TextStyle(
+            fontSize: 12,
+            color: isClaro ? colors.textSecondary : Colors.grey,
+          ),
         ),
         const SizedBox(height: 12),
         if (_frotaPeriods.isEmpty)
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: EdgeInsets.all(isClaro ? spacing.md : 16.0),
             child: Column(
+              crossAxisAlignment: isClaro
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
               children: [
-                const Text(
+                Text(
                   'Nenhum período por frota configurado.',
-                  style: TextStyle(color: Colors.grey),
+                  textAlign: isClaro ? TextAlign.center : TextAlign.start,
+                  style: TextStyle(
+                    color: isClaro ? colors.textSecondary : Colors.grey,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 ElevatedButton.icon(
@@ -5859,12 +6106,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   },
                   icon: const Icon(Icons.local_shipping),
                   label: const Text('Adicionar Períodos por Frota'),
+                  style: isClaro
+                      ? ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.lg,
+                            vertical: spacing.md,
+                          ),
+                        )
+                      : null,
                 ),
               ],
             ),
           )
         else
           Column(
+            crossAxisAlignment: isClaro
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
             children: [
               ...List.generate(_frotaPeriods.length, (index) {
                 return _buildFrotaPeriodCard(index);
@@ -5922,9 +6181,19 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 },
                 icon: const Icon(Icons.add),
                 label: const Text('Adicionar Frota'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green[100],
-                ),
+                style: isClaro
+                    ? ElevatedButton.styleFrom(
+                        backgroundColor: TFPrimitiveColors.green100,
+                        foregroundColor: const Color(0xFF166534),
+                        minimumSize: const Size(0, 44),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: spacing.lg,
+                          vertical: spacing.md,
+                        ),
+                      )
+                    : ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green[100],
+                      ),
               ),
             ],
           ),
@@ -5934,9 +6203,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   Widget _buildFrotaPeriodCard(int index) {
     final frotaPeriod = _frotaPeriods[index];
+    final colors = context.tfColors;
+    final isClaro = _isClaroTheme(context);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      color: Colors.green[50],
+      color: isClaro ? TFPrimitiveColors.green50 : Colors.green[50],
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -5948,10 +6219,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 Expanded(
                   child: Text(
                     frotaPeriod.frotaNome,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Colors.green,
+                      color: isClaro ? const Color(0xFF166534) : Colors.green,
                     ),
                   ),
                 ),
@@ -5967,43 +6238,111 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               ],
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Períodos desta frota:',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: isClaro ? colors.textPrimary : null,
+              ),
             ),
             const SizedBox(height: 8),
             if (frotaPeriod.periods.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(8.0),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline,
-                      size: 16,
-                      color: context.tfColors.textMuted,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Nenhum período configurado. Use os períodos gerais da tarefa.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.tfColors.textSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _frotaPeriods[index] = frotaPeriod.copyWith(
-                            periods: _cloneTaskSegmentsOrFallback(),
+                child: isClaro
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final effectiveTextScale = math.max(
+                            1.0,
+                            MediaQuery.of(context).textScaler.scale(1.0),
                           );
-                        });
-                      },
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Adicionar Período'),
-                    ),
-                  ],
-                ),
+                          final infoRow = Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  Icons.info_outline,
+                                  size: 16,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Nenhum período configurado. Use os períodos gerais da tarefa.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                          final addButton = TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _frotaPeriods[index] = frotaPeriod.copyWith(
+                                  periods: _cloneTaskSegmentsOrFallback(),
+                                );
+                              });
+                            },
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Adicionar Período'),
+                          );
+                          if (constraints.maxWidth >=
+                              520 * effectiveTextScale) {
+                            return Row(
+                              children: [
+                                Expanded(child: infoRow),
+                                const SizedBox(width: 8),
+                                addButton,
+                              ],
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              infoRow,
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: addButton,
+                              ),
+                            ],
+                          );
+                        },
+                      )
+                    : Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 16,
+                            color: context.tfColors.textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Nenhum período configurado. Use os períodos gerais da tarefa.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.tfColors.textSecondary,
+                            ),
+                          ),
+                          const Spacer(),
+                          TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _frotaPeriods[index] = frotaPeriod.copyWith(
+                                  periods: _cloneTaskSegmentsOrFallback(),
+                                );
+                              });
+                            },
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Adicionar Período'),
+                          ),
+                        ],
+                      ),
               )
             else
               Column(
@@ -6069,6 +6408,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   Widget _buildFrotaPeriodItemCard(int frotaIndex, int periodIndex) {
     final frotaPeriod = _frotaPeriods[frotaIndex];
     final segment = frotaPeriod.periods[periodIndex];
+    final isClaro = _isClaroTheme(context);
 
     String formatDateTime(DateTime dt) {
       final day = dt.day.toString().padLeft(2, '0');
@@ -6078,6 +6418,80 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       final minute = dt.minute.toString().padLeft(2, '0');
       return '$day/$month/$year $hour:$minute';
     }
+
+    final startTimeButton = TextButton.icon(
+      onPressed: () async {
+        final startTime = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay.fromDateTime(segment.dataInicio),
+        );
+        if (startTime != null) {
+          setState(() {
+            final updatedStart = DateTime(
+              segment.dataInicio.year,
+              segment.dataInicio.month,
+              segment.dataInicio.day,
+              startTime.hour,
+              startTime.minute,
+            );
+            DateTime updatedEnd = segment.dataFim;
+            if (!segment.dataFim.isAfter(updatedStart)) {
+              updatedEnd = updatedStart.add(
+                const Duration(hours: 1),
+              );
+            }
+            final periods = List<GanttSegment>.from(
+              frotaPeriod.periods,
+            );
+            periods[periodIndex] = segment.copyWith(
+              dataInicio: updatedStart,
+              dataFim: updatedEnd,
+            );
+            _frotaPeriods[frotaIndex] = frotaPeriod.copyWith(
+              periods: periods,
+            );
+          });
+        }
+      },
+      icon: const Icon(Icons.access_time, size: 16),
+      label: const Text('Início'),
+    );
+
+    final endTimeButton = TextButton.icon(
+      onPressed: () async {
+        final endTime = await showTimePicker(
+          context: context,
+          initialTime: TimeOfDay.fromDateTime(segment.dataFim),
+        );
+        if (endTime != null) {
+          setState(() {
+            DateTime updatedEnd = DateTime(
+              segment.dataFim.year,
+              segment.dataFim.month,
+              segment.dataFim.day,
+              endTime.hour,
+              endTime.minute,
+            );
+            if (!updatedEnd.isAfter(segment.dataInicio)) {
+              updatedEnd = segment.dataInicio.add(
+                const Duration(hours: 1),
+              );
+            }
+            final periods = List<GanttSegment>.from(
+              frotaPeriod.periods,
+            );
+            periods[periodIndex] = segment.copyWith(
+              dataFim: updatedEnd,
+            );
+            _frotaPeriods[frotaIndex] = frotaPeriod.copyWith(
+              periods: periods,
+            );
+          });
+        }
+      },
+      icon: const Icon(Icons.access_time_filled, size: 16),
+      label: const Text('Fim'),
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -6089,13 +6503,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Período ${periodIndex + 1}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                if (isClaro)
+                  Expanded(
+                    child: Text(
+                      'Período ${periodIndex + 1}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    'Período ${periodIndex + 1}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
                 IconButton(
                   icon: const Icon(
                     Icons.delete_outline,
@@ -6188,14 +6613,28 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                       color: context.tfColors.textSecondary,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      '${formatDateTime(segment.dataInicio)}  —  ${formatDateTime(segment.dataFim)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.tfColors.textPrimary,
+                    if (isClaro)
+                      Expanded(
+                        child: Text(
+                          '${formatDateTime(segment.dataInicio)}  —  ${formatDateTime(segment.dataFim)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.tfColors.textPrimary,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        '${formatDateTime(segment.dataInicio)}  —  ${formatDateTime(segment.dataFim)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.tfColors.textPrimary,
+                        ),
                       ),
-                    ),
-                    const Spacer(),
+                    if (isClaro)
+                      const SizedBox(width: 8)
+                    else
+                      const Spacer(),
                     Icon(
                       Icons.edit_calendar,
                       size: 16,
@@ -6206,87 +6645,40 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               ),
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () async {
-                      final startTime = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay.fromDateTime(segment.dataInicio),
-                      );
-                      if (startTime != null) {
-                        setState(() {
-                          final updatedStart = DateTime(
-                            segment.dataInicio.year,
-                            segment.dataInicio.month,
-                            segment.dataInicio.day,
-                            startTime.hour,
-                            startTime.minute,
-                          );
-                          DateTime updatedEnd = segment.dataFim;
-                          if (!segment.dataFim.isAfter(updatedStart)) {
-                            updatedEnd = updatedStart.add(
-                              const Duration(hours: 1),
-                            );
-                          }
-                          final periods = List<GanttSegment>.from(
-                            frotaPeriod.periods,
-                          );
-                          periods[periodIndex] = segment.copyWith(
-                            dataInicio: updatedStart,
-                            dataFim: updatedEnd,
-                          );
-                          _frotaPeriods[frotaIndex] = frotaPeriod.copyWith(
-                            periods: periods,
-                          );
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.access_time, size: 16),
-                    label: const Text('Início'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () async {
-                      final endTime = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay.fromDateTime(segment.dataFim),
-                      );
-                      if (endTime != null) {
-                        setState(() {
-                          DateTime updatedEnd = DateTime(
-                            segment.dataFim.year,
-                            segment.dataFim.month,
-                            segment.dataFim.day,
-                            endTime.hour,
-                            endTime.minute,
-                          );
-                          if (!updatedEnd.isAfter(segment.dataInicio)) {
-                            updatedEnd = segment.dataInicio.add(
-                              const Duration(hours: 1),
-                            );
-                          }
-                          final periods = List<GanttSegment>.from(
-                            frotaPeriod.periods,
-                          );
-                          periods[periodIndex] = segment.copyWith(
-                            dataFim: updatedEnd,
-                          );
-                          _frotaPeriods[frotaIndex] = frotaPeriod.copyWith(
-                            periods: periods,
-                          );
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.access_time_filled, size: 16),
-                    label: const Text('Fim'),
-                  ),
-                ),
-              ],
-            ),
+            if (isClaro)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final effectiveTextScale = math.max(
+                    1.0,
+                    MediaQuery.of(context).textScaler.scale(1.0),
+                  );
+                  if (constraints.maxWidth >= 260 * effectiveTextScale) {
+                    return Row(
+                      children: [
+                        Expanded(child: startTimeButton),
+                        const SizedBox(width: 8),
+                        Expanded(child: endTimeButton),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      startTimeButton,
+                      const SizedBox(height: 4),
+                      endTimeButton,
+                    ],
+                  );
+                },
+              )
+            else
+              Row(
+                children: [
+                  Expanded(child: startTimeButton),
+                  const SizedBox(width: 8),
+                  Expanded(child: endTimeButton),
+                ],
+              ),
           ],
         ),
       ),
@@ -6295,6 +6687,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   Widget _buildPeriodoCard(int index) {
     final segment = _ganttSegments[index];
+    final isClaro = _isClaroTheme(context);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -6306,10 +6699,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Período ${index + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+                if (isClaro)
+                  Expanded(
+                    child: Text(
+                      'Período ${index + 1}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  )
+                else
+                  Text(
+                    'Período ${index + 1}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                   onPressed: () {
@@ -6337,6 +6738,52 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             const SizedBox(height: 8),
             LayoutBuilder(
               builder: (context, constraints) {
+                final effectiveTextScale = math.max(
+                  1.0,
+                  MediaQuery.of(context).textScaler.scale(1.0),
+                );
+                final stackDeslocamentoDates =
+                    isClaro &&
+                    constraints.maxWidth <
+                        (effectiveTextScale >= 1.3 ? 440.0 : 340.0);
+                final dataIdaField = _buildDateField(
+                  'Data de Ida',
+                  segment.dataInicio,
+                  (date) {
+                    setState(() {
+                      _ganttSegments[index] = segment.copyWith(
+                        dataInicio: date,
+                      );
+                      // Atualizar dataInicio da tarefa
+                      if (_ganttSegments.isNotEmpty) {
+                        _dataInicio = _ganttSegments
+                            .map((s) => s.dataInicio)
+                            .reduce(
+                              (a, b) => a.isBefore(b) ? a : b,
+                            );
+                      }
+                    });
+                  },
+                );
+                final dataVoltaField = _buildDateField(
+                  'Data de Volta',
+                  segment.dataFim,
+                  (date) {
+                    setState(() {
+                      _ganttSegments[index] = segment.copyWith(
+                        dataFim: date,
+                      );
+                      // Atualizar dataFim da tarefa
+                      if (_ganttSegments.isNotEmpty) {
+                        _dataFim = _ganttSegments
+                            .map((s) => s.dataFim)
+                            .reduce(
+                              (a, b) => a.isAfter(b) ? a : b,
+                            );
+                      }
+                    });
+                  },
+                );
                 final dateField =
                     (segment.tipoPeriodo == 'EXECUCAO' ||
                             segment.tipoPeriodo == 'PLANEJAMENTO')
@@ -6374,53 +6821,23 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                               });
                             },
                           )
-                        : Row(
-                            children: [
-                              Expanded(
-                                child: _buildDateField(
-                                  'Data de Ida',
-                                  segment.dataInicio,
-                                  (date) {
-                                    setState(() {
-                                      _ganttSegments[index] = segment.copyWith(
-                                        dataInicio: date,
-                                      );
-                                      // Atualizar dataInicio da tarefa
-                                      if (_ganttSegments.isNotEmpty) {
-                                        _dataInicio = _ganttSegments
-                                            .map((s) => s.dataInicio)
-                                            .reduce(
-                                              (a, b) => a.isBefore(b) ? a : b,
-                                            );
-                                      }
-                                    });
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _buildDateField(
-                                  'Data de Volta',
-                                  segment.dataFim,
-                                  (date) {
-                                    setState(() {
-                                      _ganttSegments[index] = segment.copyWith(
-                                        dataFim: date,
-                                      );
-                                      // Atualizar dataFim da tarefa
-                                      if (_ganttSegments.isNotEmpty) {
-                                        _dataFim = _ganttSegments
-                                            .map((s) => s.dataFim)
-                                            .reduce(
-                                              (a, b) => a.isAfter(b) ? a : b,
-                                            );
-                                      }
-                                    });
-                                  },
-                                ),
-                              ),
-                            ],
-                          );
+                        : (stackDeslocamentoDates
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    dataIdaField,
+                                    const SizedBox(height: 8),
+                                    dataVoltaField,
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(child: dataIdaField),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: dataVoltaField),
+                                  ],
+                                ));
 
                 final tipoField = _buildDropdown(
                   'Tipo de Período',
@@ -6475,7 +6892,98 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     );
   }
 
+  Widget _buildSapSectionHeader({
+    required Widget title,
+    required List<Widget> actions,
+    required Widget legacyRow,
+  }) {
+    if (!_isClaroTheme(context)) {
+      return legacyRow;
+    }
+    final spacing = context.tfSpacing;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveTextScale = math.max(
+          1.0,
+          MediaQuery.of(context).textScaler.scale(1.0),
+        );
+        if (constraints.maxWidth >= 560 * effectiveTextScale) {
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(child: title),
+              SizedBox(width: spacing.sm),
+              Wrap(
+                spacing: spacing.sm,
+                runSpacing: spacing.sm,
+                children: actions,
+              ),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            title,
+            SizedBox(height: spacing.sm),
+            Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.sm,
+              children: actions,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildNotasSAPSection() {
+    final notasTitle = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text(
+          'Notas SAP Vinculadas',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        if (_notasSAPVinculadas.isNotEmpty)
+          VinculadasStatusBadges(
+            total: _notasSAPVinculadas.length,
+            emAberto: _notasSAPVinculadas.where((n) => n.estaAberta).length,
+            concluidas: _notasSAPVinculadas.where((n) => n.estaConcluida).length,
+            darkBackground: false,
+          ),
+      ],
+    );
+    final addNotaButton = ElevatedButton.icon(
+      onPressed: _isAdicionandoNotaSAP ? null : () => _adicionarNotaSAP(),
+      icon: const Icon(Icons.add),
+      label: _isAdicionandoNotaSAP
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          : const Text('Adicionar Nota'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.blue600
+            : TFPrimitiveColors.blue700,
+        foregroundColor: Colors.white,
+      ),
+    );
+    final removeNotasButton = OutlinedButton.icon(
+      onPressed: () => _removerTodasNotasSAP(),
+      icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+      label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: Colors.red),
+      ),
+    );
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -6494,65 +7002,23 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             ),
             const SizedBox(height: 16),
           ],
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const Text(
-                      'Notas SAP Vinculadas',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    if (_notasSAPVinculadas.isNotEmpty)
-                      VinculadasStatusBadges(
-                        total: _notasSAPVinculadas.length,
-                        emAberto: _notasSAPVinculadas.where((n) => n.estaAberta).length,
-                        concluidas: _notasSAPVinculadas.where((n) => n.estaConcluida).length,
-                        darkBackground: false,
-                      ),
-                  ],
-                ),
-              ),
-              ElevatedButton.icon(
-                onPressed: _isAdicionandoNotaSAP
-                    ? null
-                    : () => _adicionarNotaSAP(),
-                icon: const Icon(Icons.add),
-                label: _isAdicionandoNotaSAP
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : const Text('Adicionar Nota'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).brightness == Brightness.dark
-                      ? TFPrimitiveColors.blue600
-                      : TFPrimitiveColors.blue700,
-                  foregroundColor: Colors.white,
-                ),
-              ),
-              if (_notasSAPVinculadas.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => _removerTodasNotasSAP(),
-                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
-                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red),
-                  ),
-                ),
-              ],
+          _buildSapSectionHeader(
+            title: notasTitle,
+            actions: [
+              addNotaButton,
+              if (_notasSAPVinculadas.isNotEmpty) removeNotasButton,
             ],
+            legacyRow: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(child: notasTitle),
+                addNotaButton,
+                if (_notasSAPVinculadas.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  removeNotasButton,
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           if (_isLoadingNotasSAP)
@@ -7172,68 +7638,74 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildOrdensSection() {
+    final ordensTitle = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text(
+          'Ordens Vinculadas',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        if (_ordensVinculadas.isNotEmpty)
+          VinculadasStatusBadges(
+            total: _ordensVinculadas.length,
+            emAberto: _ordensVinculadas.where((o) => o.estaAberta).length,
+            concluidas: _ordensVinculadas.where((o) => o.estaConcluida).length,
+            darkBackground: false,
+          ),
+      ],
+    );
+    final addOrdemButton = ElevatedButton.icon(
+      onPressed: _isAdicionandoOrdem ? null : () => _adicionarOrdem(),
+      icon: const Icon(Icons.add),
+      label: _isAdicionandoOrdem
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          : const Text('Adicionar Ordem'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.blue600
+            : TFPrimitiveColors.blue700,
+        foregroundColor: Colors.white,
+      ),
+    );
+    final removeOrdensButton = OutlinedButton.icon(
+      onPressed: () => _removerTodasOrdens(),
+      icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+      label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: Colors.red),
+      ),
+    );
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const Text(
-                      'Ordens Vinculadas',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    if (_ordensVinculadas.isNotEmpty)
-                      VinculadasStatusBadges(
-                        total: _ordensVinculadas.length,
-                        emAberto: _ordensVinculadas.where((o) => o.estaAberta).length,
-                        concluidas: _ordensVinculadas.where((o) => o.estaConcluida).length,
-                        darkBackground: false,
-                      ),
-                  ],
-                ),
-              ),
-              ElevatedButton.icon(
-                onPressed: _isAdicionandoOrdem ? null : () => _adicionarOrdem(),
-                icon: const Icon(Icons.add),
-                label: _isAdicionandoOrdem
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : const Text('Adicionar Ordem'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).brightness == Brightness.dark
-                      ? TFPrimitiveColors.blue600
-                      : TFPrimitiveColors.blue700,
-                  foregroundColor: Colors.white,
-                ),
-              ),
-              if (_ordensVinculadas.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => _removerTodasOrdens(),
-                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
-                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red),
-                  ),
-                ),
-              ],
+          _buildSapSectionHeader(
+            title: ordensTitle,
+            actions: [
+              addOrdemButton,
+              if (_ordensVinculadas.isNotEmpty) removeOrdensButton,
             ],
+            legacyRow: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(child: ordensTitle),
+                addOrdemButton,
+                if (_ordensVinculadas.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  removeOrdensButton,
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           if (_isLoadingOrdens)
@@ -7574,52 +8046,60 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildATsSection() {
+    const atsTitle = Text(
+      'ATs Vinculadas',
+      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    );
+    final addAtButton = ElevatedButton.icon(
+      onPressed: _isAdicionandoAT ? null : () => _adicionarAT(),
+      icon: const Icon(Icons.add),
+      label: _isAdicionandoAT
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          : const Text('Adicionar AT'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.blue600
+            : TFPrimitiveColors.blue700,
+        foregroundColor: Colors.white,
+      ),
+    );
+    final removeAtsButton = OutlinedButton.icon(
+      onPressed: () => _removerTodasATs(),
+      icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+      label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: Colors.red),
+      ),
+    );
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'ATs Vinculadas',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              ElevatedButton.icon(
-                onPressed: _isAdicionandoAT ? null : () => _adicionarAT(),
-                icon: const Icon(Icons.add),
-                label: _isAdicionandoAT
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : const Text('Adicionar AT'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).brightness == Brightness.dark
-                      ? TFPrimitiveColors.blue600
-                      : TFPrimitiveColors.blue700,
-                  foregroundColor: Colors.white,
-                ),
-              ),
-              if (_atsVinculadas.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => _removerTodasATs(),
-                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
-                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red),
-                  ),
-                ),
-              ],
+          _buildSapSectionHeader(
+            title: atsTitle,
+            actions: [
+              addAtButton,
+              if (_atsVinculadas.isNotEmpty) removeAtsButton,
             ],
+            legacyRow: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                atsTitle,
+                addAtButton,
+                if (_atsVinculadas.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  removeAtsButton,
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           if (_isLoadingATs)
@@ -7946,52 +8426,60 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildSIsSection() {
+    const sisTitle = Text(
+      'SIs Vinculadas',
+      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    );
+    final addSiButton = ElevatedButton.icon(
+      onPressed: _isAdicionandoSI ? null : () => _adicionarSI(),
+      icon: const Icon(Icons.add),
+      label: _isAdicionandoSI
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          : const Text('Adicionar SI'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.blue600
+            : TFPrimitiveColors.blue700,
+        foregroundColor: Colors.white,
+      ),
+    );
+    final removeSisButton = OutlinedButton.icon(
+      onPressed: () => _removerTodasSIs(),
+      icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
+      label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: Colors.red),
+      ),
+    );
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'SIs Vinculadas',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              ElevatedButton.icon(
-                onPressed: _isAdicionandoSI ? null : () => _adicionarSI(),
-                icon: const Icon(Icons.add),
-                label: _isAdicionandoSI
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : const Text('Adicionar SI'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).brightness == Brightness.dark
-                      ? TFPrimitiveColors.blue600
-                      : TFPrimitiveColors.blue700,
-                  foregroundColor: Colors.white,
-                ),
-              ),
-              if (_sisVinculadas.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => _removerTodasSIs(),
-                  icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
-                  label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red),
-                  ),
-                ),
-              ],
+          _buildSapSectionHeader(
+            title: sisTitle,
+            actions: [
+              addSiButton,
+              if (_sisVinculadas.isNotEmpty) removeSisButton,
             ],
+            legacyRow: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                sisTitle,
+                addSiButton,
+                if (_sisVinculadas.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  removeSisButton,
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           if (_isLoadingSIs)
