@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../data/models/task_warning.dart';
+import '../../../../services/theme_service.dart';
 import '../../../../utils/clipboard_helper.dart';
 import 'warning_severity_theme.dart';
 import '../../../../utils/conflict_detection.dart';
@@ -38,11 +39,18 @@ class WarningsDetailPanel extends StatelessWidget {
   });
 
   static const double _panelMaxWidth = 448;
+  static const double _claroMobileMaxWidth = 480;
+
+  static bool _isClaroMobile(BuildContext context) {
+    return ThemeService.getCurrentTheme() == AppTheme.light &&
+        MediaQuery.sizeOf(context).width <= _claroMobileMaxWidth;
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isClaroMobile = _isClaroMobile(context);
     final bg = isDark ? const Color(0xFF111827) : const Color(0xFFF9FAFB);
     final surface = isDark ? const Color(0xFF1F2937) : Colors.white;
     final borderColor = isDark
@@ -57,26 +65,40 @@ class WarningsDetailPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(context, borderColor),
+          _buildHeader(context, borderColor, isClaroMobile: isClaroMobile),
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              padding: isClaroMobile
+                  ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
+                  : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: 0),
-                  ...warnings.map((w) => _WarningCard(warning: w)),
-                  const SizedBox(height: 24),
+                  ...warnings.map(
+                    (w) => _WarningCard(
+                      warning: w,
+                      isClaroMobile: isClaroMobile,
+                    ),
+                  ),
+                  SizedBox(height: isClaroMobile ? 12 : 24),
                   if (debugTaskId != null ||
                       debugTaskStatus != null ||
                       debugTaskStatusId != null)
                     _buildDebugSection(context),
-                  _buildNoOtherAlerts(theme),
+                  _buildNoOtherAlerts(theme, isClaroMobile: isClaroMobile),
                 ],
               ),
             ),
           ),
-          _buildFooter(context, borderColor, bg, primaryColor, surface),
+          _buildFooter(
+            context,
+            borderColor,
+            bg,
+            primaryColor,
+            surface,
+            isClaroMobile: isClaroMobile,
+          ),
         ],
       ),
     );
@@ -304,42 +326,49 @@ class WarningsDetailPanel extends StatelessWidget {
   String _formatDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-  Widget _buildHeader(BuildContext context, Color borderColor) {
+  Widget _buildHeader(
+    BuildContext context,
+    Color borderColor, {
+    required bool isClaroMobile,
+  }) {
+    final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+      padding: isClaroMobile
+          ? const EdgeInsets.fromLTRB(16, 16, 12, 16)
+          : const EdgeInsets.fromLTRB(24, 20, 24, 20),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: borderColor)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 32,
             height: 32,
             child: Icon(
               Icons.warning_amber_rounded,
-              color: Colors.amber,
+              color: isClaroMobile ? Colors.amber.shade700 : Colors.amber,
               size: 28,
             ),
           ),
-          const SizedBox(width: 16),
+          SizedBox(width: isClaroMobile ? 12 : 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Alertas da tarefa',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface,
+                    color: theme.colorScheme.onSurface,
                   ),
                 ),
                 if (taskTarefaLabel.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   SelectableText(
                     taskTarefaLabel,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w500,
                       height: 1.3,
                     ),
@@ -348,15 +377,25 @@ class WarningsDetailPanel extends StatelessWidget {
               ],
             ),
           ),
-          if (onClose != null)
+          if (onClose != null) ...[
+            if (isClaroMobile) const SizedBox(width: 4),
             IconButton(
               onPressed: onClose,
               icon: const Icon(Icons.close),
-              style: IconButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+              style: isClaroMobile
+                  ? IconButton.styleFrom(
+                      foregroundColor: theme.colorScheme.onSurface,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(color: borderColor),
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    )
+                  : IconButton.styleFrom(
+                      foregroundColor: theme.colorScheme.onSurfaceVariant,
+                    ),
               tooltip: 'Fechar',
             ),
+          ],
         ],
       ),
     );
@@ -408,24 +447,28 @@ class WarningsDetailPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildNoOtherAlerts(ThemeData theme) {
+  Widget _buildNoOtherAlerts(
+    ThemeData theme, {
+    required bool isClaroMobile,
+  }) {
+    final mutedColor = isClaroMobile
+        ? theme.colorScheme.onSurfaceVariant
+        : theme.colorScheme.outline;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32),
+        padding: EdgeInsets.symmetric(vertical: isClaroMobile ? 20 : 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               Icons.check_circle_outline,
               size: 40,
-              color: theme.colorScheme.outline.withValues(alpha: 0.7),
+              color: mutedColor.withValues(alpha: 0.7),
             ),
             const SizedBox(height: 8),
             Text(
               'Não há outros alertas pendentes para esta tarefa.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-              ),
+              style: theme.textTheme.bodySmall?.copyWith(color: mutedColor),
               textAlign: TextAlign.center,
             ),
           ],
@@ -439,78 +482,114 @@ class WarningsDetailPanel extends StatelessWidget {
     Color borderColor,
     Color bg,
     Color primaryColor,
-    Color surface,
-  ) {
+    Color surface, {
+    required bool isClaroMobile,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final footerBg = isDark
         ? const Color(0xFF1F2937).withValues(alpha: 0.5)
         : const Color(0xFFF9FAFB);
 
+    final buttonsColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: () {
+            onUpdateStatus?.call();
+            if (onUpdateStatus == null) onClose?.call();
+          },
+          icon: const Icon(Icons.edit_outlined, size: 20),
+          label: Text(
+            'Atualizar Status',
+            textAlign: isClaroMobile ? TextAlign.center : null,
+          ),
+          style: FilledButton.styleFrom(
+            backgroundColor: primaryColor,
+            foregroundColor: Colors.white,
+            minimumSize: isClaroMobile ? const Size(0, 48) : null,
+            tapTargetSize: isClaroMobile ? MaterialTapTargetSize.padded : null,
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+        SizedBox(height: isClaroMobile ? 8 : 12),
+        OutlinedButton.icon(
+          onPressed: () {
+            onAdjustDates?.call();
+            if (onAdjustDates == null) onClose?.call();
+          },
+          icon: const Icon(Icons.calendar_today_outlined, size: 20),
+          label: Text(
+            'Ajustar Datas',
+            textAlign: isClaroMobile ? TextAlign.center : null,
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: isClaroMobile ? theme.colorScheme.onSurface : null,
+            backgroundColor: isClaroMobile ? surface : null,
+            side: isClaroMobile ? BorderSide(color: borderColor) : null,
+            minimumSize: isClaroMobile ? const Size(0, 48) : null,
+            tapTargetSize: isClaroMobile ? MaterialTapTargetSize.padded : null,
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+        SizedBox(height: isClaroMobile ? 8 : 12),
+        TextButton(
+          onPressed: () {
+            onSnooze?.call();
+            onClose?.call();
+          },
+          style: isClaroMobile
+              ? TextButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 16,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                )
+              : null,
+          child: Text(
+            'Ignorar este alerta (Snooze)',
+            textAlign: isClaroMobile ? TextAlign.center : null,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
+    );
+
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: isClaroMobile
+          ? const EdgeInsets.fromLTRB(16, 12, 16, 12)
+          : const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: footerBg,
         border: Border(top: BorderSide(color: borderColor)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilledButton.icon(
-            onPressed: () {
-              onUpdateStatus?.call();
-              if (onUpdateStatus == null) onClose?.call();
-            },
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            label: const Text('Atualizar Status'),
-            style: FilledButton.styleFrom(
-              backgroundColor: primaryColor,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () {
-              onAdjustDates?.call();
-              if (onAdjustDates == null) onClose?.call();
-            },
-            icon: const Icon(Icons.calendar_today_outlined, size: 20),
-            label: const Text('Ajustar Datas'),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: () {
-              onSnooze?.call();
-              onClose?.call();
-            },
-            child: Text(
-              'Ignorar este alerta (Snooze)',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: isClaroMobile
+          ? SafeArea(top: false, child: buttonsColumn)
+          : buttonsColumn,
     );
   }
 }
 
 class _WarningCard extends StatefulWidget {
   final TaskWarning warning;
+  final bool isClaroMobile;
 
-  const _WarningCard({required this.warning});
+  const _WarningCard({required this.warning, this.isClaroMobile = false});
 
   @override
   State<_WarningCard> createState() => _WarningCardState();
@@ -518,6 +597,19 @@ class _WarningCard extends StatefulWidget {
 
 class _WarningCardState extends State<_WarningCard> {
   bool _expanded = true;
+
+  static Color _claroBadgeTextColor(String severity, Color fallbackColor) {
+    switch (severity) {
+      case 'HIGH':
+        return Colors.red.shade800;
+      case 'MEDIUM':
+        return const Color(0xFF9A3412);
+      case 'LOW':
+        return const Color(0xFF92400E);
+      default:
+        return fallbackColor;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -533,6 +625,7 @@ class _WarningCardState extends State<_WarningCard> {
     final bgColor = WarningSeverityTheme.backgroundColorForSeverity(w.severity);
     final severityLabel = WarningSeverityTheme.labelForSeverity(w.severity);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaroMobile = widget.isClaroMobile;
 
     Color borderColor;
     Color cardBg;
@@ -547,9 +640,9 @@ class _WarningCardState extends State<_WarningCard> {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(bottom: isClaroMobile ? 16 : 24),
       child: Container(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.all(isClaroMobile ? 16 : 20),
         decoration: BoxDecoration(
           color: cardBg,
           borderRadius: BorderRadius.circular(12),
@@ -558,64 +651,14 @@ class _WarningCardState extends State<_WarningCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              borderRadius: BorderRadius.circular(8),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: severity == 'HIGH'
-                          ? (isDark ? Colors.red.shade900 : Colors.red.shade100)
-                          : color.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      w.warningCode,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: severity == 'HIGH'
-                            ? (isDark
-                                  ? Colors.red.shade200
-                                  : Colors.red.shade700)
-                            : color,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: severity == 'HIGH'
-                          ? Colors.red.shade500
-                          : color.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      severityLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: severity == 'HIGH' ? Colors.white : color,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
+            _buildCardHeader(
+              context,
+              warning: w,
+              severity: severity,
+              severityLabel: severityLabel,
+              color: color,
+              isDark: isDark,
+              isClaroMobile: isClaroMobile,
             ),
             const SizedBox(height: 8),
             Text(
@@ -626,7 +669,7 @@ class _WarningCardState extends State<_WarningCard> {
               ),
             ),
             if (_expanded) ...[
-              const SizedBox(height: 24),
+              SizedBox(height: isClaroMobile ? 16 : 24),
               Text(
                 'COMO RESOLVER',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -649,9 +692,9 @@ class _WarningCardState extends State<_WarningCard> {
                   !isFleetConflict &&
                   w.detailsJson != null &&
                   w.detailsJson!.isNotEmpty) ...[
-                const SizedBox(height: 24),
+                SizedBox(height: isClaroMobile ? 16 : 24),
                 Divider(height: 1, color: borderColor.withValues(alpha: 0.5)),
-                const SizedBox(height: 16),
+                SizedBox(height: isClaroMobile ? 12 : 16),
                 Text(
                   'DADOS RELEVANTES',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -660,17 +703,164 @@ class _WarningCardState extends State<_WarningCard> {
                     letterSpacing: 1.2,
                   ),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: isClaroMobile ? 10 : 8),
                 ...w.detailsJson!.entries.map(
                   (e) => _DetailRow(
                     label: _formatKey(e.key),
                     value: e.value?.toString() ?? '',
+                    isClaroMobile: isClaroMobile,
                   ),
                 ),
               ],
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCardHeader(
+    BuildContext context, {
+    required TaskWarning warning,
+    required String severity,
+    required String severityLabel,
+    required Color color,
+    required bool isDark,
+    required bool isClaroMobile,
+  }) {
+    if (isClaroMobile) {
+      final claroTextColor = _claroBadgeTextColor(severity, color);
+      return InkWell(
+        onTap: () => setState(() => _expanded = !_expanded),
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: severity == 'HIGH'
+                              ? Colors.red.shade100
+                              : color.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          warning.warningCode,
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: claroTextColor,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: severity == 'HIGH'
+                              ? Colors.red.shade700
+                              : color.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          severityLabel,
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: severity == 'HIGH'
+                                ? Colors.white
+                                : claroTextColor,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Center(
+                    child: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: () => setState(() => _expanded = !_expanded),
+      borderRadius: BorderRadius.circular(8),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: severity == 'HIGH'
+                  ? (isDark ? Colors.red.shade900 : Colors.red.shade100)
+                  : color.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              warning.warningCode,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: severity == 'HIGH'
+                    ? (isDark ? Colors.red.shade200 : Colors.red.shade700)
+                    : color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: severity == 'HIGH'
+                  ? Colors.red.shade500
+                  : color.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              severityLabel,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: severity == 'HIGH' ? Colors.white : color,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          const Spacer(),
+          Icon(
+            _expanded ? Icons.expand_less : Icons.expand_more,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ],
       ),
     );
   }
@@ -730,8 +920,13 @@ class _DebugRow extends StatelessWidget {
 class _DetailRow extends StatefulWidget {
   final String label;
   final String value;
+  final bool isClaroMobile;
 
-  const _DetailRow({required this.label, required this.value});
+  const _DetailRow({
+    required this.label,
+    required this.value,
+    this.isClaroMobile = false,
+  });
 
   @override
   State<_DetailRow> createState() => _DetailRowState();
@@ -744,6 +939,69 @@ class _DetailRowState extends State<_DetailRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final primaryColor = const Color(0xFF1A56DB);
+
+    if (widget.isClaroMobile) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    widget.value,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              onPressed: () {
+                ClipboardHelper.copyAndNotify(
+                  context,
+                  widget.value,
+                  successMessage: 'Copiado',
+                  duration: const Duration(seconds: 1),
+                );
+              },
+              icon: Icon(Icons.copy_outlined, size: 20, color: primaryColor),
+              style: IconButton.styleFrom(
+                padding: const EdgeInsets.all(12),
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                backgroundColor: primaryColor.withValues(alpha: 0.08),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              tooltip: 'Copiar',
+            ),
+          ],
+        ),
+      );
+    }
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
