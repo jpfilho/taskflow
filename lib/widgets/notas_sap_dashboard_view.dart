@@ -4,6 +4,7 @@ import '../design_system/taskflow_design_system.dart';
 import '../models/nota_sap.dart';
 import '../models/nota_sap_analise.dart';
 import '../models/nota_sap_indicadores.dart';
+import '../services/theme_service.dart';
 import '../utils/responsive.dart';
 import 'dashboard/notas_sap_analise_dashboard_section.dart';
 
@@ -13,6 +14,7 @@ class NotasSAPDashboardView extends StatelessWidget {
   final Set<String>? notasProgramadasIds;
   final OnDrillDownAnalise? onDrillDown;
   final VoidCallback? onRefresh;
+  final AppTheme? appTheme;
 
   const NotasSAPDashboardView({
     super.key,
@@ -21,6 +23,7 @@ class NotasSAPDashboardView extends StatelessWidget {
     this.notasProgramadasIds,
     this.onDrillDown,
     this.onRefresh,
+    this.appTheme,
   });
 
   @override
@@ -338,44 +341,10 @@ class NotasSAPDashboardView extends StatelessWidget {
   }
 
   Widget _buildNotasAbertasPorLocalChart(BuildContext context, List<NotaSAP> notas, bool isMobile) {
-    final colors = context.tfColors;
-
-    // Calcular notas abertas por local
-    final abertasPorLocal = <String, int>{};
-    for (var nota in notas) {
-      final status = nota.statusSistema?.toUpperCase() ?? '';
-      if (!status.contains('MSEN')) {
-        // Nota aberta
-        final local = nota.local ?? 'Sem Local';
-        abertasPorLocal[local] = (abertasPorLocal[local] ?? 0) + 1;
-      }
-    }
-
-    if (abertasPorLocal.isEmpty) {
-      return _buildEmptyChart(context, 'Notas Abertas por Local', isMobile);
-    }
-
-    // Ordenar e pegar os top 10
-    final sortedEntries = abertasPorLocal.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final topEntries = sortedEntries.take(10).toList();
-    final maxValue = topEntries.isNotEmpty
-        ? topEntries.map((e) => e.value).reduce((a, b) => a > b ? a : b).toDouble()
-        : 1.0;
-
-    return _buildChartCard(
-      context,
-      'Notas Abertas por Local',
-      Icons.location_on,
-      colors.primary,
-      _buildHorizontalBarChartForLocals(
-        context,
-        topEntries,
-        maxValue,
-        isMobile,
-      ),
-      null,
-      isMobile,
+    return NotasAbertasPorLocalCard(
+      notas: notas,
+      appTheme: appTheme ?? ThemeService.getCurrentTheme(),
+      isMobile: isMobile,
     );
   }
 
@@ -449,117 +418,6 @@ class NotasSAPDashboardView extends StatelessWidget {
       Colors.indigo[900]!,
     ];
     return colors[(mes - 1) % colors.length];
-  }
-
-  Widget _buildHorizontalBarChartForLocals(
-    BuildContext context,
-    List<MapEntry<String, int>> entries,
-    double maxValue,
-    bool isMobile,
-  ) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
-
-    final barColors = [
-      colors.primary,
-      colors.info,
-      colors.success,
-      colors.warning,
-      colors.danger,
-      Colors.teal,
-      Colors.cyan,
-      Colors.indigo,
-      Colors.deepPurple,
-      Colors.blueGrey,
-    ];
-    
-    return SizedBox(
-      height: isMobile ? 380 : 460,
-      child: ListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        children: entries.asMap().entries.map((entry) {
-          final index = entry.key;
-          final item = entry.value;
-          final valor = item.value.toDouble();
-          final percentage = maxValue > 0 ? (valor / maxValue) : 0.0;
-          final color = barColors[index % barColors.length];
-          
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: isMobile ? 60 : 70,
-                  child: Text(
-                    item.key.length > (isMobile ? 8 : 12) 
-                        ? '${item.key.substring(0, isMobile ? 8 : 12)}...' 
-                        : item.key,
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: isMobile ? 24 : 28,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Container(
-                          height: isMobile ? 24 : 28,
-                          decoration: BoxDecoration(
-                            color: colors.surfaceSecondary,
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                          ),
-                        ),
-                        if (percentage > 0)
-                          FractionallySizedBox(
-                            widthFactor: percentage,
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              height: isMobile ? 24 : 28,
-                              decoration: BoxDecoration(
-                                color: color,
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                              ),
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: valor > 0
-                                  ? Text(
-                                      valor.toInt().toString(),
-                                      style: typography.caption.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: isMobile ? 30 : 35,
-                  child: Text(
-                    valor.toInt().toString(),
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                    textAlign: TextAlign.right,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }).toList(),
-      ),
-    );
   }
 
   Widget _buildHorizontalBarChart(
@@ -1376,5 +1234,392 @@ class NotasSAPDashboardView extends StatelessWidget {
 
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+}
+
+/// Card puro de "Notas Abertas por Local" utilizado por [NotasSAPDashboardView].
+///
+/// No tema Claro ([AppTheme.light]) com largura local estreita
+/// (`availableWidth < narrowLayoutMaxWidth`), apresenta cada local por extenso
+/// com quebra natural, a quantidade uma única vez alinhada à direita e a barra
+/// proporcional embaixo, crescendo em altura sem rolagem interna.
+/// No desktop e nos demais temas ([AppTheme.axia], [AppTheme.dark]), preserva
+/// o gráfico horizontal original.
+class NotasAbertasPorLocalCard extends StatelessWidget {
+  static const double narrowLayoutMaxWidth = TFBreakpoints.xs;
+
+  static const Key claroNarrowListKey = Key(
+    'notas_abertas_locais_claro_narrow_list',
+  );
+  static const Key legacyChartListKey = Key(
+    'notas_abertas_locais_legacy_list',
+  );
+
+  static Key rowKey(int index) =>
+      ValueKey<String>('notas_abertas_local_row_$index');
+  static Key trackKey(int index) =>
+      ValueKey<String>('notas_abertas_local_track_$index');
+  static Key barKey(int index) =>
+      ValueKey<String>('notas_abertas_local_bar_$index');
+
+  final List<NotaSAP> notas;
+  final AppTheme appTheme;
+  final bool? isMobile;
+
+  const NotasAbertasPorLocalCard({
+    super.key,
+    required this.notas,
+    required this.appTheme,
+    this.isMobile,
+  });
+
+  static bool shouldUseClaroNarrowLayout({
+    required AppTheme appTheme,
+    required double availableWidth,
+  }) {
+    return appTheme == AppTheme.light && availableWidth < narrowLayoutMaxWidth;
+  }
+
+  static List<MapEntry<String, int>> calcularTopLocaisAbertos(
+    List<NotaSAP> notas,
+  ) {
+    final abertasPorLocal = <String, int>{};
+    for (final nota in notas) {
+      final status = nota.statusSistema?.toUpperCase() ?? '';
+      if (!status.contains('MSEN')) {
+        final local = nota.local ?? 'Sem Local';
+        abertasPorLocal[local] = (abertasPorLocal[local] ?? 0) + 1;
+      }
+    }
+
+    final sortedEntries = abertasPorLocal.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return sortedEntries.take(10).toList();
+  }
+
+  static List<Color> resolveBarColors(TFSemanticColors colors) {
+    return [
+      colors.primary,
+      colors.info,
+      colors.success,
+      colors.warning,
+      colors.danger,
+      Colors.teal,
+      Colors.cyan,
+      Colors.indigo,
+      Colors.deepPurple,
+      Colors.blueGrey,
+    ];
+  }
+
+  static double calculateBarFactor(int value, double maxValue) {
+    if (maxValue <= 0 || value <= 0) {
+      return 0.0;
+    }
+    return (value / maxValue).clamp(0.0, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final effectiveIsMobile = isMobile ?? Responsive.isMobile(context);
+    final topEntries = calcularTopLocaisAbertos(notas);
+
+    if (topEntries.isEmpty) {
+      return const TFCard(
+        child: Padding(
+          padding: EdgeInsets.all(TFSpacing.s16),
+          child: TFEmptyState(
+            icon: Icons.bar_chart,
+            title: 'Sem dados de Notas Abertas por Local',
+            description: 'Nenhum dado encontrado para exibição no momento.',
+          ),
+        ),
+      );
+    }
+
+    final maxValue = topEntries
+        .map((e) => e.value)
+        .reduce((a, b) => a > b ? a : b)
+        .toDouble();
+
+    if (appTheme == AppTheme.light && effectiveIsMobile) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final useClaroNarrow = shouldUseClaroNarrowLayout(
+            appTheme: appTheme,
+            availableWidth: constraints.maxWidth,
+          );
+          return _buildCard(
+            context,
+            colors: colors,
+            typography: typography,
+            topEntries: topEntries,
+            maxValue: maxValue,
+            effectiveIsMobile: effectiveIsMobile,
+            useClaroNarrow: useClaroNarrow,
+          );
+        },
+      );
+    }
+
+    return _buildCard(
+      context,
+      colors: colors,
+      typography: typography,
+      topEntries: topEntries,
+      maxValue: maxValue,
+      effectiveIsMobile: effectiveIsMobile,
+      useClaroNarrow: false,
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    required TFSemanticColors colors,
+    required TFTypography typography,
+    required List<MapEntry<String, int>> topEntries,
+    required double maxValue,
+    required bool effectiveIsMobile,
+    required bool useClaroNarrow,
+  }) {
+    return TFCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(TFSpacing.s12),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.08),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(TFRadius.r8),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.location_on, color: colors.primary, size: 20),
+                const SizedBox(width: TFSpacing.s4),
+                Expanded(
+                  child: Text(
+                    'Notas Abertas por Local',
+                    style: typography.cardTitle.copyWith(
+                      fontSize: (effectiveIsMobile || useClaroNarrow) ? 16 : 18,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(TFSpacing.s12),
+            child: useClaroNarrow
+                ? _buildClaroNarrowList(
+                    context,
+                    topEntries,
+                    maxValue,
+                  )
+                : SizedBox(
+                    height: effectiveIsMobile ? 320 : 400,
+                    child: _buildLegacyHorizontalBarChart(
+                      context,
+                      topEntries,
+                      maxValue,
+                      effectiveIsMobile,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroNarrowList(
+    BuildContext context,
+    List<MapEntry<String, int>> entries,
+    double maxValue,
+  ) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final barColors = resolveBarColors(colors);
+
+    return Column(
+      key: claroNarrowListKey,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: entries.asMap().entries.map((entry) {
+        final index = entry.key;
+        final item = entry.value;
+        final percentage = calculateBarFactor(item.value, maxValue);
+        final color = barColors[index % barColors.length];
+        final isLast = index == entries.length - 1;
+
+        return Padding(
+          key: rowKey(index),
+          padding: EdgeInsets.only(bottom: isLast ? 0 : TFSpacing.s12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.key,
+                      style: typography.bodySmall.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      softWrap: true,
+                    ),
+                  ),
+                  const SizedBox(width: TFSpacing.s8),
+                  Text(
+                    item.value.toString(),
+                    style: typography.bodySmall.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.right,
+                  ),
+                ],
+              ),
+              const SizedBox(height: TFSpacing.s4),
+              Container(
+                key: trackKey(index),
+                height: 10,
+                alignment: Alignment.centerLeft,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: colors.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                ),
+                child: percentage > 0
+                    ? FractionallySizedBox(
+                        widthFactor: percentage,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          key: barKey(index),
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                          ),
+                        ),
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildLegacyHorizontalBarChart(
+    BuildContext context,
+    List<MapEntry<String, int>> entries,
+    double maxValue,
+    bool isMobile,
+  ) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final barColors = resolveBarColors(colors);
+
+    return SizedBox(
+      height: isMobile ? 380 : 460,
+      child: ListView(
+        key: legacyChartListKey,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: entries.asMap().entries.map((entry) {
+          final index = entry.key;
+          final item = entry.value;
+          final valor = item.value.toDouble();
+          final percentage = calculateBarFactor(item.value, maxValue);
+          final color = barColors[index % barColors.length];
+
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: isMobile ? 60 : 70,
+                  child: Text(
+                    item.key.length > (isMobile ? 8 : 12)
+                        ? '${item.key.substring(0, isMobile ? 8 : 12)}...'
+                        : item.key,
+                    style: typography.caption.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: isMobile ? 24 : 28,
+                    child: Stack(
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        Container(
+                          height: isMobile ? 24 : 28,
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                          ),
+                        ),
+                        if (percentage > 0)
+                          FractionallySizedBox(
+                            widthFactor: percentage,
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              height: isMobile ? 24 : 28,
+                              decoration: BoxDecoration(
+                                color: color,
+                                borderRadius: BorderRadius.circular(
+                                  TFRadius.r4,
+                                ),
+                              ),
+                              alignment: Alignment.centerRight,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: valor > 0
+                                  ? Text(
+                                      valor.toInt().toString(),
+                                      style: typography.caption.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: isMobile ? 30 : 35,
+                  child: Text(
+                    valor.toInt().toString(),
+                    style: typography.caption.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                    textAlign: TextAlign.right,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
   }
 }
