@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../design_system/theme/taskflow_theme_extension.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/foundations/tf_radius.dart';
 import '../../models/nota_sap_analise.dart';
 import '../../models/nota_sap_analise_evidencia.dart';
 import '../../services/nota_sap_analise_service.dart';
+import '../../services/theme_service.dart';
 import '../../features/media_albums/data/repositories/supabase_media_repository.dart';
 import '../../models/nota_sap.dart';
 import 'nota_workspace_contextual_evidence_panel.dart';
@@ -314,6 +316,12 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final localWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final isClaroMobile =
+            ThemeService.getCurrentTheme() == AppTheme.light &&
+                localWidth < TFBreakpoints.xs;
         final isDesktopSplit = constraints.maxWidth >= 1200;
         final isTablet =
             constraints.maxWidth >= 800 && constraints.maxWidth < 1200;
@@ -334,6 +342,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                     spacing,
                     true,
                     isDesktopSplit: true,
+                    isClaroMobile: isClaroMobile,
                   ),
                 ),
               ),
@@ -387,6 +396,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                 spacing,
                 constraints.maxWidth >= 800,
                 isDesktopSplit: false,
+                isClaroMobile: isClaroMobile,
               ),
             ],
           ),
@@ -490,17 +500,29 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
     dynamic spacing,
     bool isWide, {
     required bool isDesktopSplit,
+    bool isClaroMobile = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Banner de status da análise e metadados
-        _buildStatusBanner(context, colors, typography, spacing),
+        _buildStatusBanner(
+          context,
+          colors,
+          typography,
+          spacing,
+          isClaroMobile: isClaroMobile,
+        ),
 
         SizedBox(height: spacing.md),
 
         // Checklist Informativo de Suficiência Técnica (Fase 4 - Não bloqueante)
-        _buildChecklistInformativoEvidencias(colors, typography, spacing),
+        _buildChecklistInformativoEvidencias(
+          colors,
+          typography,
+          spacing,
+          isClaroMobile: isClaroMobile,
+        ),
 
         SizedBox(height: spacing.md),
 
@@ -548,6 +570,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
               typography,
               spacing,
               isDesktopSplit: isDesktopSplit,
+              isClaroMobile: isClaroMobile,
             ),
 
             SizedBox(height: spacing.md),
@@ -589,6 +612,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
               typography,
               spacing,
               isDesktopSplit: isDesktopSplit,
+              isClaroMobile: isClaroMobile,
             ),
 
             SizedBox(height: spacing.md),
@@ -630,6 +654,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
               typography,
               spacing,
               isDesktopSplit: isDesktopSplit,
+              isClaroMobile: isClaroMobile,
             ),
           ],
         ),
@@ -988,6 +1013,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                 typography,
                 spacing,
                 isDesktopSplit: isDesktopSplit,
+                isClaroMobile: isClaroMobile,
               ),
               // Evidências de Desligamento
               _buildFaixaEvidenciasSecao(
@@ -996,6 +1022,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                 typography,
                 spacing,
                 isDesktopSplit: isDesktopSplit,
+                isClaroMobile: isClaroMobile,
               ),
             ],
           ),
@@ -1127,6 +1154,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
               typography,
               spacing,
               isDesktopSplit: isDesktopSplit,
+              isClaroMobile: isClaroMobile,
             ),
           ],
         ),
@@ -1138,8 +1166,9 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
     BuildContext context,
     dynamic colors,
     dynamic typography,
-    dynamic spacing,
-  ) {
+    dynamic spacing, {
+    bool isClaroMobile = false,
+  }) {
     return Container(
       padding: EdgeInsets.all(spacing.md),
       decoration: BoxDecoration(
@@ -1147,110 +1176,214 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
         borderRadius: BorderRadius.circular(TFRadius.r12),
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: isClaroMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: spacing.sm,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      'Status da Análise:',
-                      style: typography.labelMedium.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    DropdownButtonHideUnderline(
-                      child: DropdownButton<NotaAnaliseStatus>(
-                        value: _status,
-                        isDense: true,
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                        items: NotaAnaliseStatus.values.map((s) {
-                          return DropdownMenuItem<NotaAnaliseStatus>(
-                            value: s,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: _getStatusColor(s),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                SizedBox(width: spacing.xs),
-                                Text(
-                                  s.label,
-                                  style: typography.bodyMedium.copyWith(
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (novo) {
-                          if (novo != null && novo != _status) {
-                            setState(() => _status = novo);
-                            _markDirty();
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                if (widget.analiseInicial != null) ...[
-                  SizedBox(height: spacing.xs),
-                  Text(
-                    'Analista: ${widget.analiseInicial?.analistaNome ?? 'Não informado'} • Atualizado em: ${_formatDate(widget.analiseInicial?.updatedAt)}',
-                    style: typography.caption
-                        .copyWith(color: colors.textSecondary),
+                _buildStatusLabel(colors, typography),
+                SizedBox(height: spacing.xs),
+                Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: EdgeInsets.symmetric(horizontal: spacing.sm),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    border: Border.all(color: colors.borderDefault),
                   ),
-                ] else ...[
-                  SizedBox(height: spacing.xs),
-                  Text(
-                    'Nenhuma análise salva para esta Nota. Preencha os campos e salve quando desejar.',
-                    style: typography.caption
-                        .copyWith(color: colors.textSecondary),
+                  alignment: Alignment.centerLeft,
+                  child: _buildStatusDropdown(
+                    colors,
+                    typography,
+                    spacing,
+                    isExpanded: true,
+                  ),
+                ),
+                if (_isDirty) ...[
+                  SizedBox(height: spacing.sm),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildDirtyBadge(
+                      colors,
+                      typography,
+                      spacing,
+                      allowWrap: true,
+                    ),
                   ),
                 ],
+                SizedBox(height: spacing.xs),
+                _buildStatusMetadataText(colors, typography),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: spacing.sm,
+                        runSpacing: 4,
+                        children: [
+                          _buildStatusLabel(colors, typography),
+                          _buildStatusDropdown(colors, typography, spacing),
+                        ],
+                      ),
+                      SizedBox(height: spacing.xs),
+                      _buildStatusMetadataText(colors, typography),
+                    ],
+                  ),
+                ),
+                if (_isDirty) _buildDirtyBadge(colors, typography, spacing),
               ],
             ),
-          ),
-          if (_isDirty)
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: spacing.sm,
-                vertical: spacing.xs * 0.8,
+    );
+  }
+
+  Widget _buildStatusLabel(dynamic colors, dynamic typography) {
+    return Text(
+      'Status da Análise:',
+      style: typography.labelMedium.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+
+  Widget _buildStatusDropdown(
+    dynamic colors,
+    dynamic typography,
+    dynamic spacing, {
+    bool isExpanded = false,
+  }) {
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<NotaAnaliseStatus>(
+        value: _status,
+        isDense: true,
+        isExpanded: isExpanded,
+        itemHeight: isExpanded ? null : kMinInteractiveDimension,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        items: NotaAnaliseStatus.values.map((s) {
+          final itemRow = Row(
+            mainAxisSize: isExpanded ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: _getStatusColor(s),
+                  shape: BoxShape.circle,
+                ),
               ),
-              decoration: BoxDecoration(
-                color: Colors.amber.withAlpha(30),
-                borderRadius: BorderRadius.circular(TFRadius.r8),
-                border: Border.all(color: Colors.amber.shade700),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.edit_note_rounded,
-                      size: 16, color: Colors.amber.shade800),
-                  SizedBox(width: spacing.xs),
-                  Text(
-                    'Alterações não salvas',
-                    style: typography.caption.copyWith(
-                      color: Colors.amber.shade900,
+              SizedBox(width: spacing.xs),
+              if (isExpanded)
+                Expanded(
+                  child: Text(
+                    s.label,
+                    softWrap: true,
+                    style: typography.bodyMedium.copyWith(
+                      color: colors.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
+                )
+              else
+                Text(
+                  s.label,
+                  style: typography.bodyMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          );
+
+          return DropdownMenuItem<NotaAnaliseStatus>(
+            value: s,
+            child: isExpanded
+                ? Padding(
+                    padding: EdgeInsets.symmetric(vertical: spacing.xxs),
+                    child: itemRow,
+                  )
+                : itemRow,
+          );
+        }).toList(),
+        onChanged: (novo) {
+          if (novo != null && novo != _status) {
+            setState(() => _status = novo);
+            _markDirty();
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _buildStatusMetadataText(dynamic colors, dynamic typography) {
+    if (widget.analiseInicial != null) {
+      return Text(
+        'Analista: ${widget.analiseInicial?.analistaNome ?? 'Não informado'} • Atualizado em: ${_formatDate(widget.analiseInicial?.updatedAt)}',
+        style: typography.caption.copyWith(color: colors.textSecondary),
+      );
+    }
+    return Text(
+      'Nenhuma análise salva para esta Nota. Preencha os campos e salve quando desejar.',
+      style: typography.caption.copyWith(color: colors.textSecondary),
+    );
+  }
+
+  Widget _buildDirtyBadge(
+    dynamic colors,
+    dynamic typography,
+    dynamic spacing, {
+    bool allowWrap = false,
+  }) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm,
+        vertical: spacing.xs * 0.8,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.amber.withAlpha(30),
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: Colors.amber.shade700),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment:
+            allowWrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: [
+          if (allowWrap) ...[
+            Padding(
+              padding: EdgeInsets.only(top: spacing.xxs),
+              child: Icon(
+                Icons.edit_note_rounded,
+                size: 16,
+                color: Colors.amber.shade800,
               ),
             ),
+            SizedBox(width: spacing.xs),
+            Flexible(
+              child: Text(
+                'Alterações não salvas',
+                softWrap: true,
+                style: typography.caption.copyWith(
+                  color: colors.warningForeground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ] else ...[
+            Icon(Icons.edit_note_rounded,
+                size: 16, color: Colors.amber.shade800),
+            SizedBox(width: spacing.xs),
+            Text(
+              'Alterações não salvas',
+              style: typography.caption.copyWith(
+                color: Colors.amber.shade900,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1328,10 +1461,27 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
     dynamic typography,
     dynamic spacing, {
     bool isDesktopSplit = false,
+    bool isClaroMobile = false,
   }) {
     final evidenciasDestaSecao =
         _evidencias.where((e) => e.tipoVinculo == tipo).toList();
     final isSecaoEmFoco = _secaoAtiva == tipo;
+    final emFocoBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.primary.withAlpha(25),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: colors.primary.withAlpha(80), width: 0.6),
+      ),
+      child: Text(
+        'Em Foco',
+        style: TextStyle(
+          fontSize: 9.0,
+          fontWeight: FontWeight.w600,
+          color: colors.primary,
+        ),
+      ),
+    );
 
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
@@ -1349,48 +1499,68 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                 borderRadius: BorderRadius.circular(4),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.attachment,
-                        size: 14,
-                        color: isSecaoEmFoco ? colors.primary : Colors.purple.shade700,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Evidências associadas (${evidenciasDestaSecao.length})',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.bold,
-                          color: isSecaoEmFoco
-                              ? colors.primary
-                              : Colors.purple.shade800,
-                        ),
-                      ),
-                      if (isSecaoEmFoco) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: colors.primary.withAlpha(25),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                                color: colors.primary.withAlpha(80), width: 0.6),
-                          ),
-                          child: Text(
-                            'Em Foco',
-                            style: TextStyle(
-                              fontSize: 9.0,
-                              fontWeight: FontWeight.w600,
-                              color: colors.primary,
+                  child: isClaroMobile
+                      ? Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: spacing.xs,
+                          runSpacing: spacing.xxs,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.attachment,
+                                  size: 14,
+                                  color: isSecaoEmFoco
+                                      ? colors.primary
+                                      : Colors.purple.shade700,
+                                ),
+                                SizedBox(width: spacing.xs),
+                                Flexible(
+                                  child: Text(
+                                    'Evidências associadas (${evidenciasDestaSecao.length})',
+                                    softWrap: true,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: isSecaoEmFoco
+                                          ? colors.primary
+                                          : Colors.purple.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
+                            if (isSecaoEmFoco) emFocoBadge,
+                          ],
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.attachment,
+                              size: 14,
+                              color: isSecaoEmFoco
+                                  ? colors.primary
+                                  : Colors.purple.shade700,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Evidências associadas (${evidenciasDestaSecao.length})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                                color: isSecaoEmFoco
+                                    ? colors.primary
+                                    : Colors.purple.shade800,
+                              ),
+                            ),
+                            if (isSecaoEmFoco) ...[
+                              const SizedBox(width: 4),
+                              emFocoBadge,
+                            ],
+                          ],
                         ),
-                      ],
-                    ],
-                  ),
                 ),
               ),
               if (evidenciasDestaSecao.isEmpty && !isSecaoEmFoco) ...[
@@ -1986,8 +2156,9 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
   Widget _buildChecklistInformativoEvidencias(
     dynamic colors,
     dynamic typography,
-    dynamic spacing,
-  ) {
+    dynamic spacing, {
+    bool isClaroMobile = false,
+  }) {
     int totalDiagnostico =
         _evidencias.where((e) => e.tipoVinculo == NotaTipoVinculoEvidencia.diagnostico).length;
     int totalEscopo =
@@ -2014,7 +2185,9 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
     ];
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: isClaroMobile
+          ? EdgeInsets.symmetric(horizontal: spacing.md, vertical: spacing.sm)
+          : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: colors.surfaceSecondary,
         borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -2023,17 +2196,26 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.checklist, size: 16, color: colors.primary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Row(
+          if (isClaroMobile)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
+                    Padding(
+                      padding: EdgeInsets.only(top: spacing.xxs),
+                      child: Icon(
+                        Icons.checklist,
+                        size: 16,
+                        color: colors.primary,
+                      ),
+                    ),
+                    SizedBox(width: spacing.xs),
+                    Expanded(
                       child: Text(
                         'Suficiência Técnica — Evidências Associadas',
-                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
                         style: typography.caption.copyWith(
                           fontWeight: FontWeight.bold,
                           color: colors.textPrimary,
@@ -2041,34 +2223,86 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                       ),
                     ),
                     if (_isLoadingEvidencias) ...[
-                      const SizedBox(width: 6),
-                      const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 1.5),
+                      SizedBox(width: spacing.xs),
+                      Padding(
+                        padding: EdgeInsets.only(top: spacing.xxs),
+                        child: const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.5),
+                        ),
                       ),
                     ],
                   ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Informativo (Não bloqueante)',
-                style: TextStyle(fontSize: 10, color: colors.textSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
+                SizedBox(height: spacing.xs),
+                Text(
+                  'Informativo (Não bloqueante)',
+                  softWrap: true,
+                  style: typography.micro.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Icon(Icons.checklist, size: 16, color: colors.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Suficiência Técnica — Evidências Associadas',
+                          overflow: TextOverflow.ellipsis,
+                          style: typography.caption.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (_isLoadingEvidencias) ...[
+                        const SizedBox(width: 6),
+                        const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Informativo (Não bloqueante)',
+                  style: TextStyle(fontSize: 10, color: colors.textSecondary),
+                ),
+              ],
+            ),
+          SizedBox(height: isClaroMobile ? spacing.sm : 6),
           Wrap(
-            spacing: 8,
-            runSpacing: 4,
+            spacing: isClaroMobile ? spacing.sm : 8,
+            runSpacing: isClaroMobile ? spacing.xs : 4,
             children: itens.map((item) {
               final temEvidencia = item.$2 > 0;
+              final labelText = Text(
+                item.$1,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: temEvidencia
+                      ? Colors.purple.shade900
+                      : colors.textSecondary,
+                  fontWeight: temEvidencia ? FontWeight.bold : FontWeight.normal,
+                ),
+              );
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: temEvidencia ? Colors.purple.shade50 : Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(TFRadius.r12),
                   border: Border.all(
                     color: temEvidencia ? Colors.purple.shade300 : Colors.grey.shade300,
                   ),
@@ -2076,14 +2310,7 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      item.$1,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: temEvidencia ? Colors.purple.shade900 : colors.textSecondary,
-                        fontWeight: temEvidencia ? FontWeight.bold : FontWeight.normal,
-                      ),
-                    ),
+                    if (isClaroMobile) Flexible(child: labelText) else labelText,
                     const SizedBox(width: 4),
                     Text(
                       '${item.$2}',
