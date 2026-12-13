@@ -33,6 +33,7 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
 
   @override
   void dispose() {
+    _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -76,28 +77,14 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
     }
   }
 
-  String _getSegmentosNomes(List<String> segmentoIds) {
-    if (segmentoIds.isEmpty) return 'Todos os Segmentos';
-    return segmentoIds
-        .map((id) => _segmentosMap[id]?.segmento ?? 'Não identificado')
-        .join(', ');
-  }
-
   void _onSearchChanged() {
-    final query = _searchController.text.trim().toLowerCase();
     setState(() {
       _currentPage = 1;
-      if (query.isEmpty) {
-        _filteredRegrasList = _regrasList;
-      } else {
-        _filteredRegrasList = _regrasList.where((regra) {
-          final segmentosNomes = _getSegmentosNomes(regra.segmentoIds).toLowerCase();
-          return regra.prioridade.toLowerCase().contains(query) ||
-              regra.dataReferenciaLabel.toLowerCase().contains(query) ||
-              segmentosNomes.contains(query) ||
-              (regra.descricao?.toLowerCase().contains(query) ?? false);
-        }).toList();
-      }
+      _filteredRegrasList = RegraPrazoNotaListContent.filterRegras(
+        _regrasList,
+        _segmentosMap,
+        _searchController.text,
+      );
     });
   }
 
@@ -110,7 +97,8 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
     return _filteredRegrasList.sublist(startIndex, endIndex);
   }
 
-  int get _totalPages => (_filteredRegrasList.length / _itemsPerPage).ceil().clamp(1, 9999);
+  int get _totalPages =>
+      (_filteredRegrasList.length / _itemsPerPage).ceil().clamp(1, 9999);
 
   Future<void> _createRegra() async {
     final result = await showDialog<RegraPrazoNota>(
@@ -228,6 +216,942 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
 
   @override
   Widget build(BuildContext context) {
+    return RegraPrazoNotaListContent(
+      hasAnyRegras: _regrasList.isNotEmpty,
+      filteredRegras: _filteredRegrasList,
+      paginatedRegras: _paginatedRegras,
+      segmentosMap: _segmentosMap,
+      isLoading: _isLoading,
+      searchController: _searchController,
+      currentPage: _currentPage,
+      totalPages: _totalPages,
+      onBack: () => Navigator.of(context).maybePop(),
+      onCreate: _createRegra,
+      onRefresh: _loadRegras,
+      onClearSearch: () => _searchController.clear(),
+      onEdit: _editRegra,
+      onDelete: _deleteRegra,
+      onPreviousPage:
+          _currentPage > 1 ? () => setState(() => _currentPage--) : null,
+      onNextPage: _currentPage < _totalPages
+          ? () => setState(() => _currentPage++)
+          : null,
+    );
+  }
+}
+
+/// Composição visual pura da lista de regras de prazo para notas.
+///
+/// Reutilizada diretamente por [RegraPrazoNotaListView] sem acoplar estado de
+/// serviço, permitindo validar apresentação responsiva e escalas de texto no
+/// Tema Claro preservando integralmente a árvore legada nos temas Escuro e AXIA.
+class RegraPrazoNotaListContent extends StatelessWidget {
+  final bool hasAnyRegras;
+  final List<RegraPrazoNota> filteredRegras;
+  final List<RegraPrazoNota> paginatedRegras;
+  final Map<String, Segmento> segmentosMap;
+  final bool isLoading;
+  final TextEditingController searchController;
+  final int currentPage;
+  final int totalPages;
+  final VoidCallback onBack;
+  final VoidCallback onCreate;
+  final VoidCallback onRefresh;
+  final VoidCallback onClearSearch;
+  final ValueChanged<RegraPrazoNota> onEdit;
+  final ValueChanged<RegraPrazoNota> onDelete;
+  final VoidCallback? onPreviousPage;
+  final VoidCallback? onNextPage;
+
+  const RegraPrazoNotaListContent({
+    super.key,
+    required this.hasAnyRegras,
+    required this.filteredRegras,
+    required this.paginatedRegras,
+    required this.segmentosMap,
+    required this.isLoading,
+    required this.searchController,
+    required this.currentPage,
+    required this.totalPages,
+    required this.onBack,
+    required this.onCreate,
+    required this.onRefresh,
+    required this.onClearSearch,
+    required this.onEdit,
+    required this.onDelete,
+    this.onPreviousPage,
+    this.onNextPage,
+  });
+
+  static String formatSegmentosNomes(
+    List<String> segmentoIds,
+    Map<String, Segmento> segmentosMap,
+  ) {
+    if (segmentoIds.isEmpty) return 'Todos os Segmentos';
+    return segmentoIds
+        .map((id) => segmentosMap[id]?.segmento ?? 'Não identificado')
+        .join(', ');
+  }
+
+  static String formatPrazo(int diasPrazo) {
+    return '$diasPrazo dias';
+  }
+
+  static bool matchesSearch(
+    RegraPrazoNota regra,
+    Map<String, Segmento> segmentosMap,
+    String rawQuery,
+  ) {
+    final query = rawQuery.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    final segmentosNomes =
+        formatSegmentosNomes(regra.segmentoIds, segmentosMap).toLowerCase();
+    return regra.prioridade.toLowerCase().contains(query) ||
+        regra.dataReferenciaLabel.toLowerCase().contains(query) ||
+        segmentosNomes.contains(query) ||
+        (regra.descricao?.toLowerCase().contains(query) ?? false);
+  }
+
+  static List<RegraPrazoNota> filterRegras(
+    List<RegraPrazoNota> source,
+    Map<String, Segmento> segmentosMap,
+    String rawQuery,
+  ) {
+    if (rawQuery.trim().isEmpty) {
+      return List<RegraPrazoNota>.of(source);
+    }
+    return source
+        .where((regra) => matchesSearch(regra, segmentosMap, rawQuery))
+        .toList();
+  }
+
+  bool _isClaroTheme(BuildContext context, TFSemanticColors colors) {
+    if (Theme.of(context).brightness != Brightness.light) {
+      return false;
+    }
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    if (_isClaroTheme(context, colors)) {
+      return _buildClaroLayout(context);
+    }
+    return _buildLegacyLayout(context);
+  }
+
+  Widget _buildWrapIconButton(Widget iconButton) {
+    return SizedBox(
+      width: 40.0,
+      height: 40.0,
+      child: iconButton,
+    );
+  }
+
+  Widget _buildClaroRefreshButton() {
+    return TFIconButton(
+      icon: TFIcons.refresh,
+      tooltip: 'Atualizar',
+      variant: TFIconButtonVariant.subtle,
+      onPressed: onRefresh,
+    );
+  }
+
+  Widget _buildClaroLayout(BuildContext context) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+
+    return Scaffold(
+      backgroundColor: colors.background,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final viewportWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+            final viewportHeight = constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : MediaQuery.sizeOf(context).height;
+            final textScale =
+                MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+            final isMobile = viewportWidth < TFBreakpoints.sm;
+            final pagePadding = isMobile ? spacing.sm : spacing.lg;
+            final contentWidth =
+                (viewportWidth - (pagePadding * 2)).clamp(0.0, double.infinity);
+            final isTightWidth = contentWidth < 400.0;
+
+            final useStackedHeader = isMobile ||
+                (viewportWidth < TFBreakpoints.md && textScale >= 1.25) ||
+                (viewportWidth < 1200.0 && textScale >= 1.6);
+            final useCompactSearch =
+                viewportWidth < TFBreakpoints.xs && textScale >= 1.4;
+            final useScrollablePage = isMobile ||
+                viewportWidth < TFBreakpoints.md ||
+                viewportHeight < 700.0 ||
+                textScale >= 1.35;
+            final useTable = viewportWidth >= TFBreakpoints.md &&
+                !(viewportWidth < 1200.0 && textScale >= 1.6);
+            final showPagination =
+                totalPages > 1 && !isLoading && filteredRegras.isNotEmpty;
+
+            final header = _buildClaroHeader(
+              context,
+              viewportWidth: viewportWidth,
+              textScale: textScale,
+              useStackedHeader: useStackedHeader,
+            );
+            final searchSection = _buildClaroSearchSection(
+              context,
+              useCompactSearch: useCompactSearch,
+            );
+            final pagination = showPagination
+                ? _buildClaroPagination(
+                    context,
+                    availableWidth: contentWidth,
+                    textScale: textScale,
+                  )
+                : null;
+
+            if (useScrollablePage) {
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      pagePadding,
+                      pagePadding,
+                      pagePadding,
+                      0,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          header,
+                          searchSection,
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (isLoading)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePadding,
+                        0,
+                        pagePadding,
+                        pagePadding,
+                      ),
+                      sliver: const SliverToBoxAdapter(
+                        child: TFLoading(
+                          mode: TFLoadingMode.section,
+                          message: 'Carregando regras de prazo...',
+                        ),
+                      ),
+                    )
+                  else if (filteredRegras.isEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePadding,
+                        0,
+                        pagePadding,
+                        pagePadding,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: _buildEmptyState(allowMultiline: true),
+                      ),
+                    )
+                  else if (useTable)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePadding,
+                        0,
+                        pagePadding,
+                        showPagination ? spacing.sm : pagePadding,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: _buildClaroDesktopTable(
+                          context,
+                          textScale: textScale,
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePadding,
+                        0,
+                        pagePadding,
+                        showPagination ? spacing.sm : pagePadding,
+                      ),
+                      sliver: SliverList.separated(
+                        itemCount: paginatedRegras.length,
+                        separatorBuilder: (context, index) =>
+                            SizedBox(height: spacing.sm),
+                        itemBuilder: (context, index) => _buildClaroCard(
+                          context,
+                          paginatedRegras[index],
+                          isTightWidth: isTightWidth,
+                        ),
+                      ),
+                    ),
+                  if (pagination != null)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePadding,
+                        0,
+                        pagePadding,
+                        pagePadding,
+                      ),
+                      sliver: SliverToBoxAdapter(child: pagination),
+                    ),
+                ],
+              );
+            }
+
+            return Padding(
+              padding: EdgeInsets.all(pagePadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  searchSection,
+                  Expanded(
+                    child: isLoading
+                        ? const Center(
+                            child: TFLoading(
+                              mode: TFLoadingMode.section,
+                              message: 'Carregando regras de prazo...',
+                            ),
+                          )
+                        : filteredRegras.isEmpty
+                            ? _buildEmptyState(allowMultiline: true)
+                            : useTable
+                                ? _buildClaroDesktopTable(
+                                    context,
+                                    textScale: textScale,
+                                  )
+                                : _buildClaroCardList(
+                                    context,
+                                    isTightWidth: isTightWidth,
+                                  ),
+                  ),
+                  if (pagination != null) pagination,
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClaroHeader(
+    BuildContext context, {
+    required double viewportWidth,
+    required double textScale,
+    required bool useStackedHeader,
+  }) {
+    if (!useStackedHeader) {
+      return TFPageHeader(
+        title: 'Regras de Prazo para Notas',
+        subtitle:
+            'Parametrização administrativa dos prazos de atendimento por prioridade',
+        onBack: onBack,
+        primaryAction: TFButton(
+          label: 'Nova Regra',
+          leadingIcon: TFIcons.add,
+          allowMultiline: true,
+          onPressed: onCreate,
+        ),
+        secondaryActions: [
+          _buildClaroRefreshButton(),
+        ],
+      );
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final useCompactTitleStyle = viewportWidth < 360.0 && textScale >= 1.8;
+    final isNarrowZoomed = viewportWidth < 380.0 && textScale >= 1.6;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: useCompactTitleStyle ? spacing.sm : spacing.base,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildWrapIconButton(
+                TFIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Voltar',
+                  variant: TFIconButtonVariant.subtle,
+                  onPressed: onBack,
+                ),
+              ),
+              SizedBox(width: spacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Regras de Prazo para Notas',
+                      softWrap: true,
+                      style: (useCompactTitleStyle
+                              ? typography.sectionTitle
+                              : typography.pageTitle)
+                          .copyWith(color: colors.textPrimary),
+                    ),
+                    SizedBox(height: spacing.xxs),
+                    Text(
+                      'Parametrização administrativa dos prazos de atendimento por prioridade',
+                      softWrap: true,
+                      style: (useCompactTitleStyle
+                              ? typography.bodySmall
+                              : typography.bodyMedium)
+                          .copyWith(color: colors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: useCompactTitleStyle ? spacing.sm : spacing.md),
+          if (isNarrowZoomed)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TFButton(
+                  label: 'Nova Regra',
+                  leadingIcon: TFIcons.add,
+                  fullWidth: true,
+                  allowMultiline: true,
+                  onPressed: onCreate,
+                ),
+                SizedBox(height: spacing.xs),
+                Wrap(
+                  spacing: spacing.sm,
+                  runSpacing: spacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _buildWrapIconButton(_buildClaroRefreshButton()),
+                  ],
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _buildWrapIconButton(_buildClaroRefreshButton()),
+                TFButton(
+                  label: 'Nova Regra',
+                  leadingIcon: TFIcons.add,
+                  allowMultiline: true,
+                  onPressed: onCreate,
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroSearchSection(
+    BuildContext context, {
+    required bool useCompactSearch,
+  }) {
+    final spacing = context.tfSpacing;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: spacing.base),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: searchController,
+        builder: (context, value, _) {
+          final hasQuery = value.text.isNotEmpty;
+          final hasActiveFilter = value.text.trim().isNotEmpty;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (useCompactSearch) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      TFIcons.search,
+                      size: 18,
+                      color: colors.textSecondary,
+                    ),
+                    SizedBox(width: spacing.xs),
+                    Expanded(
+                      child: Text(
+                        'Buscar por prioridade, data base, segmento ou descrição',
+                        softWrap: true,
+                        style: typography.labelMedium.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: spacing.xs),
+              ],
+              TFTextField(
+                controller: searchController,
+                hint: useCompactSearch
+                    ? 'Digite prioridade, data base, segmento ou descrição'
+                    : 'Buscar por prioridade, data base, segmento ou descrição...',
+                prefixIcon: useCompactSearch
+                    ? null
+                    : Icon(
+                        TFIcons.search,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                suffixIcon: (!useCompactSearch && hasQuery)
+                    ? IconButton(
+                        icon: Icon(
+                          TFIcons.close,
+                          size: 18,
+                          color: colors.textSecondary,
+                        ),
+                        onPressed: onClearSearch,
+                        tooltip: 'Limpar busca',
+                      )
+                    : null,
+              ),
+              if ((hasActiveFilter && !isLoading) ||
+                  (useCompactSearch && hasQuery)) ...[
+                SizedBox(height: spacing.xs),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: spacing.sm,
+                  runSpacing: spacing.xs,
+                  children: [
+                    if (hasActiveFilter && !isLoading)
+                      Text(
+                        filteredRegras.length == 1
+                            ? '1 regra encontrada'
+                            : '${filteredRegras.length} regras encontradas',
+                        softWrap: true,
+                        style: typography.bodySmall.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    if (useCompactSearch && hasQuery)
+                      TFButton(
+                        label: 'Limpar busca',
+                        leadingIcon: TFIcons.close,
+                        variant: TFButtonVariant.secondary,
+                        allowMultiline: true,
+                        onPressed: onClearSearch,
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildEmptyState({required bool allowMultiline}) {
+    return TFEmptyState(
+      icon: TFIcons.search,
+      title: !hasAnyRegras
+          ? 'Nenhuma regra de prazo cadastrada'
+          : 'Nenhuma regra encontrada',
+      description: !hasAnyRegras
+          ? 'Cadastre a primeira regra para automação dos prazos de notas.'
+          : 'Tente buscar por outro termo ou limpe o campo de busca.',
+      action: !hasAnyRegras
+          ? TFButton(
+              label: 'Criar Primeira Regra',
+              leadingIcon: TFIcons.add,
+              allowMultiline: allowMultiline,
+              onPressed: onCreate,
+            )
+          : TFButton(
+              label: 'Limpar Busca',
+              variant: TFButtonVariant.secondary,
+              allowMultiline: allowMultiline,
+              onPressed: onClearSearch,
+            ),
+    );
+  }
+
+  Widget _buildClaroStatusBadge(BuildContext context, bool ativo) {
+    if (!ativo) {
+      return const TFStatusBadge(
+        label: 'Inativa',
+        severity: TFStatusSeverity.neutral,
+        compact: true,
+      );
+    }
+
+    final theme = Theme.of(context);
+    final tfTheme = context.tfTheme;
+    final extensions = theme.extensions.values.toList();
+    extensions.removeWhere((ext) => ext is TaskFlowThemeExtension);
+    extensions.add(
+      tfTheme.copyWith(
+        colors: tfTheme.colors.copyWith(
+          success: TFPrimitiveColors.green700,
+        ),
+      ),
+    );
+    final badgeTheme = theme.copyWith(extensions: extensions);
+
+    return Theme(
+      data: badgeTheme,
+      child: const TFStatusBadge(
+        label: 'Ativa',
+        severity: TFStatusSeverity.success,
+        compact: true,
+      ),
+    );
+  }
+
+  Widget _buildClaroDesktopTable(
+    BuildContext context, {
+    required double textScale,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final isZoomed = textScale > 1.2;
+
+    Widget buildHeaderLabel(String text) {
+      return Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return TFDataTable<RegraPrazoNota>(
+      items: paginatedRegras,
+      zebra: true,
+      densityMode: isZoomed ? TFDensityMode.compact : null,
+      columns: [
+        TFDataColumn<RegraPrazoNota>(
+          id: 'prioridade',
+          label: buildHeaderLabel('Prioridade'),
+          width: isZoomed ? 180.0 : 148.0,
+          cellBuilder: (context, regra) => Text(
+            regra.prioridade,
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        TFDataColumn<RegraPrazoNota>(
+          id: 'prazo',
+          label: buildHeaderLabel('Prazo'),
+          width: isZoomed ? 132.0 : 108.0,
+          cellBuilder: (context, regra) => Text(
+            formatPrazo(regra.diasPrazo),
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        TFDataColumn<RegraPrazoNota>(
+          id: 'referencia',
+          label: buildHeaderLabel('Data de Referência'),
+          width: isZoomed ? 216.0 : 176.0,
+          cellBuilder: (context, regra) => Text(
+            regra.dataReferenciaLabel,
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
+        ),
+        TFDataColumn<RegraPrazoNota>(
+          id: 'segmentos',
+          label: buildHeaderLabel('Segmentos'),
+          cellBuilder: (context, regra) => Text(
+            formatSegmentosNomes(regra.segmentoIds, segmentosMap),
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+        ),
+        TFDataColumn<RegraPrazoNota>(
+          id: 'status',
+          label: buildHeaderLabel('Status'),
+          width: isZoomed ? 130.0 : 106.0,
+          cellBuilder: (context, regra) =>
+              _buildClaroStatusBadge(context, regra.ativo),
+        ),
+        TFDataColumn<RegraPrazoNota>(
+          id: 'descricao',
+          label: buildHeaderLabel('Descrição'),
+          cellBuilder: (context, regra) => Text(
+            regra.descricao ?? '-',
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+        ),
+        TFDataColumn<RegraPrazoNota>(
+          id: 'acoes',
+          label: buildHeaderLabel('Ações'),
+          width: 130.0,
+          alignment: Alignment.centerRight,
+          cellBuilder: (context, regra) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TFIconButton(
+                icon: TFIcons.edit,
+                tooltip: 'Editar',
+                variant: TFIconButtonVariant.standard,
+                onPressed: () => onEdit(regra),
+              ),
+              SizedBox(width: spacing.xs),
+              TFIconButton(
+                icon: TFIcons.delete,
+                tooltip: 'Excluir',
+                variant: TFIconButtonVariant.subtle,
+                onPressed: () => onDelete(regra),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClaroCardList(
+    BuildContext context, {
+    required bool isTightWidth,
+  }) {
+    final spacing = context.tfSpacing;
+
+    return ListView.separated(
+      itemCount: paginatedRegras.length,
+      separatorBuilder: (context, index) => SizedBox(height: spacing.sm),
+      itemBuilder: (context, index) => _buildClaroCard(
+        context,
+        paginatedRegras[index],
+        isTightWidth: isTightWidth,
+      ),
+    );
+  }
+
+  Widget _buildClaroCard(
+    BuildContext context,
+    RegraPrazoNota regra, {
+    required bool isTightWidth,
+  }) {
+    final spacing = context.tfSpacing;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+
+    return TFCard(
+      variant: TFCardVariant.defaultCard,
+      padding: EdgeInsets.symmetric(
+        horizontal: isTightWidth ? spacing.md : spacing.base,
+        vertical: spacing.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: spacing.sm,
+              runSpacing: spacing.xs,
+              children: [
+                Text(
+                  regra.prioridade,
+                  softWrap: true,
+                  style: typography.cardTitle.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                _buildClaroStatusBadge(context, regra.ativo),
+              ],
+            ),
+          ),
+          SizedBox(height: spacing.xs),
+          Text(
+            'Prazo: ${formatPrazo(regra.diasPrazo)}',
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          SizedBox(height: spacing.xxs),
+          Text(
+            'Data de Referência: ${regra.dataReferenciaLabel}',
+            softWrap: true,
+            style: typography.bodySmall.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          SizedBox(height: spacing.xs),
+          Text(
+            'Segmentos: ${formatSegmentosNomes(regra.segmentoIds, segmentosMap)}',
+            softWrap: true,
+            style: typography.bodySmall.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          if (regra.descricao != null && regra.descricao!.isNotEmpty) ...[
+            SizedBox(height: spacing.xs),
+            Text(
+              regra.descricao!,
+              softWrap: true,
+              style: typography.bodySmall.copyWith(
+                color: colors.textSecondary,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+          SizedBox(height: spacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: spacing.xs,
+              runSpacing: spacing.xs,
+              children: [
+                _buildWrapIconButton(
+                  TFIconButton(
+                    icon: TFIcons.edit,
+                    tooltip: 'Editar',
+                    variant: TFIconButtonVariant.standard,
+                    onPressed: () => onEdit(regra),
+                  ),
+                ),
+                _buildWrapIconButton(
+                  TFIconButton(
+                    icon: TFIcons.delete,
+                    tooltip: 'Excluir',
+                    variant: TFIconButtonVariant.subtle,
+                    onPressed: () => onDelete(regra),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroPagination(
+    BuildContext context, {
+    required double availableWidth,
+    required double textScale,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final useStackedPagination =
+        availableWidth < 480.0 || (availableWidth < 720.0 && textScale >= 1.35);
+
+    final summaryText = Text(
+      'Página $currentPage de $totalPages (${filteredRegras.length} itens)',
+      softWrap: true,
+      style: typography.bodySmall.copyWith(
+        color: colors.textSecondary,
+      ),
+    );
+
+    final controls = Wrap(
+      alignment: useStackedPagination ? WrapAlignment.start : WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: spacing.xs,
+      runSpacing: spacing.xs,
+      children: [
+        _buildWrapIconButton(
+          TFIconButton(
+            icon: TFIcons.chevronLeft,
+            tooltip: 'Página anterior',
+            variant: TFIconButtonVariant.subtle,
+            onPressed: currentPage > 1 ? onPreviousPage : null,
+          ),
+        ),
+        _buildWrapIconButton(
+          TFIconButton(
+            icon: TFIcons.chevronRight,
+            tooltip: 'Próxima página',
+            variant: TFIconButtonVariant.subtle,
+            onPressed: currentPage < totalPages ? onNextPage : null,
+          ),
+        ),
+      ],
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(top: spacing.sm),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: availableWidth < 400.0 ? spacing.xs : spacing.sm,
+          vertical: spacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: TFRadius.borderRadiusMd,
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: useStackedPagination
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  summaryText,
+                  SizedBox(height: spacing.xs),
+                  controls,
+                ],
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: summaryText),
+                  SizedBox(width: spacing.md),
+                  controls,
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildLegacyLayout(BuildContext context) {
     final spacing = context.tfSpacing;
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -243,72 +1167,56 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
             children: [
               TFPageHeader(
                 title: 'Regras de Prazo para Notas',
-                subtitle: 'Parametrização administrativa dos prazos de atendimento por prioridade',
-                onBack: () => Navigator.of(context).maybePop(),
+                subtitle:
+                    'Parametrização administrativa dos prazos de atendimento por prioridade',
+                onBack: onBack,
                 primaryAction: TFButton(
                   label: 'Nova Regra',
                   leadingIcon: TFIcons.add,
-                  onPressed: _createRegra,
+                  onPressed: onCreate,
                 ),
                 secondaryActions: [
                   TFIconButton(
                     icon: TFIcons.refresh,
                     tooltip: 'Atualizar',
                     variant: TFIconButtonVariant.standard,
-                    onPressed: _loadRegras,
+                    onPressed: onRefresh,
                   ),
                 ],
               ),
               SizedBox(height: spacing.sm),
               TFTextField(
-                controller: _searchController,
-                hint: 'Buscar por prioridade, data base, segmento ou descrição...',
+                controller: searchController,
+                hint:
+                    'Buscar por prioridade, data base, segmento ou descrição...',
                 prefixIcon: const Icon(Icons.search),
               ),
               SizedBox(height: spacing.md),
               Expanded(
-                child: _isLoading
+                child: isLoading
                     ? const Center(
                         child: TFLoading(
                           mode: TFLoadingMode.section,
                           message: 'Carregando regras de prazo...',
                         ),
                       )
-                    : _filteredRegrasList.isEmpty
-                        ? TFEmptyState(
-                            icon: TFIcons.search,
-                            title: _regrasList.isEmpty
-                                ? 'Nenhuma regra de prazo cadastrada'
-                                : 'Nenhuma regra encontrada',
-                            description: _regrasList.isEmpty
-                                ? 'Cadastre a primeira regra para automação dos prazos de notas.'
-                                : 'Tente buscar por outro termo ou limpe o campo de busca.',
-                            action: _regrasList.isEmpty
-                                ? TFButton(
-                                    label: 'Criar Primeira Regra',
-                                    leadingIcon: TFIcons.add,
-                                    onPressed: _createRegra,
-                                  )
-                                : TFButton(
-                                    label: 'Limpar Busca',
-                                    variant: TFButtonVariant.secondary,
-                                    onPressed: () => _searchController.clear(),
-                                  ),
-                          )
+                    : filteredRegras.isEmpty
+                        ? _buildEmptyState(allowMultiline: false)
                         : Column(
                             children: [
                               Expanded(
                                 child: isDesktop
-                                    ? _buildTableView()
-                                    : _buildCardsView(),
+                                    ? _buildLegacyTableView(context)
+                                    : _buildLegacyCardsView(context),
                               ),
-                              if (_totalPages > 1) ...[
+                              if (totalPages > 1) ...[
                                 SizedBox(height: spacing.sm),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Página $_currentPage de $_totalPages (${_filteredRegrasList.length} itens)',
+                                      'Página $currentPage de $totalPages (${filteredRegras.length} itens)',
                                       style: typography.bodySmall.copyWith(
                                         color: colors.textSecondary,
                                       ),
@@ -319,8 +1227,8 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
                                           icon: Icons.chevron_left,
                                           tooltip: 'Página anterior',
                                           variant: TFIconButtonVariant.standard,
-                                          onPressed: _currentPage > 1
-                                              ? () => setState(() => _currentPage--)
+                                          onPressed: currentPage > 1
+                                              ? onPreviousPage
                                               : null,
                                         ),
                                         SizedBox(width: spacing.xs),
@@ -328,8 +1236,8 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
                                           icon: Icons.chevron_right,
                                           tooltip: 'Próxima página',
                                           variant: TFIconButtonVariant.standard,
-                                          onPressed: _currentPage < _totalPages
-                                              ? () => setState(() => _currentPage++)
+                                          onPressed: currentPage < totalPages
+                                              ? onNextPage
                                               : null,
                                         ),
                                       ],
@@ -348,15 +1256,15 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
     );
   }
 
-  Widget _buildCardsView() {
-    final items = _paginatedRegras;
+  Widget _buildLegacyCardsView(BuildContext context) {
+    final items = paginatedRegras;
     final spacing = context.tfSpacing;
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     return ListView.separated(
       itemCount: items.length,
-      separatorBuilder: (_, __) => SizedBox(height: spacing.sm),
+      separatorBuilder: (context, index) => SizedBox(height: spacing.sm),
       itemBuilder: (context, index) {
         final regra = items[index];
         return TFCard(
@@ -394,7 +1302,7 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
                 ),
                 SizedBox(height: spacing.xs),
                 Text(
-                  'Segmentos: ${_getSegmentosNomes(regra.segmentoIds)}',
+                  'Segmentos: ${formatSegmentosNomes(regra.segmentoIds, segmentosMap)}',
                   style: typography.bodySmall.copyWith(
                     color: colors.textSecondary,
                   ),
@@ -417,14 +1325,14 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
                       icon: TFIcons.edit,
                       tooltip: 'Editar',
                       variant: TFIconButtonVariant.standard,
-                      onPressed: () => _editRegra(regra),
+                      onPressed: () => onEdit(regra),
                     ),
                     SizedBox(width: spacing.xs),
                     TFIconButton(
                       icon: TFIcons.delete,
                       tooltip: 'Excluir',
                       variant: TFIconButtonVariant.subtle,
-                      onPressed: () => _deleteRegra(regra),
+                      onPressed: () => onDelete(regra),
                     ),
                   ],
                 ),
@@ -436,12 +1344,12 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
     );
   }
 
-  Widget _buildTableView() {
+  Widget _buildLegacyTableView(BuildContext context) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     return TFDataTable<RegraPrazoNota>(
-      items: _paginatedRegras,
+      items: paginatedRegras,
       columns: [
         TFDataColumn<RegraPrazoNota>.text(
           id: 'prioridade',
@@ -481,7 +1389,7 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
           id: 'segmentos',
           title: 'Segmentos',
           cellBuilder: (context, regra) => Text(
-            _getSegmentosNomes(regra.segmentoIds),
+            formatSegmentosNomes(regra.segmentoIds, segmentosMap),
             style: typography.bodyMedium.copyWith(
               color: colors.textSecondary,
             ),
@@ -525,13 +1433,13 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
                 icon: TFIcons.edit,
                 tooltip: 'Editar',
                 variant: TFIconButtonVariant.standard,
-                onPressed: () => _editRegra(regra),
+                onPressed: () => onEdit(regra),
               ),
               TFIconButton(
                 icon: TFIcons.delete,
                 tooltip: 'Excluir',
                 variant: TFIconButtonVariant.subtle,
-                onPressed: () => _deleteRegra(regra),
+                onPressed: () => onDelete(regra),
               ),
             ],
           ),
