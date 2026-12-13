@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:task2026/design_system/foundations/tf_breakpoints.dart';
 import 'package:task2026/models/nota_sap.dart';
+import 'package:task2026/models/nota_sap_analise.dart';
 import 'package:task2026/models/nota_sap_grupo.dart';
 import 'package:task2026/models/nota_sap_similaridade.dart';
 import 'package:task2026/services/nota_sap_grupo_service.dart';
@@ -28,6 +29,11 @@ const String _kDescricaoDemandaLonga =
     'Substituição preventiva de isolador de pedestal com trinca no barramento principal da subestação regional';
 const String _kMotivoDemandaLonga =
     'Mesmo vão operativo e equipamento com programação recomendada em janela conjunta de desligamento';
+
+const String _kNotaOcorrenciaConcluida = '10089950';
+const String _kDescricaoOcorrenciaConcluida =
+    'Troca preventiva de vedação da bucha de alta tensão com inspeção termográfica no transformador principal';
+const String _kLocalOcorrenciaConcluida = 'SE-ALFA-BAY01-TRANSF-01';
 
 class _FakeNotaSapGrupoService extends Fake implements NotaSapGrupoService {
   int buscarGrupoAtivoCalls = 0;
@@ -142,6 +148,65 @@ ResultadoSimilaridadeNotaSap _resultadoInicial({
   );
 }
 
+ResultadoSimilaridadeNotaSap _resultadoComOcorrenciaConcluidaEDemanda() {
+  final ref = _notaReferencia();
+  final concluidaCard = NotaSapSimilar(
+    nota: NotaSAP(
+      id: 'nota-concluida-card-1',
+      nota: _kNotaOcorrenciaConcluida,
+      tipo: 'NM',
+      descricao: _kDescricaoOcorrenciaConcluida,
+      equipamento: 'EQ-TRAFO-01',
+      localInstalacao: _kLocalOcorrenciaConcluida,
+      statusSistema: 'MSEN',
+      statusUsuario: 'CONC',
+      criadoEm: DateTime(2026, 10, 5),
+      encerramento: DateTime(2026, 10, 9),
+    ),
+    scoreTotal: 88,
+    classificacao: TipoClassificacaoSimilaridade.ocorrenciaSemelhante,
+    faixa: FaixaSimilaridade.alta,
+    evidencias: const EvidenciaScore(
+      pontosEquipamento: 40,
+      pontosDescricao: 48,
+      explicacoes: [
+        'Mesmo equipamento (+40)',
+        'Descrição técnica similar (+48)',
+      ],
+    ),
+    horasSapConfirmadas: 6.5,
+    totalAnexos: 2,
+    analise: const NotaSapAnalise(
+      notaSapId: 'nota-concluida-card-1',
+      numeroNota: _kNotaOcorrenciaConcluida,
+      diagnosticoPrevio: 'Vedação ressecada identificada em inspeção prévia.',
+    ),
+  );
+  final demandaMspn = DemandaAbertaRelacionada(
+    nota: NotaSAP(
+      id: 'nota-demanda-mspn-1',
+      nota: _kNotaDemandaLonga,
+      tipo: 'NM',
+      descricao: _kDescricaoDemandaLonga,
+      equipamento: 'EQ-TRAFO-01',
+      localInstalacao: 'SE-ALFA-BAY01',
+      statusSistema: 'MSPN',
+      criadoEm: DateTime(2026, 12, 12),
+    ),
+    motivo: _kMotivoDemandaLonga,
+    criteriosCoincidentes: const ['Mesmo equipamento', 'Mesmo vão operativo'],
+  );
+
+  return ResultadoSimilaridadeNotaSap(
+    notaReferencia: ref,
+    ocorrenciasSemelhantes: [concluidaCard],
+    todasOcorrencias: [concluidaCard],
+    historicoMesmoAtivo: const [],
+    demandasAbertasRelacionadas: [demandaMspn],
+    calculadoEm: DateTime(2026, 12, 12, 18, 0),
+  );
+}
+
 Future<void> _montarPainel(
   WidgetTester tester, {
   required _FakeNotaSapGrupoService grupoService,
@@ -150,6 +215,7 @@ Future<void> _montarPainel(
   double textScale = 1.0,
   double? localWidth,
   bool incluirDemandaAberta = true,
+  ResultadoSimilaridadeNotaSap? dadosCustomizados,
 }) async {
   SharedPreferences.setMockInitialValues(<String, Object>{});
   await ThemeService.saveTheme(theme);
@@ -162,7 +228,8 @@ Future<void> _montarPainel(
     tester.view.resetDevicePixelRatio();
   });
 
-  final dados = _resultadoInicial(incluirDemandaAberta: incluirDemandaAberta);
+  final dados = dadosCustomizados ??
+      _resultadoInicial(incluirDemandaAberta: incluirDemandaAberta);
   Widget panel = NotaSapSimilaridadePanel(
     key: UniqueKey(),
     nota: dados.notaReferencia,
@@ -210,6 +277,21 @@ Finder _cardDemandaAbertaFinder() {
         w.decoration is BoxDecoration &&
         (w.decoration as BoxDecoration).color == const Color(0xFFFFFBEB),
   );
+}
+
+Finder _cardOcorrenciaFinder(String numeroNota) {
+  return find
+      .ancestor(
+        of: find.text('Nota SAP $numeroNota'),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color == Colors.white &&
+              (w.decoration as BoxDecoration).boxShadow != null,
+        ),
+      )
+      .first;
 }
 
 Finder _botaoVincularGrupoFinder() {
@@ -798,6 +880,201 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '390x844 com TextScaler 1,6 rola lista em Todas até materializar ocorrência concluída MSEN e controles sem overflow',
+      (tester) async {
+        final grupoService = _FakeNotaSapGrupoService();
+
+        await _montarPainel(
+          tester,
+          grupoService: grupoService,
+          theme: AppTheme.light,
+          viewportSize: const Size(390, 844),
+          textScale: 1.6,
+          dadosCustomizados: _resultadoComOcorrenciaConcluidaEDemanda(),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(grupoService.buscarGrupoAtivoCalls, 3);
+
+        final panelBounds = tester.getRect(find.byType(NotaSapSimilaridadePanel));
+
+        // Confirma filtro 'Todas' ativo com demanda MSPN (1) + ocorrência MSEN (1) = 2
+        await _garantirVisivel(
+          tester,
+          find.text(_kFiltroTodas),
+          scrollDelta: 180,
+        );
+        _expectContagemDoFiltro(tester, _kFiltroAbertas, 1);
+        _expectContagemDoFiltro(tester, _kFiltroConcluidas, 1);
+        _expectContagemDoFiltro(tester, _kFiltroTodas, 2);
+
+        // Rola a lista por completo até materializar o cartão da ocorrência concluída MSEN
+        final cardOcorrenciaFinder =
+            _cardOcorrenciaFinder(_kNotaOcorrenciaConcluida);
+        await _garantirVisivel(
+          tester,
+          find.text('Nota SAP $_kNotaOcorrenciaConcluida'),
+          scrollDelta: 180,
+        );
+        expect(tester.takeException(), isNull);
+        expect(cardOcorrenciaFinder, findsOneWidget);
+
+        final cardBounds = tester.getRect(cardOcorrenciaFinder);
+        expect(cardBounds.left, greaterThanOrEqualTo(panelBounds.left - 0.5));
+        expect(cardBounds.right, lessThanOrEqualTo(panelBounds.right + 0.5));
+
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('88%'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Nota SAP $_kNotaOcorrenciaConcluida'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('NM'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('CONCLUÍDA (MSEN)'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Usu: CONC'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Concluída em: 09/10/2026'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text(_kDescricaoOcorrenciaConcluida),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Ativo: EQ-TRAFO-01'),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text(_kLocalOcorrenciaConcluida),
+          ),
+          bounds: cardBounds,
+        );
+        _expectTextoSemCorte(
+          tester,
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('HH SAP: 6.5h'),
+          ),
+          bounds: cardBounds,
+        );
+
+        // Rola até os controles inferiores do cartão da ocorrência concluída
+        final vincularOcorrenciaFinder = find
+            .descendant(
+              of: cardOcorrenciaFinder,
+              matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+            )
+            .first;
+        final verNotaFinder = find
+            .descendant(
+              of: cardOcorrenciaFinder,
+              matching: find.ancestor(
+                of: find.text('Ver Nota'),
+                matching: find.byWidgetPredicate((w) => w is TextButton),
+              ),
+            )
+            .first;
+        final verAnaliseFinder = find
+            .descendant(
+              of: cardOcorrenciaFinder,
+              matching: find.ancestor(
+                of: find.text('Ver Análise'),
+                matching: find.byWidgetPredicate((w) => w is TextButton),
+              ),
+            )
+            .first;
+
+        await _garantirVisivel(tester, verAnaliseFinder, scrollDelta: 180);
+        expect(tester.takeException(), isNull);
+
+        final cardBoundsAtual = tester.getRect(cardOcorrenciaFinder);
+        final diagnosticoRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Diagnóstico prévio disponível'),
+          ),
+        );
+        final vincularRect = tester.getRect(vincularOcorrenciaFinder);
+        final verNotaRect = tester.getRect(verNotaFinder);
+        final verAnaliseRect = tester.getRect(verAnaliseFinder);
+
+        expect(vincularRect.top, greaterThanOrEqualTo(diagnosticoRect.bottom - 1));
+        expect(verNotaRect.top, greaterThanOrEqualTo(diagnosticoRect.bottom - 1));
+        expect(verAnaliseRect.top, greaterThanOrEqualTo(diagnosticoRect.bottom - 1));
+        expect(vincularRect.height, greaterThanOrEqualTo(44));
+        expect(verNotaRect.height, greaterThanOrEqualTo(44));
+        expect(verAnaliseRect.height, greaterThanOrEqualTo(44));
+        expect(vincularRect.right, lessThanOrEqualTo(cardBoundsAtual.right + 0.5));
+        expect(verNotaRect.right, lessThanOrEqualTo(cardBoundsAtual.right + 0.5));
+        expect(verAnaliseRect.right, lessThanOrEqualTo(cardBoundsAtual.right + 0.5));
+
+        expect(verAnaliseFinder.hitTestable(), findsOneWidget);
+        expect(tester.widget<TextButton>(verAnaliseFinder).onPressed, isNotNull);
+
+        await _garantirVisivel(tester, verNotaFinder, scrollDelta: -120);
+        expect(verNotaFinder.hitTestable(), findsOneWidget);
+        expect(tester.widget<TextButton>(verNotaFinder).onPressed, isNotNull);
+
+        await _garantirVisivelETocar(
+          tester,
+          vincularOcorrenciaFinder,
+          scrollDelta: -120,
+        );
+        expect(find.text('Sem Grupo Ativo'), findsOneWidget);
+        await tester.tap(find.text('Entendi'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sem Grupo Ativo'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('UI-SAP-006.06 — Preservação fora do Claro estreito', () {
@@ -883,6 +1160,81 @@ void main() {
           (verDetalhesRect.center.dy - vincularRect.center.dy).abs(),
           lessThan(8),
         );
+      },
+    );
+
+    testWidgets(
+      'Desktop no tema Claro (>= TFBreakpoints.xs) preserva Row horizontal no card de ocorrência concluída',
+      (tester) async {
+        final grupoService = _FakeNotaSapGrupoService();
+
+        await _montarPainel(
+          tester,
+          grupoService: grupoService,
+          theme: AppTheme.light,
+          viewportSize: const Size(1280, 800),
+          dadosCustomizados: _resultadoComOcorrenciaConcluidaEDemanda(),
+        );
+
+        expect(tester.takeException(), isNull);
+
+        final cardOcorrenciaFinder =
+            _cardOcorrenciaFinder(_kNotaOcorrenciaConcluida);
+        await _garantirVisivel(
+          tester,
+          find.text('Nota SAP $_kNotaOcorrenciaConcluida'),
+          scrollDelta: 180,
+        );
+        expect(tester.takeException(), isNull);
+
+        final notaRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Nota SAP $_kNotaOcorrenciaConcluida'),
+          ),
+        );
+        final statusRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('CONCLUÍDA (MSEN)'),
+          ),
+        );
+        final dataRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Concluída em: 09/10/2026'),
+          ),
+        );
+        expect((statusRect.center.dy - notaRect.center.dy).abs(), lessThan(8));
+        expect((dataRect.center.dy - notaRect.center.dy).abs(), lessThan(8));
+        expect(statusRect.left, greaterThanOrEqualTo(notaRect.right - 1));
+        expect(dataRect.left, greaterThanOrEqualTo(statusRect.right - 1));
+
+        final diagRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Diagnóstico prévio disponível'),
+          ),
+        );
+        final verNotaRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Ver Nota'),
+          ),
+        );
+        final verAnaliseRect = tester.getRect(
+          find.descendant(
+            of: cardOcorrenciaFinder,
+            matching: find.text('Ver Análise'),
+          ),
+        );
+        expect((verNotaRect.center.dy - diagRect.center.dy).abs(), lessThan(12));
+        expect(
+          (verAnaliseRect.center.dy - verNotaRect.center.dy).abs(),
+          lessThan(8),
+        );
+        expect(verNotaRect.left, greaterThanOrEqualTo(diagRect.right - 1));
+        expect(verAnaliseRect.left, greaterThanOrEqualTo(verNotaRect.right - 1));
       },
     );
 

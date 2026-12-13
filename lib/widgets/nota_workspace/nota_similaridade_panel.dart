@@ -433,7 +433,12 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                 contador: res.todasOcorrenciasAbertas.length,
               ),
               const SizedBox(height: 12),
-              ...ocorrenciasAbertasExibir.map((oc) => _buildCardOcorrencia(oc)),
+              ...ocorrenciasAbertasExibir.map(
+                (oc) => _buildCardOcorrencia(
+                  oc,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+              ),
               const SizedBox(height: 20),
             ],
 
@@ -499,7 +504,12 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                 'Nenhuma ocorrência anterior com a mesma natureza de defeito encontrada.',
               )
             else ...[
-              ...ocorrenciasConcluidas.map((oc) => _buildCardOcorrencia(oc)),
+              ...ocorrenciasConcluidas.map(
+                (oc) => _buildCardOcorrencia(
+                  oc,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+              ),
               if (res.todasOcorrencias.length > 5 && !_mostrarTodasOcorrencias)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -547,7 +557,12 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                 contador: res.historicoMesmoAtivo.length,
               ),
               const SizedBox(height: 12),
-              ...res.historicoMesmoAtivo.map((oc) => _buildCardOcorrencia(oc)),
+              ...res.historicoMesmoAtivo.map(
+                (oc) => _buildCardOcorrencia(
+                  oc,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+              ),
               const SizedBox(height: 24),
             ],
 
@@ -1093,7 +1108,10 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     );
   }
 
-  Widget _buildCardOcorrencia(NotaSapSimilar oc) {
+  Widget _buildCardOcorrencia(
+    NotaSapSimilar oc, {
+    bool isClaroEstreito = false,
+  }) {
     final isSemelhante = oc.classificacao ==
         TipoClassificacaoSimilaridade.ocorrenciaSemelhante;
 
@@ -1108,6 +1126,327 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
             ? const Color(0xFFCCFBF1)
             : const Color(0xFFE0F2FE))
         : const Color(0xFFFEF3C7);
+
+    Widget buildMetaChip({
+      required IconData icon,
+      required double iconSize,
+      required Color iconColor,
+      required String label,
+      required TextStyle style,
+    }) {
+      final text = Text(label, style: style);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: iconSize, color: iconColor),
+          const SizedBox(width: 4),
+          isClaroEstreito ? Flexible(child: text) : text,
+        ],
+      );
+    }
+
+    final scoreBadge = Tooltip(
+      message:
+          'Score Determinístico: ${oc.scoreTotal.toStringAsFixed(0)}% de correspondência técnica.',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: badgeBg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: badgeCor.withValues(alpha: 0.3)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${oc.scoreTotal.toStringAsFixed(0)}%',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: badgeCor,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              isSemelhante
+                  ? Icons.verified_outlined
+                  : Icons.build_circle_outlined,
+              size: 16,
+              color: badgeCor,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final tituloNota = Text(
+      'Nota SAP ${oc.nota.nota}',
+      style: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: _textMain,
+      ),
+    );
+
+    final badgeTipo = oc.nota.tipo != null
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              oc.nota.tipo!,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _textMuted,
+              ),
+            ),
+          )
+        : null;
+
+    final badgeStatus = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: oc.estaAberta
+            ? const Color(0xFFFFF7ED)
+            : const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: oc.estaAberta
+              ? const Color(0xFFFDBA74)
+              : const Color(0xFF86EFAC),
+        ),
+      ),
+      child: Text(
+        oc.estaAberta
+            ? 'ABERTA (${oc.nota.statusSistema ?? "MSPR"})'
+            : 'CONCLUÍDA (${oc.nota.statusSistema ?? "MSEN"})',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: oc.estaAberta
+              ? const Color(0xFFC2410C)
+              : const Color(0xFF15803D),
+        ),
+      ),
+    );
+
+    final badgeStatusUsuario = (oc.nota.statusUsuario != null &&
+            oc.nota.statusUsuario!.trim().isNotEmpty)
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F3FF),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFFDDD6FE)),
+            ),
+            child: Text(
+              'Usu: ${oc.nota.statusUsuario!.trim()}',
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF6D28D9),
+              ),
+            ),
+          )
+        : null;
+
+    Widget? dataBadge;
+    if (oc.estaAberta) {
+      if (oc.nota.criadoEm != null) {
+        dataBadge = buildMetaChip(
+          icon: Icons.calendar_today_outlined,
+          iconSize: 11,
+          iconColor: _textMuted,
+          label: 'Criada em: ${_formatarData(oc.nota.criadoEm!)}',
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF475569),
+          ),
+        );
+      }
+    } else {
+      final dtConclusao = oc.dataConclusao;
+      if (dtConclusao != null) {
+        final msgTooltip = oc.nota.criadoEm != null
+            ? 'Criada em: ${_formatarData(oc.nota.criadoEm!)}\nConcluída em: ${_formatarData(dtConclusao)}'
+            : 'Concluída em: ${_formatarData(dtConclusao)}';
+        dataBadge = Tooltip(
+          message: msgTooltip,
+          child: buildMetaChip(
+            icon: Icons.check_circle_outline,
+            iconSize: 12,
+            iconColor: const Color(0xFF15803D),
+            label: 'Concluída em: ${_formatarData(dtConclusao)}',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF15803D),
+            ),
+          ),
+        );
+      } else if (oc.nota.criadoEm != null) {
+        dataBadge = buildMetaChip(
+          icon: Icons.calendar_today_outlined,
+          iconSize: 11,
+          iconColor: _textMuted,
+          label: 'Criada em: ${_formatarData(oc.nota.criadoEm!)}',
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF475569),
+          ),
+        );
+      }
+    }
+
+    final cabecalhoIdentificacao = isClaroEstreito
+        ? Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              tituloNota,
+              if (badgeTipo != null) badgeTipo,
+              badgeStatus,
+              if (badgeStatusUsuario != null) badgeStatusUsuario,
+              if (dataBadge != null) dataBadge,
+            ],
+          )
+        : Row(
+            children: [
+              tituloNota,
+              if (badgeTipo != null) ...[
+                const SizedBox(width: 8),
+                badgeTipo,
+              ],
+              const SizedBox(width: 8),
+              badgeStatus,
+              if (badgeStatusUsuario != null) ...[
+                const SizedBox(width: 6),
+                badgeStatusUsuario,
+              ],
+              const Spacer(),
+              if (dataBadge != null) dataBadge,
+            ],
+          );
+
+    final descricaoText = Text(
+      oc.nota.descricao ?? 'Sem descrição cadastrada',
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: Color(0xFF334155),
+      ),
+    );
+
+    final ativoMeta = oc.nota.equipamento != null
+        ? buildMetaChip(
+            icon: Icons.precision_manufacturing,
+            iconSize: 14,
+            iconColor: _textMuted,
+            label: 'Ativo: ${oc.nota.equipamento}',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: _textMain,
+            ),
+          )
+        : null;
+
+    Widget? horasMeta;
+    if (oc.horasSapConfirmadas != null) {
+      horasMeta = buildMetaChip(
+        icon: Icons.check_circle_outline,
+        iconSize: 14,
+        iconColor: Colors.green,
+        label: 'HH SAP: ${oc.horasSapConfirmadas!.toStringAsFixed(1)}h',
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: Colors.green,
+        ),
+      );
+    } else if (oc.tarefasVinculadas.isNotEmpty &&
+        oc.tarefasVinculadas.first.horasExecutadas != null) {
+      horasMeta = buildMetaChip(
+        icon: Icons.timer_outlined,
+        iconSize: 14,
+        iconColor: _primaryColor,
+        label:
+            'TaskFlow: ${oc.tarefasVinculadas.first.horasExecutadas!.toStringAsFixed(1)}h',
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: _primaryColor,
+        ),
+      );
+    }
+
+    final diagnosticoMeta = oc.temDiagnostico
+        ? buildMetaChip(
+            icon: Icons.assignment_turned_in_outlined,
+            iconSize: 14,
+            iconColor: _primaryColor,
+            label: 'Diagnóstico prévio disponível',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: _primaryColor,
+            ),
+          )
+        : null;
+
+    final anexosMeta = oc.temFotosAnexos
+        ? buildMetaChip(
+            icon: Icons.photo_library_outlined,
+            iconSize: 14,
+            iconColor: _textMuted,
+            label: '${oc.totalAnexos} anexos',
+            style: const TextStyle(fontSize: 11, color: _textMuted),
+          )
+        : null;
+
+    final grupoAcao = _buildGrupoInfoOuAcao(
+      oc.nota,
+      isClaroEstreito: isClaroEstreito,
+    );
+
+    final verNotaBtn = TextButton.icon(
+      onPressed: () => _abrirWorkspaceNota(oc.nota, initialTab: 0),
+      icon: const Icon(Icons.open_in_new, size: 14),
+      label: const Text('Ver Nota'),
+      style: TextButton.styleFrom(
+        foregroundColor: _primaryColor,
+        minimumSize: isClaroEstreito ? const Size(0, 44) : null,
+        padding: isClaroEstreito
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+            : null,
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+
+    final verAnaliseBtn = oc.temAnalise
+        ? TextButton.icon(
+            onPressed: () => _abrirWorkspaceNota(oc.nota, initialTab: 1),
+            icon: const Icon(Icons.assignment_outlined, size: 14),
+            label: const Text('Ver Análise'),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFF0369A1),
+              minimumSize: isClaroEstreito ? const Size(0, 44) : null,
+              padding: isClaroEstreito
+                  ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+                  : null,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          )
+        : null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1128,358 +1467,165 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(isClaroEstreito ? 12 : 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Linha superior: Score e Identificação da Nota
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Badge de Score Auditável com Tooltip
-              Tooltip(
-                message:
-                    'Score Determinístico: ${oc.scoreTotal.toStringAsFixed(0)}% de correspondência técnica.',
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: badgeCor.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${oc.scoreTotal.toStringAsFixed(0)}%',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: badgeCor,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                scoreBadge,
+                SizedBox(width: isClaroEstreito ? 10 : 12),
+                Expanded(
+                  child: isClaroEstreito
+                      ? cabecalhoIdentificacao
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            cabecalhoIdentificacao,
+                            const SizedBox(height: 4),
+                            descricaoText,
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        isSemelhante
-                            ? Icons.verified_outlined
-                            : Icons.build_circle_outlined,
-                        size: 16,
-                        color: badgeCor,
-                      ),
-                    ],
-                  ),
                 ),
+              ],
+            ),
+
+            if (isClaroEstreito) ...[
+              const SizedBox(height: 8),
+              descricaoText,
+            ],
+
+            const SizedBox(height: 12),
+
+            // Evidências do Score (Explicabilidade obrigatória)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: oc.evidencias.explicacoes.map((exp) {
+                return Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Text(
+                    exp,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF475569),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Linha de contexto: Equipamento, Local e Horas registradas
+            Container(
+              width: isClaroEstreito ? double.infinity : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: _surfaceBg,
+                borderRadius: BorderRadius.circular(8),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: isClaroEstreito
+                  ? Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          'Nota SAP ${oc.nota.nota}',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: _textMain,
-                          ),
-                        ),
-                        if (oc.nota.tipo != null) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              oc.nota.tipo!,
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: _textMuted),
+                        if (ativoMeta != null) ativoMeta,
+                        if (oc.nota.localInstalacao != null)
+                          buildMetaChip(
+                            icon: Icons.location_on_outlined,
+                            iconSize: 14,
+                            iconColor: _textMuted,
+                            label: oc.nota.localInstalacao!,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: _textMuted,
                             ),
                           ),
+                        if (horasMeta != null) horasMeta,
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        if (ativoMeta != null) ...[
+                          ativoMeta,
+                          const SizedBox(width: 16),
                         ],
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: oc.estaAberta
-                                ? const Color(0xFFFFF7ED)
-                                : const Color(0xFFF0FDF4),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: oc.estaAberta
-                                  ? const Color(0xFFFDBA74)
-                                  : const Color(0xFF86EFAC),
-                            ),
+                        if (oc.nota.localInstalacao != null) ...[
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 14,
+                            color: _textMuted,
                           ),
-                          child: Text(
-                            oc.estaAberta
-                                ? 'ABERTA (${oc.nota.statusSistema ?? "MSPR"})'
-                                : 'CONCLUÍDA (${oc.nota.statusSistema ?? "MSEN"})',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: oc.estaAberta
-                                  ? const Color(0xFFC2410C)
-                                  : const Color(0xFF15803D),
-                            ),
-                          ),
-                        ),
-                        if (oc.nota.statusUsuario != null &&
-                            oc.nota.statusUsuario!.trim().isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF5F3FF),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: const Color(0xFFDDD6FE)),
-                            ),
+                          const SizedBox(width: 4),
+                          Expanded(
                             child: Text(
-                              'Usu: ${oc.nota.statusUsuario!.trim()}',
+                              oc.nota.localInstalacao!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF6D28D9),
+                                fontSize: 11,
+                                color: _textMuted,
                               ),
                             ),
                           ),
                         ],
-                        const Spacer(),
-                        if (oc.estaAberta) ...[
-                          if (oc.nota.criadoEm != null)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.calendar_today_outlined,
-                                    size: 11, color: _textMuted),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Criada em: ${_formatarData(oc.nota.criadoEm!)}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF475569),
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ] else ...[
-                          Builder(
-                            builder: (context) {
-                              final dtConclusao = oc.dataConclusao;
-                              if (dtConclusao != null) {
-                                final msgTooltip = oc.nota.criadoEm != null
-                                    ? 'Criada em: ${_formatarData(oc.nota.criadoEm!)}\nConcluída em: ${_formatarData(dtConclusao)}'
-                                    : 'Concluída em: ${_formatarData(dtConclusao)}';
-                                return Tooltip(
-                                  message: msgTooltip,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.check_circle_outline,
-                                          size: 12, color: Color(0xFF15803D)),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Concluída em: ${_formatarData(dtConclusao)}',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF15803D),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              } else if (oc.nota.criadoEm != null) {
-                                return Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.calendar_today_outlined,
-                                        size: 11, color: _textMuted),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Criada em: ${_formatarData(oc.nota.criadoEm!)}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF475569),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-                              return const SizedBox.shrink();
-                            },
-                          ),
-                        ],
+                        if (horasMeta != null) horasMeta,
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      oc.nota.descricao ?? 'Sem descrição cadastrada',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFF334155),
-                      ),
-                    ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Botões de Ação Rápida: [Ver Nota], [Ver Análise], [Ver Tarefa]
+            if (isClaroEstreito) ...[
+              if (diagnosticoMeta != null || anexosMeta != null) ...[
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (diagnosticoMeta != null) diagnosticoMeta,
+                    if (anexosMeta != null) anexosMeta,
                   ],
                 ),
+                const SizedBox(height: 8),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  grupoAcao,
+                  verNotaBtn,
+                  if (verAnaliseBtn != null) verAnaliseBtn,
+                ],
               ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // Evidências do Score (Explicabilidade obrigatória)
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: oc.evidencias.explicacoes.map((exp) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Text(
-                  exp,
-                  style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF475569)),
-                ),
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Linha de contexto: Equipamento, Local e Horas registradas
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: _surfaceBg,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                if (oc.nota.equipamento != null) ...[
-                  const Icon(Icons.precision_manufacturing,
-                      size: 14, color: _textMuted),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Ativo: ${oc.nota.equipamento}',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _textMain),
-                  ),
-                  const SizedBox(width: 16),
+            ] else
+              Row(
+                children: [
+                  if (diagnosticoMeta != null) ...[
+                    diagnosticoMeta,
+                    const SizedBox(width: 12),
+                  ],
+                  if (anexosMeta != null) anexosMeta,
+                  const Spacer(),
+                  grupoAcao,
+                  const SizedBox(width: 8),
+                  verNotaBtn,
+                  if (verAnaliseBtn != null) verAnaliseBtn,
                 ],
-                if (oc.nota.localInstalacao != null) ...[
-                  const Icon(Icons.location_on_outlined,
-                      size: 14, color: _textMuted),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      oc.nota.localInstalacao!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: _textMuted),
-                    ),
-                  ),
-                ],
-                if (oc.horasSapConfirmadas != null) ...[
-                  const Icon(Icons.check_circle_outline,
-                      size: 14, color: Colors.green),
-                  const SizedBox(width: 4),
-                  Text(
-                    'HH SAP: ${oc.horasSapConfirmadas!.toStringAsFixed(1)}h',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.green),
-                  ),
-                ] else if (oc.tarefasVinculadas.isNotEmpty &&
-                    oc.tarefasVinculadas.first.horasExecutadas != null) ...[
-                  const Icon(Icons.timer_outlined, size: 14, color: _primaryColor),
-                  const SizedBox(width: 4),
-                  Text(
-                    'TaskFlow: ${oc.tarefasVinculadas.first.horasExecutadas!.toStringAsFixed(1)}h',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _primaryColor),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Botões de Ação Rápida: [Ver Nota], [Ver Análise], [Ver Tarefa]
-          Row(
-            children: [
-              if (oc.temDiagnostico) ...[
-                const Icon(Icons.assignment_turned_in_outlined,
-                    size: 14, color: _primaryColor),
-                const SizedBox(width: 4),
-                const Text(
-                  'Diagnóstico prévio disponível',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: _primaryColor),
-                ),
-                const SizedBox(width: 12),
-              ],
-              if (oc.temFotosAnexos) ...[
-                const Icon(Icons.photo_library_outlined,
-                    size: 14, color: _textMuted),
-                const SizedBox(width: 4),
-                Text(
-                  '${oc.totalAnexos} anexos',
-                  style: const TextStyle(fontSize: 11, color: _textMuted),
-                ),
-              ],
-              const Spacer(),
-              _buildGrupoInfoOuAcao(oc.nota),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () => _abrirWorkspaceNota(oc.nota, initialTab: 0),
-                icon: const Icon(Icons.open_in_new, size: 14),
-                label: const Text('Ver Nota'),
-                style: TextButton.styleFrom(
-                  foregroundColor: _primaryColor,
-                  textStyle: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600),
-                ),
               ),
-              if (oc.temAnalise)
-                TextButton.icon(
-                  onPressed: () => _abrirWorkspaceNota(oc.nota, initialTab: 1),
-                  icon: const Icon(Icons.assignment_outlined, size: 14),
-                  label: const Text('Ver Análise'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF0369A1),
-                    textStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-            ],
-          ),
           ],
         ),
       ),
