@@ -2264,117 +2264,10 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   void _mostrarDialogFrotas(String frotaNome, Task task) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.8,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.orange[600]!, Colors.orange[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.local_shipping,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Frota Vinculada',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.orange[50],
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.orange[200]!),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.local_shipping,
-                              color: Colors.orange[700],
-                              size: 32,
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Text(
-                                frotaNome,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.orange[900],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    TaskTableFrotaDialog.mostrar(
+      context,
+      frotaNome: frotaNome,
+      task: task,
     );
   }
 
@@ -4555,6 +4448,505 @@ class TaskTableResourceCounterCell extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Modal de Frota Vinculada aberto a partir da célula `FROTA` da [TaskTable].
+///
+/// No tema Claro aplica tokens TFDS, cabeçalho navy corporativo com contraste
+/// WCAG AA/AAA, corpo rolável para nomes longos, foco/teclado e ação de fechar
+/// com rótulo/tooltip `Fechar`. Nos temas Escuro e AXIA preserva a apresentação
+/// prévia.
+class TaskTableFrotaDialog extends StatelessWidget {
+  static const Key dialogKey = Key('task_table_frota_dialog');
+  static const Key headerKey = Key('task_table_frota_dialog_header');
+  static const Key closeIconButtonKey = Key('task_table_frota_dialog_close_icon');
+  static const Key closeActionButtonKey =
+      Key('task_table_frota_dialog_close_action');
+  static const Key taskContextKey = Key('task_table_frota_dialog_task_context');
+  static const Key taskTextKey = Key('task_table_frota_dialog_task_text');
+  static const Key vehicleCardKey = Key('task_table_frota_dialog_vehicle_card');
+  static const Key vehicleTextKey = Key('task_table_frota_dialog_vehicle_text');
+  static const Key scrollViewKey = Key('task_table_frota_dialog_scroll_view');
+
+  final String frotaNome;
+  final Task task;
+
+  const TaskTableFrotaDialog({
+    super.key,
+    required this.frotaNome,
+    required this.task,
+  });
+
+  static Future<void> mostrar(
+    BuildContext context, {
+    required String frotaNome,
+    required Task task,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => TaskTableFrotaDialog(
+        frotaNome: frotaNome,
+        task: task,
+      ),
+    );
+  }
+
+  static bool isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final colors = context.tfColors;
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        theme.colorScheme.primary == TFPrimitiveColors.axiaBlue;
+    return !isAxia;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isClaroTheme(context)) {
+      return _buildLegacyDialog(context);
+    }
+    return _buildClaroDialog(context);
+  }
+
+  Widget _buildClaroDialog(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+    final borders = context.tfBorders;
+
+    final mediaQuery = MediaQuery.of(context);
+    final size = mediaQuery.size;
+    final viewInsets = mediaQuery.viewInsets;
+    final isMobile = Responsive.isMobile(context);
+    final availableHeight = size.height - viewInsets.bottom;
+    final isCompactHeight = availableHeight < 520;
+
+    final horizontalInset = isMobile ? spacing.md : spacing.xl;
+    final verticalInset = isCompactHeight ? spacing.sm : spacing.lg;
+    final usableHeight = availableHeight - verticalInset * 2;
+    final maxDialogHeight = usableHeight > 0
+        ? usableHeight * (isCompactHeight ? 0.96 : 0.88)
+        : size.height * 0.85;
+
+    const Color headerBackground = TFPrimitiveColors.navy800;
+
+    return Dialog(
+      key: dialogKey,
+      backgroundColor: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: horizontalInset,
+        vertical: verticalInset,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius.borderLg,
+        side: BorderSide(
+          color: colors.borderDefault,
+          width: borders.widthSubtle,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560.0,
+          maxHeight: maxDialogHeight,
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Cabeçalho navy corporativo compacto (contraste 11,50:1)
+              Container(
+                key: headerKey,
+                padding: EdgeInsets.fromLTRB(
+                  isMobile ? spacing.md : spacing.xl,
+                  isMobile ? spacing.md : spacing.lg,
+                  isMobile ? spacing.sm : spacing.md,
+                  isMobile ? spacing.md : spacing.lg,
+                ),
+                decoration: BoxDecoration(
+                  color: headerBackground,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: borders.widthSubtle,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(spacing.sm),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: radius.borderSm,
+                      ),
+                      child: Icon(
+                        Icons.local_shipping,
+                        color: colors.textInverse,
+                        size: isMobile ? 20 : 22,
+                      ),
+                    ),
+                    SizedBox(width: isMobile ? spacing.sm : spacing.md),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          'Frota Vinculada',
+                          style: (isMobile
+                                  ? typography.sectionTitle
+                                  : typography.sectionTitle.copyWith(
+                                      fontSize: 18,
+                                    ))
+                              .copyWith(
+                            color: colors.textInverse,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          softWrap: true,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: spacing.xs),
+                    IconButton(
+                      key: closeIconButtonKey,
+                      icon: Icon(
+                        Icons.close,
+                        color: colors.textInverse,
+                        size: 20,
+                      ),
+                      tooltip: 'Fechar',
+                      onPressed: () => Navigator.of(context).pop(),
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
+                      ),
+                      padding: EdgeInsets.all(spacing.sm),
+                      style: ButtonStyle(
+                        foregroundColor: WidgetStateProperty.all(
+                          colors.textInverse,
+                        ),
+                        overlayColor: WidgetStateProperty.resolveWith((states) {
+                          if (states.contains(WidgetState.pressed)) {
+                            return Colors.white.withValues(alpha: 0.24);
+                          }
+                          if (states.contains(WidgetState.hovered) ||
+                              states.contains(WidgetState.focused)) {
+                            return Colors.white.withValues(alpha: 0.16);
+                          }
+                          return null;
+                        }),
+                        side: WidgetStateProperty.resolveWith((states) {
+                          if (states.contains(WidgetState.focused)) {
+                            return BorderSide(
+                              color: colors.textInverse,
+                              width: borders.widthFocus,
+                            );
+                          }
+                          return BorderSide.none;
+                        }),
+                        shape: WidgetStateProperty.all(
+                          RoundedRectangleBorder(borderRadius: radius.borderSm),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Conteúdo rolável com nome completo da tarefa e veículo(s) vinculado(s)
+              Flexible(
+                child: SingleChildScrollView(
+                  key: scrollViewKey,
+                  padding: EdgeInsets.all(isMobile ? spacing.md : spacing.xl),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        key: taskContextKey,
+                        padding: EdgeInsets.all(
+                          isMobile ? spacing.md : spacing.lg,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceSecondary,
+                          borderRadius: radius.borderMd,
+                          border: Border.all(
+                            color: colors.borderSubtle,
+                            width: borders.widthSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Icon(
+                                Icons.assignment_outlined,
+                                color: colors.textSecondary,
+                                size: isMobile ? 18 : 20,
+                              ),
+                            ),
+                            SizedBox(width: spacing.sm),
+                            Expanded(
+                              child: Text(
+                                'Tarefa: ${task.tarefa}',
+                                key: taskTextKey,
+                                style: typography.bodyMedium.copyWith(
+                                  color: colors.textPrimary,
+                                  height: 1.4,
+                                ),
+                                softWrap: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: isMobile ? spacing.md : spacing.lg),
+                      Container(
+                        key: vehicleCardKey,
+                        padding: EdgeInsets.all(
+                          isMobile ? spacing.md : spacing.lg,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.background,
+                          borderRadius: radius.borderMd,
+                          border: Border.all(
+                            color: colors.borderSubtle,
+                            width: borders.widthSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: EdgeInsets.all(spacing.sm),
+                              decoration: BoxDecoration(
+                                color: colors.infoBackground,
+                                borderRadius: radius.borderSm,
+                                border: Border.all(
+                                  color: colors.primary.withValues(alpha: 0.2),
+                                  width: borders.widthSubtle,
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.local_shipping,
+                                color: colors.primaryHover,
+                                size: isMobile ? 22 : 24,
+                              ),
+                            ),
+                            SizedBox(width: isMobile ? spacing.md : spacing.lg),
+                            Expanded(
+                              child: Text(
+                                frotaNome,
+                                key: vehicleTextKey,
+                                style: typography.bodyLarge.copyWith(
+                                  color: colors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.4,
+                                ),
+                                softWrap: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Rodapé com ação explícita Fechar (alinhada ao padrão FleetSchedule/TFDS)
+              Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+              Container(
+                color: colors.surface,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? spacing.md : spacing.xl,
+                  vertical: spacing.md,
+                ),
+                child: Align(
+                  alignment:
+                      isMobile ? Alignment.center : Alignment.centerRight,
+                  child: SizedBox(
+                    width: isMobile ? double.infinity : null,
+                    child: ElevatedButton(
+                      key: closeActionButtonKey,
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: ButtonStyle(
+                        backgroundColor: WidgetStateProperty.resolveWith((
+                          states,
+                        ) {
+                          if (states.contains(WidgetState.pressed)) {
+                            return colors.primaryPressed;
+                          }
+                          if (states.contains(WidgetState.hovered)) {
+                            return colors.primaryHover;
+                          }
+                          return colors.primary;
+                        }),
+                        foregroundColor: WidgetStateProperty.all(
+                          colors.primaryForeground,
+                        ),
+                        elevation: WidgetStateProperty.all(0),
+                        minimumSize: WidgetStateProperty.all(
+                          const Size(96, 44),
+                        ),
+                        padding: WidgetStateProperty.all(
+                          EdgeInsets.symmetric(
+                            horizontal: spacing.lg,
+                            vertical: spacing.sm,
+                          ),
+                        ),
+                        shape: WidgetStateProperty.all(
+                          RoundedRectangleBorder(borderRadius: radius.borderSm),
+                        ),
+                        side: WidgetStateProperty.resolveWith((states) {
+                          if (states.contains(WidgetState.focused)) {
+                            return BorderSide(
+                              color: colors.textPrimary,
+                              width: borders.widthFocus,
+                            );
+                          }
+                          return BorderSide.none;
+                        }),
+                      ),
+                      child: Text(
+                        'Fechar',
+                        style: typography.labelLarge.copyWith(
+                          color: colors.primaryForeground,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLegacyDialog(BuildContext context) {
+    return Dialog(
+      key: dialogKey,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: MediaQuery.of(context).size.width * 0.9,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              key: headerKey,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.orange[600]!, Colors.orange[400]!],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                  topRight: Radius.circular(16),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.local_shipping,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Frota Vinculada',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Tarefa: ${task.tarefa}',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.9),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: closeIconButtonKey,
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                key: scrollViewKey,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      key: vehicleCardKey,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.orange[50],
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.orange[200]!),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.local_shipping,
+                            color: Colors.orange[700],
+                            size: 32,
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Text(
+                              frotaNome,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.orange[900],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
