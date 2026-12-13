@@ -4757,629 +4757,35 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   }
 
   void _mostrarDialogOrdens(List<Ordem> ordens, Task task) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.orange[600]!, Colors.orange[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.receipt_long, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              const Text(
-                                'Ordens Vinculadas',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              VinculadasStatusBadges(
-                                total: ordens.length,
-                                emAberto: ordens.where((o) => o.estaAberta).length,
-                                concluidas: ordens.where((o) => o.estaConcluida).length,
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: ordens.length,
-                  itemBuilder: (context, index) {
-                    final ordem = ordens[index];
-                    return _buildOrdemCard(ordem, index, task: task);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOrdemCard(Ordem ordem, int index, {Task? task}) {
-    final foraTolerancia =
-        task != null && SapToleranciaRegras.ordemForaTolerancia(task, ordem);
-    final statusSis = ordem.statusSistema?.trim();
-    final statusUsu = ordem.statusUsuario?.trim();
-    final sala = ordem.sala?.trim();
-    final descricao = (ordem.textoBreve?.trim().isNotEmpty == true)
-        ? ordem.textoBreve!.trim()
-        : ordem.denominacaoObjeto?.trim();
-    final local = (ordem.localInstalacao?.trim().isNotEmpty == true)
-        ? ordem.localInstalacao!.trim()
-        : (ordem.denominacaoLocalInstalacao?.trim().isNotEmpty == true
-            ? ordem.denominacaoLocalInstalacao!.trim()
-            : ordem.local?.trim());
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-        border: foraTolerancia
-            ? Border.all(color: Colors.red.shade600, width: 1.5)
-            : Border.all(color: Colors.orange.withOpacity(0.25)),
-      ),
-      child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        childrenPadding: EdgeInsets.zero,
-        leading: Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: Colors.orange.withOpacity(0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.receipt_long_outlined, color: Colors.orange, size: 20),
-        ),
-        title: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Ordem: ${ordem.ordem}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: Color(0xFFE65100),
-                      ),
-                    ),
-                    if (foraTolerancia)
-                      ForaToleranciaBadge(
-                        tolerancia: ordem.tolerancia!,
-                        fimTarefa: task.dataFim,
-                      ),
-                    if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[200],
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          ordem.tipo!,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey[800],
-                          ),
-                        ),
-                      ),
-                    if (statusSis != null && statusSis.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _getStatusSistemaColor(statusSis).withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: _getStatusSistemaColor(statusSis).withOpacity(0.4),
-                          ),
-                        ),
-                        child: Text(
-                          statusSis,
-                          style: TextStyle(
-                            color: _getStatusSistemaColor(statusSis),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    if (statusUsu != null && statusUsu.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _getStatusUsuarioColor(statusUsu),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          statusUsu,
-                          style: TextStyle(
-                            color: _getStatusUsuarioTextColor(statusUsu),
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    if (sala != null && sala.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.indigo.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.indigo.withOpacity(0.25)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.meeting_room_outlined, size: 13, color: Colors.indigo),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Sala: $sala',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.indigo,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (descricao != null && descricao.isNotEmpty)
-                      Text(
-                        descricao,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey[850],
-                        ),
-                      ),
-                    if (local != null && local.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[100],
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey[300]!),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.location_on_outlined, size: 13, color: Colors.grey[700]),
-                            const SizedBox(width: 4),
-                            Text(
-                              local,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.grey[700],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.copy_rounded, size: 18, color: Colors.blue),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                onPressed: () => _copiarParaAreaTransferencia(ordem.ordem, 'Ordem copiada!'),
-                tooltip: 'Copiar ordem',
-              ),
-            ],
-          ),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Divider(height: 1),
-                const SizedBox(height: 12),
-                _buildInfoRowModern('Tipo', ordem.tipo),
-                _buildInfoRowModern('Status Sistema', ordem.statusSistema),
-                _buildInfoRowModern('Status Usuário', ordem.statusUsuario),
-                _buildInfoRowModern('Texto Breve', ordem.textoBreve),
-                _buildInfoRowModern('Denominação Local', ordem.denominacaoLocalInstalacao),
-                _buildInfoRowModern('Denominação Objeto', ordem.denominacaoObjeto),
-                _buildInfoRowModern('Local Instalação', ordem.localInstalacao),
-                _buildInfoRowModern('Sala', ordem.sala),
-                _buildInfoRowModern('Local', ordem.local),
-                _buildInfoRowModern('Código SI', ordem.codigoSI),
-                _buildInfoRowModern('GPM', ordem.gpm),
-                if (ordem.inicioBase != null)
-                  _buildInfoRowModern('Início Base', _formatDate(ordem.inicioBase!)),
-                if (ordem.fimBase != null)
-                  _buildInfoRowModern('Fim Base', _formatDate(ordem.fimBase!)),
-                if (ordem.tolerancia != null)
-                  _buildInfoRowModern('Tolerância', _formatDate(ordem.tolerancia!)),
-              ],
-            ),
-          ),
-        ],
-      ),
+    ActivityGanttOrdensDialog.mostrar(
+      context,
+      ordens: ordens,
+      task: task,
+      onCopy: _copiarParaAreaTransferencia,
     );
   }
 
   void _mostrarDialogATs(List<AT> ats, Task task) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.purple[600]!, Colors.purple[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.assignment, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'ATs Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: ats.length,
-                  itemBuilder: (context, index) {
-                    final at = ats[index];
-                    return _buildATCard(at, index);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildATCard(AT at, int index) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-        border: Border.all(color: Colors.purple.withOpacity(0.2)),
-      ),
-      child: ExpansionTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.purple.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.assignment, color: Colors.purple, size: 20),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'AT: ${at.autorzTrab}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () => _copiarParaAreaTransferencia(at.autorzTrab, 'AT copiada!'),
-              tooltip: 'Copiar AT',
-            ),
-          ],
-        ),
-        subtitle: at.statusSistema != null ? Text('Status: ${at.statusSistema}') : null,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRowModern('Edificação', at.edificacao),
-                _buildInfoRowModern('Status Sistema', at.statusSistema),
-                _buildInfoRowModern('Status Usuário', at.statusUsuario),
-                _buildInfoRowModern('Texto Breve', at.textoBreve),
-                _buildInfoRowModern('Local Instalação', at.localInstalacao),
-                _buildInfoRowModern('Centro Trabalho', at.cntrTrab),
-                _buildInfoRowModern('Cen', at.cen),
-                _buildInfoRowModern('SI', at.si),
-                if (at.dataInicio != null)
-                  _buildInfoRowModern('Data Início', _formatDate(at.dataInicio!)),
-                if (at.dataFim != null)
-                  _buildInfoRowModern('Data Fim', _formatDate(at.dataFim!)),
-              ],
-            ),
-          ),
-        ],
-      ),
+    ActivityGanttATsDialog.mostrar(
+      context,
+      ats: ats,
+      task: task,
+      onCopy: _copiarParaAreaTransferencia,
     );
   }
 
   void _mostrarDialogSIs(List<SI> sis, Task task) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.teal[600]!, Colors.teal[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.info, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'SIs Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: sis.length,
-                  itemBuilder: (context, index) {
-                    final si = sis[index];
-                    return _buildSICard(si, index);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSICard(SI si, int index) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-        border: Border.all(color: Colors.teal.withOpacity(0.2)),
-      ),
-      child: ExpansionTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.teal.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.info, color: Colors.teal, size: 20),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'SI: ${si.solicitacao}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () => _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
-              tooltip: 'Copiar SI',
-            ),
-          ],
-        ),
-        subtitle: (si.tipo != null || si.resumoPeriodo != null)
-            ? Text(
-                [
-                  if (si.tipo != null) 'Tipo: ${si.tipo}',
-                  if (si.resumoPeriodo != null) si.resumoPeriodo!,
-                ].join(' · '),
-              )
-            : null,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRowModern('Tipo', si.tipo),
-                _buildInfoRowModern('Status Sistema', si.statusSistema),
-                _buildInfoRowModern('Status Usuário', si.statusUsuario),
-                _buildInfoRowModern('Texto Breve', si.textoBreve),
-                _buildInfoRowModern('Local Instalação', si.localInstalacao),
-                _buildInfoRowModern('Criado Por', si.criadoPor),
-                _buildInfoRowModern('Centro Trabalho', si.cntrTrab),
-                _buildInfoRowModern('Cen', si.cen),
-                _buildInfoRowModern('Atrib AT', si.atribAT),
-                if (si.dataInicio != null)
-                  _buildInfoRowModern('Data Início', _formatDate(si.dataInicio!)),
-                if (si.horaInicioFormatada != null)
-                  _buildInfoRowModern('Hora Início', si.horaInicioFormatada),
-                if (si.dataFim != null)
-                  _buildInfoRowModern('Data Fim', _formatDate(si.dataFim!)),
-                if (si.horaFimFormatada != null)
-                  _buildInfoRowModern('Hora Fim', si.horaFimFormatada),
-              ],
-            ),
-          ),
-        ],
-      ),
+    ActivityGanttSIsDialog.mostrar(
+      context,
+      sis: sis,
+      task: task,
+      onCopy: _copiarParaAreaTransferencia,
     );
   }
 
   Widget _buildInfoRowModern(String label, String? value) {
     if (value == null || value.isEmpty) return const SizedBox.shrink();
-    
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -5832,6 +5238,1897 @@ class ActivityGanttSapCounterCell extends StatelessWidget {
       count: count,
       showCount: hasLinks,
       onTap: onTap,
+    );
+  }
+}
+
+// ===========================================================================
+// UI-ATIV-001.01 — Submodais SAP do Gantt (Ordens, ATs e SIs)
+// ===========================================================================
+
+/// Submodal de Ordens Vinculadas disparado por `_mostrarDialogOrdens`.
+///
+/// No tema Claro aplica a variante TFDS navy responsiva; nos temas Escuro e
+/// AXIA preserva exatamente a composição, cores e comportamento legados.
+class ActivityGanttOrdensDialog extends StatelessWidget {
+  final List<Ordem> ordens;
+  final Task task;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const ActivityGanttOrdensDialog({
+    super.key,
+    required this.ordens,
+    required this.task,
+    this.onCopy,
+  });
+
+  static Future<void> mostrar(
+    BuildContext context, {
+    required List<Ordem> ordens,
+    required Task task,
+    Future<void> Function(String texto, String mensagemSucesso)? onCopy,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => ActivityGanttOrdensDialog(
+        ordens: ordens,
+        task: task,
+        onCopy: onCopy,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_SapModalVisualRules.isTemaClaroExclusivo(context)) {
+      return _LegacySapModalShell(
+        gradientColors: [Colors.orange[600]!, Colors.orange[400]!],
+        icon: Icons.receipt_long,
+        taskName: task.tarefa,
+        titleContent: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text(
+              'Ordens Vinculadas',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            VinculadasStatusBadges(
+              total: ordens.length,
+              emAberto: ordens.where((o) => o.estaAberta).length,
+              concluidas: ordens.where((o) => o.estaConcluida).length,
+            ),
+          ],
+        ),
+        itemCount: ordens.length,
+        itemBuilder: (context, index) => _LegacyOrdemCard(
+          ordem: ordens[index],
+          task: task,
+          onCopy: onCopy,
+        ),
+      );
+    }
+
+    return _ActivityGanttSapModalShell(
+      title: 'Ordens Vinculadas',
+      taskName: task.tarefa,
+      icon: Icons.receipt_long,
+      headerBadges: VinculadasStatusBadges(
+        total: ordens.length,
+        emAberto: ordens.where((o) => o.estaAberta).length,
+        concluidas: ordens.where((o) => o.estaConcluida).length,
+      ),
+      itemCount: ordens.length,
+      emptyMessage: 'Nenhuma ordem vinculada.',
+      itemBuilder: (context, index) => _ActivityGanttOrdemCard(
+        ordem: ordens[index],
+        task: task,
+        onCopy: onCopy,
+      ),
+    );
+  }
+}
+
+/// Submodal de ATs Vinculadas disparado por `_mostrarDialogATs`.
+///
+/// No tema Claro aplica a variante TFDS navy responsiva; nos temas Escuro e
+/// AXIA preserva exatamente a composição, cores e comportamento legados.
+class ActivityGanttATsDialog extends StatelessWidget {
+  final List<AT> ats;
+  final Task task;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const ActivityGanttATsDialog({
+    super.key,
+    required this.ats,
+    required this.task,
+    this.onCopy,
+  });
+
+  static Future<void> mostrar(
+    BuildContext context, {
+    required List<AT> ats,
+    required Task task,
+    Future<void> Function(String texto, String mensagemSucesso)? onCopy,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => ActivityGanttATsDialog(
+        ats: ats,
+        task: task,
+        onCopy: onCopy,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_SapModalVisualRules.isTemaClaroExclusivo(context)) {
+      return _LegacySapModalShell(
+        gradientColors: [Colors.purple[600]!, Colors.purple[400]!],
+        icon: Icons.assignment,
+        taskName: task.tarefa,
+        titleContent: const Text(
+          'ATs Vinculadas',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        itemCount: ats.length,
+        itemBuilder: (context, index) => _LegacyATCard(
+          at: ats[index],
+          onCopy: onCopy,
+        ),
+      );
+    }
+
+    return _ActivityGanttSapModalShell(
+      title: 'ATs Vinculadas',
+      taskName: task.tarefa,
+      icon: Icons.assignment,
+      itemCount: ats.length,
+      emptyMessage: 'Nenhuma AT vinculada.',
+      itemBuilder: (context, index) => _ActivityGanttATCard(
+        at: ats[index],
+        onCopy: onCopy,
+      ),
+    );
+  }
+}
+
+/// Submodal de SIs Vinculadas disparado por `_mostrarDialogSIs`.
+///
+/// No tema Claro aplica a variante TFDS navy responsiva; nos temas Escuro e
+/// AXIA preserva exatamente a composição, cores e comportamento legados.
+class ActivityGanttSIsDialog extends StatelessWidget {
+  final List<SI> sis;
+  final Task task;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const ActivityGanttSIsDialog({
+    super.key,
+    required this.sis,
+    required this.task,
+    this.onCopy,
+  });
+
+  static Future<void> mostrar(
+    BuildContext context, {
+    required List<SI> sis,
+    required Task task,
+    Future<void> Function(String texto, String mensagemSucesso)? onCopy,
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => ActivityGanttSIsDialog(
+        sis: sis,
+        task: task,
+        onCopy: onCopy,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_SapModalVisualRules.isTemaClaroExclusivo(context)) {
+      return _LegacySapModalShell(
+        gradientColors: [Colors.teal[600]!, Colors.teal[400]!],
+        icon: Icons.info,
+        taskName: task.tarefa,
+        titleContent: const Text(
+          'SIs Vinculadas',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        itemCount: sis.length,
+        itemBuilder: (context, index) => _LegacySICard(
+          si: sis[index],
+          onCopy: onCopy,
+        ),
+      );
+    }
+
+    return _ActivityGanttSapModalShell(
+      title: 'SIs Vinculadas',
+      taskName: task.tarefa,
+      icon: Icons.info_outline_rounded,
+      itemCount: sis.length,
+      emptyMessage: 'Nenhuma SI vinculada.',
+      itemBuilder: (context, index) => _ActivityGanttSICard(
+        si: sis[index],
+        onCopy: onCopy,
+      ),
+    );
+  }
+}
+
+class _ActivityGanttSapModalShell extends StatefulWidget {
+  final String title;
+  final String taskName;
+  final IconData icon;
+  final Widget? headerBadges;
+  final int itemCount;
+  final String emptyMessage;
+  final IndexedWidgetBuilder itemBuilder;
+
+  const _ActivityGanttSapModalShell({
+    required this.title,
+    required this.taskName,
+    required this.icon,
+    this.headerBadges,
+    required this.itemCount,
+    required this.emptyMessage,
+    required this.itemBuilder,
+  });
+
+  @override
+  State<_ActivityGanttSapModalShell> createState() =>
+      _ActivityGanttSapModalShellState();
+}
+
+class _ActivityGanttSapModalShellState
+    extends State<_ActivityGanttSapModalShell> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final screenSize = MediaQuery.sizeOf(context);
+    final isNarrow = screenSize.width < TFBreakpoints.sm;
+    final horizontalInset = isNarrow ? spacing.md : spacing.xl;
+    final verticalInset = isNarrow ? spacing.md : spacing.xl;
+    final availableWidth = (screenSize.width - horizontalInset * 2).clamp(
+      0.0,
+      screenSize.width,
+    );
+    final maxDialogWidth = isNarrow
+        ? availableWidth.clamp(0.0, 760.0)
+        : (availableWidth < 760.0 ? availableWidth : 760.0);
+    final availableHeight = (screenSize.height - verticalInset * 2).clamp(
+      0.0,
+      screenSize.height,
+    );
+    final maxDialogHeight = availableHeight < screenSize.height * 0.90
+        ? availableHeight
+        : screenSize.height * 0.90;
+    final maxHeaderHeight = (maxDialogHeight * 0.40).clamp(0.0, 260.0);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: horizontalInset,
+        vertical: verticalInset,
+      ),
+      child: Container(
+        width: maxDialogWidth,
+        constraints: BoxConstraints(
+          maxWidth: maxDialogWidth,
+          maxHeight: maxDialogHeight,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: TFRadius.borderRadiusLg,
+          border: Border.all(color: colors.borderDefault),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: TFPrimitiveColors.navy800,
+              padding: EdgeInsets.fromLTRB(
+                isNarrow ? spacing.md : spacing.xl,
+                isNarrow ? spacing.md : spacing.lg,
+                isNarrow ? spacing.xs : spacing.sm,
+                isNarrow ? spacing.md : spacing.lg,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: EdgeInsets.all(isNarrow ? 6 : spacing.sm),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: TFRadius.borderRadiusSm,
+                    ),
+                    child: Icon(
+                      widget.icon,
+                      color: Colors.white,
+                      size: isNarrow ? 20 : 22,
+                    ),
+                  ),
+                  SizedBox(width: isNarrow ? spacing.sm : spacing.md),
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxHeaderHeight),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.title,
+                              style: typography.sectionTitle.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              softWrap: true,
+                            ),
+                            if (widget.headerBadges != null) ...[
+                              SizedBox(height: spacing.xs),
+                              widget.headerBadges!,
+                            ],
+                            SizedBox(height: spacing.xs),
+                            Tooltip(
+                              message: 'Tarefa: ${widget.taskName}',
+                              child: Text(
+                                'Tarefa: ${widget.taskName}',
+                                style: typography.bodySmall.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(TFIcons.close, color: Colors.white),
+                    tooltip: 'Fechar',
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: widget.itemCount == 0
+                  ? Padding(
+                      padding: EdgeInsets.all(spacing.xl),
+                      child: Center(
+                        heightFactor: 1.0,
+                        child: Text(
+                          widget.emptyMessage,
+                          style: typography.bodyMedium.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
+                  : Scrollbar(
+                      controller: _scrollController,
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        padding: EdgeInsets.all(
+                          isNarrow ? spacing.md : spacing.lg,
+                        ),
+                        itemCount: widget.itemCount,
+                        itemBuilder: widget.itemBuilder,
+                      ),
+                    ),
+            ),
+            Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+            Container(
+              color: colors.surfaceSecondary,
+              padding: EdgeInsets.symmetric(
+                horizontal: isNarrow ? spacing.md : spacing.lg,
+                vertical: spacing.sm,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Flexible(
+                    child: TFButton(
+                      label: 'Fechar',
+                      variant: TFButtonVariant.secondary,
+                      size: TFButtonSize.medium,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActivityGanttOrdemCard extends StatelessWidget {
+  final Ordem ordem;
+  final Task task;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const _ActivityGanttOrdemCard({
+    required this.ordem,
+    required this.task,
+    this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final foraTolerancia =
+        SapToleranciaRegras.ordemForaTolerancia(task, ordem);
+    final tipo = ordem.tipo?.trim();
+    final statusSis = ordem.statusSistema?.trim();
+    final statusUsu = ordem.statusUsuario?.trim();
+    final sala = ordem.sala?.trim();
+    final descricao = (ordem.textoBreve?.trim().isNotEmpty == true)
+        ? ordem.textoBreve!.trim()
+        : ordem.denominacaoObjeto?.trim();
+    final local = (ordem.localInstalacao?.trim().isNotEmpty == true)
+        ? ordem.localInstalacao!.trim()
+        : (ordem.denominacaoLocalInstalacao?.trim().isNotEmpty == true
+            ? ordem.denominacaoLocalInstalacao!.trim()
+            : ordem.local?.trim());
+
+    final statusSisColor = _SapModalVisualRules.statusSistemaColor(statusSis);
+    final (statusUsuBg, statusUsuFg) =
+        _SapModalVisualRules.statusUsuarioColors(statusUsu);
+
+    return _SapModalCardShell(
+      borderColor: foraTolerancia ? colors.danger : colors.borderDefault,
+      borderWidth: foraTolerancia ? 1.5 : 1.0,
+      leadingIcon: Icons.receipt_long_outlined,
+      leadingIconColor: TFPrimitiveColors.amber700,
+      leadingBgColor: TFPrimitiveColors.amber50,
+      title: Padding(
+        padding: EdgeInsets.symmetric(vertical: spacing.xs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: spacing.sm,
+                runSpacing: spacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Ordem: ${ordem.ordem}',
+                    style: typography.cardTitle.copyWith(
+                      color: TFPrimitiveColors.navy800,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    softWrap: true,
+                  ),
+                  if (foraTolerancia)
+                    _SapForaToleranciaBadge(
+                      tolerancia: ordem.tolerancia!,
+                      fimTarefa: task.dataFim,
+                    ),
+                  if (tipo != null && tipo.isNotEmpty)
+                    _SapModalInlineChip(
+                      text: tipo,
+                      backgroundColor: colors.surfaceSecondary,
+                      foregroundColor: colors.textPrimary,
+                      borderColor: colors.borderDefault,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  if (statusSis != null && statusSis.isNotEmpty)
+                    _SapModalInlineChip(
+                      text: statusSis,
+                      backgroundColor: statusSisColor.withValues(alpha: 0.10),
+                      foregroundColor: statusSisColor,
+                      borderColor: statusSisColor.withValues(alpha: 0.35),
+                    ),
+                  if (statusUsu != null && statusUsu.isNotEmpty)
+                    _SapModalInlineChip(
+                      text: statusUsu,
+                      backgroundColor: statusUsuBg,
+                      foregroundColor: statusUsuFg,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  if (sala != null && sala.isNotEmpty)
+                    _SapModalInlineChip(
+                      text: 'Sala: $sala',
+                      icon: Icons.meeting_room_outlined,
+                      backgroundColor: TFPrimitiveColors.navy50,
+                      foregroundColor: TFPrimitiveColors.navy800,
+                      borderColor: TFPrimitiveColors.navy100,
+                    ),
+                  if (descricao != null && descricao.isNotEmpty)
+                    Text(
+                      descricao,
+                      style: typography.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                      softWrap: true,
+                    ),
+                  if (local != null && local.isNotEmpty)
+                    _SapModalInlineChip(
+                      text: local,
+                      icon: Icons.location_on_outlined,
+                      backgroundColor: colors.surfaceSecondary,
+                      foregroundColor: colors.textSecondary,
+                      borderColor: colors.borderDefault,
+                      fontWeight: FontWeight.w500,
+                    ),
+                ],
+              ),
+            ),
+            SizedBox(width: spacing.xs),
+            IconButton(
+              icon: Icon(Icons.copy_rounded, size: 18, color: colors.primary),
+              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _SapModalVisualRules.dispatchCopy(
+                context,
+                ordem.ordem,
+                'Ordem copiada!',
+                onCopy: onCopy,
+              ),
+              tooltip: 'Copiar ordem',
+            ),
+          ],
+        ),
+      ),
+      detailChildren: [
+        _SapModalInfoRow(label: 'Tipo', value: ordem.tipo),
+        _SapModalInfoRow(label: 'Status Sistema', value: ordem.statusSistema),
+        _SapModalInfoRow(label: 'Status Usuário', value: ordem.statusUsuario),
+        _SapModalInfoRow(label: 'Texto Breve', value: ordem.textoBreve),
+        _SapModalInfoRow(
+          label: 'Denominação Local',
+          value: ordem.denominacaoLocalInstalacao,
+        ),
+        _SapModalInfoRow(
+          label: 'Denominação Objeto',
+          value: ordem.denominacaoObjeto,
+        ),
+        _SapModalInfoRow(
+          label: 'Local Instalação',
+          value: ordem.localInstalacao,
+        ),
+        _SapModalInfoRow(label: 'Sala', value: ordem.sala),
+        _SapModalInfoRow(label: 'Local', value: ordem.local),
+        _SapModalInfoRow(label: 'Código SI', value: ordem.codigoSI),
+        _SapModalInfoRow(label: 'GPM', value: ordem.gpm),
+        if (ordem.inicioBase != null)
+          _SapModalInfoRow(
+            label: 'Início Base',
+            value: SapToleranciaRegras.formatarData(ordem.inicioBase!),
+          ),
+        if (ordem.fimBase != null)
+          _SapModalInfoRow(
+            label: 'Fim Base',
+            value: SapToleranciaRegras.formatarData(ordem.fimBase!),
+          ),
+        if (ordem.tolerancia != null)
+          _SapModalInfoRow(
+            label: 'Tolerância',
+            value: SapToleranciaRegras.formatarData(ordem.tolerancia!),
+          ),
+      ],
+    );
+  }
+}
+
+class _ActivityGanttATCard extends StatelessWidget {
+  final AT at;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const _ActivityGanttATCard({required this.at, this.onCopy});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final statusSistema = at.statusSistema?.trim();
+
+    return _SapModalCardShell(
+      borderColor: colors.borderDefault,
+      leadingIcon: Icons.assignment,
+      leadingIconColor: TFPrimitiveColors.navy800,
+      leadingBgColor: TFPrimitiveColors.navy50,
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: spacing.xs),
+              child: Text(
+                'AT: ${at.autorzTrab}',
+                style: typography.cardTitle.copyWith(
+                  color: TFPrimitiveColors.navy800,
+                  fontWeight: FontWeight.w700,
+                ),
+                softWrap: true,
+              ),
+            ),
+          ),
+          SizedBox(width: spacing.xs),
+          IconButton(
+            icon: Icon(Icons.copy_rounded, size: 18, color: colors.primary),
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _SapModalVisualRules.dispatchCopy(
+              context,
+              at.autorzTrab,
+              'AT copiada!',
+              onCopy: onCopy,
+            ),
+            tooltip: 'Copiar AT',
+          ),
+        ],
+      ),
+      subtitle: (statusSistema != null && statusSistema.isNotEmpty)
+          ? Padding(
+              padding: EdgeInsets.only(top: spacing.xxs, bottom: spacing.xs),
+              child: Text(
+                'Status: $statusSistema',
+                style: typography.bodySmall.copyWith(
+                  color: colors.textSecondary,
+                ),
+                softWrap: true,
+              ),
+            )
+          : null,
+      detailChildren: [
+        _SapModalInfoRow(label: 'Edificação', value: at.edificacao),
+        _SapModalInfoRow(label: 'Status Sistema', value: at.statusSistema),
+        _SapModalInfoRow(label: 'Status Usuário', value: at.statusUsuario),
+        _SapModalInfoRow(label: 'Texto Breve', value: at.textoBreve),
+        _SapModalInfoRow(label: 'Local Instalação', value: at.localInstalacao),
+        _SapModalInfoRow(label: 'Centro Trabalho', value: at.cntrTrab),
+        _SapModalInfoRow(label: 'Cen', value: at.cen),
+        _SapModalInfoRow(label: 'SI', value: at.si),
+        if (at.dataInicio != null)
+          _SapModalInfoRow(
+            label: 'Data Início',
+            value: SapToleranciaRegras.formatarData(at.dataInicio!),
+          ),
+        if (at.dataFim != null)
+          _SapModalInfoRow(
+            label: 'Data Fim',
+            value: SapToleranciaRegras.formatarData(at.dataFim!),
+          ),
+      ],
+    );
+  }
+}
+
+class _ActivityGanttSICard extends StatelessWidget {
+  final SI si;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const _ActivityGanttSICard({required this.si, this.onCopy});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final tipo = si.tipo?.trim();
+    final resumoPeriodo = si.resumoPeriodo?.trim();
+    final subtitleParts = <String>[
+      if (tipo != null && tipo.isNotEmpty) 'Tipo: $tipo',
+      if (resumoPeriodo != null && resumoPeriodo.isNotEmpty) resumoPeriodo,
+    ];
+
+    return _SapModalCardShell(
+      borderColor: colors.borderDefault,
+      leadingIcon: Icons.info_outline_rounded,
+      leadingIconColor: TFPrimitiveColors.navy800,
+      leadingBgColor: TFPrimitiveColors.navy50,
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: spacing.xs),
+              child: Text(
+                'SI: ${si.solicitacao}',
+                style: typography.cardTitle.copyWith(
+                  color: TFPrimitiveColors.navy800,
+                  fontWeight: FontWeight.w700,
+                ),
+                softWrap: true,
+              ),
+            ),
+          ),
+          SizedBox(width: spacing.xs),
+          IconButton(
+            icon: Icon(Icons.copy_rounded, size: 18, color: colors.primary),
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _SapModalVisualRules.dispatchCopy(
+              context,
+              si.solicitacao,
+              'SI copiada!',
+              onCopy: onCopy,
+            ),
+            tooltip: 'Copiar SI',
+          ),
+        ],
+      ),
+      subtitle: subtitleParts.isNotEmpty
+          ? Padding(
+              padding: EdgeInsets.only(top: spacing.xxs, bottom: spacing.xs),
+              child: Text(
+                subtitleParts.join(' · '),
+                style: typography.bodySmall.copyWith(
+                  color: colors.textSecondary,
+                ),
+                softWrap: true,
+              ),
+            )
+          : null,
+      detailChildren: [
+        _SapModalInfoRow(label: 'Tipo', value: si.tipo),
+        _SapModalInfoRow(label: 'Status Sistema', value: si.statusSistema),
+        _SapModalInfoRow(label: 'Status Usuário', value: si.statusUsuario),
+        _SapModalInfoRow(label: 'Texto Breve', value: si.textoBreve),
+        _SapModalInfoRow(label: 'Local Instalação', value: si.localInstalacao),
+        _SapModalInfoRow(label: 'Criado Por', value: si.criadoPor),
+        _SapModalInfoRow(label: 'Centro Trabalho', value: si.cntrTrab),
+        _SapModalInfoRow(label: 'Cen', value: si.cen),
+        _SapModalInfoRow(label: 'Atrib AT', value: si.atribAT),
+        if (si.dataInicio != null)
+          _SapModalInfoRow(
+            label: 'Data Início',
+            value: SapToleranciaRegras.formatarData(si.dataInicio!),
+          ),
+        if (si.horaInicioFormatada != null)
+          _SapModalInfoRow(
+            label: 'Hora Início',
+            value: si.horaInicioFormatada,
+          ),
+        if (si.dataFim != null)
+          _SapModalInfoRow(
+            label: 'Data Fim',
+            value: SapToleranciaRegras.formatarData(si.dataFim!),
+          ),
+        if (si.horaFimFormatada != null)
+          _SapModalInfoRow(
+            label: 'Hora Fim',
+            value: si.horaFimFormatada,
+          ),
+      ],
+    );
+  }
+}
+
+class _SapModalCardShell extends StatelessWidget {
+  final Color borderColor;
+  final double borderWidth;
+  final IconData leadingIcon;
+  final Color leadingIconColor;
+  final Color leadingBgColor;
+  final Widget title;
+  final Widget? subtitle;
+  final List<Widget> detailChildren;
+
+  const _SapModalCardShell({
+    required this.borderColor,
+    this.borderWidth = 1.0,
+    required this.leadingIcon,
+    required this.leadingIconColor,
+    required this.leadingBgColor,
+    required this.title,
+    this.subtitle,
+    required this.detailChildren,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 400;
+
+        return Container(
+          margin: EdgeInsets.only(bottom: spacing.md),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: TFRadius.borderRadiusMd,
+            border: Border.all(color: borderColor, width: borderWidth),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            iconColor: colors.textSecondary,
+            collapsedIconColor: colors.textSecondary,
+            tilePadding: EdgeInsets.symmetric(
+              horizontal: isCompact ? spacing.md : spacing.lg,
+              vertical: spacing.xs,
+            ),
+            childrenPadding: EdgeInsets.zero,
+            leading: isCompact
+                ? null
+                : Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: leadingBgColor,
+                      borderRadius: TFRadius.borderRadiusSm,
+                    ),
+                    child: Icon(
+                      leadingIcon,
+                      color: leadingIconColor,
+                      size: 20,
+                    ),
+                  ),
+            title: title,
+            subtitle: subtitle,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isCompact ? spacing.md : spacing.lg,
+                  spacing.xs,
+                  isCompact ? spacing.md : spacing.lg,
+                  spacing.lg,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Divider(height: 1, color: colors.borderSubtle),
+                    SizedBox(height: spacing.md),
+                    ...detailChildren,
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SapModalInlineChip extends StatelessWidget {
+  final String text;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color? borderColor;
+  final double borderWidth;
+  final IconData? icon;
+  final FontWeight fontWeight;
+
+  const _SapModalInlineChip({
+    required this.text,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.borderColor,
+    this.borderWidth = 1.0,
+    this.icon,
+    this.fontWeight = FontWeight.w600,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textWidget = Text(
+      text,
+      style: TextStyle(
+        color: foregroundColor,
+        fontSize: 11,
+        fontWeight: fontWeight,
+        height: 1.25,
+      ),
+      softWrap: true,
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(6),
+        border: borderColor != null
+            ? Border.all(color: borderColor!, width: borderWidth)
+            : null,
+      ),
+      child: icon == null
+          ? textWidget
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(icon, size: 13, color: foregroundColor),
+                ),
+                const SizedBox(width: 4),
+                Flexible(child: textWidget),
+              ],
+            ),
+    );
+  }
+}
+
+class _SapForaToleranciaBadge extends StatelessWidget {
+  final DateTime tolerancia;
+  final DateTime fimTarefa;
+
+  const _SapForaToleranciaBadge({
+    required this.tolerancia,
+    required this.fimTarefa,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final dias = DateTime(fimTarefa.year, fimTarefa.month, fimTarefa.day)
+        .difference(DateTime(tolerancia.year, tolerancia.month, tolerancia.day))
+        .inDays;
+
+    return Tooltip(
+      message:
+          'Fim da tarefa (${SapToleranciaRegras.formatarData(fimTarefa)}) é $dias dia(s) após a tolerância',
+      child: _SapModalInlineChip(
+        text:
+            'Após tolerância (${SapToleranciaRegras.formatarData(tolerancia)}) +$dias d',
+        icon: Icons.event_busy,
+        backgroundColor: colors.dangerBackground,
+        foregroundColor: TFPrimitiveColors.red700,
+        borderColor: colors.danger,
+        borderWidth: 1.2,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+}
+
+class _SapModalInfoRow extends StatelessWidget {
+  final String label;
+  final String? value;
+
+  const _SapModalInfoRow({
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = value?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaledFont = MediaQuery.textScalerOf(context).scale(13);
+        final stackVertically = constraints.maxWidth < 380 || scaledFont >= 17.5;
+
+        if (stackVertically) {
+          return Padding(
+            padding: EdgeInsets.only(bottom: spacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  softWrap: true,
+                ),
+                SizedBox(height: spacing.xxs),
+                Text(
+                  trimmed,
+                  style: typography.bodyMedium.copyWith(
+                    color: colors.textPrimary,
+                    height: 1.4,
+                  ),
+                  softWrap: true,
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: spacing.sm),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 148,
+                child: Text(
+                  label,
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  softWrap: true,
+                ),
+              ),
+              SizedBox(width: spacing.sm),
+              Expanded(
+                child: Text(
+                  trimmed,
+                  style: typography.bodyMedium.copyWith(
+                    color: colors.textPrimary,
+                    height: 1.4,
+                  ),
+                  softWrap: true,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SapModalVisualRules {
+  const _SapModalVisualRules._();
+
+  static bool isTemaClaroExclusivo(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final colors = context.tfColors;
+    final isAxia =
+        colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  static Future<void> dispatchCopy(
+    BuildContext context,
+    String text,
+    String successMessage, {
+    Future<void> Function(String texto, String mensagemSucesso)? onCopy,
+  }) {
+    if (onCopy != null) {
+      return onCopy(text, successMessage);
+    }
+    return copyCode(context, text, successMessage);
+  }
+
+  static Future<void> copyCode(
+    BuildContext context,
+    String text,
+    String successMessage,
+  ) {
+    return ClipboardHelper.copyAndNotify(
+      context,
+      text,
+      successMessage: successMessage,
+      errorMessage: 'Não foi possível copiar o texto.',
+      duration: const Duration(seconds: 1),
+    );
+  }
+
+  static Color statusSistemaColor(String? statusSistema) {
+    if (statusSistema == null || statusSistema.isEmpty) {
+      return TFPrimitiveColors.slate600;
+    }
+    final status = statusSistema.toUpperCase();
+    if (status.contains('MSPR')) return TFPrimitiveColors.amber700;
+    if (status.contains('MSPN')) return TFPrimitiveColors.blue700;
+    if (status.contains('MECE') || status.contains('CONC')) {
+      return TFPrimitiveColors.green700;
+    }
+    return TFPrimitiveColors.navy800;
+  }
+
+  static (Color bg, Color fg) statusUsuarioColors(String? statusUsuario) {
+    if (statusUsuario == null || statusUsuario.isEmpty) {
+      return (TFPrimitiveColors.slate600, Colors.white);
+    }
+    final status = statusUsuario.toUpperCase();
+    if (status.contains('CONC')) {
+      return (TFPrimitiveColors.green700, Colors.white);
+    }
+    if (status.contains('CADU') || status.contains('CAIM')) {
+      return (TFPrimitiveColors.slate600, Colors.white);
+    }
+    if (status.contains('REGI')) {
+      return (TFPrimitiveColors.amber700, Colors.white);
+    }
+    if (status.contains('EMAM')) {
+      return (TFPrimitiveColors.amber400, TFPrimitiveColors.slate900);
+    }
+    if (status.contains('ANLS')) {
+      return (TFPrimitiveColors.blue700, Colors.white);
+    }
+    return (TFPrimitiveColors.slate600, Colors.white);
+  }
+
+  static Color legacyWithOpacity(Color color, double opacity) {
+    return color.withAlpha((255 * opacity).round());
+  }
+
+  static Color legacyStatusUsuarioColor(String? statusUsuario) {
+    if (statusUsuario == null || statusUsuario.isEmpty) return Colors.grey;
+    final status = statusUsuario.toUpperCase();
+    if (status.contains('CONC')) return Colors.green;
+    if (status.contains('CADU') || status.contains('CAIM')) return Colors.grey;
+    if (status.contains('REGI')) return Colors.orange;
+    if (status.contains('EMAM')) return Colors.yellow[700] ?? Colors.amber;
+    if (status.contains('ANLS')) return Colors.blue;
+    return Colors.grey;
+  }
+
+  static Color legacyStatusUsuarioTextColor(String? statusUsuario) {
+    if (statusUsuario == null || statusUsuario.isEmpty) return Colors.white;
+    final status = statusUsuario.toUpperCase();
+    if (status.contains('EMAM')) return Colors.black;
+    return Colors.white;
+  }
+
+  static Color legacyStatusSistemaColor(String? statusSistema) {
+    if (statusSistema == null || statusSistema.isEmpty) return Colors.grey;
+    final status = statusSistema.toUpperCase();
+    if (status.contains('MSPR')) return Colors.orange;
+    if (status.contains('MSPN')) return Colors.blue;
+    if (status.contains('MECE') || status.contains('CONC')) return Colors.green;
+    return const Color(0xFF1E3A5F);
+  }
+}
+
+class _LegacySapModalShell extends StatelessWidget {
+  final List<Color> gradientColors;
+  final IconData icon;
+  final Widget titleContent;
+  final String taskName;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  const _LegacySapModalShell({
+    required this.gradientColors,
+    required this.icon,
+    required this.titleContent,
+    required this.taskName,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        width: MediaQuery.of(context).size.width * 0.9,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.8,
+        ),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: gradientColors,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                  topRight: Radius.circular(16),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: _SapModalVisualRules.legacyWithOpacity(
+                        Colors.white,
+                        0.2,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        titleContent,
+                        Text(
+                          'Tarefa: $taskName',
+                          style: TextStyle(
+                            color: _SapModalVisualRules.legacyWithOpacity(
+                              Colors.white,
+                              0.9,
+                            ),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: itemCount,
+                itemBuilder: itemBuilder,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LegacyOrdemCard extends StatelessWidget {
+  final Ordem ordem;
+  final Task task;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const _LegacyOrdemCard({
+    required this.ordem,
+    required this.task,
+    this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final foraTolerancia =
+        SapToleranciaRegras.ordemForaTolerancia(task, ordem);
+    final statusSis = ordem.statusSistema?.trim();
+    final statusUsu = ordem.statusUsuario?.trim();
+    final sala = ordem.sala?.trim();
+    final descricao = (ordem.textoBreve?.trim().isNotEmpty == true)
+        ? ordem.textoBreve!.trim()
+        : ordem.denominacaoObjeto?.trim();
+    final local = (ordem.localInstalacao?.trim().isNotEmpty == true)
+        ? ordem.localInstalacao!.trim()
+        : (ordem.denominacaoLocalInstalacao?.trim().isNotEmpty == true
+            ? ordem.denominacaoLocalInstalacao!.trim()
+            : ordem.local?.trim());
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: _SapModalVisualRules.legacyWithOpacity(Colors.black, 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: foraTolerancia
+            ? Border.all(color: Colors.red.shade600, width: 1.5)
+            : Border.all(
+                color: _SapModalVisualRules.legacyWithOpacity(
+                  Colors.orange,
+                  0.25,
+                ),
+              ),
+      ),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: EdgeInsets.zero,
+        leading: Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _SapModalVisualRules.legacyWithOpacity(Colors.orange, 0.12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(
+            Icons.receipt_long_outlined,
+            color: Colors.orange,
+            size: 20,
+          ),
+        ),
+        title: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Ordem: ${ordem.ordem}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Color(0xFFE65100),
+                      ),
+                    ),
+                    if (foraTolerancia)
+                      ForaToleranciaBadge(
+                        tolerancia: ordem.tolerancia!,
+                        fimTarefa: task.dataFim,
+                      ),
+                    if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[200],
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          ordem.tipo!,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.grey[800],
+                          ),
+                        ),
+                      ),
+                    if (statusSis != null && statusSis.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _SapModalVisualRules.legacyWithOpacity(
+                            _SapModalVisualRules.legacyStatusSistemaColor(
+                              statusSis,
+                            ),
+                            0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _SapModalVisualRules.legacyWithOpacity(
+                              _SapModalVisualRules.legacyStatusSistemaColor(
+                                statusSis,
+                              ),
+                              0.4,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          statusSis,
+                          style: TextStyle(
+                            color: _SapModalVisualRules.legacyStatusSistemaColor(
+                              statusSis,
+                            ),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    if (statusUsu != null && statusUsu.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _SapModalVisualRules.legacyStatusUsuarioColor(
+                            statusUsu,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          statusUsu,
+                          style: TextStyle(
+                            color:
+                                _SapModalVisualRules.legacyStatusUsuarioTextColor(
+                                  statusUsu,
+                                ),
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    if (sala != null && sala.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _SapModalVisualRules.legacyWithOpacity(
+                            Colors.indigo,
+                            0.08,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _SapModalVisualRules.legacyWithOpacity(
+                              Colors.indigo,
+                              0.25,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.meeting_room_outlined,
+                              size: 13,
+                              color: Colors.indigo,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Sala: $sala',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.indigo,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (descricao != null && descricao.isNotEmpty)
+                      Text(
+                        descricao,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey[850],
+                        ),
+                      ),
+                    if (local != null && local.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[100],
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.grey[300]!),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              size: 13,
+                              color: Colors.grey[700],
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              local,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.grey[700],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(
+                  Icons.copy_rounded,
+                  size: 18,
+                  color: Colors.blue,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                onPressed: () => _SapModalVisualRules.dispatchCopy(
+                  context,
+                  ordem.ordem,
+                  'Ordem copiada!',
+                  onCopy: onCopy,
+                ),
+                tooltip: 'Copiar ordem',
+              ),
+            ],
+          ),
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(height: 1),
+                const SizedBox(height: 12),
+                _LegacySapInfoRow(label: 'Tipo', value: ordem.tipo),
+                _LegacySapInfoRow(
+                  label: 'Status Sistema',
+                  value: ordem.statusSistema,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Status Usuário',
+                  value: ordem.statusUsuario,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Texto Breve',
+                  value: ordem.textoBreve,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Denominação Local',
+                  value: ordem.denominacaoLocalInstalacao,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Denominação Objeto',
+                  value: ordem.denominacaoObjeto,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Local Instalação',
+                  value: ordem.localInstalacao,
+                ),
+                _LegacySapInfoRow(label: 'Sala', value: ordem.sala),
+                _LegacySapInfoRow(label: 'Local', value: ordem.local),
+                _LegacySapInfoRow(label: 'Código SI', value: ordem.codigoSI),
+                _LegacySapInfoRow(label: 'GPM', value: ordem.gpm),
+                if (ordem.inicioBase != null)
+                  _LegacySapInfoRow(
+                    label: 'Início Base',
+                    value: SapToleranciaRegras.formatarData(ordem.inicioBase!),
+                  ),
+                if (ordem.fimBase != null)
+                  _LegacySapInfoRow(
+                    label: 'Fim Base',
+                    value: SapToleranciaRegras.formatarData(ordem.fimBase!),
+                  ),
+                if (ordem.tolerancia != null)
+                  _LegacySapInfoRow(
+                    label: 'Tolerância',
+                    value: SapToleranciaRegras.formatarData(ordem.tolerancia!),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegacyATCard extends StatelessWidget {
+  final AT at;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const _LegacyATCard({required this.at, this.onCopy});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: _SapModalVisualRules.legacyWithOpacity(Colors.black, 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: Border.all(
+          color: _SapModalVisualRules.legacyWithOpacity(Colors.purple, 0.2),
+        ),
+      ),
+      child: ExpansionTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: _SapModalVisualRules.legacyWithOpacity(Colors.purple, 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(Icons.assignment, color: Colors.purple, size: 20),
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'AT: ${at.autorzTrab}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              onPressed: () => _SapModalVisualRules.dispatchCopy(
+                context,
+                at.autorzTrab,
+                'AT copiada!',
+                onCopy: onCopy,
+              ),
+              tooltip: 'Copiar AT',
+            ),
+          ],
+        ),
+        subtitle: at.statusSistema != null
+            ? Text('Status: ${at.statusSistema}')
+            : null,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _LegacySapInfoRow(label: 'Edificação', value: at.edificacao),
+                _LegacySapInfoRow(
+                  label: 'Status Sistema',
+                  value: at.statusSistema,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Status Usuário',
+                  value: at.statusUsuario,
+                ),
+                _LegacySapInfoRow(label: 'Texto Breve', value: at.textoBreve),
+                _LegacySapInfoRow(
+                  label: 'Local Instalação',
+                  value: at.localInstalacao,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Centro Trabalho',
+                  value: at.cntrTrab,
+                ),
+                _LegacySapInfoRow(label: 'Cen', value: at.cen),
+                _LegacySapInfoRow(label: 'SI', value: at.si),
+                if (at.dataInicio != null)
+                  _LegacySapInfoRow(
+                    label: 'Data Início',
+                    value: SapToleranciaRegras.formatarData(at.dataInicio!),
+                  ),
+                if (at.dataFim != null)
+                  _LegacySapInfoRow(
+                    label: 'Data Fim',
+                    value: SapToleranciaRegras.formatarData(at.dataFim!),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegacySICard extends StatelessWidget {
+  final SI si;
+  final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
+
+  const _LegacySICard({required this.si, this.onCopy});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: _SapModalVisualRules.legacyWithOpacity(Colors.black, 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: Border.all(
+          color: _SapModalVisualRules.legacyWithOpacity(Colors.teal, 0.2),
+        ),
+      ),
+      child: ExpansionTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: _SapModalVisualRules.legacyWithOpacity(Colors.teal, 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(Icons.info, color: Colors.teal, size: 20),
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'SI: ${si.solicitacao}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              onPressed: () => _SapModalVisualRules.dispatchCopy(
+                context,
+                si.solicitacao,
+                'SI copiada!',
+                onCopy: onCopy,
+              ),
+              tooltip: 'Copiar SI',
+            ),
+          ],
+        ),
+        subtitle: (si.tipo != null || si.resumoPeriodo != null)
+            ? Text(
+                [
+                  if (si.tipo != null) 'Tipo: ${si.tipo}',
+                  if (si.resumoPeriodo != null) si.resumoPeriodo!,
+                ].join(' · '),
+              )
+            : null,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _LegacySapInfoRow(label: 'Tipo', value: si.tipo),
+                _LegacySapInfoRow(
+                  label: 'Status Sistema',
+                  value: si.statusSistema,
+                ),
+                _LegacySapInfoRow(
+                  label: 'Status Usuário',
+                  value: si.statusUsuario,
+                ),
+                _LegacySapInfoRow(label: 'Texto Breve', value: si.textoBreve),
+                _LegacySapInfoRow(
+                  label: 'Local Instalação',
+                  value: si.localInstalacao,
+                ),
+                _LegacySapInfoRow(label: 'Criado Por', value: si.criadoPor),
+                _LegacySapInfoRow(
+                  label: 'Centro Trabalho',
+                  value: si.cntrTrab,
+                ),
+                _LegacySapInfoRow(label: 'Cen', value: si.cen),
+                _LegacySapInfoRow(label: 'Atrib AT', value: si.atribAT),
+                if (si.dataInicio != null)
+                  _LegacySapInfoRow(
+                    label: 'Data Início',
+                    value: SapToleranciaRegras.formatarData(si.dataInicio!),
+                  ),
+                if (si.horaInicioFormatada != null)
+                  _LegacySapInfoRow(
+                    label: 'Hora Início',
+                    value: si.horaInicioFormatada,
+                  ),
+                if (si.dataFim != null)
+                  _LegacySapInfoRow(
+                    label: 'Data Fim',
+                    value: SapToleranciaRegras.formatarData(si.dataFim!),
+                  ),
+                if (si.horaFimFormatada != null)
+                  _LegacySapInfoRow(
+                    label: 'Hora Fim',
+                    value: si.horaFimFormatada,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LegacySapInfoRow extends StatelessWidget {
+  final String label;
+  final String? value;
+
+  const _LegacySapInfoRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    if (value == null || value!.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey[700],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value!,
+              style: const TextStyle(
+                fontSize: 13,
+                color: Colors.black87,
+                height: 1.4,
+              ),
+              maxLines: label == 'Detalhes' ? null : 3,
+              overflow: label == 'Detalhes'
+                  ? TextOverflow.visible
+                  : TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
