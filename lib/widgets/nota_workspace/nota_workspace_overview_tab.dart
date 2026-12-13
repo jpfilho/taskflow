@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../design_system/theme/taskflow_theme_extension.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/foundations/tf_radius.dart';
 import '../../models/nota_sap.dart';
 import '../../models/nota_sap_tag.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_tag_service.dart';
+import '../../services/theme_service.dart';
 import 'nota_tag_selector_dialog.dart';
 
 class NotaWorkspaceOverviewTab extends StatefulWidget {
@@ -218,224 +220,439 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
     final typography = context.tfTypography;
     final spacing = context.tfSpacing;
     final isWide = MediaQuery.of(context).size.width >= 800;
+    final isLightTheme = ThemeService.getCurrentTheme() == AppTheme.light;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(spacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Banner de prazo / vencimento se existir
-          if (widget.nota.dataVencimento != null || widget.nota.diasRestantes != null)
-            _buildPrazoBanner(context, colors, typography, spacing),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final isCompact = isLightTheme && localWidth < TFBreakpoints.xs;
+        final showWideLayout = isWide && !isCompact;
 
-          SizedBox(height: spacing.md),
-
-          // Seção TAGS (Requisitos 49 e 50)
-          _buildTagsCard(context),
-
-          SizedBox(height: spacing.md),
-
-          // Seção 1: Identificação e Localização (em 2 colunas se wide)
-          if (isWide)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _buildCard(
-                    context,
-                    title: 'Identificação SAP',
-                    icon: Icons.assignment_outlined,
-                    children: [
-                      _buildInfoRow(context, 'Número da Nota', widget.nota.nota,
-                          isCopyable: true),
-                      _buildInfoRow(context, 'Ordem Vinculada', widget.nota.ordem ?? '-',
-                          isCopyable: widget.nota.ordem != null && widget.nota.ordem!.isNotEmpty),
-                      _buildInfoRow(context, 'Tipo de Nota', widget.nota.tipo ?? '-'),
-                      _buildInfoRow(context, 'Prioridade', widget.nota.textPrioridade ?? '-'),
-                      _buildInfoRow(context, 'Descrição', widget.nota.descricao ?? '-'),
-                    ],
-                  ),
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(spacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Banner de prazo / vencimento se existir
+              if (widget.nota.dataVencimento != null ||
+                  widget.nota.diasRestantes != null)
+                _buildPrazoBanner(
+                  context,
+                  colors,
+                  typography,
+                  spacing,
+                  isCompact: isCompact,
                 ),
-                SizedBox(width: spacing.md),
-                Expanded(
-                  child: _buildCard(
-                    context,
-                    title: 'Localização e Ativo',
-                    icon: Icons.location_on_outlined,
-                    children: [
-                      _buildInfoRow(context, 'Local de Instalação',
-                          widget.nota.localInstalacao ?? '-'),
-                      _buildInfoRow(context, 'Local', widget.nota.local ?? '-'),
-                      _buildInfoRow(context, 'Sala', widget.nota.sala ?? '-'),
-                      _buildInfoRow(context, 'Equipamento', widget.nota.equipamento ?? '-'),
-                      _buildInfoRow(context, 'Centro de Trabalho',
-                          widget.nota.centroTrabalhoResponsavel ?? '-'),
-                      _buildInfoRow(context, 'Executor',
-                          widget.nota.denominacaoExecutor ?? '-'),
-                      _buildInfoRow(context, 'GPM', widget.nota.gpm ?? '-'),
-                    ],
-                  ),
+
+              SizedBox(height: spacing.md),
+
+              // Seção TAGS (Requisitos 49 e 50)
+              _buildTagsCard(context, isCompact: isCompact),
+
+              SizedBox(height: spacing.md),
+
+              // Seção 1: Identificação e Localização (em 2 colunas se wide)
+              if (showWideLayout)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _buildCard(
+                        context,
+                        title: 'Identificação SAP',
+                        icon: Icons.assignment_outlined,
+                        children: [
+                          _buildInfoRow(
+                            context,
+                            'Número da Nota',
+                            widget.nota.nota,
+                            isCopyable: true,
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Ordem Vinculada',
+                            widget.nota.ordem ?? '-',
+                            isCopyable: widget.nota.ordem != null &&
+                                widget.nota.ordem!.isNotEmpty,
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Tipo de Nota',
+                            widget.nota.tipo ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Prioridade',
+                            widget.nota.textPrioridade ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Descrição',
+                            widget.nota.descricao ?? '-',
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: spacing.md),
+                    Expanded(
+                      child: _buildCard(
+                        context,
+                        title: 'Localização e Ativo',
+                        icon: Icons.location_on_outlined,
+                        children: [
+                          _buildInfoRow(
+                            context,
+                            'Local de Instalação',
+                            widget.nota.localInstalacao ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Local',
+                            widget.nota.local ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Sala',
+                            widget.nota.sala ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Equipamento',
+                            widget.nota.equipamento ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Centro de Trabalho',
+                            widget.nota.centroTrabalhoResponsavel ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Executor',
+                            widget.nota.denominacaoExecutor ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'GPM',
+                            widget.nota.gpm ?? '-',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                _buildCard(
+                  context,
+                  title: 'Identificação SAP',
+                  icon: Icons.assignment_outlined,
+                  isCompact: isCompact,
+                  children: [
+                    _buildInfoRow(
+                      context,
+                      'Número da Nota',
+                      widget.nota.nota,
+                      isCopyable: true,
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Ordem Vinculada',
+                      widget.nota.ordem ?? '-',
+                      isCopyable: widget.nota.ordem != null &&
+                          widget.nota.ordem!.isNotEmpty,
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Tipo de Nota',
+                      widget.nota.tipo ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Prioridade',
+                      widget.nota.textPrioridade ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Descrição',
+                      widget.nota.descricao ?? '-',
+                      isCompact: isCompact,
+                    ),
+                  ],
+                ),
+                SizedBox(height: spacing.md),
+                _buildCard(
+                  context,
+                  title: 'Localização e Ativo',
+                  icon: Icons.location_on_outlined,
+                  isCompact: isCompact,
+                  children: [
+                    _buildInfoRow(
+                      context,
+                      'Local de Instalação',
+                      widget.nota.localInstalacao ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Local',
+                      widget.nota.local ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Sala',
+                      widget.nota.sala ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Equipamento',
+                      widget.nota.equipamento ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Centro de Trabalho',
+                      widget.nota.centroTrabalhoResponsavel ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Executor',
+                      widget.nota.denominacaoExecutor ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'GPM',
+                      widget.nota.gpm ?? '-',
+                      isCompact: isCompact,
+                    ),
+                  ],
                 ),
               ],
-            )
-          else ...[
-            _buildCard(
-              context,
-              title: 'Identificação SAP',
-              icon: Icons.assignment_outlined,
-              children: [
-                _buildInfoRow(context, 'Número da Nota', widget.nota.nota,
-                    isCopyable: true),
-                _buildInfoRow(context, 'Ordem Vinculada', widget.nota.ordem ?? '-',
-                    isCopyable: widget.nota.ordem != null && widget.nota.ordem!.isNotEmpty),
-                _buildInfoRow(context, 'Tipo de Nota', widget.nota.tipo ?? '-'),
-                _buildInfoRow(context, 'Prioridade', widget.nota.textPrioridade ?? '-'),
-                _buildInfoRow(context, 'Descrição', widget.nota.descricao ?? '-'),
-              ],
-            ),
-            SizedBox(height: spacing.md),
-            _buildCard(
-              context,
-              title: 'Localização e Ativo',
-              icon: Icons.location_on_outlined,
-              children: [
-                _buildInfoRow(context, 'Local de Instalação',
-                    widget.nota.localInstalacao ?? '-'),
-                _buildInfoRow(context, 'Local', widget.nota.local ?? '-'),
-                _buildInfoRow(context, 'Sala', widget.nota.sala ?? '-'),
-                _buildInfoRow(context, 'Equipamento', widget.nota.equipamento ?? '-'),
-                _buildInfoRow(context, 'Centro de Trabalho',
-                    widget.nota.centroTrabalhoResponsavel ?? '-'),
-                _buildInfoRow(context, 'Executor',
-                    widget.nota.denominacaoExecutor ?? '-'),
-                _buildInfoRow(context, 'GPM', widget.nota.gpm ?? '-'),
-              ],
-            ),
-          ],
 
-          SizedBox(height: spacing.md),
+              SizedBox(height: spacing.md),
 
-          // Seção 2: Status e Datas (em 2 colunas se wide)
-          if (isWide)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _buildCard(
-                    context,
-                    title: 'Status do Sistema e Usuário',
-                    icon: Icons.info_outline,
-                    children: [
-                      _buildInfoRow(context, 'Status do Sistema',
-                          widget.nota.statusSistema ?? '-'),
-                      _buildInfoRow(context, 'Status do Usuário',
-                          widget.nota.statusUsuario ?? '-'),
-                      _buildInfoRow(context, 'Centro', widget.nota.centro ?? '-'),
-                      if (widget.nota.tarefaId != null)
-                        _buildInfoRow(context, 'Tarefa Vinculada',
-                            widget.nota.tarefaNome ?? widget.nota.tarefaId!),
-                      if (widget.nota.tarefaStatus != null)
-                        _buildInfoRow(
-                            context, 'Status Tarefa', widget.nota.tarefaStatus!),
-                    ],
-                  ),
-                ),
-                SizedBox(width: spacing.md),
-                Expanded(
-                  child: _buildCard(
-                    context,
-                    title: 'Datas e Prazos',
-                    icon: Icons.calendar_today_outlined,
-                    children: [
+              // Seção 2: Status e Datas (em 2 colunas se wide)
+              if (showWideLayout)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _buildCard(
+                        context,
+                        title: 'Status do Sistema e Usuário',
+                        icon: Icons.info_outline,
+                        children: [
+                          _buildInfoRow(
+                            context,
+                            'Status do Sistema',
+                            widget.nota.statusSistema ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Status do Usuário',
+                            widget.nota.statusUsuario ?? '-',
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Centro',
+                            widget.nota.centro ?? '-',
+                          ),
+                          if (widget.nota.tarefaId != null)
+                            _buildInfoRow(
+                              context,
+                              'Tarefa Vinculada',
+                              widget.nota.tarefaNome ?? widget.nota.tarefaId!,
+                            ),
+                          if (widget.nota.tarefaStatus != null)
+                            _buildInfoRow(
+                              context,
+                              'Status Tarefa',
+                              widget.nota.tarefaStatus!,
+                            ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: spacing.md),
+                    Expanded(
+                      child: _buildCard(
+                        context,
+                        title: 'Datas e Prazos',
+                        icon: Icons.calendar_today_outlined,
+                        children: [
+                          _buildInfoRow(
+                            context,
+                            'Data de Criação',
+                            _formatDate(widget.nota.criadoEm),
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Início Desejado',
+                            _formatDate(widget.nota.inicioDesejado),
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Conclusão Desejada',
+                            _formatDate(widget.nota.conclusaoDesejada),
+                          ),
+                          _buildInfoRow(
+                            context,
+                            'Data de Vencimento',
+                            _formatDate(widget.nota.dataVencimento),
+                          ),
+                          if (widget.nota.inicioAvaria != null)
+                            _buildInfoRow(
+                              context,
+                              'Início da Avaria',
+                              _formatDate(widget.nota.inicioAvaria),
+                            ),
+                          if (widget.nota.fimAvaria != null)
+                            _buildInfoRow(
+                              context,
+                              'Fim da Avaria',
+                              _formatDate(widget.nota.fimAvaria),
+                            ),
+                          if (widget.nota.encerramento != null)
+                            _buildInfoRow(
+                              context,
+                              'Encerramento',
+                              _formatDate(widget.nota.encerramento),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                _buildCard(
+                  context,
+                  title: 'Status do Sistema e Usuário',
+                  icon: Icons.info_outline,
+                  isCompact: isCompact,
+                  children: [
+                    _buildInfoRow(
+                      context,
+                      'Status do Sistema',
+                      widget.nota.statusSistema ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Status do Usuário',
+                      widget.nota.statusUsuario ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Centro',
+                      widget.nota.centro ?? '-',
+                      isCompact: isCompact,
+                    ),
+                    if (widget.nota.tarefaId != null)
                       _buildInfoRow(
-                          context, 'Data de Criação', _formatDate(widget.nota.criadoEm)),
-                      _buildInfoRow(context, 'Início Desejado',
-                          _formatDate(widget.nota.inicioDesejado)),
-                      _buildInfoRow(context, 'Conclusão Desejada',
-                          _formatDate(widget.nota.conclusaoDesejada)),
-                      _buildInfoRow(context, 'Data de Vencimento',
-                          _formatDate(widget.nota.dataVencimento)),
-                      if (widget.nota.inicioAvaria != null)
-                        _buildInfoRow(context, 'Início da Avaria',
-                            _formatDate(widget.nota.inicioAvaria)),
-                      if (widget.nota.fimAvaria != null)
-                        _buildInfoRow(context, 'Fim da Avaria',
-                            _formatDate(widget.nota.fimAvaria)),
-                      if (widget.nota.encerramento != null)
-                        _buildInfoRow(context, 'Encerramento',
-                            _formatDate(widget.nota.encerramento)),
-                    ],
-                  ),
+                        context,
+                        'Tarefa Vinculada',
+                        widget.nota.tarefaNome ?? widget.nota.tarefaId!,
+                        isCompact: isCompact,
+                      ),
+                    if (widget.nota.tarefaStatus != null)
+                      _buildInfoRow(
+                        context,
+                        'Status Tarefa',
+                        widget.nota.tarefaStatus!,
+                        isCompact: isCompact,
+                      ),
+                  ],
+                ),
+                SizedBox(height: spacing.md),
+                _buildCard(
+                  context,
+                  title: 'Datas e Prazos',
+                  icon: Icons.calendar_today_outlined,
+                  isCompact: isCompact,
+                  children: [
+                    _buildInfoRow(
+                      context,
+                      'Data de Criação',
+                      _formatDate(widget.nota.criadoEm),
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Início Desejado',
+                      _formatDate(widget.nota.inicioDesejado),
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Conclusão Desejada',
+                      _formatDate(widget.nota.conclusaoDesejada),
+                      isCompact: isCompact,
+                    ),
+                    _buildInfoRow(
+                      context,
+                      'Data de Vencimento',
+                      _formatDate(widget.nota.dataVencimento),
+                      isCompact: isCompact,
+                    ),
+                    if (widget.nota.inicioAvaria != null)
+                      _buildInfoRow(
+                        context,
+                        'Início da Avaria',
+                        _formatDate(widget.nota.inicioAvaria),
+                        isCompact: isCompact,
+                      ),
+                    if (widget.nota.fimAvaria != null)
+                      _buildInfoRow(
+                        context,
+                        'Fim da Avaria',
+                        _formatDate(widget.nota.fimAvaria),
+                        isCompact: isCompact,
+                      ),
+                    if (widget.nota.encerramento != null)
+                      _buildInfoRow(
+                        context,
+                        'Encerramento',
+                        _formatDate(widget.nota.encerramento),
+                        isCompact: isCompact,
+                      ),
+                  ],
                 ),
               ],
-            )
-          else ...[
-            _buildCard(
-              context,
-              title: 'Status do Sistema e Usuário',
-              icon: Icons.info_outline,
-              children: [
-                _buildInfoRow(
-                    context, 'Status do Sistema', widget.nota.statusSistema ?? '-'),
-                _buildInfoRow(
-                    context, 'Status do Usuário', widget.nota.statusUsuario ?? '-'),
-                _buildInfoRow(context, 'Centro', widget.nota.centro ?? '-'),
-                if (widget.nota.tarefaId != null)
-                  _buildInfoRow(context, 'Tarefa Vinculada',
-                      widget.nota.tarefaNome ?? widget.nota.tarefaId!),
-                if (widget.nota.tarefaStatus != null)
-                  _buildInfoRow(context, 'Status Tarefa', widget.nota.tarefaStatus!),
-              ],
-            ),
-            SizedBox(height: spacing.md),
-            _buildCard(
-              context,
-              title: 'Datas e Prazos',
-              icon: Icons.calendar_today_outlined,
-              children: [
-                _buildInfoRow(
-                    context, 'Data de Criação', _formatDate(widget.nota.criadoEm)),
-                _buildInfoRow(context, 'Início Desejado',
-                    _formatDate(widget.nota.inicioDesejado)),
-                _buildInfoRow(context, 'Conclusão Desejada',
-                    _formatDate(widget.nota.conclusaoDesejada)),
-                _buildInfoRow(context, 'Data de Vencimento',
-                    _formatDate(widget.nota.dataVencimento)),
-                if (widget.nota.inicioAvaria != null)
-                  _buildInfoRow(context, 'Início da Avaria',
-                      _formatDate(widget.nota.inicioAvaria)),
-                if (widget.nota.fimAvaria != null)
-                  _buildInfoRow(
-                      context, 'Fim da Avaria', _formatDate(widget.nota.fimAvaria)),
-                if (widget.nota.encerramento != null)
-                  _buildInfoRow(
-                      context, 'Encerramento', _formatDate(widget.nota.encerramento)),
-              ],
-            ),
-          ],
 
-          // Seção 3: Detalhes / Texto Longo (se houver)
-          if (widget.nota.detalhes != null && widget.nota.detalhes!.trim().isNotEmpty) ...[
-            SizedBox(height: spacing.md),
-            _buildCard(
-              context,
-              title: 'Descrição Detalhada / Observações SAP',
-              icon: Icons.notes_outlined,
-              children: [
-                SelectableText(
-                  widget.nota.detalhes!,
-                  style: typography.bodyMedium
-                      .copyWith(color: colors.textPrimary, height: 1.4),
+              // Seção 3: Detalhes / Texto Longo (se houver)
+              if (widget.nota.detalhes != null &&
+                  widget.nota.detalhes!.trim().isNotEmpty) ...[
+                SizedBox(height: spacing.md),
+                _buildCard(
+                  context,
+                  title: 'Descrição Detalhada / Observações SAP',
+                  icon: Icons.notes_outlined,
+                  isCompact: isCompact,
+                  children: [
+                    SelectableText(
+                      widget.nota.detalhes!,
+                      style: typography.bodyMedium
+                          .copyWith(color: colors.textPrimary, height: 1.4),
+                    ),
+                  ],
                 ),
               ],
-            ),
-          ],
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildTagsCard(BuildContext context) {
+  Widget _buildTagsCard(BuildContext context, {bool isCompact = false}) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final spacing = context.tfSpacing;
@@ -450,31 +667,84 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.sell_outlined, size: 18, color: colors.primary),
-              SizedBox(width: spacing.xs),
-              Expanded(
-                child: Text(
-                  'Tags da Nota',
-                  style: typography.sectionTitle.copyWith(
-                    color: colors.textPrimary,
-                    fontSize: 14.0,
-                    fontWeight: FontWeight.w600,
+          if (isCompact)
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: spacing.sm,
+                runSpacing: spacing.sm,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.sell_outlined, size: 18, color: colors.primary),
+                      SizedBox(width: spacing.xs),
+                      Flexible(
+                        child: Text(
+                          'Tags da Nota',
+                          style: typography.sectionTitle.copyWith(
+                            color: colors.textPrimary,
+                            fontSize: 14.0,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _adicionarTag,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: Text(
+                      'Adicionar Tag',
+                      style: typography.labelMedium.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.primary,
+                      side: BorderSide(color: colors.borderDefault),
+                      minimumSize: const Size(0, 40),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: spacing.md,
+                        vertical: spacing.sm,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Row(
+              children: [
+                Icon(Icons.sell_outlined, size: 18, color: colors.primary),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    'Tags da Nota',
+                    style: typography.sectionTitle.copyWith(
+                      color: colors.textPrimary,
+                      fontSize: 14.0,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              OutlinedButton.icon(
-                onPressed: _adicionarTag,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Adicionar Tag', style: TextStyle(fontSize: 12)),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                OutlinedButton.icon(
+                  onPressed: _adicionarTag,
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Adicionar Tag', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           Divider(height: spacing.lg, color: colors.borderSubtle),
           if (_carregandoTags)
             const Padding(
@@ -506,8 +776,8 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
             )
           else
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: isCompact ? spacing.sm : 8,
+              runSpacing: isCompact ? spacing.sm : 8,
               children: _tagsDaNota.map((tag) {
                 final cor = _corDaTag(tag.cor);
                 return Chip(
@@ -524,11 +794,21 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
-                      color: tag.ativo ? Colors.black87 : Colors.grey.shade600,
+                      color: isCompact
+                          ? (tag.ativo
+                              ? colors.textPrimary
+                              : colors.textSecondary)
+                          : (tag.ativo ? Colors.black87 : Colors.grey.shade600),
                       fontStyle: tag.ativo ? FontStyle.normal : FontStyle.italic,
                     ),
                   ),
-                  deleteIcon: const Icon(Icons.close, size: 16),
+                  deleteIcon: isCompact
+                      ? Icon(
+                          Icons.close,
+                          size: 16,
+                          color: colors.textSecondary,
+                        )
+                      : const Icon(Icons.close, size: 16),
                   onDeleted: () => _removerTag(tag),
                   backgroundColor: cor.withAlpha(25),
                   side: BorderSide(
@@ -548,8 +828,9 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
     BuildContext context,
     dynamic colors,
     dynamic typography,
-    dynamic spacing,
-  ) {
+    dynamic spacing, {
+    bool isCompact = false,
+  }) {
     final dias = widget.nota.diasRestantes;
     final isVencido = dias != null && dias < 0;
     final isUrgente = dias != null && dias >= 0 && dias <= 3;
@@ -590,29 +871,68 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
         borderRadius: BorderRadius.circular(TFRadius.r8),
         border: Border.all(color: border),
       ),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: textCol),
-          SizedBox(width: spacing.sm),
-          Expanded(
-            child: Text(
-              statusTexto,
-              style: typography.bodyMedium.copyWith(
-                color: textCol,
-                fontWeight: FontWeight.w600,
-              ),
+      child: isCompact
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: spacing.xxs),
+                  child: Icon(icon, size: 20, color: textCol),
+                ),
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: spacing.sm,
+                      runSpacing: spacing.xs,
+                      children: [
+                        Text(
+                          statusTexto,
+                          style: typography.bodyMedium.copyWith(
+                            color: textCol,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (widget.nota.dataVencimento != null)
+                          Text(
+                            'Vencimento: ${_formatDate(widget.nota.dataVencimento)}',
+                            style: typography.caption.copyWith(
+                              color: textCol,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Icon(icon, size: 20, color: textCol),
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: Text(
+                    statusTexto,
+                    style: typography.bodyMedium.copyWith(
+                      color: textCol,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (widget.nota.dataVencimento != null)
+                  Text(
+                    'Vencimento: ${_formatDate(widget.nota.dataVencimento)}',
+                    style: typography.caption.copyWith(
+                      color: textCol,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+              ],
             ),
-          ),
-          if (widget.nota.dataVencimento != null)
-            Text(
-              'Vencimento: ${_formatDate(widget.nota.dataVencimento)}',
-              style: typography.caption.copyWith(
-                color: textCol,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-        ],
-      ),
     );
   }
 
@@ -621,6 +941,7 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
     required String title,
     required IconData icon,
     required List<Widget> children,
+    bool isCompact = false,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -636,22 +957,44 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: colors.primary),
-              SizedBox(width: spacing.xs),
-              Expanded(
-                child: Text(
-                  title,
-                  style: typography.sectionTitle.copyWith(
-                    color: colors.textPrimary,
-                    fontSize: 14.0,
-                    fontWeight: FontWeight.w600,
+          if (isCompact)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: spacing.xxs),
+                  child: Icon(icon, size: 18, color: colors.primary),
+                ),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: typography.sectionTitle.copyWith(
+                      color: colors.textPrimary,
+                      fontSize: 14.0,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Icon(icon, size: 18, color: colors.primary),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: typography.sectionTitle.copyWith(
+                      color: colors.textPrimary,
+                      fontSize: 14.0,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           Divider(height: spacing.lg, color: colors.borderSubtle),
           ...children,
         ],
@@ -664,10 +1007,73 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
     String label,
     String value, {
     bool isCopyable = false,
+    bool isCompact = false,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final spacing = context.tfSpacing;
+    final canCopy = isCopyable && value.isNotEmpty && value != '-';
+
+    if (isCompact) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: spacing.xs + spacing.xxs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: typography.caption.copyWith(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  SizedBox(height: spacing.xxs),
+                  SelectableText(
+                    value,
+                    style: typography.bodyMedium.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (canCopy) ...[
+              SizedBox(width: spacing.sm),
+              Tooltip(
+                message: 'Copiar $label',
+                child: Material(
+                  color: colors.surfaceSecondary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    side: BorderSide(color: colors.borderSubtle),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    onTap: () => _copiarTexto(context, label, value),
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Center(
+                        child: Icon(
+                          Icons.copy,
+                          size: 16,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: spacing.xs * 0.7),
@@ -696,7 +1102,7 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
                     ),
                   ),
                 ),
-                if (isCopyable && value.isNotEmpty && value != '-') ...[
+                if (canCopy) ...[
                   SizedBox(width: spacing.xs),
                   InkWell(
                     borderRadius: BorderRadius.circular(4),
