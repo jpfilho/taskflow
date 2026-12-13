@@ -8,11 +8,31 @@ import 'horas_metas_view.dart';
 import 'confirmacao_form_dialog.dart';
 import 'common/sap_table_style.dart';
 
+String _formatHoraDate(DateTime? date) {
+  if (date == null) return '-';
+  return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+}
+
+String _formatHoraTime(String? time) {
+  if (time == null || time.isEmpty) return '-';
+  return time;
+}
+
+String _formatHoraDouble(double? value) {
+  if (value == null) return '-';
+  return value.toStringAsFixed(2);
+}
+
+bool _hasHoraInfoValue(String? value) {
+  return value != null && value.isNotEmpty && value != '-';
+}
+
 class HorasSAPView extends StatefulWidget {
   final String? searchQuery;
   final String? modoVisualizacao; // Controlado pelo Main para integrar com footbar
   final ValueChanged<String>? onModoChange;
   final VoidCallback? onRefresh; // Para acionar reload a partir de filhos (ex: HorasMetasView)
+  final HoraSAPService? service;
 
   const HorasSAPView({
     super.key,
@@ -20,6 +40,7 @@ class HorasSAPView extends StatefulWidget {
     this.modoVisualizacao,
     this.onModoChange,
     this.onRefresh,
+    this.service,
   });
 
   @override
@@ -27,7 +48,7 @@ class HorasSAPView extends StatefulWidget {
 }
 
 class HorasSAPViewState extends State<HorasSAPView> {
-  final HoraSAPService _service = HoraSAPService();
+  late final HoraSAPService _service;
   List<HoraSAP> _horas = [];
   bool _isLoading = false;
   int _totalHoras = 0;
@@ -40,6 +61,7 @@ class HorasSAPViewState extends State<HorasSAPView> {
   @override
   void initState() {
     super.initState();
+    _service = widget.service ?? HoraSAPService();
     _searchQuery = widget.searchQuery ?? '';
     _modoVisualizacao = widget.modoVisualizacao ?? _modoVisualizacao;
     _loadHoras();
@@ -129,119 +151,140 @@ class HorasSAPViewState extends State<HorasSAPView> {
     }
   }
 
-  String _formatDate(DateTime? date) {
-    if (date == null) return '-';
-    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+  String _formatDate(DateTime? date) => _formatHoraDate(date);
+
+  String _formatTime(String? time) => _formatHoraTime(time);
+
+  String _formatDouble(double? value) => _formatHoraDouble(value);
+
+  bool _isTemaClaroExclusivo(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final colors = context.tfColors;
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
   }
 
-  String _formatTime(String? time) {
-    if (time == null || time.isEmpty) return '-';
-    return time;
-  }
-
-  String _formatDouble(double? value) {
-    if (value == null) return '-';
-    return value.toStringAsFixed(2);
+  Future<void> _usarNaConfirmacao(BuildContext dialogContext, HoraSAP hora) async {
+    Navigator.of(dialogContext).pop();
+    if (!mounted) return;
+    // Abre o formulário já com a ordem preenchida e carrega operações disponíveis
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => ConfirmacaoFormDialog(initialOrdem: hora.ordem ?? ''),
+    );
+    // Após fechar o formulário, atualiza a listagem
+    if (mounted) {
+      refresh();
+    }
   }
 
   void _mostrarDetalhesHora(HoraSAP hora) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
+    final isClaroExclusivo = _isTemaClaroExclusivo(context);
 
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: colors.borderSubtle),
-        ),
-        child: Container(
-          width: 600,
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.access_time_filled, color: colors.primary, size: 22),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Detalhes da Hora: ${hora.ordem ?? 'N/A'}',
-                      style: typography.cardTitle.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.bold,
-                      ),
+      builder: (dialogContext) {
+        if (isClaroExclusivo) {
+          return HoraSAPDetalheClaroDialog(
+            hora: hora,
+            onFechar: () => Navigator.of(dialogContext).pop(),
+            onUsarNaConfirmacao: () => _usarNaConfirmacao(dialogContext, hora),
+          );
+        }
+        return _buildDetalhesHoraLegadoDialog(dialogContext, hora);
+      },
+    );
+  }
+
+  Widget _buildDetalhesHoraLegadoDialog(BuildContext dialogContext, HoraSAP hora) {
+    final colors = dialogContext.tfColors;
+    final typography = dialogContext.tfTypography;
+
+    return Dialog(
+      backgroundColor: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.borderSubtle),
+      ),
+      child: Container(
+        width: 600,
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.access_time_filled, color: colors.primary, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Detalhes da Hora: ${hora.ordem ?? 'N/A'}',
+                    style: typography.cardTitle.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  IconButton(
-                    icon: Icon(Icons.close, size: 18, color: colors.textSecondary),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              Divider(height: 24, color: colors.borderSubtle),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildInfoRow('Data Lançamento', _formatDate(hora.dataLancamento)),
-                      _buildInfoRow('Início Real', _formatDate(hora.inicioReal)),
-                      _buildInfoRow('Data Fim Real', _formatDate(hora.dataFimReal)),
-                      _buildInfoRow('Hora Início Real', _formatTime(hora.horaInicioReal)),
-                      _buildInfoRow('Tipo Ordem', hora.tipoOrdem),
-                      _buildInfoRow('Ordem', hora.ordem),
-                      _buildInfoRow('Operação', hora.operacao),
-                      _buildInfoRow('Trabalho Real', _formatDouble(hora.trabalhoReal)),
-                      _buildInfoRow('Trabalho Planejado', _formatDouble(hora.trabalhoPlanejado)),
-                      _buildInfoRow('Trabalho Restante', _formatDouble(hora.trabalhoRestante)),
-                      _buildInfoRow('Tipo Atividade Real', hora.tipoAtividadeReal),
-                      _buildInfoRow('Número Pessoa', hora.numeroPessoa),
-                      _buildInfoRow('Nome Empregado', hora.nomeEmpregado),
-                      _buildInfoRow('Status Sistema', hora.statusSistema),
-                      _buildInfoRow('Texto Confirmação', hora.textoConfirmacao),
-                      _buildInfoRow('Confirmação', hora.confirmacao),
-                      _buildInfoRow('STD', hora.std),
-                      _buildInfoRow('Finalizado', hora.finalizado),
-                      _buildInfoRow('Campo S', hora.campoS),
-                      _buildInfoRow('Centro Trabalho Real', hora.centroTrabalhoReal),
-                    ],
-                  ),
+                ),
+                IconButton(
+                  icon: Icon(Icons.close, size: 18, color: colors.textSecondary),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ],
+            ),
+            Divider(height: 24, color: colors.borderSubtle),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildInfoRow('Data Lançamento', _formatDate(hora.dataLancamento)),
+                    _buildInfoRow('Início Real', _formatDate(hora.inicioReal)),
+                    _buildInfoRow('Data Fim Real', _formatDate(hora.dataFimReal)),
+                    _buildInfoRow('Hora Início Real', _formatTime(hora.horaInicioReal)),
+                    _buildInfoRow('Tipo Ordem', hora.tipoOrdem),
+                    _buildInfoRow('Ordem', hora.ordem),
+                    _buildInfoRow('Operação', hora.operacao),
+                    _buildInfoRow('Trabalho Real', _formatDouble(hora.trabalhoReal)),
+                    _buildInfoRow('Trabalho Planejado', _formatDouble(hora.trabalhoPlanejado)),
+                    _buildInfoRow('Trabalho Restante', _formatDouble(hora.trabalhoRestante)),
+                    _buildInfoRow('Tipo Atividade Real', hora.tipoAtividadeReal),
+                    _buildInfoRow('Número Pessoa', hora.numeroPessoa),
+                    _buildInfoRow('Nome Empregado', hora.nomeEmpregado),
+                    _buildInfoRow('Status Sistema', hora.statusSistema),
+                    _buildInfoRow('Texto Confirmação', hora.textoConfirmacao),
+                    _buildInfoRow('Confirmação', hora.confirmacao),
+                    _buildInfoRow('STD', hora.std),
+                    _buildInfoRow('Finalizado', hora.finalizado),
+                    _buildInfoRow('Campo S', hora.campoS),
+                    _buildInfoRow('Centro Trabalho Real', hora.centroTrabalhoReal),
+                  ],
                 ),
               ),
-              Divider(height: 24, color: colors.borderSubtle),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TFButton(
-                    label: 'Fechar',
-                    variant: TFButtonVariant.secondary,
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  const SizedBox(width: 12),
-                  TFButton(
-                    label: 'Usar na Confirmação',
-                    variant: TFButtonVariant.primary,
-                    leadingIcon: Icons.check,
-                    onPressed: () async {
-                      Navigator.of(context).pop();
-                      // Abre o formulário já com a ordem preenchida e carrega operações disponíveis
-                      await showDialog<bool>(
-                        context: context,
-                        builder: (context) => ConfirmacaoFormDialog(initialOrdem: hora.ordem ?? ''),
-                      );
-                      // Após fechar o formulário, atualiza a listagem
-                      refresh();
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+            Divider(height: 24, color: colors.borderSubtle),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TFButton(
+                  label: 'Fechar',
+                  variant: TFButtonVariant.secondary,
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+                const SizedBox(width: 12),
+                TFButton(
+                  label: 'Usar na Confirmação',
+                  variant: TFButtonVariant.primary,
+                  leadingIcon: Icons.check,
+                  onPressed: () => _usarNaConfirmacao(dialogContext, hora),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -466,6 +509,687 @@ class HorasSAPViewState extends State<HorasSAPView> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Diálogo responsivo de detalhes de um apontamento de horas SAP exclusivo do Tema Claro.
+class HoraSAPDetalheClaroDialog extends StatelessWidget {
+  final HoraSAP hora;
+  final VoidCallback onFechar;
+  final VoidCallback onUsarNaConfirmacao;
+
+  const HoraSAPDetalheClaroDialog({
+    super.key,
+    required this.hora,
+    required this.onFechar,
+    required this.onUsarNaConfirmacao,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    final media = MediaQuery.of(context);
+    final screenWidth = media.size.width;
+    final screenHeight = media.size.height;
+    final textScale = media.textScaler.scale(1.0);
+    final isCompact = screenWidth < TFBreakpoints.sm;
+    final isNarrowLayout = isCompact || textScale >= 1.3;
+
+    final horizontalInset = isCompact ? spacing.md : spacing.xxl;
+    final verticalInset = isCompact ? spacing.md : spacing.xxl;
+    final double availableWidth = screenWidth - (horizontalInset * 2);
+    final double dialogWidth = availableWidth < 280.0
+        ? (availableWidth > 0 ? availableWidth : 280.0)
+        : (availableWidth > 640.0 ? 640.0 : availableWidth);
+    final double availableHeight = screenHeight - (verticalInset * 2);
+    final double ninetyPercentHeight = screenHeight * 0.90;
+    final double dialogMaxHeight = availableHeight < ninetyPercentHeight
+        ? availableHeight
+        : ninetyPercentHeight;
+
+    final cronologiaRows = <(String, String)>[
+      if (_hasHoraInfoValue(_formatHoraDate(hora.dataLancamento)))
+        ('Data Lançamento', _formatHoraDate(hora.dataLancamento)),
+      if (_hasHoraInfoValue(_formatHoraDate(hora.inicioReal)))
+        ('Início Real', _formatHoraDate(hora.inicioReal)),
+      if (_hasHoraInfoValue(_formatHoraDate(hora.dataFimReal)))
+        ('Data Fim Real', _formatHoraDate(hora.dataFimReal)),
+      if (_hasHoraInfoValue(_formatHoraTime(hora.horaInicioReal)))
+        ('Hora Início Real', _formatHoraTime(hora.horaInicioReal)),
+    ];
+
+    final ordemRows = <(String, String)>[
+      if (_hasHoraInfoValue(hora.tipoOrdem)) ('Tipo Ordem', hora.tipoOrdem!),
+      if (_hasHoraInfoValue(hora.ordem)) ('Ordem', hora.ordem!),
+      if (_hasHoraInfoValue(hora.operacao)) ('Operação', hora.operacao!),
+    ];
+
+    final trabalhoMetrics = <(String, String, bool)>[
+      if (_hasHoraInfoValue(_formatHoraDouble(hora.trabalhoReal)))
+        ('Trabalho Real', _formatHoraDouble(hora.trabalhoReal), true),
+      if (_hasHoraInfoValue(_formatHoraDouble(hora.trabalhoPlanejado)))
+        ('Trabalho Planejado', _formatHoraDouble(hora.trabalhoPlanejado), false),
+      if (_hasHoraInfoValue(_formatHoraDouble(hora.trabalhoRestante)))
+        ('Trabalho Restante', _formatHoraDouble(hora.trabalhoRestante), false),
+    ];
+
+    final execucaoRows = <(String, String, bool)>[
+      if (_hasHoraInfoValue(hora.tipoAtividadeReal))
+        ('Tipo Atividade Real', hora.tipoAtividadeReal!, false),
+      if (_hasHoraInfoValue(hora.numeroPessoa))
+        ('Número Pessoa', hora.numeroPessoa!, false),
+      if (_hasHoraInfoValue(hora.nomeEmpregado))
+        ('Nome Empregado', hora.nomeEmpregado!, false),
+      if (_hasHoraInfoValue(hora.statusSistema))
+        ('Status Sistema', hora.statusSistema!, true),
+    ];
+
+    final confirmacaoRows = <(String, String, bool)>[
+      if (_hasHoraInfoValue(hora.confirmacao))
+        ('Confirmação', hora.confirmacao!, false),
+      if (_hasHoraInfoValue(hora.std)) ('STD', hora.std!, false),
+      if (_hasHoraInfoValue(hora.finalizado))
+        ('Finalizado', hora.finalizado!, true),
+      if (_hasHoraInfoValue(hora.campoS)) ('Campo S', hora.campoS!, false),
+      if (_hasHoraInfoValue(hora.centroTrabalhoReal))
+        ('Centro Trabalho Real', hora.centroTrabalhoReal!, false),
+    ];
+
+    final hasTextoConfirmacao = _hasHoraInfoValue(hora.textoConfirmacao);
+    final sections = <Widget>[
+      if (cronologiaRows.isNotEmpty)
+        _buildSectionCard(
+          context,
+          title: 'Cronologia',
+          icon: Icons.event_note_outlined,
+          children: _buildDividedRows(
+            context,
+            cronologiaRows
+                .map(
+                  (item) => _buildInfoRow(
+                    context,
+                    label: item.$1,
+                    value: item.$2,
+                    isNarrowLayout: isNarrowLayout,
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+      if (ordemRows.isNotEmpty || trabalhoMetrics.isNotEmpty)
+        _buildSectionCard(
+          context,
+          title: 'Ordem e Trabalho',
+          icon: Icons.assignment_outlined,
+          children: [
+            if (ordemRows.isNotEmpty)
+              ..._buildDividedRows(
+                context,
+                ordemRows
+                    .map(
+                      (item) => _buildInfoRow(
+                        context,
+                        label: item.$1,
+                        value: item.$2,
+                        isNarrowLayout: isNarrowLayout,
+                      ),
+                    )
+                    .toList(),
+              ),
+            if (ordemRows.isNotEmpty && trabalhoMetrics.isNotEmpty)
+              SizedBox(height: spacing.md),
+            if (trabalhoMetrics.isNotEmpty)
+              _buildTrabalhoStrip(
+                context,
+                metrics: trabalhoMetrics,
+                isNarrowLayout: isNarrowLayout,
+              ),
+          ],
+        ),
+      if (execucaoRows.isNotEmpty)
+        _buildSectionCard(
+          context,
+          title: 'Execução e Status',
+          icon: Icons.badge_outlined,
+          children: _buildDividedRows(
+            context,
+            execucaoRows
+                .map(
+                  (item) => _buildInfoRow(
+                    context,
+                    label: item.$1,
+                    value: item.$2,
+                    isNarrowLayout: isNarrowLayout,
+                    asStatusPill: item.$3,
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+      if (hasTextoConfirmacao || confirmacaoRows.isNotEmpty)
+        _buildSectionCard(
+          context,
+          title: 'Confirmação e Encerramento',
+          icon: Icons.fact_check_outlined,
+          children: [
+            if (hasTextoConfirmacao)
+              _buildTextoConfirmacaoBlock(
+                context,
+                value: hora.textoConfirmacao!,
+              ),
+            if (hasTextoConfirmacao && confirmacaoRows.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: spacing.sm),
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: colors.borderSubtle,
+                ),
+              ),
+            if (confirmacaoRows.isNotEmpty)
+              ..._buildDividedRows(
+                context,
+                confirmacaoRows
+                    .map(
+                      (item) => _buildInfoRow(
+                        context,
+                        label: item.$1,
+                        value: item.$2,
+                        isNarrowLayout: isNarrowLayout,
+                        asStatusPill: item.$3,
+                      ),
+                    )
+                    .toList(),
+              ),
+          ],
+        ),
+    ];
+
+    return Dialog(
+      key: const ValueKey('horas_sap_detalhe_claro_dialog'),
+      backgroundColor: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: horizontalInset,
+        vertical: verticalInset,
+      ),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius.borderLg,
+        side: BorderSide(color: colors.borderDefault),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: dialogWidth,
+          maxHeight: dialogMaxHeight,
+        ),
+        child: SizedBox(
+          width: dialogWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: colors.background,
+                padding: EdgeInsets.fromLTRB(
+                  isCompact ? spacing.md : spacing.xxl,
+                  isCompact ? spacing.md : spacing.lg,
+                  isCompact ? spacing.sm : spacing.md,
+                  isCompact ? spacing.sm : spacing.md,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(spacing.sm),
+                      decoration: BoxDecoration(
+                        color: colors.infoBackground,
+                        borderRadius: radius.borderSm,
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                      child: Icon(
+                        Icons.access_time_filled,
+                        color: colors.primary,
+                        size: isCompact ? 18 : 20,
+                      ),
+                    ),
+                    SizedBox(width: spacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Detalhes da Hora: ${hora.ordem ?? 'N/A'}',
+                            style: (isCompact
+                                    ? typography.cardTitle
+                                    : typography.sectionTitle)
+                                .copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            softWrap: true,
+                          ),
+                          SizedBox(height: spacing.xxs),
+                          Text(
+                            'Conferência do apontamento SAP',
+                            style: typography.caption.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.close,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                      tooltip: 'Fechar detalhes',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onFechar,
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+              Flexible(
+                child: SingleChildScrollView(
+                  key: const ValueKey('horas_sap_detalhe_claro_scroll'),
+                  padding: EdgeInsets.all(isCompact ? spacing.md : spacing.xl),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int i = 0; i < sections.length; i++) ...[
+                        sections[i],
+                        if (i < sections.length - 1)
+                          SizedBox(height: spacing.md),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+              Container(
+                color: colors.background,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompact ? spacing.md : spacing.xxl,
+                  vertical: isCompact ? spacing.sm : spacing.md,
+                ),
+                child: isNarrowLayout
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TFButton(
+                            label: 'Usar na Confirmação',
+                            variant: TFButtonVariant.primary,
+                            leadingIcon: Icons.check,
+                            fullWidth: true,
+                            onPressed: onUsarNaConfirmacao,
+                          ),
+                          SizedBox(height: spacing.sm),
+                          TFButton(
+                            label: 'Fechar',
+                            variant: TFButtonVariant.secondary,
+                            fullWidth: true,
+                            onPressed: onFechar,
+                          ),
+                        ],
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TFButton(
+                            label: 'Fechar',
+                            variant: TFButtonVariant.secondary,
+                            onPressed: onFechar,
+                          ),
+                          SizedBox(width: spacing.md),
+                          TFButton(
+                            label: 'Usar na Confirmação',
+                            variant: TFButtonVariant.primary,
+                            leadingIcon: Icons.check,
+                            onPressed: onUsarNaConfirmacao,
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionCard(
+    BuildContext context, {
+    required String title,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    return Container(
+      padding: EdgeInsets.all(spacing.md),
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: radius.borderMd,
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: colors.primary),
+              SizedBox(width: spacing.sm),
+              Expanded(
+                child: Text(
+                  title,
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: spacing.sm),
+          Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+          SizedBox(height: spacing.xs),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildDividedRows(
+    BuildContext context,
+    List<Widget> rows,
+  ) {
+    final colors = context.tfColors;
+    final divided = <Widget>[];
+    for (int i = 0; i < rows.length; i++) {
+      divided.add(rows[i]);
+      if (i < rows.length - 1) {
+        divided.add(
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: colors.borderSubtle,
+          ),
+        );
+      }
+    }
+    return divided;
+  }
+
+  Widget _buildInfoRow(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required bool isNarrowLayout,
+    bool asStatusPill = false,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final Widget valueWidget = asStatusPill
+        ? Align(
+            alignment: Alignment.centerLeft,
+            child: _buildStatusPill(context, value),
+          )
+        : Text(
+            value,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              height: 1.35,
+            ),
+            softWrap: true,
+          );
+
+    if (isNarrowLayout) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: spacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$label:',
+              style: typography.labelMedium.copyWith(
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            SizedBox(height: spacing.xs),
+            valueWidget,
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: spacing.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 176,
+            child: Text(
+              '$label:',
+              style: typography.bodyMedium.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+          SizedBox(width: spacing.md),
+          Expanded(child: valueWidget),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTrabalhoStrip(
+    BuildContext context, {
+    required List<(String, String, bool)> metrics,
+    required bool isNarrowLayout,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    Widget buildTile((String, String, bool) metric) {
+      final (label, value, isHighlight) = metric;
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.md,
+          vertical: spacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: radius.borderSm,
+          border: Border.all(
+            color: isHighlight
+                ? colors.primary.withValues(alpha: 0.35)
+                : colors.borderSubtle,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$label:',
+              style: typography.caption.copyWith(
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+              softWrap: true,
+            ),
+            SizedBox(height: spacing.xs),
+            Text(
+              value,
+              style: typography.cardTitle.copyWith(
+                color: isHighlight ? colors.primary : colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+              softWrap: true,
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isNarrowLayout) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < metrics.length; i++) ...[
+            buildTile(metrics[i]),
+            if (i < metrics.length - 1) SizedBox(height: spacing.sm),
+          ],
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (int i = 0; i < metrics.length; i++) ...[
+          Expanded(child: buildTile(metrics[i])),
+          if (i < metrics.length - 1) SizedBox(width: spacing.sm),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTextoConfirmacaoBlock(
+    BuildContext context, {
+    required String value,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    return Padding(
+      padding: EdgeInsets.only(top: spacing.sm, bottom: spacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Texto Confirmação:',
+            style: typography.labelMedium.copyWith(
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          SizedBox(height: spacing.xs),
+          Container(
+            padding: EdgeInsets.all(spacing.md),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: radius.borderSm,
+              border: Border.all(color: colors.borderSubtle),
+            ),
+            child: Text(
+              value,
+              style: typography.bodyMedium.copyWith(
+                color: colors.textPrimary,
+                height: 1.45,
+              ),
+              softWrap: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusPill(BuildContext context, String value) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    final upper = value.trim().toUpperCase();
+    final (Color bg, Color accent, IconData icon) =
+        (upper.contains('ERRO') ||
+                upper.contains('CANC') ||
+                upper.contains('BLOQ') ||
+                upper.contains('REJEIT'))
+            ? (colors.dangerBackground, colors.danger, Icons.error_outline)
+            : (upper.contains('PEND') ||
+                    upper.contains('PARC') ||
+                    upper.contains('ABER') ||
+                    upper.contains('AGUARD'))
+                ? (colors.warningBackground, colors.warning, Icons.schedule)
+                : (upper.contains('CNF') ||
+                        upper.contains('CONF') ||
+                        upper.contains('ENCE') ||
+                        upper.contains('FIN') ||
+                        upper.contains('LIB') ||
+                        upper == 'X' ||
+                        upper == 'S' ||
+                        upper == 'SIM')
+                    ? (
+                        colors.successBackground,
+                        colors.success,
+                        Icons.check_circle_outline,
+                      )
+                    : (colors.infoBackground, colors.info, Icons.info_outline);
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm,
+        vertical: spacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: radius.borderXs,
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 14, color: accent),
+          ),
+          SizedBox(width: spacing.xs),
+          Flexible(
+            child: Text(
+              value,
+              style: typography.labelSmall.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w600,
+                height: 1.3,
+              ),
+              softWrap: true,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
