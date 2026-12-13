@@ -7,6 +7,7 @@ class MultiSelectFilterDialog extends StatefulWidget {
   final Set<String> selectedValues;
   final Function(Set<String>) onSelectionChanged;
   final String? searchHint;
+  final bool responsiveActions;
 
   const MultiSelectFilterDialog({
     super.key,
@@ -15,6 +16,7 @@ class MultiSelectFilterDialog extends StatefulWidget {
     required this.selectedValues,
     required this.onSelectionChanged,
     this.searchHint,
+    this.responsiveActions = false,
   });
 
   @override
@@ -70,6 +72,32 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     final allFilteredSelected =
         _filteredOptions.isNotEmpty &&
         _filteredOptions.every((o) => _selectedValues.contains(o));
+
+    final cancelButton = TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: colors.textSecondary,
+      ),
+      onPressed: () => Navigator.of(context).pop(),
+      child: const Text('Cancelar'),
+    );
+    final applyButton = ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.primaryForeground,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 12,
+        ),
+      ),
+      onPressed: () {
+        widget.onSelectionChanged(_selectedValues);
+        Navigator.of(context).pop(_selectedValues);
+      },
+      child: const Text('Aplicar'),
+    );
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -300,37 +328,25 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.textSecondary,
+                child: widget.responsiveActions
+                    ? OverflowBar(
+                        alignment: MainAxisAlignment.end,
+                        overflowAlignment: OverflowBarAlignment.end,
+                        spacing: 12,
+                        overflowSpacing: 8,
+                        children: [
+                          cancelButton,
+                          applyButton,
+                        ],
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          cancelButton,
+                          const SizedBox(width: 12),
+                          applyButton,
+                        ],
                       ),
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancelar'),
-                    ),
-                    const SizedBox(width: 12),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.primary,
-                        foregroundColor: colors.primaryForeground,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
-                      ),
-                      onPressed: () {
-                        widget.onSelectionChanged(_selectedValues);
-                        Navigator.of(context).pop(_selectedValues);
-                      },
-                      child: const Text('Aplicar'),
-                    ),
-                  ],
-                ),
               ),
             ),
           ],
