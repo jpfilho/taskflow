@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../models/nota_sap_tag.dart';
+import '../../services/theme_service.dart';
 import '../../services/usuario_service.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_tag_service.dart';
@@ -299,63 +301,44 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final mediaQuery = MediaQuery.of(context);
+    final isClaro = ThemeService.getCurrentTheme() == AppTheme.light;
+    final isClaroEstreito =
+        isClaro && mediaQuery.size.width < TFBreakpoints.xs;
+    final isClaroDesktop = isClaro && !isClaroEstreito;
+    final double dialogContentHeight = isClaroEstreito
+        ? (mediaQuery.size.height - mediaQuery.viewInsets.vertical - 210)
+            .clamp(240.0, 520.0)
+            .toDouble()
+        : 520.0;
+
     return AlertDialog(
-      titlePadding: const EdgeInsets.fromLTRB(20, 16, 16, 0),
-      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      title: Row(
-        children: [
-          if (_modoCriacao)
-            IconButton(
-              icon: const Icon(Icons.arrow_back),
-              tooltip: 'Voltar para lista',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () {
-                setState(() {
-                  _modoCriacao = false;
-                  _erroCriacao = null;
-                });
-              },
-            )
-          else
-            const Icon(Icons.label_outline, color: Colors.blueAccent),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _modoCriacao ? 'Criar Nova Tag' : 'Adicionar Tag à Nota',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (!_modoCriacao)
-            ElevatedButton.icon(
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Nova Tag', style: TextStyle(fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                backgroundColor: Colors.blueAccent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              onPressed: () => _abrirCriacaoComNome(),
-            ),
-          IconButton(
-            icon: const Icon(Icons.close),
-            tooltip: 'Fechar',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
+      scrollable: isClaroEstreito,
+      insetPadding: isClaroEstreito
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12)
+          : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0),
+      titlePadding: isClaroEstreito
+          ? const EdgeInsets.fromLTRB(16, 14, 8, 0)
+          : const EdgeInsets.fromLTRB(20, 16, 16, 0),
+      contentPadding: isClaroEstreito
+          ? const EdgeInsets.fromLTRB(16, 10, 16, 0)
+          : const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      actionsPadding: isClaroEstreito
+          ? const EdgeInsets.fromLTRB(16, 4, 16, 10)
+          : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      actionsOverflowButtonSpacing: isClaroEstreito ? 8.0 : null,
+      title: _buildHeader(isClaroEstreito: isClaroEstreito),
       content: SizedBox(
         width: 500,
-        height: 520,
+        height: dialogContentHeight,
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 200),
-          child: _modoCriacao ? _buildModoCriacao() : _buildModoSelecao(),
+          child: _modoCriacao
+              ? _buildModoCriacao()
+              : _buildModoSelecao(
+                  isClaroEstreito: isClaroEstreito,
+                  isClaroDesktop: isClaroDesktop,
+                ),
         ),
       ),
       actions: _modoCriacao
@@ -399,10 +382,118 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
     );
   }
 
+  Widget _buildHeader({required bool isClaroEstreito}) {
+    final Widget leadingIcon = _modoCriacao
+        ? IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Voltar para lista',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            onPressed: () {
+              setState(() {
+                _modoCriacao = false;
+                _erroCriacao = null;
+              });
+            },
+          )
+        : const Icon(Icons.label_outline, color: Colors.blueAccent);
+
+    final String titulo =
+        _modoCriacao ? 'Criar Nova Tag' : 'Adicionar Tag à Nota';
+
+    final Widget closeButton = IconButton(
+      icon: const Icon(Icons.close),
+      tooltip: 'Fechar',
+      onPressed: () => Navigator.of(context).pop(),
+    );
+
+    if (isClaroEstreito) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              leadingIcon,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  titulo,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                  softWrap: true,
+                ),
+              ),
+              closeButton,
+            ],
+          ),
+          if (!_modoCriacao) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Nova Tag', style: TextStyle(fontSize: 12)),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  backgroundColor: Colors.blueAccent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: () => _abrirCriacaoComNome(),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        leadingIcon,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            titulo,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 8),
+        if (!_modoCriacao)
+          ElevatedButton.icon(
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Nova Tag', style: TextStyle(fontSize: 12)),
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              backgroundColor: Colors.blueAccent,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () => _abrirCriacaoComNome(),
+          ),
+        closeButton,
+      ],
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // MODO 1: SELEÇÃO DE TAGS EXISTENTES
   // ---------------------------------------------------------------------------
-  Widget _buildModoSelecao() {
+  Widget _buildModoSelecao({
+    required bool isClaroEstreito,
+    required bool isClaroDesktop,
+  }) {
     final categorias = _catalogoDisponivel
         .map((t) => t.categoria)
         .whereType<String>()
@@ -480,51 +571,55 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
               ? const Center(child: CircularProgressIndicator())
               : _erro != null
                   ? Center(
-                      child: Text(
-                        _erro!,
-                        style: const TextStyle(color: Colors.redAccent),
+                      child: SingleChildScrollView(
+                        child: Text(
+                          _erro!,
+                          style: const TextStyle(color: Colors.redAccent),
+                        ),
                       ),
                     )
                   : _tagsFiltradas.isEmpty
                       ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.label_off_outlined,
-                                  size: 44, color: Colors.grey.shade400),
-                              const SizedBox(height: 8),
-                              Text(
-                                _catalogoDisponivel.isEmpty
-                                    ? 'Nenhuma tag disponível para seu perfil ou todas já foram atribuídas.'
-                                    : 'Nenhuma tag encontrada para "$query".',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.grey.shade600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              ElevatedButton.icon(
-                                icon: const Icon(Icons.add_circle_outline, size: 16),
-                                label: Text(
-                                  query.isNotEmpty
-                                      ? 'Criar tag "$query"'
-                                      : 'Criar nova tag no catálogo',
-                                  style: const TextStyle(fontSize: 13),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.blueAccent,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 10,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.label_off_outlined,
+                                    size: 44, color: Colors.grey.shade400),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _catalogoDisponivel.isEmpty
+                                      ? 'Nenhuma tag disponível para seu perfil ou todas já foram atribuídas.'
+                                      : 'Nenhuma tag encontrada para "$query".',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.grey.shade600,
+                                    fontSize: 13,
                                   ),
                                 ),
-                                onPressed: () => _abrirCriacaoComNome(
-                                  query.isNotEmpty ? query : null,
+                                const SizedBox(height: 16),
+                                ElevatedButton.icon(
+                                  icon: const Icon(Icons.add_circle_outline, size: 16),
+                                  label: Text(
+                                    query.isNotEmpty
+                                        ? 'Criar tag "$query"'
+                                        : 'Criar nova tag no catálogo',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.blueAccent,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 10,
+                                    ),
+                                  ),
+                                  onPressed: () => _abrirCriacaoComNome(
+                                    query.isNotEmpty ? query : null,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         )
                       : ListView.separated(
@@ -533,99 +628,309 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                           itemBuilder: (context, index) {
                             final tag = _tagsFiltradas[index];
                             final cor = _corDaTag(tag.cor);
-
-                            return ListTile(
-                              dense: true,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                              leading: Container(
-                                width: 14,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  color: cor,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              title: Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      tag.nome,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade200,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      tag.escopoTipo.descricao,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Colors.grey.shade700,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  if (tag.categoria != null) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.blueGrey.shade50,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        tag.categoria!,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: Colors.blueGrey.shade800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              subtitle: tag.descricao != null && tag.descricao!.isNotEmpty
-                                  ? Text(
-                                      tag.descricao!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey.shade600,
-                                      ),
-                                    )
-                                  : null,
-                              trailing: Tooltip(
-                                message: 'Vincular esta tag à nota',
-                                child: Container(
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.blueAccent.withAlpha(20),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.add,
-                                    size: 18,
-                                    color: Colors.blueAccent,
-                                  ),
-                                ),
-                              ),
-                              onTap: () => Navigator.of(context).pop(tag),
+                            return _buildTagResultItem(
+                              tag,
+                              cor,
+                              isClaroEstreito: isClaroEstreito,
+                              isClaroDesktop: isClaroDesktop,
                             );
                           },
                         ),
         ),
       ],
+    );
+  }
+
+  Widget _buildTagResultItem(
+    NotaSapTag tag,
+    Color cor, {
+    required bool isClaroEstreito,
+    required bool isClaroDesktop,
+  }) {
+    if (isClaroEstreito) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => Navigator.of(context).pop(tag),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: cor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tag.nome,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                      softWrap: true,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            tag.escopoTipo.descricao,
+                            softWrap: true,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.grey.shade700,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (tag.categoria != null && tag.categoria!.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blueGrey.shade50,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              tag.categoria!,
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.blueGrey.shade800,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (tag.descricao != null && tag.descricao!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        tag.descricao!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Vincular esta tag à nota',
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.blueAccent.withAlpha(20),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.add,
+                    size: 18,
+                    color: Colors.blueAccent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      leading: Container(
+        width: 14,
+        height: 14,
+        decoration: BoxDecoration(
+          color: cor,
+          shape: BoxShape.circle,
+        ),
+      ),
+      title: isClaroDesktop
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final maxRowWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : 400.0;
+                final maxEscopoWidth =
+                    (maxRowWidth * 0.24).clamp(56.0, 110.0).toDouble();
+                final maxCategoriaWidth =
+                    (maxRowWidth * 0.34).clamp(72.0, 180.0).toDouble();
+
+                return Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        tag.nome,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxEscopoWidth),
+                      child: Tooltip(
+                        message: tag.escopoTipo.descricao,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            tag.escopoTipo.descricao,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.grey.shade700,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (tag.categoria != null && tag.categoria!.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: maxCategoriaWidth,
+                        ),
+                        child: Tooltip(
+                          message: tag.categoria!,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blueGrey.shade50,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              tag.categoria!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.blueGrey.shade800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            )
+          : Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    tag.nome,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade200,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    tag.escopoTipo.descricao,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (tag.categoria != null) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.blueGrey.shade50,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      tag.categoria!,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.blueGrey.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+      subtitle: tag.descricao != null && tag.descricao!.isNotEmpty
+          ? Text(
+              tag.descricao!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.grey.shade600,
+              ),
+            )
+          : null,
+      trailing: Tooltip(
+        message: 'Vincular esta tag à nota',
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.blueAccent.withAlpha(20),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.add,
+            size: 18,
+            color: Colors.blueAccent,
+          ),
+        ),
+      ),
+      onTap: () => Navigator.of(context).pop(tag),
     );
   }
 
