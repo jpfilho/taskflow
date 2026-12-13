@@ -530,33 +530,15 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Color _getStatusBackgroundColor(String status) {
-    // Apenas PROG (Programado) deve ter fundo branco
-    if (status == 'PROG') {
-      return Colors.white;
-    }
-
-    // Buscar status cadastrado
     final statusObj = _statusMap[status];
-    if (statusObj != null) {
-      // Verificar se o código do status é PROG
-      if (statusObj.codigo == 'PROG') {
-        return Colors.white;
-      }
-      // Usar a cor do status com opacidade suave para fundo
-      return statusObj.color.withValues(alpha: 0.20);
-    }
-
-    // Fallback para cores padrão se não encontrar
-    switch (status) {
-      case 'PROG':
-        return Colors.white;
-      case 'CONC':
-        return Colors.green[50]!;
-      case 'ANDA':
-        return Colors.orange[50]!;
-      default:
-        return Colors.grey[50]!;
-    }
+    final effectiveCode = statusObj?.codigo ?? status;
+    final effectiveColor =
+        statusObj?.color ?? TaskTableRowSurface.fallbackStatusColor(status);
+    return TaskTableRowSurface.resolveBackgroundColor(
+      context,
+      status: effectiveCode,
+      statusColor: effectiveColor,
+    );
   }
 
   Color _getStatusBadgeColor(String status) {
@@ -568,16 +550,7 @@ class _TaskTableState extends State<TaskTable> {
     }
 
     // Fallback para cores padrão se não encontrar
-    switch (status) {
-      case 'ANDA':
-        return Colors.orange[400]!;
-      case 'CONC':
-        return Colors.green[500]!;
-      case 'PROG':
-        return Colors.blue[500]!;
-      default:
-        return Colors.grey[500]!;
-    }
+    return TaskTableRowSurface.fallbackStatusColor(status);
   }
 
   // Organizar tarefas em hierarquia
@@ -1026,72 +999,47 @@ class _TaskTableState extends State<TaskTable> {
                             !isExecutorRow &&
                             !isFrotaRow &&
                             task.frotaPeriods.isNotEmpty;
+                        final statusObj = _statusMap[task.status];
+                        final effectiveStatusCode =
+                            statusObj?.codigo ?? task.status;
+                        final effectiveStatusColor =
+                            statusObj?.color ??
+                            TaskTableRowSurface.fallbackStatusColor(
+                              task.status,
+                            );
                         final statusBackgroundColor = _getStatusBackgroundColor(
                           task.status,
                         );
+                        final rowKind = isExecutorRow
+                            ? TaskTableRowKind.executor
+                            : isFrotaRow
+                            ? TaskTableRowKind.frota
+                            : isSubtask
+                            ? TaskTableRowKind.subtask
+                            : TaskTableRowKind.main;
 
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (mudouGrupo)
-                              Container(
-                                height: 1,
-                                width: double.infinity,
-                                color: const Color.fromARGB(255, 0, 0, 0),
-                              ),
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  widget.onTaskSelected?.call(task);
-                                },
-                                hoverColor: Colors.blue[100]!.withOpacity(0.3),
-                                child: Container(
-                                  height:
-                                      50,
-                                  decoration: BoxDecoration(
-                                    color: statusBackgroundColor,
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: Colors.grey[200]!,
-                                        width: 0.5,
-                                      ),
-                                      left: isExecutorRow
-                                          ? BorderSide(
-                                              color: Colors.orange[400]!,
-                                              width: 4,
-                                            )
-                                          : isFrotaRow
-                                          ? BorderSide(
-                                              color: Colors.green[500]!,
-                                              width: 4,
-                                            )
-                                          : isSubtask
-                                          ? BorderSide(
-                                              color: Colors.blue[400]!,
-                                              width: 4,
-                                            )
-                                          : BorderSide.none,
-                                    ),
-                                  ),
-                                  child: _buildDataRow(
-                                    task,
-                                    isMobile,
-                                    index,
-                                    isSubtask,
-                                    hasSubtasks,
-                                    isExecutorRow,
-                                    isFrotaRow,
-                                    hasExecutorPeriods,
-                                    hasFrotaPeriods,
-                                    statusBackgroundColor,
-                                    minWidth,
-                                    effectiveWarnings,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                        return TaskTableRowSurface(
+                          status: effectiveStatusCode,
+                          statusColor: effectiveStatusColor,
+                          kind: rowKind,
+                          showGroupDivider: mudouGrupo,
+                          onTap: () {
+                            widget.onTaskSelected?.call(task);
+                          },
+                          child: _buildDataRow(
+                            task,
+                            isMobile,
+                            index,
+                            isSubtask,
+                            hasSubtasks,
+                            isExecutorRow,
+                            isFrotaRow,
+                            hasExecutorPeriods,
+                            hasFrotaPeriods,
+                            statusBackgroundColor,
+                            minWidth,
+                            effectiveWarnings,
+                          ),
                         );
                       },
                     ),
@@ -1168,166 +1116,34 @@ class _TaskTableState extends State<TaskTable> {
     required bool isFrotaRow,
     required Color statusBg,
   }) {
-    Widget content;
+    final TaskTableRowKind kind = isExecutorRow
+        ? TaskTableRowKind.executor
+        : isFrotaRow
+        ? TaskTableRowKind.frota
+        : isSubtask
+        ? TaskTableRowKind.subtask
+        : TaskTableRowKind.main;
 
-    if (isExecutorRow) {
-      final periodStr = _formatDateRange(task.dataInicio, task.dataFim);
-      content = Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.orange[50],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.orange[300]!, width: 0.8),
-            ),
-            child: Tooltip(
-              message: 'Período por executor',
-              child: Icon(
-                Icons.person,
-                size: isMobile ? 12 : 14,
-                color: Colors.orange[800],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.executor.isNotEmpty ? task.executor : task.tarefa,
-                  style: TextStyle(
-                    fontSize: isMobile ? 10 : 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Período: $periodStr',
-                  style: TextStyle(
-                    fontSize: isMobile ? 8.5 : 9.5,
-                    color: Colors.grey[600],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    } else if (isFrotaRow) {
-      final periodStr = _formatDateRange(task.dataInicio, task.dataFim);
-      content = Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.green[50],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.green[300]!, width: 0.8),
-            ),
-            child: Tooltip(
-              message: 'Período por frota',
-              child: Icon(
-                Icons.directions_car,
-                size: isMobile ? 12 : 14,
-                color: Colors.green[800],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.frota.isNotEmpty ? task.frota : task.tarefa,
-                  style: TextStyle(
-                    fontSize: isMobile ? 10 : 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Período: $periodStr',
-                  style: TextStyle(
-                    fontSize: isMobile ? 8.5 : 9.5,
-                    color: Colors.grey[600],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    } else if (isSubtask) {
-      content = Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: Colors.blue[50],
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.blue[300]!, width: 0.8),
-            ),
-            child: Tooltip(
-              message: 'Subtarefa',
-              child: Icon(
-                Icons.subdirectory_arrow_right,
-                size: isMobile ? 12 : 14,
-                color: Colors.blue[800],
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              task.tarefa,
-              style: TextStyle(
-                fontSize: isMobile ? 10.5 : 11.5,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      );
-    } else {
-      content = Text(
-        task.tarefa,
-        style: ActivityTableStyle.taskTitleStyle(context, isMobile: isMobile, status: task.status),
-        maxLines: 2,
-        softWrap: true,
-        overflow: ActivityTableStyle.taskTitleOverflow,
-      );
-    }
+    final String title = switch (kind) {
+      TaskTableRowKind.executor =>
+        task.executor.isNotEmpty ? task.executor : task.tarefa,
+      TaskTableRowKind.frota =>
+        task.frota.isNotEmpty ? task.frota : task.tarefa,
+      TaskTableRowKind.subtask || TaskTableRowKind.main => task.tarefa,
+    };
 
-    return Container(
+    final String? periodText =
+        (kind == TaskTableRowKind.executor || kind == TaskTableRowKind.frota)
+            ? _formatDateRange(task.dataInicio, task.dataFim)
+            : null;
+
+    return TaskTableHierarchyTitle(
+      title: title,
+      status: task.status,
+      kind: kind,
+      isMobile: isMobile,
       width: width,
-      height: 50,
-      padding: EdgeInsets.only(
-        left: (isSubtask || isExecutorRow || isFrotaRow) ? (isMobile ? 10 : 14) : (isMobile ? 4 : 6),
-        right: isMobile ? 4 : 6,
-        top: 4,
-        bottom: 4,
-      ),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5)),
-      ),
-      child: content,
+      periodText: periodText,
     );
   }
 
@@ -1483,10 +1299,12 @@ class _TaskTableState extends State<TaskTable> {
                 anexosWidth,
                 isMobile,
                 icon: Icons.attach_file,
-                iconColor:
-                    _anexosCount[task.id] != null && _anexosCount[task.id]! > 0
-                    ? Colors.green
-                    : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!),
+                iconColor: TaskTableResourceCounterCell.resolveIconColor(
+                  context,
+                  _anexosCount[task.id] != null && _anexosCount[task.id]! > 0
+                      ? TaskTableResourceTone.positive
+                      : TaskTableResourceTone.inactive,
+                ),
                 hasColoredBackground: statusBackgroundColor != Colors.white,
               ),
             // Coluna de NOTAS SAP (clicável)
@@ -1522,13 +1340,21 @@ class _TaskTableState extends State<TaskTable> {
                 height: 50,
                 child: Center(
                   child: isExecutorRow
-                      ? const Text('—')
+                      ? Text(
+                          '—',
+                          style: TextStyle(color: context.tfColors.textSecondary),
+                        )
                       : AnimatedBuilder(
                           animation: widget.apoioController ?? ChangeNotifier(),
                           builder: (ctx, _) {
                             final ctrl = widget.apoioController;
                             if (ctrl == null) {
-                              return const Text('—');
+                              return Text(
+                                '—',
+                                style: TextStyle(
+                                  color: ctx.tfColors.textSecondary,
+                                ),
+                              );
                             }
                             return TaskApoioTableBadge(
                               task: task,
@@ -1561,6 +1387,7 @@ class _TaskTableState extends State<TaskTable> {
         warnings: taskWarnings,
         isMobile: isMobile,
         rowBackgroundColor: rowBackgroundColor,
+        useThemeColors: true,
         onTap: () {
           if (taskWarnings.isEmpty) return;
           showWarningsPanel(
@@ -1642,6 +1469,7 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Widget _buildActionsCell(Task task, double width, bool isMobile) {
+    final colors = context.tfColors;
     return SizedBox(
       width: width,
       child: Container(
@@ -1651,11 +1479,11 @@ class _TaskTableState extends State<TaskTable> {
         ),
         decoration: BoxDecoration(
           border: Border(
-            right: BorderSide(color: Colors.grey[300]!, width: 0.5),
+            right: BorderSide(color: colors.borderSubtle, width: 0.5),
           ),
         ),
         child: PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert, size: 18, color: Colors.grey),
+          icon: Icon(Icons.more_vert, size: 18, color: colors.textSecondary),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
           onSelected: (value) {
@@ -1677,59 +1505,62 @@ class _TaskTableState extends State<TaskTable> {
                 break;
             }
           },
-          itemBuilder: (context) => [
-            const PopupMenuItem(
-              value: 'view',
-              child: Row(
-                children: [
-                  Icon(Icons.visibility, size: 18, color: Colors.blue),
-                  SizedBox(width: 8),
-                  Text('Visualizar'),
-                ],
-              ),
-            ),
-            const PopupMenuItem(
-              value: 'edit',
-              child: Row(
-                children: [
-                  Icon(Icons.edit, size: 18, color: Colors.blue),
-                  SizedBox(width: 8),
-                  Text('Editar'),
-                ],
-              ),
-            ),
-            const PopupMenuItem(
-              value: 'duplicate',
-              child: Row(
-                children: [
-                  Icon(Icons.copy, size: 18, color: Colors.orange),
-                  SizedBox(width: 8),
-                  Text('Duplicar'),
-                ],
-              ),
-            ),
-            if (task.isMainTask)
-              const PopupMenuItem(
-                value: 'subtask',
+          itemBuilder: (context) {
+            final menuColors = context.tfColors;
+            return [
+              PopupMenuItem(
+                value: 'view',
                 child: Row(
                   children: [
-                    Icon(Icons.add_task, size: 18, color: Colors.green),
-                    SizedBox(width: 8),
-                    Text('Inserir Subtarefa'),
+                    Icon(Icons.visibility, size: 18, color: menuColors.info),
+                    const SizedBox(width: 8),
+                    const Text('Visualizar'),
                   ],
                 ),
               ),
-            const PopupMenuItem(
-              value: 'delete',
-              child: Row(
-                children: [
-                  Icon(Icons.delete, size: 18, color: Colors.red),
-                  SizedBox(width: 8),
-                  Text('Excluir'),
-                ],
+              PopupMenuItem(
+                value: 'edit',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit, size: 18, color: menuColors.info),
+                    const SizedBox(width: 8),
+                    const Text('Editar'),
+                  ],
+                ),
               ),
-            ),
-          ],
+              PopupMenuItem(
+                value: 'duplicate',
+                child: Row(
+                  children: [
+                    Icon(Icons.copy, size: 18, color: menuColors.warning),
+                    const SizedBox(width: 8),
+                    const Text('Duplicar'),
+                  ],
+                ),
+              ),
+              if (task.isMainTask)
+                PopupMenuItem(
+                  value: 'subtask',
+                  child: Row(
+                    children: [
+                      Icon(Icons.add_task, size: 18, color: menuColors.success),
+                      const SizedBox(width: 8),
+                      const Text('Inserir Subtarefa'),
+                    ],
+                  ),
+                ),
+              PopupMenuItem(
+                value: 'delete',
+                child: Row(
+                  children: [
+                    Icon(Icons.delete, size: 18, color: menuColors.danger),
+                    const SizedBox(width: 8),
+                    const Text('Excluir'),
+                  ],
+                ),
+              ),
+            ];
+          },
         ),
       ),
     );
@@ -1764,12 +1595,17 @@ class _TaskTableState extends State<TaskTable> {
     bool hasExecutorPeriods,
     bool hasFrotaPeriods,
   ) {
+    final colors = context.tfColors;
     final badgeColor = _getStatusBadgeColor(status);
     final subtasksCount = _loadedSubtasks[task.id]?.length ?? 0;
     final hasSubs = subtasksCount > 0 || hasSubtasks;
     final hasChildren = hasSubs || hasExecutorPeriods || hasFrotaPeriods;
     final isExpanded = _expandedTasks.contains(task.id);
     final isChildRow = isSubtask || isExecutorRow || isFrotaRow;
+    final expandColor = TaskTableResourceCounterCell.resolveIconColor(
+      context,
+      TaskTableResourceTone.info,
+    );
 
     final cellWidget = Container(
       padding: EdgeInsets.symmetric(
@@ -1777,7 +1613,7 @@ class _TaskTableState extends State<TaskTable> {
         vertical: isMobile ? 4 : 8,
       ),
       decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5)),
+        border: Border(right: BorderSide(color: colors.borderSubtle, width: 0.5)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1788,7 +1624,7 @@ class _TaskTableState extends State<TaskTable> {
               icon: Icon(
                 isExpanded ? Icons.expand_less : Icons.expand_more,
                 size: isMobile ? 16 : 18,
-                color: Colors.blue[700],
+                color: expandColor,
               ),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
@@ -1800,7 +1636,7 @@ class _TaskTableState extends State<TaskTable> {
               child: Icon(
                 Icons.subdirectory_arrow_right,
                 size: isMobile ? 14 : 16,
-                color: Colors.grey[600],
+                color: colors.textSecondary,
               ),
             )
           else
@@ -1815,7 +1651,7 @@ class _TaskTableState extends State<TaskTable> {
               decoration: BoxDecoration(
                 color: badgeColor,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.5),
+                border: Border.all(color: colors.surface, width: 1.5),
               ),
             ),
           ),
@@ -1980,51 +1816,18 @@ class _TaskTableState extends State<TaskTable> {
         ? frotasCountService
         : (frotaIdsFallback > 0 ? frotaIdsFallback : frotaTextFallback);
     final hasFrota = computedCount > 0;
-    final frotaColor = hasFrota ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
 
-    return SizedBox(
+    return TaskTableResourceCounterCell(
       width: width,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          // Permitir clicar quando há indício de frota (service ou fallback)
-          onTap: hasFrota ? () => _mostrarFrotas(task) : null,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 3 : 6,
-              vertical: isMobile ? 4 : 8,
-            ),
-            decoration: BoxDecoration(
-              border: Border(
-                right: BorderSide(color: Colors.grey[300]!, width: 0.5),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.local_shipping,
-                  size: isMobile ? 12 : 14,
-                  color: frotaColor,
-                ),
-                if (hasFrota)
-                  Padding(
-                    padding: EdgeInsets.only(left: isMobile ? 2 : 4),
-                    child: Text(
-                      '$computedCount',
-                      style: TextStyle(
-                        fontSize: isMobile ? 9 : 10,
-                        color: statusBackgroundColor != Colors.white
-                            ? Colors.grey[800]
-                            : Colors.black87,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.local_shipping,
+      tone: hasFrota
+          ? TaskTableResourceTone.positive
+          : TaskTableResourceTone.inactive,
+      count: computedCount,
+      showCount: hasFrota,
+      // Permitir clicar quando há indício de frota (service ou fallback)
+      onTap: hasFrota ? () => _mostrarFrotas(task) : null,
     );
   }
 
@@ -2036,46 +1839,17 @@ class _TaskTableState extends State<TaskTable> {
   ) {
     final mensagensCount = _mensagensCount[task.id] ?? 0;
     final hasMessages = mensagensCount > 0;
-    final chatColor = hasMessages ? Colors.green : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
 
-    return SizedBox(
+    return TaskTableResourceCounterCell(
       width: width,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _abrirChatTarefa(task),
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 3 : 6,
-              vertical: isMobile ? 4 : 8,
-            ),
-            decoration: BoxDecoration(
-              border: Border(
-                right: BorderSide(color: Colors.grey[300]!, width: 0.5),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.chat, size: isMobile ? 12 : 14, color: chatColor),
-                if (hasMessages)
-                  Padding(
-                    padding: EdgeInsets.only(left: isMobile ? 2 : 4),
-                    child: Text(
-                      '$mensagensCount',
-                      style: TextStyle(
-                        fontSize: isMobile ? 9 : 10,
-                        color: statusBackgroundColor != Colors.white
-                            ? Colors.grey[800]
-                            : Colors.black87,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.chat,
+      tone: hasMessages
+          ? TaskTableResourceTone.positive
+          : TaskTableResourceTone.inactive,
+      count: mensagensCount,
+      showCount: hasMessages,
+      onTap: () => _abrirChatTarefa(task),
     );
   }
 
@@ -2089,63 +1863,38 @@ class _TaskTableState extends State<TaskTable> {
     final hasNotas = notasCount > 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
     final notasNaoEnc = _notasNaoEncerradas[task.id] ?? 0;
-    final notaOff = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
-    final notaColor = !isConc
-        ? (hasNotas ? Colors.black87 : notaOff)
+    final notaTone = !isConc
+        ? (hasNotas
+              ? TaskTableResourceTone.neutralActive
+              : TaskTableResourceTone.inactive)
         : (!hasNotas
-              ? notaOff
+              ? TaskTableResourceTone.inactive
               : notasNaoEnc > 0
-              ? Colors.red
-              : Colors.green);
+              ? TaskTableResourceTone.danger
+              : TaskTableResourceTone.positive);
+    final notaColor = TaskTableResourceCounterCell.resolveIconColor(
+      context,
+      notaTone,
+    );
 
-    return SizedBox(
+    return TaskTableResourceCounterCell(
       width: width,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            print('🟡 [TAP] NotaSAPCell TAPPED! taskId=${task.id} hasNotas=$hasNotas count=$notasCount');
-            _mostrarNotasSAP(task);
-          },
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 3 : 6,
-              vertical: isMobile ? 4 : 8,
-            ),
-            decoration: BoxDecoration(
-              border: Border(
-                right: BorderSide(color: Colors.grey[300]!, width: 0.5),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SapToleranciaIcon(
-                  task: task,
-                  icon: Icons.description,
-                  size: isMobile ? 12 : 14,
-                  color: notaColor,
-                  menorTolerancia: _notasMenorTolerancia[task.id],
-                  hasVinculos: hasNotas,
-                  isMobile: isMobile,
-                ),
-                if (hasNotas)
-                  Padding(
-                    padding: EdgeInsets.only(left: isMobile ? 2 : 4),
-                    child: Text(
-                      '$notasCount',
-                      style: TextStyle(
-                        fontSize: isMobile ? 9 : 10,
-                        color: statusBackgroundColor != Colors.white
-                            ? Colors.grey[800]
-                            : Colors.black87,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
+      isMobile: isMobile,
+      tone: notaTone,
+      count: notasCount,
+      showCount: hasNotas,
+      onTap: () {
+        print('🟡 [TAP] NotaSAPCell TAPPED! taskId=${task.id} hasNotas=$hasNotas count=$notasCount');
+        _mostrarNotasSAP(task);
+      },
+      customIcon: SapToleranciaIcon(
+        task: task,
+        icon: Icons.description,
+        size: isMobile ? 12 : 14,
+        color: notaColor,
+        menorTolerancia: _notasMenorTolerancia[task.id],
+        hasVinculos: hasNotas,
+        isMobile: isMobile,
       ),
     );
   }
@@ -2160,57 +1909,35 @@ class _TaskTableState extends State<TaskTable> {
     final hasOrdens = ordensCount > 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
     final ordensNaoEnc = _ordensNaoEncerradas[task.id] ?? 0;
-    final ordemOff = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
-    final ordemColor = !isConc
-        ? (hasOrdens ? Colors.black87 : ordemOff)
+    final ordemTone = !isConc
+        ? (hasOrdens
+              ? TaskTableResourceTone.neutralActive
+              : TaskTableResourceTone.inactive)
         : (!hasOrdens
-              ? ordemOff
+              ? TaskTableResourceTone.inactive
               : ordensNaoEnc > 0
-              ? Colors.red
-              : Colors.green);
+              ? TaskTableResourceTone.danger
+              : TaskTableResourceTone.positive);
+    final ordemColor = TaskTableResourceCounterCell.resolveIconColor(
+      context,
+      ordemTone,
+    );
 
-    return SizedBox(
+    return TaskTableResourceCounterCell(
       width: width,
-      child: InkWell(
-        onTap: hasOrdens ? () => _mostrarOrdens(task) : null,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 3 : 6,
-            vertical: isMobile ? 4 : 8,
-          ),
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(color: Colors.grey[300]!, width: 0.5),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SapToleranciaIcon(
-                task: task,
-                icon: Icons.list_alt,
-                size: isMobile ? 12 : 14,
-                color: ordemColor,
-                menorTolerancia: _ordensMenorTolerancia[task.id],
-                hasVinculos: hasOrdens,
-                isMobile: isMobile,
-              ),
-              if (hasOrdens)
-                Padding(
-                  padding: EdgeInsets.only(left: isMobile ? 2 : 4),
-                  child: Text(
-                    '$ordensCount',
-                    style: TextStyle(
-                      fontSize: isMobile ? 9 : 10,
-                      color: statusBackgroundColor != Colors.white
-                          ? Colors.grey[800]
-                          : Colors.black87,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+      isMobile: isMobile,
+      tone: ordemTone,
+      count: ordensCount,
+      showCount: hasOrdens,
+      onTap: hasOrdens ? () => _mostrarOrdens(task) : null,
+      customIcon: SapToleranciaIcon(
+        task: task,
+        icon: Icons.list_alt,
+        size: isMobile ? 12 : 14,
+        color: ordemColor,
+        menorTolerancia: _ordensMenorTolerancia[task.id],
+        hasVinculos: hasOrdens,
+        isMobile: isMobile,
       ),
     );
   }
@@ -2225,50 +1952,24 @@ class _TaskTableState extends State<TaskTable> {
     final hasATs = atsCount > 0;
     final isConc = task.status.toUpperCase().trim() == 'CONC';
     final atsNaoEnc = _atsNaoEncerradas[task.id] ?? 0;
-    final atOff = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
-    final atColor = !isConc
-        ? (hasATs ? Colors.black87 : atOff)
+    final atTone = !isConc
+        ? (hasATs
+              ? TaskTableResourceTone.neutralActive
+              : TaskTableResourceTone.inactive)
         : (!hasATs
-              ? atOff
+              ? TaskTableResourceTone.inactive
               : atsNaoEnc > 0
-              ? Colors.red
-              : Colors.green);
+              ? TaskTableResourceTone.danger
+              : TaskTableResourceTone.positive);
 
-    return SizedBox(
+    return TaskTableResourceCounterCell(
       width: width,
-      child: InkWell(
-        onTap: hasATs ? () => _mostrarATs(task) : null,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 3 : 6,
-            vertical: isMobile ? 4 : 8,
-          ),
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(color: Colors.grey[300]!, width: 0.5),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.assignment, size: isMobile ? 12 : 14, color: atColor),
-              if (hasATs)
-                Padding(
-                  padding: EdgeInsets.only(left: isMobile ? 2 : 4),
-                  child: Text(
-                    '$atsCount',
-                    style: TextStyle(
-                      fontSize: isMobile ? 9 : 10,
-                      color: statusBackgroundColor != Colors.white
-                          ? Colors.grey[800]
-                          : Colors.black87,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.assignment,
+      tone: atTone,
+      count: atsCount,
+      showCount: hasATs,
+      onTap: hasATs ? () => _mostrarATs(task) : null,
     );
   }
 
@@ -2283,51 +1984,20 @@ class _TaskTableState extends State<TaskTable> {
     final hasSiField = task.si.isNotEmpty && task.si != '-N/A-';
     final needsSi = task.precisaSi;
     final hasAnySi = hasSIs || hasSiField;
-    final iconColor = needsSi && !hasAnySi
-        ? Colors.redAccent
+    final siTone = needsSi && !hasAnySi
+        ? TaskTableResourceTone.danger
         : hasAnySi
-        ? Colors.teal
-        : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
+        ? TaskTableResourceTone.info
+        : TaskTableResourceTone.inactive;
 
-    return SizedBox(
+    return TaskTableResourceCounterCell(
       width: width,
-      child: InkWell(
-        onTap: hasSIs ? () => _mostrarSIs(task) : null,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 3 : 6,
-            vertical: isMobile ? 4 : 8,
-          ),
-          decoration: BoxDecoration(
-            border: Border(
-              right: BorderSide(color: Colors.grey[300]!, width: 0.5),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.description,
-                size: isMobile ? 12 : 14,
-                color: iconColor,
-              ),
-              if (hasSIs)
-                Padding(
-                  padding: EdgeInsets.only(left: isMobile ? 2 : 4),
-                  child: Text(
-                    '$sisCount',
-                    style: TextStyle(
-                      fontSize: isMobile ? 9 : 10,
-                      color: statusBackgroundColor != Colors.white
-                          ? Colors.grey[800]
-                          : Colors.black87,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.description,
+      tone: siTone,
+      count: sisCount,
+      showCount: hasSIs,
+      onTap: hasSIs ? () => _mostrarSIs(task) : null,
     );
   }
 
@@ -4418,6 +4088,474 @@ class _TaskTableHeaderBarState extends State<TaskTableHeaderBar> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Tipo hierárquico de uma linha exibida na [TaskTable].
+enum TaskTableRowKind { main, subtask, executor, frota }
+
+/// Superfície visual de uma linha da [TaskTable] (50 px fixos + divisória opcional de agrupamento).
+///
+/// Reaproveita [ActivityTableStyle.statusRowBackground] com a cor semântica do status
+/// (cadastrado ou fallback) garantindo fundo opaco nos temas Light, Dark e AXIA,
+/// diferenciação lateral por hierarquia e estados de hover/foco/seleção com tokens TFDS.
+class TaskTableRowSurface extends StatefulWidget {
+  static const double rowHeight = 50.0;
+  static const double groupDividerHeight = 1.0;
+
+  final String status;
+  final Color statusColor;
+  final TaskTableRowKind kind;
+  final bool showGroupDivider;
+  final VoidCallback? onTap;
+  final FocusNode? focusNode;
+  final Widget child;
+
+  const TaskTableRowSurface({
+    super.key,
+    required this.status,
+    required this.statusColor,
+    this.kind = TaskTableRowKind.main,
+    this.showGroupDivider = false,
+    this.onTap,
+    this.focusNode,
+    required this.child,
+  });
+
+  /// Resolve a cor de fundo opaca da linha delegando para [ActivityTableStyle.statusRowBackground].
+  static Color resolveBackgroundColor(
+    BuildContext context, {
+    required String status,
+    required Color statusColor,
+  }) {
+    return ActivityTableStyle.statusRowBackground(
+      context,
+      status: status,
+      statusColor: statusColor,
+    );
+  }
+
+  /// Resolve a cor de fallback padrão de status quando o mapa cadastrado não possui entrada.
+  static Color fallbackStatusColor(String status) {
+    switch (status) {
+      case 'ANDA':
+        return Colors.orange[400]!;
+      case 'CONC':
+        return Colors.green[500]!;
+      case 'PROG':
+        return Colors.blue[500]!;
+      default:
+        return Colors.grey[500]!;
+    }
+  }
+
+  /// Resolve a cor da borda lateral (4 px) de diferenciação hierárquica via tokens TFDS.
+  static Color? hierarchyAccentColor(
+    BuildContext context,
+    TaskTableRowKind kind,
+  ) {
+    final colors = context.tfColors;
+    switch (kind) {
+      case TaskTableRowKind.executor:
+        return colors.warning;
+      case TaskTableRowKind.frota:
+        return colors.success;
+      case TaskTableRowKind.subtask:
+        return colors.info;
+      case TaskTableRowKind.main:
+        return null;
+    }
+  }
+
+  @override
+  State<TaskTableRowSurface> createState() => _TaskTableRowSurfaceState();
+}
+
+class _TaskTableRowSurfaceState extends State<TaskTableRowSurface> {
+  bool _isHovered = false;
+  bool _isFocused = false;
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final borders = context.tfBorders;
+    final baseBackground = TaskTableRowSurface.resolveBackgroundColor(
+      context,
+      status: widget.status,
+      statusColor: widget.statusColor,
+    );
+
+    final Color effectiveBackground = _isPressed
+        ? Color.alphaBlend(colors.selected, baseBackground)
+        : (_isHovered || _isFocused
+              ? Color.alphaBlend(colors.hover, baseBackground)
+              : baseBackground);
+
+    final Color? accentColor = TaskTableRowSurface.hierarchyAccentColor(
+      context,
+      widget.kind,
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.showGroupDivider)
+          Container(
+            height: TaskTableRowSurface.groupDividerHeight,
+            width: double.infinity,
+            color: colors.borderStrong,
+          ),
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            focusNode: widget.focusNode,
+            onTap: widget.onTap,
+            onHover: (hovered) {
+              if (_isHovered != hovered) {
+                setState(() => _isHovered = hovered);
+              }
+            },
+            onFocusChange: (focused) {
+              if (_isFocused != focused) {
+                setState(() => _isFocused = focused);
+              }
+            },
+            onHighlightChanged: (pressed) {
+              if (_isPressed != pressed) {
+                setState(() => _isPressed = pressed);
+              }
+            },
+            hoverColor: Colors.transparent,
+            focusColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            splashColor: colors.selected,
+            child: Container(
+              height: TaskTableRowSurface.rowHeight,
+              decoration: BoxDecoration(
+                color: effectiveBackground,
+                border: Border(
+                  bottom: BorderSide(color: colors.borderSubtle, width: 0.5),
+                  left: accentColor != null
+                      ? BorderSide(color: accentColor, width: 4)
+                      : BorderSide.none,
+                ),
+              ),
+              foregroundDecoration: _isFocused
+                  ? BoxDecoration(
+                      border: Border.all(
+                        color: colors.borderFocus,
+                        width: borders.widthDefault,
+                      ),
+                    )
+                  : null,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Apresentação da célula `TAREFA` com diferenciação hierárquica
+/// (principal, subtarefa, período por executor e período por frota) usando tokens TFDS.
+class TaskTableHierarchyTitle extends StatelessWidget {
+  final String title;
+  final String status;
+  final TaskTableRowKind kind;
+  final bool isMobile;
+  final double? width;
+  final String? periodText;
+
+  const TaskTableHierarchyTitle({
+    super.key,
+    required this.title,
+    required this.status,
+    required this.kind,
+    required this.isMobile,
+    this.width,
+    this.periodText,
+  });
+
+  /// Resolve as cores do badge lateral de hierarquia garantindo contraste nos 3 temas TFDS.
+  static ({Color background, Color border, Color icon}) resolveBadgeColors(
+    BuildContext context,
+    TaskTableRowKind kind,
+  ) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    switch (kind) {
+      case TaskTableRowKind.executor:
+        return (
+          background: colors.warningBackground,
+          border: colors.warning,
+          icon: isDark
+              ? colors.warning
+              : Color.lerp(colors.warning, colors.textPrimary, 0.55)!,
+        );
+      case TaskTableRowKind.frota:
+        return (
+          background: colors.successBackground,
+          border: colors.success,
+          icon: isDark
+              ? colors.success
+              : Color.lerp(colors.success, colors.textPrimary, 0.35)!,
+        );
+      case TaskTableRowKind.subtask:
+        return (
+          background: colors.infoBackground,
+          border: colors.info,
+          icon: isDark ? colors.info : colors.primaryHover,
+        );
+      case TaskTableRowKind.main:
+        return (
+          background: Colors.transparent,
+          border: Colors.transparent,
+          icon: colors.textPrimary,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+
+    Widget content;
+
+    if (kind == TaskTableRowKind.executor || kind == TaskTableRowKind.frota) {
+      final badgeColors = resolveBadgeColors(context, kind);
+      final isExecutor = kind == TaskTableRowKind.executor;
+      content = Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: badgeColors.background,
+              borderRadius: radius.borderXs,
+              border: Border.all(color: badgeColors.border, width: 0.8),
+            ),
+            child: Tooltip(
+              message: isExecutor ? 'Período por executor' : 'Período por frota',
+              child: Icon(
+                isExecutor ? Icons.person : Icons.directions_car,
+                size: isMobile ? 12 : 14,
+                color: badgeColors.icon,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: isMobile ? 10 : 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                    height: 1.15,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (periodText != null && periodText!.isNotEmpty)
+                  Text(
+                    'Período: $periodText',
+                    style: TextStyle(
+                      fontSize: isMobile ? 8.5 : 9.5,
+                      color: colors.textSecondary,
+                      height: 1.15,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else if (kind == TaskTableRowKind.subtask) {
+      final badgeColors = resolveBadgeColors(context, kind);
+      content = Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: badgeColors.background,
+              borderRadius: radius.borderXs,
+              border: Border.all(color: badgeColors.border, width: 0.8),
+            ),
+            child: Tooltip(
+              message: 'Subtarefa',
+              child: Icon(
+                Icons.subdirectory_arrow_right,
+                size: isMobile ? 12 : 14,
+                color: badgeColors.icon,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: isMobile ? 10.5 : 11.5,
+                fontWeight: FontWeight.w500,
+                color: colors.textPrimary,
+                height: 1.15,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Text(
+        title,
+        style: ActivityTableStyle.taskTitleStyle(
+          context,
+          isMobile: isMobile,
+          status: status,
+        ),
+        maxLines: 2,
+        softWrap: true,
+        overflow: ActivityTableStyle.taskTitleOverflow,
+      );
+    }
+
+    return Container(
+      width: width,
+      height: TaskTableRowSurface.rowHeight,
+      padding: EdgeInsets.only(
+        left: kind != TaskTableRowKind.main
+            ? (isMobile ? 10 : 14)
+            : (isMobile ? 4 : 6),
+        right: isMobile ? 4 : 6,
+        top: 4,
+        bottom: 4,
+      ),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        border: Border(right: BorderSide(color: colors.borderSubtle, width: 0.5)),
+      ),
+      child: content,
+    );
+  }
+}
+
+/// Tom semântico de um indicador de recurso em célula da [TaskTable].
+enum TaskTableResourceTone { inactive, neutralActive, positive, danger, info }
+
+/// Célula de contador de recurso (`Frota`, `Chat`, `Nota`, `Ordem`, `AT`, `SI`)
+/// com cores semânticas TFDS e números legíveis sobre as superfícies de linha nos 3 temas.
+class TaskTableResourceCounterCell extends StatelessWidget {
+  final double width;
+  final bool isMobile;
+  final IconData? icon;
+  final Widget? customIcon;
+  final TaskTableResourceTone tone;
+  final int count;
+  final bool showCount;
+  final VoidCallback? onTap;
+
+  const TaskTableResourceCounterCell({
+    super.key,
+    required this.width,
+    required this.isMobile,
+    this.icon,
+    this.customIcon,
+    required this.tone,
+    this.count = 0,
+    this.showCount = false,
+    this.onTap,
+  }) : assert(icon != null || customIcon != null);
+
+  /// Resolve a cor do ícone de recurso conforme o tom semântico nos 3 temas TFDS.
+  static Color resolveIconColor(
+    BuildContext context,
+    TaskTableResourceTone tone,
+  ) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    switch (tone) {
+      case TaskTableResourceTone.inactive:
+        return ActivityTableStyle.inactiveIconColor(context, colors.textMuted);
+      case TaskTableResourceTone.neutralActive:
+        return colors.textPrimary;
+      case TaskTableResourceTone.positive:
+        return isDark
+            ? colors.success
+            : Color.lerp(colors.success, colors.textPrimary, 0.25)!;
+      case TaskTableResourceTone.danger:
+        return colors.danger;
+      case TaskTableResourceTone.info:
+        return isDark ? colors.info : colors.primaryHover;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final iconColor = resolveIconColor(context, tone);
+    final Widget iconWidget =
+        customIcon ?? Icon(icon!, size: isMobile ? 12 : 14, color: iconColor);
+
+    return SizedBox(
+      width: width,
+      height: TaskTableRowSurface.rowHeight,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: colors.hover,
+          focusColor: colors.focus,
+          splashColor: colors.selected,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 3 : 6,
+              vertical: isMobile ? 4 : 8,
+            ),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              border: Border(
+                right: BorderSide(color: colors.borderSubtle, width: 0.5),
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  iconWidget,
+                  if (showCount)
+                    Padding(
+                      padding: EdgeInsets.only(left: isMobile ? 2 : 4),
+                      child: Text(
+                        '$count',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: isMobile ? 9 : 10,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                          height: 1.15,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
