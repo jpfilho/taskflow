@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../design_system/taskflow_design_system.dart';
 import '../models/ordem.dart';
+import '../services/theme_service.dart';
 import '../utils/responsive.dart';
 
 /// Visão global das programações de Ordens mês a mês (`Jan`–`Dez`),
@@ -263,6 +264,7 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
     final colors = context.tfColors;
     final typo = context.tfTypography;
     final isMobile = Responsive.isMobile(context);
+    final isClaro = ThemeService.getCurrentTheme() == AppTheme.light;
 
     final itensComPeriodo = <_OrdemComPeriodo>[];
     int semData = 0;
@@ -320,8 +322,15 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
           semData: semData,
           totalExcedeTolerancia: totalExcedeTolerancia,
           itensVisiveis: itensVisiveis,
+          isClaro: isClaro,
         ),
-        _buildResumoMensal(colors, typo, totalPorMes, progPorMes),
+        _buildResumoMensal(
+          colors,
+          typo,
+          totalPorMes,
+          progPorMes,
+          isClaro: isClaro,
+        ),
         const Divider(height: 1),
         Expanded(
           child: itensVisiveis.isEmpty
@@ -343,8 +352,18 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                   ),
                 )
               : isMobile
-                  ? _buildMobileList(colors, typo, itensVisiveis)
-                  : _buildDesktopMatrix(colors, typo, itensVisiveis),
+                  ? _buildMobileList(
+                      colors,
+                      typo,
+                      itensVisiveis,
+                      isClaro: isClaro,
+                    )
+                  : _buildDesktopMatrix(
+                      colors,
+                      typo,
+                      itensVisiveis,
+                      isClaro: isClaro,
+                    ),
         ),
       ],
     );
@@ -357,6 +376,7 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
     required int semData,
     required int totalExcedeTolerancia,
     required List<_OrdemComPeriodo> itensVisiveis,
+    required bool isClaro,
   }) {
     final primeiraSelecionada = widget.selectedOrdemIds.isNotEmpty &&
             itensVisiveis.isNotEmpty
@@ -373,6 +393,38 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
               )
             : null);
 
+    final prevYearBtn = IconButton(
+      tooltip: 'Ano anterior',
+      icon: const Icon(Icons.chevron_left),
+      onPressed: () => setState(() {
+        _anoSelecionado--;
+        _mesFiltrado = null;
+      }),
+    );
+    final nextYearBtn = IconButton(
+      tooltip: 'Próximo ano',
+      icon: const Icon(Icons.chevron_right),
+      onPressed: () => setState(() {
+        _anoSelecionado++;
+        _mesFiltrado = null;
+      }),
+    );
+    final titleText = Text(
+      'Programação Global — $_anoSelecionado',
+      textAlign: isClaro ? TextAlign.center : null,
+      style: typo.cardTitle.copyWith(color: colors.textPrimary),
+    );
+    final monthChip = _mesFiltrado != null
+        ? InputChip(
+            label: Text(
+              'Mês: ${_mesesCurtos[_mesFiltrado! - 1]}',
+              softWrap: isClaro ? true : null,
+              maxLines: isClaro ? 2 : null,
+            ),
+            onDeleted: () => setState(() => _mesFiltrado = null),
+          )
+        : null;
+
     return Container(
       color: colors.surface,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -385,49 +437,56 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Ano anterior',
-                    icon: const Icon(Icons.chevron_left),
-                    onPressed: () => setState(() {
-                      _anoSelecionado--;
-                      _mesFiltrado = null;
-                    }),
-                  ),
-                  Text(
-                    'Programação Global — $_anoSelecionado',
-                    style: typo.cardTitle.copyWith(color: colors.textPrimary),
-                  ),
-                  IconButton(
-                    tooltip: 'Próximo ano',
-                    icon: const Icon(Icons.chevron_right),
-                    onPressed: () => setState(() {
-                      _anoSelecionado++;
-                      _mesFiltrado = null;
-                    }),
-                  ),
-                  if (_mesFiltrado != null) ...[
-                    const SizedBox(width: 8),
-                    InputChip(
-                      label: Text('Mês: ${_mesesCurtos[_mesFiltrado! - 1]}'),
-                      onDeleted: () => setState(() => _mesFiltrado = null),
+              if (isClaro)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        prevYearBtn,
+                        Flexible(child: titleText),
+                        nextYearBtn,
+                      ],
                     ),
+                    if (monthChip != null) monthChip,
                   ],
-                ],
-              ),
+                )
+              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    prevYearBtn,
+                    titleText,
+                    nextYearBtn,
+                    if (monthChip != null) ...[
+                      const SizedBox(width: 8),
+                      monthChip,
+                    ],
+                  ],
+                ),
               Wrap(
                 spacing: 10,
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _LegendaCor(
-                      color: colors.primary, label: 'Programada (tarefa)'),
+                    color: colors.primary,
+                    label: 'Programada (tarefa)',
+                    flexibleLabel: isClaro,
+                  ),
                   _LegendaCor(
-                      color: colors.warning,
-                      label: 'Planejada (início/fim base)'),
-                  _LegendaCor(color: colors.success, label: 'Concluída'),
+                    color: colors.warning,
+                    label: 'Planejada (início/fim base)',
+                    flexibleLabel: isClaro,
+                  ),
+                  _LegendaCor(
+                    color: colors.success,
+                    label: 'Concluída',
+                    flexibleLabel: isClaro,
+                  ),
                   TFStatusBadge(
                     label: '$totalAno em $_anoSelecionado',
                     severity: TFStatusSeverity.info,
@@ -454,6 +513,8 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                         ),
                         label: Text(
                           '$totalExcedeTolerancia acima da tolerância',
+                          softWrap: isClaro ? true : null,
+                          maxLines: isClaro ? 2 : null,
                           style: typo.labelSmall.copyWith(
                             color: _apenasExcedeTolerancia
                                 ? Colors.white
@@ -559,8 +620,9 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
     TFSemanticColors colors,
     TFTypography typo,
     List<int> totalPorMes,
-    List<int> progPorMes,
-  ) {
+    List<int> progPorMes, {
+    required bool isClaro,
+  }) {
     final maxTotal = totalPorMes.fold<int>(0, (m, v) => v > m ? v : m);
     final somaMensal = totalPorMes.fold<int>(0, (s, v) => s + v);
     final mesesAtivos = totalPorMes.where((v) => v > 0).length;
@@ -614,16 +676,36 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        _mesesCurtos[idx],
-                        style: typo.labelMedium.copyWith(
-                          color: selecionado
-                              ? colors.primary
-                              : (total > 0 ? heatColor : colors.textSecondary),
-                          fontWeight: FontWeight.w700,
+                      if (isClaro)
+                        Flexible(
+                          child: Text(
+                            _mesesCurtos[idx],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: typo.labelMedium.copyWith(
+                              color: selecionado
+                                  ? colors.primary
+                                  : (total > 0
+                                      ? heatColor
+                                      : colors.textSecondary),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          _mesesCurtos[idx],
+                          style: typo.labelMedium.copyWith(
+                            color: selecionado
+                                ? colors.primary
+                                : (total > 0
+                                    ? heatColor
+                                    : colors.textSecondary),
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      if (total > 0)
+                      if (total > 0) ...[
+                        if (isClaro) const SizedBox(width: 4),
                         Container(
                           width: 8,
                           height: 8,
@@ -632,6 +714,7 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                             shape: BoxShape.circle,
                           ),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 2),
@@ -677,6 +760,41 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
       return Expanded(child: card);
     }
 
+    final heatIcon = Icon(
+      Icons.local_fire_department_outlined,
+      size: 15,
+      color: colors.textSecondary,
+    );
+    final heatTitle = Text(
+      'Mapa de Calor Mensal',
+      style: typo.labelSmall.copyWith(
+        fontWeight: FontWeight.w700,
+        color: colors.textSecondary,
+      ),
+    );
+    final heatSummary = Text(
+      '• $mesesAtivos/12 meses ativos'
+      '${picoIdx >= 0 ? ' • Pico: ${_mesesCurtos[picoIdx]} ($maxTotal)' : ''}',
+      style: typo.labelSmall.copyWith(
+        color: colors.textSecondary,
+      ),
+    );
+    final legendaBaixa = _LegendaCor(
+      color: colors.info,
+      label: 'Baixa',
+      flexibleLabel: isClaro,
+    );
+    final legendaMedia = _LegendaCor(
+      color: colors.warning,
+      label: 'Média',
+      flexibleLabel: isClaro,
+    );
+    final legendaAlta = _LegendaCor(
+      color: colors.danger,
+      label: 'Alta concentração',
+      flexibleLabel: isClaro,
+    );
+
     return Container(
       color: colors.surfaceSecondary.withValues(alpha: 0.45),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
@@ -691,42 +809,56 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
               crossAxisAlignment: WrapCrossAlignment.center,
               alignment: WrapAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.local_fire_department_outlined,
-                      size: 15,
-                      color: colors.textSecondary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Mapa de Calor Mensal',
-                      style: typo.labelSmall.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.textSecondary,
+                if (isClaro)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          heatIcon,
+                          const SizedBox(width: 4),
+                          Flexible(child: heatTitle),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '• $mesesAtivos/12 meses ativos'
-                      '${picoIdx >= 0 ? ' • Pico: ${_mesesCurtos[picoIdx]} ($maxTotal)' : ''}',
-                      style: typo.labelSmall.copyWith(
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _LegendaCor(color: colors.info, label: 'Baixa'),
-                    const SizedBox(width: 8),
-                    _LegendaCor(color: colors.warning, label: 'Média'),
-                    const SizedBox(width: 8),
-                    _LegendaCor(color: colors.danger, label: 'Alta concentração'),
-                  ],
-                ),
+                      heatSummary,
+                    ],
+                  )
+                else
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      heatIcon,
+                      const SizedBox(width: 4),
+                      heatTitle,
+                      const SizedBox(width: 8),
+                      heatSummary,
+                    ],
+                  ),
+                if (isClaro)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      legendaBaixa,
+                      legendaMedia,
+                      legendaAlta,
+                    ],
+                  )
+                else
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      legendaBaixa,
+                      const SizedBox(width: 8),
+                      legendaMedia,
+                      const SizedBox(width: 8),
+                      legendaAlta,
+                    ],
+                  ),
               ],
             ),
           ),
@@ -742,12 +874,21 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                   ],
                 );
               }
+              double mobileCardWidth = 92.0;
+              if (isClaro) {
+                final textScale =
+                    (MediaQuery.textScalerOf(context).scale(14) / 14)
+                        .clamp(1.0, 2.0)
+                        .toDouble();
+                mobileCardWidth =
+                    textScale > 1.0 ? (96.0 * textScale).ceilToDouble() : 92.0;
+              }
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
                     for (int idx = 0; idx < 12; idx++) ...[
-                      buildMesCard(idx, fixedWidth: 92),
+                      buildMesCard(idx, fixedWidth: mobileCardWidth),
                       if (idx < 11) const SizedBox(width: 8),
                     ],
                   ],
@@ -763,8 +904,9 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
   Widget _buildDesktopMatrix(
     TFSemanticColors colors,
     TFTypography typo,
-    List<_OrdemComPeriodo> itens,
-  ) {
+    List<_OrdemComPeriodo> itens, {
+    required bool isClaro,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final hasSelection = widget.onToggleOrdemSelection != null;
@@ -1113,11 +1255,21 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                                     ].join('\n'),
                                     child: (o.local != null &&
                                             o.local!.isNotEmpty)
-                                        ? TFStatusBadge(
-                                            label: o.local!,
-                                            severity: TFStatusSeverity.neutral,
-                                            compact: true,
-                                          )
+                                        ? (isClaro
+                                            ? _WrapSafeBadge(
+                                                label: o.local!,
+                                                severity:
+                                                    TFStatusSeverity.neutral,
+                                                compact: true,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                              )
+                                            : TFStatusBadge(
+                                                label: o.local!,
+                                                severity:
+                                                    TFStatusSeverity.neutral,
+                                                compact: true,
+                                              ))
                                         : Text(
                                             localLabel,
                                             maxLines: 2,
@@ -1174,18 +1326,33 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
                                       ),
                                     ),
                                   ),
-                                  child: TFStatusBadge(
-                                    label: p.programadaEmTarefa
-                                        ? 'Programada'
-                                        : 'Não programada',
-                                    severity: p.programadaEmTarefa
-                                        ? TFStatusSeverity.success
-                                        : TFStatusSeverity.warning,
-                                    icon: p.programadaEmTarefa
-                                        ? Icons.event_available_outlined
-                                        : Icons.schedule_outlined,
-                                    compact: true,
-                                  ),
+                                  child: isClaro
+                                      ? _WrapSafeBadge(
+                                          label: p.programadaEmTarefa
+                                              ? 'Programada'
+                                              : 'Não programada',
+                                          severity: p.programadaEmTarefa
+                                              ? TFStatusSeverity.success
+                                              : TFStatusSeverity.warning,
+                                          icon: p.programadaEmTarefa
+                                              ? Icons.event_available_outlined
+                                              : Icons.schedule_outlined,
+                                          compact: true,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        )
+                                      : TFStatusBadge(
+                                          label: p.programadaEmTarefa
+                                              ? 'Programada'
+                                              : 'Não programada',
+                                          severity: p.programadaEmTarefa
+                                              ? TFStatusSeverity.success
+                                              : TFStatusSeverity.warning,
+                                          icon: p.programadaEmTarefa
+                                              ? Icons.event_available_outlined
+                                              : Icons.schedule_outlined,
+                                          compact: true,
+                                        ),
                                 ),
                                 // Coluna: Período
                                 Container(
@@ -1457,8 +1624,9 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
   Widget _buildMobileList(
     TFSemanticColors colors,
     TFTypography typo,
-    List<_OrdemComPeriodo> itens,
-  ) {
+    List<_OrdemComPeriodo> itens, {
+    required bool isClaro,
+  }) {
     return ListView.separated(
       padding: const EdgeInsets.all(12),
       itemCount: itens.length,
@@ -1477,6 +1645,41 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
 
         final isSelected = widget.selectedOrdemIds.contains(o.id);
         final diasExcedidos = _diasExcedendoTolerancia(o, p);
+        final hasLocal = o.local != null && o.local!.isNotEmpty;
+        final selectionCheckbox = widget.onToggleOrdemSelection != null
+            ? SizedBox(
+                width: 24,
+                height: 24,
+                child: Checkbox(
+                  value: isSelected,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (value) => widget.onToggleOrdemSelection!(
+                    o.id,
+                    value == true,
+                  ),
+                ),
+              )
+            : null;
+        final ordemText = Text(
+          o.ordem,
+          style: typo.labelMedium.copyWith(
+            fontWeight: FontWeight.w700,
+            color: colors.primary,
+          ),
+        );
+        final statusBadge = TFStatusBadge(
+          label: concluida
+              ? 'Concluída'
+              : (p.programadaEmTarefa ? 'Programada' : 'Base'),
+          severity: concluida
+              ? TFStatusSeverity.success
+              : (p.programadaEmTarefa
+                  ? TFStatusSeverity.info
+                  : TFStatusSeverity.warning),
+          compact: true,
+        );
+        final toleranciaAlertLabel =
+            '${p.programadaEmTarefa ? 'Tarefa' : 'Período'} +${diasExcedidos}d após tolerância';
 
         return TFCard(
           onTap: widget.onOrdemTap != null ? () => widget.onOrdemTap!(o) : null,
@@ -1484,58 +1687,71 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  if (widget.onToggleOrdemSelection != null) ...[
-                    SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: Checkbox(
-                        value: isSelected,
-                        visualDensity: VisualDensity.compact,
-                        onChanged: (value) => widget.onToggleOrdemSelection!(
-                          o.id,
-                          value == true,
-                        ),
+              if (isClaro) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selectionCheckbox != null) ...[
+                            selectionCheckbox,
+                            const SizedBox(width: 8),
+                          ],
+                          Flexible(child: ordemText),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Text(
-                    o.ordem,
-                    style: typo.labelMedium.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.primary,
-                    ),
+                      statusBadge,
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  if (o.local != null && o.local!.isNotEmpty)
-                    TFStatusBadge(
-                      label: o.local!,
-                      severity: TFStatusSeverity.neutral,
-                      compact: true,
-                    ),
-                  const Spacer(),
-                  TFStatusBadge(
-                    label: concluida
-                        ? 'Concluída'
-                        : (p.programadaEmTarefa ? 'Programada' : 'Base'),
-                    severity: concluida
-                        ? TFStatusSeverity.success
-                        : (p.programadaEmTarefa
-                            ? TFStatusSeverity.info
-                            : TFStatusSeverity.warning),
-                    compact: true,
+                ),
+                if (hasLocal) ...[
+                  const SizedBox(height: 6),
+                  _WrapSafeBadge(
+                    label: o.local!,
+                    severity: TFStatusSeverity.neutral,
+                    icon: Icons.location_on_outlined,
                   ),
                 ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                o.textoBreve ?? '-',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: typo.bodySmall,
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  o.textoBreve ?? '-',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: typo.bodySmall.copyWith(color: colors.textPrimary),
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    if (selectionCheckbox != null) ...[
+                      selectionCheckbox,
+                      const SizedBox(width: 8),
+                    ],
+                    ordemText,
+                    const SizedBox(width: 8),
+                    if (hasLocal)
+                      TFStatusBadge(
+                        label: o.local!,
+                        severity: TFStatusSeverity.neutral,
+                        compact: true,
+                      ),
+                    const Spacer(),
+                    statusBadge,
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  o.textoBreve ?? '-',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: typo.bodySmall,
+                ),
+              ],
               const SizedBox(height: 6),
               Wrap(
                 spacing: 12,
@@ -1565,13 +1781,19 @@ class _OrdemVisaoMensalViewState extends State<OrdemVisaoMensalView> {
               ),
               if (diasExcedidos > 0) ...[
                 const SizedBox(height: 6),
-                TFStatusBadge(
-                  label:
-                      '${p.programadaEmTarefa ? 'Tarefa' : 'Período'} +${diasExcedidos}d após tolerância',
-                  severity: TFStatusSeverity.danger,
-                  icon: Icons.warning_amber_rounded,
-                  compact: true,
-                ),
+                if (isClaro)
+                  _WrapSafeBadge(
+                    label: toleranciaAlertLabel,
+                    severity: TFStatusSeverity.danger,
+                    icon: Icons.warning_amber_rounded,
+                  )
+                else
+                  TFStatusBadge(
+                    label: toleranciaAlertLabel,
+                    severity: TFStatusSeverity.danger,
+                    icon: Icons.warning_amber_rounded,
+                    compact: true,
+                  ),
               ],
               if (p.tarefasVinculadas.isNotEmpty) ...[
                 const SizedBox(height: 2),
@@ -1687,11 +1909,17 @@ class _OrdemComPeriodo {
 class _LegendaCor extends StatelessWidget {
   final Color color;
   final String label;
+  final bool flexibleLabel;
 
-  const _LegendaCor({required this.color, required this.label});
+  const _LegendaCor({
+    required this.color,
+    required this.label,
+    this.flexibleLabel = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final labelWidget = Text(label, style: context.tfTypography.labelSmall);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1704,8 +1932,110 @@ class _LegendaCor extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        Text(label, style: context.tfTypography.labelSmall),
+        if (flexibleLabel) Flexible(child: labelWidget) else labelWidget,
       ],
+    );
+  }
+}
+
+/// Badge local com quebra de linha segura para rótulos longos (ex.: local com
+/// espaços ou alerta de tolerância) em larguras estreitas e texto ampliado,
+/// preservando os tokens visuais do [TFStatusBadge] sem alterar o componente
+/// compartilhado do Design System.
+class _WrapSafeBadge extends StatelessWidget {
+  final String label;
+  final TFStatusSeverity severity;
+  final IconData? icon;
+  final bool compact;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  const _WrapSafeBadge({
+    required this.label,
+    this.severity = TFStatusSeverity.neutral,
+    this.icon,
+    this.compact = false,
+    this.maxLines,
+    this.overflow,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final (Color bg, Color fg, Color border) = switch (severity) {
+      TFStatusSeverity.neutral => (
+          colors.surfaceSecondary,
+          colors.textSecondary,
+          colors.borderDefault,
+        ),
+      TFStatusSeverity.info => (
+          colors.infoBackground,
+          colors.info,
+          colors.info,
+        ),
+      TFStatusSeverity.success => (
+          colors.successBackground,
+          colors.success,
+          colors.success,
+        ),
+      TFStatusSeverity.warning => (
+          colors.warningBackground,
+          colors.warning,
+          colors.warning,
+        ),
+      TFStatusSeverity.danger => (
+          colors.dangerBackground,
+          colors.danger,
+          colors.danger,
+        ),
+    };
+
+    final textStyle = compact ? typography.micro : typography.labelSmall;
+    final double iconSize = compact ? 12.0 : 13.0;
+    final double hPadding = compact ? spacing.xs : 6.0;
+    final double vPadding = compact ? spacing.xxs : 3.0;
+
+    return Semantics(
+      label: label,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: vPadding),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: TFRadius.borderRadiusXs,
+          border: Border.all(
+            color: border.withValues(alpha: 0.45),
+            width: 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (icon != null) ...[
+              Padding(
+                padding: EdgeInsets.only(top: compact ? 1.0 : 1.5),
+                child: Icon(icon, size: iconSize, color: fg),
+              ),
+              SizedBox(width: spacing.xs),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                softWrap: true,
+                maxLines: maxLines,
+                overflow: overflow,
+                style: textStyle.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
