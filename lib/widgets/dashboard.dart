@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../models/task.dart';
 import '../services/task_service.dart';
+import '../services/theme_service.dart';
 import '../utils/responsive.dart';
 import '../services/tipo_atividade_service.dart';
 import '../models/tipo_atividade.dart';
@@ -14,6 +15,7 @@ class Dashboard extends StatelessWidget {
   final List<Task>? filteredTasks; // Tarefas já filtradas (opcional)
   /// Mapa taskId -> alertas (opcional). Se null, usa mock para contadores.
   final Map<String, List<TaskWarning>>? warningsByTaskId;
+  final AppTheme? activeTheme;
   final StatusService _statusService = StatusService();
 
   Dashboard({
@@ -21,6 +23,7 @@ class Dashboard extends StatelessWidget {
     required this.taskService,
     this.filteredTasks,
     this.warningsByTaskId,
+    this.activeTheme,
   });
 
   // Calcular estatísticas a partir de uma lista de tarefas
@@ -1116,61 +1119,11 @@ class Dashboard extends StatelessWidget {
   }
 
   Widget _buildTopList(BuildContext context, Map<String, int> data, bool isMobile, {int maxItems = 5}) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
-
-    if (data.isEmpty) {
-      return Text(
-        'Nenhum dado disponível',
-        style: typography.bodySmall.copyWith(color: colors.textSecondary),
-      );
-    }
-    final entries = data.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final top = entries.take(maxItems).toList();
-    final maxValue = top.first.value;
-
-    return Column(
-      children: top.map((e) {
-        final pct = maxValue == 0 ? 0.0 : e.value / maxValue;
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  e.key,
-                  style: typography.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 80,
-                child: Text(
-                  e.value.toString(),
-                  textAlign: TextAlign.right,
-                  style: typography.bodySmall.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(TFRadius.rFull),
-                  child: LinearProgressIndicator(
-                    value: pct,
-                    minHeight: 8,
-                    backgroundColor: colors.surfaceSecondary,
-                    valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
+    return DashboardTopRankingList(
+      data: data,
+      isMobile: isMobile,
+      activeTheme: activeTheme ?? ThemeService.getCurrentTheme(),
+      maxItems: maxItems,
     );
   }
 
@@ -1306,6 +1259,209 @@ class Dashboard extends StatelessWidget {
               Text(
                 entry.value.toString(),
                 style: typography.bodySmall.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+}
+
+/// Componente testável dos três rankings do Dashboard de Atividades
+/// (`Top Executores`, `Top Locais` e `Distribuição por Coordenador`).
+///
+/// Pode ser montado de forma isolada sem Supabase.
+/// Evolução exclusiva do tema Claro (excluindo Escuro e AXIA):
+/// - Em largura estreita: nome na linha superior com contagem alinhada à direita
+///   (com quebra de linha e suporte a texto ampliado) e barra proporcional abaixo.
+/// - Em desktop: preserva densidade e alinhamento existentes, adicionando tooltip
+///   para leitura de nomes truncados.
+/// Nos temas Escuro e AXIA preserva integralmente o layout original.
+class DashboardTopRankingList extends StatelessWidget {
+  /// Limiar de largura interna de conteúdo abaixo do qual o layout estreito
+  /// é ativado no tema Claro. No desktop, o card do Dashboard tem largura fixa
+  /// de 420px (~394px úteis internos), ficando acima deste limiar.
+  static const double narrowContentWidthThreshold = 380.0;
+
+  final Map<String, int> data;
+  final bool isMobile;
+  final AppTheme activeTheme;
+  final int maxItems;
+
+  const DashboardTopRankingList({
+    super.key,
+    required this.data,
+    required this.isMobile,
+    required this.activeTheme,
+    this.maxItems = 5,
+  });
+
+  /// Ordena e limita as entradas exatamente como no ranking original:
+  /// ordem decrescente de valor, preservando a ordem existente em empates
+  /// (ordenação estável de `List.sort`) e respeitando [maxItems].
+  static List<MapEntry<String, int>> sortedTopEntries(
+    Map<String, int> data, {
+    int maxItems = 5,
+  }) {
+    if (data.isEmpty || maxItems <= 0) {
+      return const <MapEntry<String, int>>[];
+    }
+    final entries = data.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return entries.take(maxItems).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+
+    final top = sortedTopEntries(data, maxItems: maxItems);
+    if (top.isEmpty) {
+      return Text(
+        'Nenhum dado disponível',
+        style: typography.bodySmall.copyWith(color: colors.textSecondary),
+      );
+    }
+
+    final maxValue = top.first.value;
+    if (activeTheme != AppTheme.light) {
+      return _buildHorizontalList(
+        top,
+        maxValue,
+        colors,
+        typography,
+        comTooltip: false,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveIsNarrow =
+            isMobile ||
+            (constraints.hasBoundedWidth &&
+                constraints.maxWidth < narrowContentWidthThreshold);
+
+        if (effectiveIsNarrow) {
+          return _buildLightNarrowList(top, maxValue, colors, typography);
+        }
+
+        return _buildHorizontalList(
+          top,
+          maxValue,
+          colors,
+          typography,
+          comTooltip: true,
+        );
+      },
+    );
+  }
+
+  Widget _buildProgressBar(double pct, TFSemanticColors colors) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(TFRadius.rFull),
+      child: LinearProgressIndicator(
+        value: pct,
+        minHeight: 8,
+        backgroundColor: colors.surfaceSecondary,
+        valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+      ),
+    );
+  }
+
+  Widget _buildLightNarrowList(
+    List<MapEntry<String, int>> top,
+    int maxValue,
+    TFSemanticColors colors,
+    TFTypography typography,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: top.map((e) {
+        final pct = maxValue == 0 ? 0.0 : e.value / maxValue;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      e.key,
+                      style: typography.bodySmall.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                      softWrap: true,
+                    ),
+                  ),
+                  const SizedBox(width: TFSpacing.s8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 28),
+                    child: Text(
+                      e.value.toString(),
+                      textAlign: TextAlign.right,
+                      style: typography.bodySmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TFSpacing.s4),
+              _buildProgressBar(pct, colors),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildHorizontalList(
+    List<MapEntry<String, int>> top,
+    int maxValue,
+    TFSemanticColors colors,
+    TFTypography typography, {
+    required bool comTooltip,
+  }) {
+    return Column(
+      children: top.map((e) {
+        final pct = maxValue == 0 ? 0.0 : e.value / maxValue;
+        final label = Text(
+          e.key,
+          style: typography.bodySmall,
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: comTooltip
+                    ? Tooltip(
+                        message: e.key,
+                        waitDuration: const Duration(milliseconds: 300),
+                        child: label,
+                      )
+                    : label,
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 80,
+                child: Text(
+                  e.value.toString(),
+                  textAlign: TextAlign.right,
+                  style: typography.bodySmall.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: _buildProgressBar(pct, colors),
               ),
             ],
           ),

@@ -2083,6 +2083,7 @@ class _MainScreenState extends State<MainScreen> {
             taskService: _taskService,
             filteredTasks: _sortedTasks,
             warningsByTaskId: _warningsByTaskIdForTable,
+            activeTheme: widget.themeProvider?.currentTheme,
           );
         }
         // Se o modo for 'planner', mostrar apenas o PlannerView
@@ -3225,6 +3226,7 @@ class _MainScreenState extends State<MainScreen> {
             taskService: _taskService,
             filteredTasks: _sortedTasks,
             warningsByTaskId: _warningsByTaskIdForTable,
+            activeTheme: widget.themeProvider?.currentTheme,
           ),
         );
       }
