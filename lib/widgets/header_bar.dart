@@ -12,6 +12,33 @@ import 'app_download_qr_dialog.dart';
 import 'dart:async';
 import '../services/unread_chat_manager.dart';
 
+const List<({String mode, IconData icon, String label})> _kAtividadesViewModes = [
+  (mode: 'split', icon: Icons.table_chart, label: 'Tabela/Gantt'),
+  (mode: 'planner', icon: Icons.view_kanban, label: 'Planner'),
+  (mode: 'calendar', icon: Icons.calendar_month, label: 'Calendário'),
+  (mode: 'feed', icon: Icons.dynamic_feed, label: 'Feed'),
+  (mode: 'dashboard', icon: Icons.dashboard, label: 'Dashboard'),
+  (mode: 'report', icon: Icons.print, label: 'Relatório de Impressão'),
+];
+
+const List<({GanttScale scale, String desktopLabel, String mobileLabel})>
+    _kGanttScaleOptions = [
+  (scale: GanttScale.daily, desktopLabel: 'Diário', mobileLabel: 'Dia'),
+  (scale: GanttScale.weekly, desktopLabel: 'Semanal', mobileLabel: 'Sem'),
+  (scale: GanttScale.biweekly, desktopLabel: 'Quinzenal', mobileLabel: 'Quin'),
+  (scale: GanttScale.monthly, desktopLabel: 'Mensal', mobileLabel: 'Mês'),
+  (scale: GanttScale.quarterly, desktopLabel: 'Trimestral', mobileLabel: 'Trim'),
+  (scale: GanttScale.semiAnnual, desktopLabel: 'Semestral', mobileLabel: 'Semest'),
+];
+
+String _formatHeaderDate(DateTime date) {
+  return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year.toString().substring(2)}';
+}
+
+String _formatHeaderShortDate(DateTime date) {
+  return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}';
+}
+
 class HeaderBar extends StatefulWidget {
   final DateTime startDate;
   final DateTime endDate;
@@ -86,6 +113,29 @@ class HeaderBar extends StatefulWidget {
     this.isConflictFilterActive = false,
     this.onClearConflictFilter,
   });
+
+  /// Indica se o cabeçalho deve usar o layout responsivo exclusivo do tema
+  /// Claro no fluxo de Atividades, preservando Escuro, AXIA e demais telas.
+  static bool shouldUseLightAtividadesLayout(
+    BuildContext context, {
+    required bool isAtividadesScreen,
+    bool isLightThemeSelected = true,
+  }) {
+    if (!isAtividadesScreen || !isLightThemeSelected) return false;
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+
+    const axiaNavy = Color(0xFF0A003C);
+    const axiaBlue = Color(0xFF0000FF);
+    const axiaOffWhite = Color(0xFFFAF5F0);
+    if (theme.appBarTheme.backgroundColor == axiaNavy ||
+        theme.colorScheme.secondary == axiaNavy ||
+        theme.colorScheme.primary == axiaBlue ||
+        theme.scaffoldBackgroundColor == axiaOffWhite) {
+      return false;
+    }
+    return true;
+  }
 
   @override
   State<HeaderBar> createState() => _HeaderBarState();
@@ -183,7 +233,59 @@ class _HeaderBarState extends State<HeaderBar> {
         final backgroundColor = snapshot.data?['background'] ?? ThemeService.getBarBackgroundColorSync(currentTheme);
         final textColor = snapshot.data?['text'] ?? ThemeService.getBarTextColorSync(currentTheme);
         final iconColor = snapshot.data?['icon'] ?? ThemeService.getBarIconColorSync(currentTheme);
-        
+
+        if (HeaderBar.shouldUseLightAtividadesLayout(
+          context,
+          isAtividadesScreen: widget.isAtividadesScreen == true,
+          isLightThemeSelected: currentTheme == AppTheme.light,
+        )) {
+          return HeaderBarLightAtividadesLayout(
+            backgroundColor: backgroundColor,
+            textColor: textColor,
+            iconColor: iconColor,
+            isMobile: isMobile,
+            userName: _resolveUserName(),
+            title: _resolveHeaderTitle(),
+            startDate: widget.startDate,
+            endDate: widget.endDate,
+            onDateRangeChanged: widget.onDateRangeChanged,
+            onOpenPeriodoPicker: _openPeriodoPicker,
+            onCreate: widget.onCreate,
+            onMenuPressed: widget.onMenuPressed,
+            onSearch: widget.onSearch,
+            onChat: widget.onChat,
+            unreadChatCount: widget.unreadChatCount,
+            chatButtonBuilder: (_, minExtent) => _buildChatBadgeButton(
+              iconColor,
+              isMobile: isMobile,
+              compact: true,
+              minExtent: minExtent,
+            ),
+            notificationsButton: widget.notificationsButton,
+            onConfig: widget.onConfig,
+            canEditTasks: widget.canEditTasks,
+            onViewModeChanged: widget.onViewModeChanged,
+            currentViewMode: widget.currentViewMode,
+            onToggleGantt: widget.onToggleGantt,
+            showGantt: widget.showGantt,
+            ganttScale: widget.ganttScale,
+            onGanttScaleChanged: widget.onGanttScaleChanged,
+            onRefreshAtividades: widget.onRefreshAtividades,
+            isAtividadesRefreshing: widget.isAtividadesRefreshing,
+            isConflictFilterActive: widget.isConflictFilterActive,
+            onClearConflictFilter: widget.onClearConflictFilter,
+            syncStatusWidget: const SyncStatusWidget(),
+            accountMenuBuilder: (_, minExtent) => _buildAccountMenuButton(
+              iconColor,
+              isMobile: isMobile,
+              compact: true,
+              minExtent: minExtent,
+            ),
+            onLogout: widget.onLogout,
+            onInstallMobile: () => AppDownloadQrDialog.show(context),
+          );
+        }
+
         return Container(
           // No mobile, deixe a altura se ajustar ao conteúdo para evitar overflow.
           height: isMobile ? null : 60,
@@ -234,66 +336,7 @@ class _HeaderBarState extends State<HeaderBar> {
                       constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                     ),
                     const SizedBox(width: 4),
-                    PopupMenuButton<String>(
-                      offset: const Offset(0, 42),
-                      color: Colors.white,
-                      itemBuilder: (context) => [
-                        const PopupMenuItem(
-                          value: 'perfil',
-                          child: Row(
-                            children: [
-                              Icon(Icons.person, size: 18, color: Colors.blue),
-                              SizedBox(width: 8),
-                              Text('Meu Perfil', style: TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                        if (widget.onLogout != null)
-                          const PopupMenuItem(
-                            value: 'logout',
-                            child: Row(
-                              children: [
-                                Icon(Icons.logout, size: 18, color: Colors.red),
-                                SizedBox(width: 8),
-                                Text('Sair', style: TextStyle(fontSize: 13)),
-                              ],
-                            ),
-                          ),
-                      ],
-                      onSelected: (value) async {
-                        if (value == 'perfil') {
-                          final resultado = await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const PerfilUsuarioView(),
-                            ),
-                          );
-                          if (resultado == true && widget.onPerfilUpdated != null) {
-                            widget.onPerfilUpdated!();
-                            _carregarPerfilUsuario();
-                          }
-                        } else if (value == 'logout') {
-                          widget.onLogout?.call();
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                        child: CircleAvatar(
-                          radius: 14,
-                          backgroundColor: iconColor.withValues(alpha: 0.2),
-                          child: Text(
-                            (AuthServiceSimples().getUserName() ?? 'U').isNotEmpty
-                                ? (AuthServiceSimples().getUserName() ?? 'U').substring(0, 1).toUpperCase()
-                                : 'U',
-                            style: TextStyle(
-                              color: iconColor,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    _buildAccountMenuButton(iconColor, isMobile: true),
                   ],
                 ),
 
@@ -303,113 +346,20 @@ class _HeaderBarState extends State<HeaderBar> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showTFPeriodoPicker(
-                          context: context,
-                          initialDateRange: DateTimeRange(start: widget.startDate, end: widget.endDate),
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2030),
-                        );
-                        if (picked != null) {
-                          widget.onDateRangeChanged(picked.start, picked.end);
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.08),
-                              blurRadius: 3,
-                              offset: const Offset(0, 1),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.calendar_today, size: 14, color: Colors.black87),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${_formatShortDate(widget.startDate)} - ${_formatShortDate(widget.endDate)}',
-                              style: const TextStyle(fontSize: 12, color: Colors.black87, fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    _buildPeriodoPickerButton(isMobile: true),
                     if (widget.isAtividadesScreen == true && widget.onRefreshAtividades != null) ...[
                       const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Atualizar dados',
-                        child: widget.isAtividadesRefreshing
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : IconButton(
-                                icon: Icon(Icons.refresh, size: 19, color: iconColor),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                                onPressed: () => widget.onRefreshAtividades?.call(),
-                              ),
-                      ),
+                      _buildRefreshAtividadesButton(iconColor, isMobile: true),
                     ],
                     if (widget.isAtividadesScreen == true &&
                         widget.showGantt == true &&
                         widget.onGanttScaleChanged != null &&
                         widget.ganttScale != null) ...[
                       const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: DropdownButton<GanttScale>(
-                          value: widget.ganttScale == GanttScale.hourly
-                              ? GanttScale.daily
-                              : widget.ganttScale,
-                          isDense: true,
-                          underline: const SizedBox.shrink(),
-                          dropdownColor: Colors.white,
-                          icon: const Icon(Icons.arrow_drop_down, size: 18, color: Colors.black87),
-                          style: const TextStyle(fontSize: 11, color: Colors.black87, fontWeight: FontWeight.w600),
-                          items: [
-                            DropdownMenuItem(
-                              value: GanttScale.daily,
-                              child: Text('Dia', style: TextStyle(color: Colors.grey[900], fontSize: 12)),
-                            ),
-                            DropdownMenuItem(
-                              value: GanttScale.weekly,
-                              child: Text('Sem', style: TextStyle(color: Colors.grey[900], fontSize: 12)),
-                            ),
-                            DropdownMenuItem(
-                              value: GanttScale.biweekly,
-                              child: Text('Quin', style: TextStyle(color: Colors.grey[900], fontSize: 12)),
-                            ),
-                            DropdownMenuItem(
-                              value: GanttScale.monthly,
-                              child: Text('Mês', style: TextStyle(color: Colors.grey[900], fontSize: 12)),
-                            ),
-                            DropdownMenuItem(
-                              value: GanttScale.quarterly,
-                              child: Text('Trim', style: TextStyle(color: Colors.grey[900], fontSize: 12)),
-                            ),
-                            DropdownMenuItem(
-                              value: GanttScale.semiAnnual,
-                              child: Text('Semest', style: TextStyle(color: Colors.grey[900], fontSize: 12)),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) widget.onGanttScaleChanged!(v);
-                          },
-                        ),
+                      _buildGanttScaleDropdown(
+                        isMobile: true,
+                        textColor: textColor,
+                        iconColor: iconColor,
                       ),
                     ],
                   ],
@@ -417,18 +367,12 @@ class _HeaderBarState extends State<HeaderBar> {
 
                 const SizedBox(width: 8),
 
-                // Direita: Ações Ráridas (Conflitos, Criar, Chat, Config)
+                // Direita: Ações Rápidas (Conflitos, Criar, Chat, Config)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (widget.isConflictFilterActive)
-                      IconButton(
-                        icon: const Icon(Icons.filter_alt_off, color: Colors.redAccent, size: 20),
-                        onPressed: widget.onClearConflictFilter,
-                        tooltip: 'Limpar Filtro',
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                      ),
+                      _buildClearConflictButton(isMobile: true),
                     if (widget.canEditTasks)
                       IconButton(
                         icon: Icon(Icons.add_circle, color: iconColor, size: 22),
@@ -438,29 +382,7 @@ class _HeaderBarState extends State<HeaderBar> {
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                       ),
                     const SizedBox(width: 2),
-                    ListenableBuilder(
-                      listenable: UnreadChatManager(),
-                      builder: (context, _) {
-                        final unread = UnreadChatManager().isInitialized
-                            ? UnreadChatManager().totalUnread
-                            : widget.unreadChatCount;
-                        return Badge(
-                          isLabelVisible: unread > 0,
-                          label: Text(
-                            unread > 99 ? '99+' : '$unread',
-                            style: const TextStyle(fontSize: 9, color: Colors.white),
-                          ),
-                          backgroundColor: Colors.red,
-                          child: IconButton(
-                            icon: Icon(Icons.chat_bubble_outline, color: iconColor, size: 20),
-                            onPressed: widget.onChat,
-                            tooltip: 'Chat',
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                          ),
-                        );
-                      },
-                    ),
+                    _buildChatBadgeButton(iconColor, isMobile: true),
                     if (widget.notificationsButton != null) ...[
                       const SizedBox(width: 2),
                       widget.notificationsButton!,
@@ -514,7 +436,7 @@ class _HeaderBarState extends State<HeaderBar> {
           ),
           const SizedBox(width: 12),
           Text(
-            AuthServiceSimples().getUserName() ?? AuthServiceSimples().getUserEmail() ?? 'Usuário',
+            _resolveUserName(),
             style: TextStyle(color: textColor, fontSize: 14),
             overflow: TextOverflow.ellipsis,
           ),
@@ -524,9 +446,7 @@ class _HeaderBarState extends State<HeaderBar> {
               children: [
                 Expanded(
                   child: Text(
-                    _perfilTexto.isNotEmpty
-                        ? 'Programação Mensal: $_perfilTexto'
-                        : 'Programação Mensal',
+                    _resolveHeaderTitle(),
                     style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.bold),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -541,16 +461,7 @@ class _HeaderBarState extends State<HeaderBar> {
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: TextField(
-                        onChanged: widget.onSearch,
-                        decoration: const InputDecoration(
-                          hintText: 'Buscar...',
-                          prefixIcon: Icon(Icons.search, size: 18),
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                        ),
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                      child: _buildSearchInput(),
                     ),
                   ),
                 ],
@@ -558,8 +469,6 @@ class _HeaderBarState extends State<HeaderBar> {
             ),
           ),
           // Seletor de visualização (apenas quando onViewModeChanged estiver definido E estiver na tela de atividades)
-          // Em mobile/tablet, esses botões devem estar no footbar (não aparecem aqui)
-          // Em desktop grande (>=1280px) ou tablet (incluindo landscape), mostrar no header
           if (widget.onViewModeChanged != null && 
               widget.currentViewMode != null && 
               widget.isAtividadesScreen == true &&
@@ -573,14 +482,9 @@ class _HeaderBarState extends State<HeaderBar> {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildViewModeButton(Icons.table_chart, 'Tabela/Gantt', 'split'),
-                  _buildViewModeButton(Icons.view_kanban, 'Planner', 'planner'),
-                  _buildViewModeButton(Icons.calendar_month, 'Calendário', 'calendar'),
-                  _buildViewModeButton(Icons.dynamic_feed, 'Feed', 'feed'),
-                  _buildViewModeButton(Icons.dashboard, 'Dashboard', 'dashboard'),
-                  _buildViewModeButton(Icons.print, 'Relatório de Impressão', 'report'),
-                ],
+                children: _kAtividadesViewModes
+                    .map((m) => _buildViewModeButton(m.icon, m.label, m.mode))
+                    .toList(),
               ),
             ),
           ],
@@ -625,158 +529,29 @@ class _HeaderBarState extends State<HeaderBar> {
           // Botão Atualizar (apenas na tela de Atividades)
           if (widget.isAtividadesScreen == true && widget.onRefreshAtividades != null) ...[
             const SizedBox(width: 8),
-            Tooltip(
-              message: 'Atualizar dados',
-              child: widget.isAtividadesRefreshing
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(iconColor),
-                      ),
-                    )
-                  : IconButton(
-                      icon: Icon(Icons.refresh, size: 20, color: iconColor),
-                      onPressed: () async {
-                        await widget.onRefreshAtividades?.call();
-                      },
-                      padding: const EdgeInsets.all(8),
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Atualizar dados',
-                    ),
-            ),
+            _buildRefreshAtividadesButton(iconColor, isMobile: false),
           ],
           // Botão para mostrar/ocultar Gantt (apenas quando o modo for 'split' E estiver na tela de atividades)
           if (widget.onToggleGantt != null && 
               widget.currentViewMode == 'split' && 
               widget.isAtividadesScreen == true) ...[
             const SizedBox(width: 8),
-            Tooltip(
-              message: widget.showGantt == true ? 'Ocultar Gantt' : 'Mostrar Gantt',
-              child: IconButton(
-                icon: Icon(
-                  widget.showGantt == true ? Icons.timeline : Icons.timeline_outlined,
-                  color: iconColor,
-                  size: 20,
-                ),
-                onPressed: widget.onToggleGantt,
-                padding: const EdgeInsets.all(8),
-                constraints: const BoxConstraints(),
-              ),
-            ),
+            _buildToggleGanttButton(iconColor),
             // Seletor de escala do Gantt (apenas quando o Gantt está visível)
             if (widget.showGantt == true && 
                 widget.onGanttScaleChanged != null && 
                 widget.ganttScale != null) ...[
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: textColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: DropdownButton<GanttScale>(
-                  // Desativar opção de Hora no header desktop: se vier selecionada, cair para Diário
-                  value: widget.ganttScale == GanttScale.hourly
-                      ? GanttScale.daily
-                      : widget.ganttScale,
-                  isDense: true,
-                  underline: const SizedBox.shrink(),
-                  dropdownColor: Colors.white,
-                  icon: Icon(Icons.arrow_drop_down, color: Colors.white, size: 20),
-                  style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w500),
-                  selectedItemBuilder: (context) => [
-                    Text('Diário', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
-                    Text('Semanal', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
-                    Text('Quinzenal', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
-                    Text('Mensal', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
-                    Text('Trimestral', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
-                    Text('Semestral', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
-                  ],
-                  items: [
-                    DropdownMenuItem(
-                      value: GanttScale.daily,
-                      child: Text('Diário', style: TextStyle(color: Colors.grey[900], fontSize: 13)),
-                    ),
-                    DropdownMenuItem(
-                      value: GanttScale.weekly,
-                      child: Text('Semanal', style: TextStyle(color: Colors.grey[900], fontSize: 13)),
-                    ),
-                    DropdownMenuItem(
-                      value: GanttScale.biweekly,
-                      child: Text('Quinzenal', style: TextStyle(color: Colors.grey[900], fontSize: 13)),
-                    ),
-                    DropdownMenuItem(
-                      value: GanttScale.monthly,
-                      child: Text('Mensal', style: TextStyle(color: Colors.grey[900], fontSize: 13)),
-                    ),
-                    DropdownMenuItem(
-                      value: GanttScale.quarterly,
-                      child: Text('Trimestral', style: TextStyle(color: Colors.grey[900], fontSize: 13)),
-                    ),
-                    DropdownMenuItem(
-                      value: GanttScale.semiAnnual,
-                      child: Text('Semestral', style: TextStyle(color: Colors.grey[900], fontSize: 13)),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) widget.onGanttScaleChanged!(v);
-                  },
-                ),
+              _buildGanttScaleDropdown(
+                isMobile: false,
+                textColor: textColor,
+                iconColor: iconColor,
               ),
-              // removido: toggle de horas (agora controlado via dropdown "Hora")
             ],
           ],
           const SizedBox(width: 20),
           // Seletor de datas (clicável)
-          InkWell(
-            onTap: () async {
-              // Mostrar date range picker
-              final DateTimeRange? picked = await showTFPeriodoPicker(
-                context: context,
-                initialDateRange: DateTimeRange(start: widget.startDate, end: widget.endDate),
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2030),
-              );
-              if (picked != null) {
-                widget.onDateRangeChanged(picked.start, picked.end);
-              }
-            },
-            child: Builder(
-              builder: (context) {
-                final isDark = Theme.of(context).brightness == Brightness.dark;
-                final tf = context.tfColors;
-                final pillBg = isDark ? tf.surfaceElevated : Colors.white;
-                final pillFg = isDark ? tf.textPrimary : const Color(0xFF111827);
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: pillBg,
-                    borderRadius: BorderRadius.circular(6),
-                    border: isDark
-                        ? Border.all(color: tf.borderDefault, width: 1)
-                        : null,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${_formatDate(widget.startDate)} a ${_formatDate(widget.endDate)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: pillFg,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(Icons.calendar_today, size: 15, color: pillFg),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
+          _buildPeriodoPickerButton(isMobile: false),
           const SizedBox(width: 8),
           // Widget de status de sincronização
           const SyncStatusWidget(),
@@ -790,39 +565,9 @@ class _HeaderBarState extends State<HeaderBar> {
           if (widget.isConflictFilterActive)
             Padding(
               padding: const EdgeInsets.only(right: 8.0),
-              child: ElevatedButton.icon(
-                onPressed: widget.onClearConflictFilter,
-                icon: const Icon(Icons.filter_alt_off, size: 18),
-                label: const Text('Limpar Filtro'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-              ),
+              child: _buildClearConflictButton(isMobile: false),
             ),
-          ListenableBuilder(
-            listenable: UnreadChatManager(),
-            builder: (context, _) {
-              final unread = UnreadChatManager().isInitialized
-                  ? UnreadChatManager().totalUnread
-                  : widget.unreadChatCount;
-              return Badge(
-                isLabelVisible: unread > 0,
-                label: Text(
-                  unread > 99 ? '99+' : '$unread',
-                  style: const TextStyle(fontSize: 10, color: Colors.white),
-                ),
-                backgroundColor: Colors.red,
-                child: IconButton(
-                  icon: Icon(Icons.chat, color: iconColor),
-                  onPressed: widget.onChat,
-                  tooltip: 'Chat',
-                ),
-              );
-            },
-          ),
+          _buildChatBadgeButton(iconColor, isMobile: false),
           if (widget.notificationsButton != null)
             widget.notificationsButton!,
           if (widget.canEditTasks)
@@ -836,68 +581,29 @@ class _HeaderBarState extends State<HeaderBar> {
           _buildDownloadMobileButton(iconColor),
           const SizedBox(width: 8),
           // Menu do usuário com perfil e logout
-          PopupMenuButton<String>(
-            icon: Icon(Icons.account_circle, color: iconColor),
-            color: Colors.white,
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'perfil',
-                child: Row(
-                  children: [
-                    Icon(Icons.person, size: 20, color: Colors.blue),
-                    SizedBox(width: 8),
-                    Text('Meu Perfil'),
-                  ],
-                ),
-              ),
-              if (widget.onLogout != null)
-                const PopupMenuItem(
-                  value: 'logout',
-                  child: Row(
-                    children: [
-                      Icon(Icons.logout, size: 20, color: Colors.red),
-                      SizedBox(width: 8),
-                      Text('Sair'),
-                    ],
-                  ),
-                ),
-            ],
-            onSelected: (value) async {
-              if (value == 'perfil') {
-                final resultado = await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const PerfilUsuarioView(),
-                  ),
-                );
-                // Se o perfil foi atualizado (resultado == true), recarregar tarefas
-                        if (resultado == true && widget.onPerfilUpdated != null) {
-                          await widget.onPerfilUpdated!();
-                          _carregarPerfilUsuario(); // Recarregar perfil após atualização
-                        }
-              } else if (value == 'logout') {
-                widget.onLogout?.call();
-              }
-            },
-          ),
+          _buildAccountMenuButton(iconColor, isMobile: false),
         ],
       ),
     );
   }
 
-  String _formatDate(DateTime date) {
-    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year.toString().substring(2)}';
+  String _resolveUserName() {
+    return AuthServiceSimples().getUserName() ??
+        AuthServiceSimples().getUserEmail() ??
+        'Usuário';
   }
 
-  String _formatShortDate(DateTime date) {
-    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}';
+  String _resolveHeaderTitle() {
+    return _perfilTexto.isNotEmpty
+        ? 'Programação Mensal: $_perfilTexto'
+        : 'Programação Mensal';
   }
 
   Widget _buildViewModeButton(IconData icon, String tooltip, String mode) {
     final themeProvider = ThemeProvider();
     final currentTheme = themeProvider.currentTheme;
     final iconColor = ThemeService.getBarIconColorSync(currentTheme);
-    
+
     final isSelected = widget.currentViewMode == mode;
     return Tooltip(
       message: tooltip,
@@ -957,6 +663,1372 @@ class _HeaderBarState extends State<HeaderBar> {
       padding: isMobile ? const EdgeInsets.symmetric(horizontal: 2) : const EdgeInsets.all(8),
       constraints: isMobile ? const BoxConstraints(minWidth: 36, minHeight: 36) : const BoxConstraints(),
       onPressed: () => AppDownloadQrDialog.show(context),
+    );
+  }
+
+  Future<void> _openPeriodoPicker() async {
+    final picked = await showTFPeriodoPicker(
+      context: context,
+      initialDateRange: DateTimeRange(
+        start: widget.startDate,
+        end: widget.endDate,
+      ),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      widget.onDateRangeChanged(picked.start, picked.end);
+    }
+  }
+
+  Future<void> _handleAccountMenuSelection(String value) async {
+    if (value == 'perfil') {
+      final resultado = await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const PerfilUsuarioView(),
+        ),
+      );
+      if (resultado == true && widget.onPerfilUpdated != null) {
+        await widget.onPerfilUpdated!();
+        if (mounted) {
+          _carregarPerfilUsuario();
+        }
+      }
+    } else if (value == 'logout') {
+      widget.onLogout?.call();
+    }
+  }
+
+  Widget _buildSearchInput() {
+    return TextField(
+      onChanged: widget.onSearch,
+      decoration: const InputDecoration(
+        hintText: 'Buscar...',
+        prefixIcon: Icon(Icons.search, size: 18),
+        border: InputBorder.none,
+        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      ),
+      style: const TextStyle(fontSize: 12),
+    );
+  }
+
+  Widget _buildPeriodoPickerButton({required bool isMobile}) {
+    if (isMobile) {
+      return InkWell(
+        onTap: _openPeriodoPicker,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 3,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.calendar_today, size: 14, color: Colors.black87),
+              const SizedBox(width: 6),
+              Text(
+                '${_formatHeaderShortDate(widget.startDate)} - ${_formatHeaderShortDate(widget.endDate)}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.black87,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: _openPeriodoPicker,
+      child: Builder(
+        builder: (context) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final tf = context.tfColors;
+          final pillBg = isDark ? tf.surfaceElevated : Colors.white;
+          final pillFg = isDark ? tf.textPrimary : const Color(0xFF111827);
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: pillBg,
+              borderRadius: BorderRadius.circular(6),
+              border: isDark
+                  ? Border.all(color: tf.borderDefault, width: 1)
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${_formatHeaderDate(widget.startDate)} a ${_formatHeaderDate(widget.endDate)}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: pillFg,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.calendar_today, size: 15, color: pillFg),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildRefreshAtividadesButton(
+    Color iconColor, {
+    required bool isMobile,
+  }) {
+    return Tooltip(
+      message: 'Atualizar dados',
+      child: widget.isAtividadesRefreshing
+          ? SizedBox(
+              width: isMobile ? 18 : 20,
+              height: isMobile ? 18 : 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: isMobile
+                    ? null
+                    : AlwaysStoppedAnimation<Color>(iconColor),
+              ),
+            )
+          : IconButton(
+              icon: Icon(Icons.refresh, size: isMobile ? 19 : 20, color: iconColor),
+              onPressed: () async {
+                await widget.onRefreshAtividades?.call();
+              },
+              padding: isMobile ? EdgeInsets.zero : const EdgeInsets.all(8),
+              constraints: isMobile
+                  ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                  : const BoxConstraints(),
+              tooltip: isMobile ? null : 'Atualizar dados',
+            ),
+    );
+  }
+
+  Widget _buildToggleGanttButton(Color iconColor) {
+    return Tooltip(
+      message: widget.showGantt == true ? 'Ocultar Gantt' : 'Mostrar Gantt',
+      child: IconButton(
+        icon: Icon(
+          widget.showGantt == true ? Icons.timeline : Icons.timeline_outlined,
+          color: iconColor,
+          size: 20,
+        ),
+        onPressed: widget.onToggleGantt,
+        padding: const EdgeInsets.all(8),
+        constraints: const BoxConstraints(),
+      ),
+    );
+  }
+
+  Widget _buildGanttScaleDropdown({
+    required bool isMobile,
+    required Color textColor,
+    required Color iconColor,
+  }) {
+    final currentValue = widget.ganttScale == GanttScale.hourly
+        ? GanttScale.daily
+        : widget.ganttScale;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: isMobile ? Colors.white : textColor.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(isMobile ? 6 : 4),
+      ),
+      child: DropdownButton<GanttScale>(
+        value: currentValue,
+        isDense: true,
+        underline: const SizedBox.shrink(),
+        dropdownColor: Colors.white,
+        icon: Icon(
+          Icons.arrow_drop_down,
+          color: isMobile ? Colors.black87 : Colors.white,
+          size: isMobile ? 18 : 20,
+        ),
+        style: TextStyle(
+          fontSize: isMobile ? 11 : 12,
+          color: isMobile ? Colors.black87 : Colors.white,
+          fontWeight: isMobile ? FontWeight.w600 : FontWeight.w500,
+        ),
+        selectedItemBuilder: isMobile
+            ? null
+            : (context) => _kGanttScaleOptions
+                .map(
+                  (opt) => Text(
+                    opt.desktopLabel,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                )
+                .toList(),
+        items: _kGanttScaleOptions
+            .map(
+              (opt) => DropdownMenuItem<GanttScale>(
+                value: opt.scale,
+                child: Text(
+                  isMobile ? opt.mobileLabel : opt.desktopLabel,
+                  style: TextStyle(
+                    color: Colors.grey[900],
+                    fontSize: isMobile ? 12 : 13,
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+        onChanged: (v) {
+          if (v != null) widget.onGanttScaleChanged!(v);
+        },
+      ),
+    );
+  }
+
+  Widget _buildClearConflictButton({required bool isMobile}) {
+    if (isMobile) {
+      return IconButton(
+        icon: const Icon(Icons.filter_alt_off, color: Colors.redAccent, size: 20),
+        onPressed: widget.onClearConflictFilter,
+        tooltip: 'Limpar Filtro',
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      );
+    }
+    return ElevatedButton.icon(
+      onPressed: widget.onClearConflictFilter,
+      icon: const Icon(Icons.filter_alt_off, size: 18),
+      label: const Text('Limpar Filtro'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Colors.red,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+    );
+  }
+
+  Widget _buildChatBadgeButton(
+    Color iconColor, {
+    required bool isMobile,
+    bool compact = false,
+    double minExtent = 36,
+  }) {
+    return ListenableBuilder(
+      listenable: UnreadChatManager(),
+      builder: (context, _) {
+        final unread = UnreadChatManager().isInitialized
+            ? UnreadChatManager().totalUnread
+            : widget.unreadChatCount;
+        return Badge(
+          isLabelVisible: unread > 0,
+          label: Text(
+            unread > 99 ? '99+' : '$unread',
+            style: TextStyle(
+              fontSize: isMobile ? 9 : 10,
+              color: Colors.white,
+              fontWeight: compact ? FontWeight.w600 : null,
+            ),
+          ),
+          backgroundColor: Colors.red,
+          child: compact
+              ? _buildLightCompactIconButton(
+                  icon: isMobile ? Icons.chat_bubble_outline : Icons.chat,
+                  iconColor: iconColor,
+                  tooltip: 'Chat',
+                  onPressed: widget.onChat,
+                  iconSize: 20,
+                  minExtent: minExtent,
+                )
+              : IconButton(
+                  icon: Icon(
+                    isMobile ? Icons.chat_bubble_outline : Icons.chat,
+                    color: iconColor,
+                    size: isMobile ? 20 : null,
+                  ),
+                  onPressed: widget.onChat,
+                  tooltip: 'Chat',
+                  padding: isMobile ? const EdgeInsets.symmetric(horizontal: 2) : null,
+                  constraints: isMobile
+                      ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                      : null,
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAccountMenuButton(
+    Color iconColor, {
+    required bool isMobile,
+    bool compact = false,
+    double minExtent = 36,
+  }) {
+    final userName = AuthServiceSimples().getUserName() ?? 'U';
+    return _buildHeaderAccountMenu(
+      iconColor: iconColor,
+      userName: userName,
+      isMobile: isMobile,
+      compact: compact,
+      minExtent: minExtent,
+      hasLogout: widget.onLogout != null,
+      onSelected: _handleAccountMenuSelection,
+    );
+  }
+}
+
+Widget _buildLightCompactIconButton({
+  required IconData icon,
+  required Color iconColor,
+  required String tooltip,
+  required VoidCallback? onPressed,
+  double iconSize = 20,
+  double minExtent = 36,
+  Color? backgroundColor,
+}) {
+  final effectiveColor =
+      onPressed == null ? iconColor.withValues(alpha: 0.45) : iconColor;
+  return IconButton(
+    icon: Icon(icon, color: effectiveColor, size: iconSize),
+    onPressed: onPressed,
+    tooltip: tooltip,
+    style: IconButton.styleFrom(
+      backgroundColor: backgroundColor,
+      foregroundColor: effectiveColor,
+      disabledForegroundColor: iconColor.withValues(alpha: 0.45),
+      minimumSize: Size(minExtent, minExtent),
+      fixedSize: Size(minExtent, minExtent),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+  );
+}
+
+Widget _buildHeaderAccountMenu({
+  required Color iconColor,
+  required String userName,
+  required bool isMobile,
+  required bool compact,
+  required double minExtent,
+  required bool hasLogout,
+  required ValueChanged<String> onSelected,
+}) {
+  final initial =
+      userName.isNotEmpty ? userName.substring(0, 1).toUpperCase() : 'U';
+  final itemTextStyle = compact
+      ? TextStyle(
+          fontSize: isMobile ? 13 : 14,
+          color: const Color(0xFF111827),
+        )
+      : (isMobile ? const TextStyle(fontSize: 13) : null);
+
+  PopupMenuItem<String> buildItem(
+    String value,
+    IconData icon,
+    Color color,
+    String label,
+  ) => PopupMenuItem<String>(
+    value: value,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: isMobile ? 18 : 20, color: color),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: itemTextStyle,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  List<PopupMenuEntry<String>> buildItems(BuildContext context) => [
+    buildItem('perfil', Icons.person, Colors.blue, 'Meu Perfil'),
+    if (hasLogout) buildItem('logout', Icons.logout, Colors.red, 'Sair'),
+  ];
+
+  if (!compact && !isMobile) {
+    return PopupMenuButton<String>(
+      icon: Icon(Icons.account_circle, color: iconColor),
+      color: Colors.white,
+      itemBuilder: buildItems,
+      onSelected: onSelected,
+    );
+  }
+
+  final avatarText = Text(
+    initial,
+    style: TextStyle(
+      color: iconColor,
+      fontSize: 12,
+      fontWeight: FontWeight.bold,
+    ),
+  );
+  final mobileAvatar = CircleAvatar(
+    radius: compact ? 13 : 14,
+    backgroundColor: iconColor.withValues(alpha: 0.2),
+    child: compact
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: avatarText,
+            ),
+          )
+        : avatarText,
+  );
+
+  return PopupMenuButton<String>(
+    tooltip: compact ? 'Conta do usuário' : null,
+    offset: Offset(0, compact ? 40 : 42),
+    color: Colors.white,
+    itemBuilder: buildItems,
+    onSelected: onSelected,
+    child: compact
+        ? SizedBox(
+            width: minExtent,
+            height: minExtent,
+            child: Center(
+              child: isMobile
+                  ? mobileAvatar
+                  : Icon(Icons.account_circle, color: iconColor, size: 22),
+            ),
+          )
+        : Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: mobileAvatar,
+          ),
+  );
+}
+
+/// Composição visual pura do cabeçalho Claro no fluxo de Atividades.
+/// Permite reutilizar os callbacks do [HeaderBar] em produção e testar o
+/// layout responsivo offline sem acoplar serviços de rede/autenticação.
+class HeaderBarLightAtividadesLayout extends StatelessWidget {
+  final Color backgroundColor;
+  final Color textColor;
+  final Color iconColor;
+  final bool isMobile;
+  final String userName;
+  final String title;
+  final DateTime startDate;
+  final DateTime endDate;
+  final Function(DateTime, DateTime) onDateRangeChanged;
+  final VoidCallback? onOpenPeriodoPicker;
+  final VoidCallback onCreate;
+  final VoidCallback? onMenuPressed;
+  final Function(String)? onSearch;
+  final VoidCallback? onChat;
+  final int unreadChatCount;
+  final Widget Function(BuildContext context, double minExtent)?
+      chatButtonBuilder;
+  final Widget? notificationsButton;
+  final VoidCallback? onConfig;
+  final bool canEditTasks;
+  final Function(String)? onViewModeChanged;
+  final String? currentViewMode;
+  final VoidCallback? onToggleGantt;
+  final bool? showGantt;
+  final GanttScale? ganttScale;
+  final ValueChanged<GanttScale>? onGanttScaleChanged;
+  final Future<void> Function()? onRefreshAtividades;
+  final bool isAtividadesRefreshing;
+  final bool isConflictFilterActive;
+  final VoidCallback? onClearConflictFilter;
+  final Widget syncStatusWidget;
+  final Widget Function(BuildContext context, double minExtent)?
+      accountMenuBuilder;
+  final VoidCallback? onOpenPerfil;
+  final VoidCallback? onLogout;
+  final VoidCallback? onInstallMobile;
+
+  const HeaderBarLightAtividadesLayout({
+    super.key,
+    this.backgroundColor = const Color(0xFF1E3A5F),
+    this.textColor = Colors.white,
+    this.iconColor = Colors.white,
+    required this.isMobile,
+    this.userName = 'Usuário',
+    this.title = 'Programação Mensal',
+    required this.startDate,
+    required this.endDate,
+    required this.onDateRangeChanged,
+    this.onOpenPeriodoPicker,
+    required this.onCreate,
+    this.onMenuPressed,
+    this.onSearch,
+    this.onChat,
+    this.unreadChatCount = 0,
+    this.chatButtonBuilder,
+    this.notificationsButton,
+    this.onConfig,
+    this.canEditTasks = true,
+    this.onViewModeChanged,
+    this.currentViewMode,
+    this.onToggleGantt,
+    this.showGantt,
+    this.ganttScale,
+    this.onGanttScaleChanged,
+    this.onRefreshAtividades,
+    this.isAtividadesRefreshing = false,
+    this.isConflictFilterActive = false,
+    this.onClearConflictFilter,
+    this.syncStatusWidget = const SizedBox.shrink(),
+    this.accountMenuBuilder,
+    this.onOpenPerfil,
+    this.onLogout,
+    this.onInstallMobile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (isMobile) {
+      return _buildMobile(context);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final screenWidth = MediaQuery.of(context).size.width;
+        final screenHeight = MediaQuery.of(context).size.height;
+        final isTablet = Responsive.isTablet(context);
+        final isDesktop = Responsive.isDesktop(context);
+        final isLargeDesktop = isDesktop && screenWidth >= 1280;
+        final isTabletLandscape = screenWidth >= 1024 && screenHeight < 1024;
+
+        final showViewModes =
+            onViewModeChanged != null &&
+            currentViewMode != null &&
+            (isTablet || isTabletLandscape || isLargeDesktop);
+        final showSearch = onSearch != null && !isTablet;
+        final showRefresh = onRefreshAtividades != null;
+        final showToggleGantt =
+            onToggleGantt != null && currentViewMode == 'split';
+        final showGanttScale =
+            showToggleGantt &&
+            showGantt == true &&
+            onGanttScaleChanged != null &&
+            ganttScale != null;
+
+        final availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : screenWidth;
+        final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+        final estimatedSingleRowWidth = _estimateDesktopSingleRowWidth(
+          textScale: textScale,
+          showViewModes: showViewModes,
+          showSearch: showSearch,
+          showRefresh: showRefresh,
+          showToggleGantt: showToggleGantt,
+          showGanttScale: showGanttScale,
+        );
+
+        final useSingleRow =
+            textScale <= 1.25 && availableWidth >= estimatedSingleRowWidth;
+
+        return _buildDesktop(
+          context,
+          availableWidth: availableWidth,
+          useSingleRow: useSingleRow,
+          showViewModes: showViewModes,
+          showSearch: showSearch,
+          showRefresh: showRefresh,
+          showToggleGantt: showToggleGantt,
+          showGanttScale: showGanttScale,
+        );
+      },
+    );
+  }
+
+  double _estimateDesktopSingleRowWidth({
+    required double textScale,
+    required bool showViewModes,
+    required bool showSearch,
+    required bool showRefresh,
+    required bool showToggleGantt,
+    required bool showGanttScale,
+  }) {
+    double width = 24 + (showSearch ? 360 : 210);
+    if (showViewModes) width += 224;
+    if (showRefresh) width += 42;
+    if (showToggleGantt) width += 40;
+    if (showGanttScale) width += 136 * textScale;
+    width += 176 * textScale + 16;
+    if (syncStatusWidget is! SizedBox) width += 110 * textScale;
+    if (isConflictFilterActive) width += 138 * textScale;
+    width += 40 + 42 + 40 + 40 + 36;
+    if (notificationsButton != null) width += 48;
+    if (canEditTasks) width += 40;
+    return width;
+  }
+
+  Future<void> _handlePeriodoTap(BuildContext context) async {
+    if (onOpenPeriodoPicker != null) {
+      onOpenPeriodoPicker!();
+      return;
+    }
+    final picked = await showTFPeriodoPicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: startDate, end: endDate),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      onDateRangeChanged(picked.start, picked.end);
+    }
+  }
+
+  Widget _buildChatButton(BuildContext context, {required double minExtent}) {
+    if (chatButtonBuilder != null) {
+      return chatButtonBuilder!(context, minExtent);
+    }
+    return Badge(
+      isLabelVisible: unreadChatCount > 0,
+      label: Text(
+        unreadChatCount > 99 ? '99+' : '$unreadChatCount',
+        style: TextStyle(
+          fontSize: isMobile ? 9 : 10,
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      backgroundColor: Colors.red,
+      child: _buildLightCompactIconButton(
+        icon: isMobile ? Icons.chat_bubble_outline : Icons.chat,
+        iconColor: iconColor,
+        tooltip: 'Chat',
+        onPressed: onChat,
+        iconSize: 20,
+        minExtent: minExtent,
+      ),
+    );
+  }
+
+  Widget _buildAccountButton(
+    BuildContext context, {
+    required double minExtent,
+  }) {
+    if (accountMenuBuilder != null) {
+      return accountMenuBuilder!(context, minExtent);
+    }
+    return _buildHeaderAccountMenu(
+      iconColor: iconColor,
+      userName: userName,
+      isMobile: isMobile,
+      compact: true,
+      minExtent: minExtent,
+      hasLogout: onLogout != null,
+      onSelected: (value) {
+        if (value == 'perfil') {
+          onOpenPerfil?.call();
+        } else if (value == 'logout') {
+          onLogout?.call();
+        }
+      },
+    );
+  }
+
+  Widget _buildMobile(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final minExtent = screenWidth >= 350 ? 38.0 : 36.0;
+    final showRefresh = onRefreshAtividades != null;
+    final showGanttScale =
+        showGantt == true &&
+        onGanttScaleChanged != null &&
+        ganttScale != null;
+
+    return Material(
+      color: backgroundColor,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Linha 1: navegação primária e sinalização sempre na área de toque
+              Row(
+                children: [
+                  _buildLightCompactIconButton(
+                    icon: Icons.menu,
+                    iconColor: iconColor,
+                    tooltip: 'Menu do Sistema',
+                    onPressed: onMenuPressed,
+                    iconSize: 22,
+                    minExtent: minExtent,
+                  ),
+                  const SizedBox(width: 2),
+                  _buildAccountButton(context, minExtent: 34),
+                  const Spacer(),
+                  if (canEditTasks) ...[
+                    _buildLightCompactIconButton(
+                      icon: Icons.add_circle,
+                      iconColor: iconColor,
+                      tooltip: 'Criar Tarefa',
+                      onPressed: onCreate,
+                      iconSize: 21,
+                      minExtent: minExtent,
+                    ),
+                    const SizedBox(width: 2),
+                  ],
+                  _buildChatButton(context, minExtent: minExtent),
+                  if (notificationsButton != null) ...[
+                    const SizedBox(width: 6),
+                    _buildNotificationsSlot(minExtent: minExtent),
+                  ],
+                  if (canEditTasks) ...[
+                    const SizedBox(width: 2),
+                    _buildLightCompactIconButton(
+                      icon: Icons.settings,
+                      iconColor: iconColor,
+                      tooltip: 'Configurações',
+                      onPressed: onConfig,
+                      minExtent: minExtent,
+                    ),
+                  ],
+                ],
+              ),
+              // Linha 2: controles contextuais (período, conflito, atualização, escala Gantt)
+              Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 5),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: iconColor.withValues(alpha: 0.16)),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildPeriodoPill(context, mobile: true),
+                      if (isConflictFilterActive) ...[
+                        const SizedBox(width: 6),
+                        _buildClearConflict(mobile: true),
+                      ],
+                      if (showRefresh) ...[
+                        const SizedBox(width: 6),
+                        _buildRefresh(minExtent: 34),
+                      ],
+                      if (showGanttScale) ...[
+                        const SizedBox(width: 6),
+                        _buildGanttScale(mobile: true),
+                      ],
+                      const SizedBox(width: 6),
+                      _buildInstallMobile(minExtent: 34, mobile: true),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktop(
+    BuildContext context, {
+    required double availableWidth,
+    required bool useSingleRow,
+    required bool showViewModes,
+    required bool showSearch,
+    required bool showRefresh,
+    required bool showToggleGantt,
+    required bool showGanttScale,
+  }) {
+    final useStackedIdentity = !useSingleRow || availableWidth < 1340 || showSearch;
+
+    Widget buildSearchBox({double? width, required double radius}) => ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: width ?? 0,
+            maxWidth: width ?? 150,
+            minHeight: 34,
+            maxHeight: 34,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(radius),
+            ),
+            child: TextField(
+              onChanged: onSearch,
+              decoration: const InputDecoration(
+                hintText: 'Buscar...',
+                prefixIcon: Icon(Icons.search, size: 18),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 8,
+                ),
+              ),
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        );
+
+    final identityContent = <Widget>[
+      CircleAvatar(
+        radius: 15,
+        backgroundColor: textColor,
+        child: Icon(Icons.person, size: 18, color: backgroundColor),
+      ),
+      const SizedBox(width: 8),
+      if (useStackedIdentity)
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                userName,
+                style: TextStyle(
+                  color: textColor.withValues(alpha: 0.85),
+                  fontSize: 11,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        )
+      else ...[
+        Flexible(
+          flex: 0,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 130),
+            child: Text(
+              userName,
+              style: TextStyle(color: textColor, fontSize: 13),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              color: textColor,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ];
+
+    final actionExtent = useSingleRow ? 36.0 : 38.0;
+    final primaryActions = <Widget>[
+      _buildLightCompactIconButton(
+        icon: Icons.add_circle_outline,
+        iconColor: iconColor,
+        tooltip: 'Criar',
+        onPressed: canEditTasks ? onCreate : null,
+        iconSize: 21,
+        minExtent: actionExtent,
+      ),
+      const SizedBox(width: 2),
+      _buildChatButton(context, minExtent: actionExtent),
+      if (notificationsButton != null) ...[
+        const SizedBox(width: 4),
+        _buildNotificationsSlot(minExtent: actionExtent),
+      ],
+      if (canEditTasks) ...[
+        const SizedBox(width: 2),
+        _buildLightCompactIconButton(
+          icon: Icons.settings,
+          iconColor: iconColor,
+          tooltip: 'Configurações',
+          onPressed: onConfig,
+          minExtent: actionExtent,
+        ),
+      ],
+      const SizedBox(width: 2),
+      _buildInstallMobile(minExtent: actionExtent, mobile: false),
+      const SizedBox(width: 2),
+      _buildAccountButton(context, minExtent: actionExtent),
+    ];
+
+    if (useSingleRow) {
+      return Material(
+        color: backgroundColor,
+        child: Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    ...identityContent,
+                    if (showSearch) ...[
+                      const SizedBox(width: 8),
+                      Flexible(child: buildSearchBox(radius: 4)),
+                    ],
+                  ],
+                ),
+              ),
+              if (showViewModes) ...[
+                const SizedBox(width: 8),
+                _buildViewModeBar(),
+              ],
+              if (showRefresh) ...[
+                const SizedBox(width: 6),
+                _buildRefresh(),
+              ],
+              if (showToggleGantt) ...[
+                const SizedBox(width: 4),
+                _buildToggleGantt(),
+                if (showGanttScale) ...[
+                  const SizedBox(width: 4),
+                  _buildGanttScale(mobile: false),
+                ],
+              ],
+              const SizedBox(width: 8),
+              _buildPeriodoPill(context, mobile: false),
+              const SizedBox(width: 6),
+              syncStatusWidget,
+              if (isConflictFilterActive) ...[
+                const SizedBox(width: 6),
+                _buildClearConflict(mobile: false),
+              ],
+              const SizedBox(width: 4),
+              ...primaryActions,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: backgroundColor,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                ...identityContent,
+                const SizedBox(width: 8),
+                ...primaryActions,
+              ],
+            ),
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: 6),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: iconColor.withValues(alpha: 0.16)),
+                ),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildPeriodoPill(context, mobile: false),
+                  if (showViewModes) _buildViewModeMenu(),
+                  if (showRefresh) _buildRefresh(),
+                  if (showToggleGantt) _buildToggleGantt(),
+                  if (showToggleGantt && showGanttScale)
+                    _buildGanttScale(mobile: false),
+                  if (isConflictFilterActive) _buildClearConflict(mobile: false),
+                  syncStatusWidget,
+                  if (showSearch) buildSearchBox(width: 180, radius: 6),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationsSlot({double minExtent = 36}) {
+    return IconTheme.merge(
+      data: IconThemeData(color: iconColor, size: 20),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            foregroundColor: iconColor,
+            minimumSize: Size(minExtent, minExtent),
+            padding: const EdgeInsets.all(6),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+        child: notificationsButton!,
+      ),
+    );
+  }
+
+  Widget _buildInstallMobile({
+    required double minExtent,
+    required bool mobile,
+  }) {
+    return _buildLightCompactIconButton(
+      icon: Icons.install_mobile_rounded,
+      iconColor: iconColor,
+      tooltip: 'Instalar no Celular (QR Codes Android e iOS)',
+      onPressed: onInstallMobile,
+      iconSize: mobile ? 19 : 20,
+      minExtent: minExtent,
+    );
+  }
+
+  Widget _buildPeriodoPill(BuildContext context, {required bool mobile}) {
+    final label = mobile
+        ? '${_formatHeaderShortDate(startDate)} - ${_formatHeaderShortDate(endDate)}'
+        : '${_formatHeaderDate(startDate)} a ${_formatHeaderDate(endDate)}';
+    const pillFg = Color(0xFF111827);
+
+    return Tooltip(
+      message: 'Selecionar período',
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(mobile ? 8 : 6),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _handlePeriodoTap(context),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: mobile ? 8 : 10,
+              vertical: mobile ? 5 : 6,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (mobile) ...[
+                  const Icon(Icons.calendar_today, size: 14, color: pillFg),
+                  const SizedBox(width: 5),
+                ],
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: pillFg,
+                  ),
+                ),
+                if (!mobile) ...[
+                  const SizedBox(width: 6),
+                  const Icon(Icons.calendar_today, size: 14, color: pillFg),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRefresh({double minExtent = 36}) {
+    if (isAtividadesRefreshing) {
+      return Tooltip(
+        message: 'Atualizar dados',
+        child: SizedBox(
+          width: minExtent,
+          height: minExtent,
+          child: Center(
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(iconColor),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return _buildLightCompactIconButton(
+      icon: Icons.refresh,
+      iconColor: iconColor,
+      tooltip: 'Atualizar dados',
+      onPressed: () {
+        onRefreshAtividades?.call();
+      },
+      iconSize: 19,
+      minExtent: minExtent,
+    );
+  }
+
+  Widget _buildToggleGantt() {
+    return _buildLightCompactIconButton(
+      icon: showGantt == true ? Icons.timeline : Icons.timeline_outlined,
+      iconColor: iconColor,
+      tooltip: showGantt == true ? 'Ocultar Gantt' : 'Mostrar Gantt',
+      onPressed: onToggleGantt,
+    );
+  }
+
+  Widget _buildGanttScale({required bool mobile}) {
+    final currentValue =
+        ganttScale == GanttScale.hourly ? GanttScale.daily : ganttScale;
+    final fgColor = mobile ? const Color(0xFF111827) : textColor;
+    final arrowColor = mobile ? const Color(0xFF111827) : iconColor;
+    final fontSize = mobile ? 11.0 : 12.0;
+
+    return Tooltip(
+      message: 'Escala do Gantt',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: mobile ? Colors.white : textColor.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(6),
+          border: mobile
+              ? null
+              : Border.all(color: textColor.withValues(alpha: 0.22), width: 1),
+        ),
+        child: DropdownButton<GanttScale>(
+          value: currentValue,
+          isDense: true,
+          itemHeight: null,
+          underline: const SizedBox.shrink(),
+          dropdownColor: Colors.white,
+          icon: Icon(Icons.arrow_drop_down, size: 18, color: arrowColor),
+          style: TextStyle(
+            fontSize: fontSize,
+            color: fgColor,
+            fontWeight: FontWeight.w600,
+          ),
+          selectedItemBuilder: (context) => _kGanttScaleOptions
+              .map(
+                (opt) => Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    mobile ? opt.mobileLabel : opt.desktopLabel,
+                    style: TextStyle(
+                      color: fgColor,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
+          items: _kGanttScaleOptions
+              .map(
+                (opt) => DropdownMenuItem<GanttScale>(
+                  value: opt.scale,
+                  child: Text(
+                    mobile ? opt.mobileLabel : opt.desktopLabel,
+                    style: TextStyle(
+                      color: Colors.grey[900],
+                      fontSize: mobile ? 12 : 13,
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (v) {
+            if (v != null) onGanttScaleChanged!(v);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildViewModeBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: textColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: _kAtividadesViewModes.map((item) {
+          final isSelected = currentViewMode == item.mode;
+          return Tooltip(
+            message: item.label,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => onViewModeChanged?.call(item.mode),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? iconColor.withValues(alpha: 0.22)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(
+                    item.icon,
+                    color: isSelected
+                        ? iconColor
+                        : iconColor.withValues(alpha: 0.72),
+                    size: 19,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildViewModeMenu() {
+    final current = _kAtividadesViewModes.firstWhere(
+      (m) => m.mode == currentViewMode,
+      orElse: () => _kAtividadesViewModes.first,
+    );
+    return PopupMenuButton<String>(
+      tooltip: 'Modo de visualização',
+      offset: const Offset(0, 40),
+      color: Colors.white,
+      constraints: const BoxConstraints(minWidth: 200, maxWidth: 360),
+      onSelected: (mode) => onViewModeChanged?.call(mode),
+      itemBuilder: (context) => _kAtividadesViewModes.map((item) {
+        final isSelected = item.mode == currentViewMode;
+        return PopupMenuItem<String>(
+          value: item.mode,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                item.icon,
+                size: 18,
+                color: isSelected
+                    ? const Color(0xFF1E3A5F)
+                    : const Color(0xFF475569),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  item.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: const Color(0xFF111827),
+                  ),
+                ),
+              ),
+              if (isSelected) ...[
+                const SizedBox(width: 8),
+                const Icon(Icons.check, size: 16, color: Color(0xFF1E3A5F)),
+              ],
+            ],
+          ),
+        );
+      }).toList(),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: textColor.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: textColor.withValues(alpha: 0.22),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(current.icon, size: 16, color: iconColor),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                current.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.arrow_drop_down, size: 18, color: iconColor),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClearConflict({required bool mobile}) {
+    if (mobile) {
+      return _buildLightCompactIconButton(
+        icon: Icons.filter_alt_off,
+        iconColor: Colors.white,
+        backgroundColor: const Color(0xFFDC2626),
+        tooltip: 'Limpar Filtro',
+        onPressed: onClearConflictFilter,
+        iconSize: 18,
+        minExtent: 34,
+      );
+    }
+    return Tooltip(
+      message: 'Limpar Filtro',
+      child: ElevatedButton.icon(
+        onPressed: onClearConflictFilter,
+        icon: const Icon(Icons.filter_alt_off, size: 16),
+        label: const Text(
+          'Limpar Filtro',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFFDC2626),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
+          ),
+        ),
+      ),
     );
   }
 }
