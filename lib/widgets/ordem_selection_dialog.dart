@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../design_system/foundations/tf_colors.dart';
-import 'package:flutter/services.dart';
 import '../models/ordem.dart';
 import '../utils/responsive.dart';
 import '../utils/clipboard_helper.dart';
@@ -40,6 +39,16 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   final int _itemsPerPage = 50;
   int _currentPage = 0;
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _horizontalScrollController = ScrollController();
+  final ScrollController _filtersScrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+
+  bool _isLightTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.brightness == Brightness.light &&
+        theme.colorScheme.primary.toARGB32() !=
+            TFPrimitiveColors.axiaBlue.toARGB32();
+  }
 
   @override
   void initState() {
@@ -49,6 +58,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
       // em vez de depender apenas do dropdown de local.
       _searchQuery = widget.taskLocal!.trim();
     }
+    _searchController.text = _searchQuery;
     _filteredOrdens = widget.ordens;
     _applyFilters();
     _scrollController.addListener(_onScroll);
@@ -68,7 +78,10 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _scrollController.dispose();
+    _horizontalScrollController.dispose();
+    _filtersScrollController.dispose();
     super.dispose();
   }
 
@@ -212,6 +225,50 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
     return Colors.grey;
   }
 
+  Color _statusBg(String? status, TFSemanticColors colors, bool isLight) {
+    if (!isLight) return _getStatusColor(status);
+    if (status != null && status.contains('ABER')) return colors.warning;
+    if (status != null && status.contains('CAPC')) return colors.info;
+    return colors.textSecondary;
+  }
+
+  Color _statusFg(String? status, TFSemanticColors colors, bool isLight) {
+    if (!isLight) return Colors.white;
+    if (status != null && status.contains('ABER')) return colors.warningForeground;
+    if (status != null && status.contains('CAPC')) return colors.infoForeground;
+    return colors.textInverse;
+  }
+
+  String _statusUsuarioShort(String? status) {
+    if (status == null) return '-';
+    return status.substring(0, status.length >= 4 ? 4 : status.length);
+  }
+
+  void _clearSearch({required bool isLight}) {
+    if (isLight) {
+      _searchController.clear();
+    }
+    setState(() {
+      _searchQuery = '';
+      _applyFilters();
+    });
+  }
+
+  void _clearAllFilters({required bool isLight}) {
+    if (isLight) {
+      _searchController.clear();
+    }
+    setState(() {
+      _searchQuery = '';
+      _filterStatusUsuario.clear();
+      _filterTipo.clear();
+      _filterLocal.clear();
+      _filterSala.clear();
+      _filterOrdem.clear();
+      _applyFilters();
+    });
+  }
+
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
@@ -227,8 +284,16 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildPrazoWithDateBadge(Ordem ordem) {
+    final isLight = _isLightTheme(context);
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     if (ordem.tolerancia == null) {
-      return const Text('-', style: TextStyle(color: Colors.grey, fontSize: 11));
+      return Text(
+        '-',
+        style: TextStyle(
+          color: isLight ? colors.textSecondary : Colors.grey,
+          fontSize: 11,
+        ),
+      );
     }
 
     final data = _formatDate(ordem.tolerancia!);
@@ -241,17 +306,17 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
     Color textColor;
 
     if (diasRestantes <= 0) {
-      badgeColor = Colors.black;
-      textColor = Colors.white;
+      badgeColor = isLight ? colors.textPrimary : Colors.black;
+      textColor = isLight ? colors.textInverse : Colors.white;
     } else if (diasRestantes <= 30) {
-      badgeColor = Colors.red;
-      textColor = Colors.white;
+      badgeColor = isLight ? colors.danger : Colors.red;
+      textColor = isLight ? colors.dangerForeground : Colors.white;
     } else if (diasRestantes <= 90) {
-      badgeColor = Colors.yellow[700] ?? Colors.amber;
-      textColor = Colors.black;
+      badgeColor = isLight ? colors.warning : (Colors.yellow[700] ?? Colors.amber);
+      textColor = isLight ? colors.warningForeground : Colors.black;
     } else {
-      badgeColor = Colors.blue;
-      textColor = Colors.white;
+      badgeColor = isLight ? colors.info : Colors.blue;
+      textColor = isLight ? colors.infoForeground : Colors.white;
     }
 
     return Container(
@@ -297,15 +362,568 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   Widget build(BuildContext context) {
     final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
+    final isLight = _isLightTheme(context);
+    final mq = MediaQuery.of(context);
+    final textScale = mq.textScaler.scale(1.0);
+    final availableHeight = mq.size.height - mq.viewInsets.bottom;
+    final isTightHeight = isLight && isMobile && availableHeight < 460;
+    final isLargeTextNarrow =
+        isLight && isMobile && textScale >= 1.5 && mq.size.width <= 360;
+    final useCompactChrome = isTightHeight || isLargeTextNarrow;
+    final isCompactLightMobile =
+        isTightHeight || (isLargeTextNarrow && mq.size.height <= 680);
     final statusesUsuario = _getUniqueStatusesUsuario();
     final tipos = _getUniqueTipos();
     final locais = _getUniqueLocais();
+    final salas = _getUniqueSalas();
+    final ordensUnicas = _getUniqueOrdens();
 
     _filterStatusUsuario.removeWhere((s) => !statusesUsuario.contains(s));
     _filterTipo.removeWhere((t) => !tipos.contains(t));
     _filterLocal.removeWhere((l) => !locais.contains(l));
-    _filterSala.removeWhere((s) => !_getUniqueSalas().contains(s));
-    _filterOrdem.removeWhere((o) => !_getUniqueOrdens().contains(o));
+    _filterSala.removeWhere((s) => !salas.contains(s));
+    _filterOrdem.removeWhere((o) => !ordensUnicas.contains(o));
+
+    final hasFilters = _filterStatusUsuario.isNotEmpty ||
+        _filterTipo.isNotEmpty ||
+        _filterLocal.isNotEmpty ||
+        _filterSala.isNotEmpty ||
+        _filterOrdem.isNotEmpty ||
+        _searchQuery.isNotEmpty;
+
+    final baseSearchDecoration = EntitySelectorDialogShell.searchDecoration(
+      context,
+      hintText: 'Pesquisar ordem, texto breve, local, objeto...',
+      suffixIcon: _searchQuery.isNotEmpty
+          ? IconButton(
+              tooltip: isLight ? 'Limpar busca' : null,
+              icon: Icon(
+                Icons.clear,
+                color: colors.textSecondary,
+                size: useCompactChrome ? 18 : null,
+              ),
+              padding: useCompactChrome ? EdgeInsets.zero : null,
+              constraints: useCompactChrome
+                  ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                  : null,
+              visualDensity: useCompactChrome ? VisualDensity.compact : null,
+              onPressed: () => _clearSearch(isLight: isLight),
+            )
+          : null,
+    );
+
+    final searchField = TextField(
+      controller: isLight ? _searchController : null,
+      autofocus: true,
+      style: TextStyle(color: colors.textPrimary, fontSize: 14),
+      decoration: isLight
+          ? baseSearchDecoration.copyWith(
+              hintStyle: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+              contentPadding: useCompactChrome
+                  ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+                  : null,
+              prefixIconConstraints: useCompactChrome
+                  ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                  : null,
+              suffixIconConstraints: useCompactChrome
+                  ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                  : null,
+            )
+          : baseSearchDecoration,
+      onChanged: (value) {
+        setState(() {
+          _searchQuery = value;
+          _applyFilters();
+        });
+      },
+    );
+
+    final filterToggleButton = TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: isLight ? colors.primaryPressed : colors.primary,
+        padding: useCompactChrome
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 4)
+            : null,
+        minimumSize: useCompactChrome ? const Size(0, 36) : null,
+        tapTargetSize:
+            useCompactChrome ? MaterialTapTargetSize.shrinkWrap : null,
+        visualDensity: useCompactChrome ? VisualDensity.compact : null,
+      ),
+      onPressed: () {
+        setState(() {
+          _filtersExpanded = !_filtersExpanded;
+        });
+      },
+      icon: Icon(
+        _filtersExpanded ? Icons.expand_less : Icons.filter_list,
+        size: useCompactChrome ? 18 : null,
+      ),
+      label: Text(
+        _filtersExpanded ? 'Ocultar filtros' : 'Mostrar filtros',
+      ),
+    );
+
+    final viewModeSwitcher = Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.borderDefault),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _buildViewButton(Icons.view_module, 'cards'),
+          _buildViewButton(Icons.view_list, 'list'),
+          _buildViewButton(Icons.table_chart, 'table'),
+        ],
+      ),
+    );
+
+    final countLabel = Text(
+      '${_displayedOrdens.length}${_displayedOrdens.length < _filteredOrdens.length ? '+' : ''} de ${_filteredOrdens.length} ordens (${widget.ordens.length} total)',
+      style: TextStyle(
+        fontSize: 12,
+        color: colors.textSecondary,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+
+    final clearFiltersButton = TextButton.icon(
+      onPressed: () => _clearAllFilters(isLight: isLight),
+      icon: const Icon(Icons.clear, size: 16),
+      label: const Text('Limpar filtros'),
+      style: TextButton.styleFrom(
+        foregroundColor: isLight ? colors.primaryPressed : null,
+        padding: const EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: 4,
+        ),
+      ),
+    );
+
+    final filtersColumn = Column(
+      crossAxisAlignment:
+          isLight && isMobile ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+      children: [
+        if (isLight && isMobile) ...[
+          searchField,
+          SizedBox(height: useCompactChrome ? 4 : 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: useCompactChrome ? 4 : 8,
+            children: [
+              filterToggleButton,
+              viewModeSwitcher,
+            ],
+          ),
+        ] else
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: searchField,
+              ),
+              const SizedBox(width: 8),
+              filterToggleButton,
+              if (!isMobile) ...[
+                const SizedBox(width: 8),
+                viewModeSwitcher,
+              ],
+            ],
+          ),
+        SizedBox(height: useCompactChrome ? 4 : 8),
+        AnimatedCrossFade(
+          crossFadeState: _filtersExpanded
+              ? CrossFadeState.showFirst
+              : CrossFadeState.showSecond,
+          duration: const Duration(milliseconds: 200),
+          firstChild: isMobile
+              ? Column(
+                  crossAxisAlignment: isLight
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.center,
+                  children: [
+                    _buildMultiSelect(label: 'Local', selected: _filterLocal, items: locais),
+                    const SizedBox(height: 8),
+                    _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: tipos),
+                    const SizedBox(height: 8),
+                    _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: ordensUnicas),
+                    const SizedBox(height: 8),
+                    _buildMultiSelect(label: 'Sala', selected: _filterSala, items: salas),
+                    const SizedBox(height: 8),
+                    _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: statusesUsuario),
+                    if (!isLight) ...[
+                      const SizedBox(height: 8),
+                      viewModeSwitcher,
+                    ],
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: _buildMultiSelect(label: 'Local', selected: _filterLocal, items: locais),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: tipos),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: ordensUnicas),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: _buildMultiSelect(label: 'Sala', selected: _filterSala, items: salas),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: statusesUsuario),
+                    ),
+                  ],
+                ),
+          secondChild: const SizedBox.shrink(),
+        ),
+        const SizedBox(height: 8),
+        if (isLight && isMobile)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              countLabel,
+              if (isCompactLightMobile)
+                Text(
+                  '${_selectedOrdemIds.length} ordem(ns) selecionada(s)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colors.primaryPressed,
+                  ),
+                ),
+              if (hasFilters) clearFiltersButton,
+            ],
+          )
+        else
+          Row(
+            children: [
+              countLabel,
+              const Spacer(),
+              if (hasFilters) clearFiltersButton,
+            ],
+          ),
+        if (isCompactLightMobile && widget.taskTarefa != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Tarefa: ${widget.taskTarefa}',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: colors.textSecondary,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+
+    final emptyState = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: isLight ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        Icon(
+          Icons.search_off,
+          size: 56,
+          color: isLight ? colors.textSecondary : colors.textMuted,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Nenhuma ordem encontrada',
+          textAlign: isLight ? TextAlign.center : null,
+          style: TextStyle(
+            fontSize: 15,
+            color: colors.textSecondary,
+          ),
+        ),
+        if (hasFilters)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton(
+              style: isLight
+                  ? TextButton.styleFrom(foregroundColor: colors.primaryPressed)
+                  : null,
+              onPressed: () => _clearAllFilters(isLight: isLight),
+              child: const Text('Limpar filtros'),
+            ),
+          ),
+      ],
+    );
+
+    final footerCount = Text(
+      '${_selectedOrdemIds.length} ordem(ns) selecionada(s)',
+      style: TextStyle(
+        fontSize: 13.5,
+        fontWeight: FontWeight.w500,
+        color: colors.textSecondary,
+      ),
+      overflow: isLight && isMobile ? TextOverflow.visible : TextOverflow.ellipsis,
+    );
+
+    final cancelButton = OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        backgroundColor: colors.surfaceSecondary,
+        foregroundColor: colors.textPrimary,
+        side: BorderSide(color: colors.borderStrong, width: 1.2),
+        padding: EdgeInsets.symmetric(
+          horizontal: isCompactLightMobile ? 12 : (isLight && isMobile ? 14 : 16),
+          vertical: isCompactLightMobile ? 8 : 10,
+        ),
+        minimumSize: isCompactLightMobile ? const Size(0, 40) : null,
+        tapTargetSize:
+            isCompactLightMobile ? MaterialTapTargetSize.shrinkWrap : null,
+        textStyle: (Theme.of(context).textTheme.labelLarge ??
+                const TextStyle())
+            .copyWith(
+              fontWeight: FontWeight.w600,
+              height: isCompactLightMobile ? 1.15 : null,
+            ),
+      ),
+      onPressed: () => Navigator.of(context).pop<List<Ordem>>(null),
+      child: const Text('Cancelar'),
+    );
+
+    final addButton = ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.blue600
+            : colors.primary,
+        foregroundColor: colors.primaryForeground,
+        disabledBackgroundColor: isLight ? colors.disabled : null,
+        disabledForegroundColor: isLight ? colors.textSecondary : null,
+        padding: isLight
+            ? EdgeInsets.symmetric(
+                horizontal: isCompactLightMobile ? 12 : (isMobile ? 14 : 16),
+                vertical: isCompactLightMobile ? 8 : 10,
+              )
+            : null,
+        minimumSize: isCompactLightMobile ? const Size(0, 40) : null,
+        tapTargetSize:
+            isCompactLightMobile ? MaterialTapTargetSize.shrinkWrap : null,
+        textStyle: isLight
+            ? (Theme.of(context).textTheme.labelLarge ?? const TextStyle())
+                .copyWith(
+                  fontWeight: FontWeight.w600,
+                  height: isCompactLightMobile ? 1.15 : null,
+                )
+            : null,
+      ),
+      onPressed: _selectedOrdemIds.isEmpty
+          ? null
+          : () {
+              final selectedOrdens = widget.ordens
+                  .where((o) => _selectedOrdemIds.contains(o.id))
+                  .toList();
+              Navigator.of(context).pop<List<Ordem>>(selectedOrdens);
+            },
+      child: Text(
+        isLight
+            ? (_selectedOrdemIds.isEmpty
+                ? 'Adicionar'
+                : 'Adicionar (${_selectedOrdemIds.length})')
+            : 'Adicionar ${_selectedOrdemIds.isEmpty ? '' : '(${_selectedOrdemIds.length})'}',
+      ),
+    );
+
+    final footerActions = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: isCompactLightMobile ? 6 : 8,
+      children: [cancelButton, addButton],
+    );
+
+    final bodyContent = _filteredOrdens.isEmpty
+        ? Center(
+            child: isLight
+                ? SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: emptyState,
+                  )
+                : emptyState,
+          )
+        : _buildOrdensView();
+
+    if (isLight && isMobile) {
+      final headerBg = EntitySelectorDialogShell.headerNavyColor(context);
+      final hideDecorativeHeaderIcon = isCompactLightMobile && textScale >= 1.6;
+      return Dialog(
+        backgroundColor: colors.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: isCompactLightMobile ? 6 : 12,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.borderDefault),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: EntitySelectorDialogShell.preferredWidth(context),
+            maxHeight: EntitySelectorDialogShell.preferredHeight(context),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompactLightMobile ? 10 : 12,
+                  vertical: isCompactLightMobile ? 4 : 10,
+                ),
+                decoration: BoxDecoration(
+                  color: headerBg,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.12),
+                    ),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (!hideDecorativeHeaderIcon) ...[
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.build_outlined,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: TextStyle(
+                              fontSize: isCompactLightMobile ? 14 : 15,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                            maxLines: 3,
+                            softWrap: true,
+                          ),
+                          if (!isCompactLightMobile &&
+                              widget.taskTarefa != null &&
+                              widget.taskTarefa!.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tarefa: ${widget.taskTarefa}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.82),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Fechar',
+                      icon: const Icon(Icons.close, color: Colors.white, size: 20),
+                      padding: isCompactLightMobile
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.all(8),
+                      constraints: isCompactLightMobile
+                          ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                          : null,
+                      visualDensity: isCompactLightMobile
+                          ? VisualDensity.compact
+                          : null,
+                      onPressed: () =>
+                          Navigator.of(context).pop<List<Ordem>>(null),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                flex: _filtersExpanded
+                    ? 12
+                    : (isCompactLightMobile ? 11 : 2),
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isCompactLightMobile ? 10 : 12,
+                    vertical: isCompactLightMobile ? 4 : 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    border: Border(
+                      bottom: BorderSide(color: colors.borderSubtle),
+                    ),
+                  ),
+                  child: SingleChildScrollView(
+                    controller: _filtersScrollController,
+                    primary: false,
+                    child: filtersColumn,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: _filtersExpanded
+                    ? 8
+                    : (isCompactLightMobile ? 9 : 3),
+                child: bodyContent,
+              ),
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompactLightMobile ? 10 : 12,
+                  vertical: isCompactLightMobile ? 6 : 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceSecondary,
+                  border: Border(
+                    top: BorderSide(color: colors.borderSubtle),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!isCompactLightMobile) ...[
+                      footerCount,
+                      const SizedBox(height: 8),
+                    ],
+                    footerActions,
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return EntitySelectorDialogShell(
       title: widget.title,
@@ -313,275 +931,15 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
       icon: Icons.build_outlined,
       maxWidth: EntitySelectorDialogShell.preferredWidth(context),
       maxHeight: EntitySelectorDialogShell.preferredHeight(context),
-      searchAndFilters: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  autofocus: true,
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                  decoration: EntitySelectorDialogShell.searchDecoration(
-                    context,
-                    hintText: 'Pesquisar ordem, texto breve, local, objeto...',
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(Icons.clear, color: colors.textSecondary),
-                            onPressed: () {
-                              setState(() {
-                                _searchQuery = '';
-                                _applyFilters();
-                              });
-                            },
-                          )
-                        : null,
-                  ),
-                  onChanged: (value) {
-                    setState(() {
-                      _searchQuery = value;
-                      _applyFilters();
-                    });
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: colors.primary),
-                onPressed: () {
-                  setState(() {
-                    _filtersExpanded = !_filtersExpanded;
-                  });
-                },
-                icon: Icon(
-                  _filtersExpanded ? Icons.expand_less : Icons.filter_list,
-                ),
-                label: Text(
-                  _filtersExpanded ? 'Ocultar filtros' : 'Mostrar filtros',
-                ),
-              ),
-              if (!isMobile) ...[
-                const SizedBox(width: 8),
-                Container(
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colors.borderDefault),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildViewButton(Icons.view_module, 'cards'),
-                      _buildViewButton(Icons.view_list, 'list'),
-                      _buildViewButton(Icons.table_chart, 'table'),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          AnimatedCrossFade(
-            crossFadeState: _filtersExpanded
-                ? CrossFadeState.showFirst
-                : CrossFadeState.showSecond,
-            duration: const Duration(milliseconds: 200),
-            firstChild: isMobile
-                ? Column(
-                    children: [
-                      _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
-                      const SizedBox(height: 8),
-                      _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
-                      const SizedBox(height: 8),
-                      _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: _getUniqueOrdens()),
-                      const SizedBox(height: 8),
-                      _buildMultiSelect(label: 'Sala', selected: _filterSala, items: _getUniqueSalas()),
-                      const SizedBox(height: 8),
-                      _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: _getUniqueStatusesUsuario()),
-                      const SizedBox(height: 8),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: colors.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: colors.borderDefault),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildViewButton(Icons.view_module, 'cards'),
-                            _buildViewButton(Icons.view_list, 'list'),
-                            _buildViewButton(Icons.table_chart, 'table'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: _buildMultiSelect(label: 'Local', selected: _filterLocal, items: _getUniqueLocais()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: _buildMultiSelect(label: 'Tipo', selected: _filterTipo, items: _getUniqueTipos()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: _buildMultiSelect(label: 'Ordem', selected: _filterOrdem, items: _getUniqueOrdens()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: _buildMultiSelect(label: 'Sala', selected: _filterSala, items: _getUniqueSalas()),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: _buildMultiSelect(label: 'Status Usuário', selected: _filterStatusUsuario, items: _getUniqueStatusesUsuario()),
-                      ),
-                    ],
-                  ),
-            secondChild: const SizedBox.shrink(),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Text(
-                '${_displayedOrdens.length}${_displayedOrdens.length < _filteredOrdens.length ? '+' : ''} de ${_filteredOrdens.length} ordens (${widget.ordens.length} total)',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colors.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const Spacer(),
-              if (_filterStatusUsuario.isNotEmpty ||
-                  _filterTipo.isNotEmpty ||
-                  _filterLocal.isNotEmpty ||
-                  _filterSala.isNotEmpty ||
-                  _filterOrdem.isNotEmpty ||
-                  _searchQuery.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _searchQuery = '';
-                      _filterStatusUsuario.clear();
-                      _filterTipo.clear();
-                      _filterLocal.clear();
-                      _filterSala.clear();
-                      _filterOrdem.clear();
-                      _applyFilters();
-                    });
-                  },
-                  icon: const Icon(Icons.clear, size: 16),
-                  label: const Text('Limpar filtros'),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-      body: _filteredOrdens.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.search_off,
-                    size: 56,
-                    color: colors.textMuted,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Nenhuma ordem encontrada',
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                  if (_searchQuery.isNotEmpty ||
-                      _filterStatusUsuario.isNotEmpty ||
-                      _filterTipo.isNotEmpty ||
-                      _filterLocal.isNotEmpty ||
-                      _filterSala.isNotEmpty ||
-                      _filterOrdem.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: TextButton(
-                        onPressed: () {
-                          setState(() {
-                            _searchQuery = '';
-                            _filterStatusUsuario.clear();
-                            _filterTipo.clear();
-                            _filterLocal.clear();
-                            _filterSala.clear();
-                            _filterOrdem.clear();
-                            _applyFilters();
-                          });
-                        },
-                        child: const Text('Limpar filtros'),
-                      ),
-                    ),
-                ],
-              ),
-            )
-          : _buildOrdensView(),
+      searchAndFilters: filtersColumn,
+      body: bodyContent,
       footer: Row(
         children: [
-          Expanded(
-            child: Text(
-              '${_selectedOrdemIds.length} ordem(ns) selecionada(s)',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-                color: colors.textSecondary,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Expanded(child: footerCount),
           const SizedBox(width: 8),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              backgroundColor: colors.surfaceSecondary,
-              foregroundColor: colors.textPrimary,
-              side: BorderSide(color: colors.borderStrong, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              textStyle: (Theme.of(context).textTheme.labelLarge ??
-                      const TextStyle())
-                  .copyWith(fontWeight: FontWeight.w600),
-            ),
-            onPressed: () => Navigator.of(context).pop<List<Ordem>>(null),
-            child: const Text('Cancelar'),
-          ),
+          cancelButton,
           const SizedBox(width: 8),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Theme.of(context).brightness == Brightness.dark
-                  ? TFPrimitiveColors.blue600
-                  : colors.primary,
-              foregroundColor: colors.primaryForeground,
-            ),
-            onPressed: _selectedOrdemIds.isEmpty
-                ? null
-                : () {
-                    final selectedOrdens = widget.ordens
-                        .where((o) => _selectedOrdemIds.contains(o.id))
-                        .toList();
-                    Navigator.of(context).pop<List<Ordem>>(selectedOrdens);
-                  },
-            child: Text(
-              'Adicionar ${_selectedOrdemIds.isEmpty ? '' : '(${_selectedOrdemIds.length})'}',
-            ),
-          ),
+          addButton,
         ],
       ),
     );
@@ -602,6 +960,15 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
     required Set<String> selected,
     required List<String> items,
   }) {
+    final isLight = _isLightTheme(context);
+    final colors = EntitySelectorDialogShell.resolveColors(context);
+    final isMobile = Responsive.isMobile(context);
+    final mq = MediaQuery.of(context);
+    final isCompactFilter = isLight &&
+        isMobile &&
+        ((mq.size.height - mq.viewInsets.bottom) < 460 ||
+            (mq.textScaler.scale(1.0) >= 1.5 && mq.size.width <= 360));
+    final isActive = selected.isNotEmpty;
     final displayText = selected.isEmpty ? 'Todos' : selected.join(', ');
 
     return Column(
@@ -611,10 +978,19 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
           padding: const EdgeInsets.only(left: 2, bottom: 4),
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            maxLines: isLight ? 1 : null,
+            overflow: isLight ? TextOverflow.ellipsis : null,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: isLight
+                  ? (isActive ? colors.primaryPressed : colors.textSecondary)
+                  : null,
+            ),
           ),
         ),
         InkWell(
+          focusColor: isLight ? colors.focus : null,
           onTap: () async {
             final result = await _showMultiSelectDialog(label, items, selected);
             if (result != null) {
@@ -631,12 +1007,29 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
             decoration: InputDecoration(
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
+                borderSide: isLight
+                    ? BorderSide(
+                        color: isActive ? colors.primary : colors.borderDefault,
+                        width: isActive ? 1.4 : 1.0,
+                      )
+                    : const BorderSide(),
               ),
+              enabledBorder: isLight
+                  ? OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: isActive ? colors.primary : colors.borderDefault,
+                        width: isActive ? 1.4 : 1.0,
+                      ),
+                    )
+                  : null,
               filled: true,
-              fillColor: EntitySelectorDialogShell.resolveColors(context).surface,
-              contentPadding: const EdgeInsets.symmetric(
+              fillColor: isLight && isActive
+                  ? Color.alphaBlend(colors.selected, colors.surface)
+                  : colors.surface,
+              contentPadding: EdgeInsets.symmetric(
                 horizontal: 10,
-                vertical: 10,
+                vertical: isCompactFilter ? 6 : 10,
               ),
             ),
             child: Row(
@@ -646,12 +1039,20 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                 Expanded(
                   child: Text(
                     displayText,
-                    style: const TextStyle(fontSize: 14),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: isLight ? colors.textPrimary : null,
+                    ),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                   ),
                 ),
-                const Icon(Icons.arrow_drop_down),
+                Icon(
+                  Icons.arrow_drop_down,
+                  color: isLight
+                      ? (isActive ? colors.primaryPressed : colors.textSecondary)
+                      : null,
+                ),
               ],
             ),
           ),
@@ -674,6 +1075,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
           options: options,
           selectedValues: current,
           searchHint: 'Pesquisar...',
+          responsiveActions: _isLightTheme(context),
           onSelectionChanged: (selected) {},
         );
       },
@@ -681,9 +1083,12 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildViewButton(IconData icon, String mode) {
+    final isLight = _isLightTheme(context);
     final colors = EntitySelectorDialogShell.resolveColors(context);
     final isSelected = _viewMode == mode;
     return InkWell(
+      focusColor: isLight ? colors.focus : null,
+      borderRadius: isLight ? BorderRadius.circular(4) : null,
       onTap: () {
         if (_viewMode == mode) return;
         setState(() {
@@ -716,9 +1121,13 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildCardsView() {
+    final isLight = _isLightTheme(context);
+    final colors = EntitySelectorDialogShell.resolveColors(context);
+    final isMobile = Responsive.isMobile(context);
+
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isLight && isMobile ? 8 : 16),
       itemCount: _displayedOrdens.length + (_displayedOrdens.length < _filteredOrdens.length ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= _displayedOrdens.length) {
@@ -731,92 +1140,180 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
         }
         final ordem = _displayedOrdens[index];
         final isSelected = _selectedOrdemIds.contains(ordem.id);
+        final statusBadge = Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 4,
+          ),
+          decoration: BoxDecoration(
+            color: _statusBg(ordem.statusUsuario, colors, isLight),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            _statusUsuarioShort(ordem.statusUsuario),
+            style: TextStyle(
+              color: _statusFg(ordem.statusUsuario, colors, isLight),
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+        final localBadge = ordem.localInstalacao != null
+            ? Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.location_on,
+                      size: 14,
+                      color: isLight ? colors.textSecondary : Colors.grey[700],
+                    ),
+                    const SizedBox(width: 4),
+                    if (isLight)
+                      Flexible(
+                        child: Text(
+                          ordem.localInstalacao!,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    else
+                      Text(
+                        ordem.localInstalacao!,
+                        style: TextStyle(
+                          color: Colors.grey[700],
+                          fontSize: 12,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              )
+            : null;
+        final selectionCheckbox = isLight
+            ? Checkbox(
+                value: isSelected,
+                onChanged: (_) => _toggleOrdemSelection(ordem.id),
+                activeColor: colors.primary,
+                checkColor: colors.primaryForeground,
+                side: BorderSide(color: colors.borderStrong, width: 1.5),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              )
+            : null;
+
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
-          elevation: 2,
+          elevation: isLight ? 0 : 2,
           color: isSelected
-              ? EntitySelectorDialogShell.resolveColors(context).selected
-              : EntitySelectorDialogShell.resolveColors(context).surface,
+              ? (isLight ? Color.alphaBlend(colors.selected, colors.surface) : colors.selected)
+              : colors.surface,
+          shape: isLight
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(
+                    color: isSelected ? colors.primary : colors.borderDefault,
+                    width: isSelected ? 1.5 : 1.0,
+                  ),
+                )
+              : null,
           child: InkWell(
+            focusColor: isLight ? colors.focus : null,
             onTap: () => _toggleOrdemSelection(ordem.id),
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(isLight && isMobile ? 10 : 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _getStatusColor(ordem.statusUsuario),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          ordem.statusUsuario != null
-                              ? ordem.statusUsuario!.substring(0, ordem.statusUsuario!.length >= 4 ? 4 : ordem.statusUsuario!.length)
-                              : '-',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                  if (isLight && isMobile) ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        selectionCheckbox!,
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Ordem: ${ordem.ordem}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: colors.textPrimary,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ),
-                      if (ordem.localInstalacao != null) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.location_on, size: 14, color: Colors.grey[700]),
-                              const SizedBox(width: 4),
-                              Text(
-                                ordem.localInstalacao!,
-                                style: TextStyle(
-                                  color: Colors.grey[700],
-                                  fontSize: 12,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
+                        IconButton(
+                          icon: Icon(Icons.copy, size: 18, color: colors.primary),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () => _copiarOrdem(ordem.ordem),
+                          tooltip: 'Copiar ordem',
                         ),
                       ],
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Ordem: ${ordem.ordem}',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        statusBadge,
+                        if (localBadge != null) localBadge,
+                      ],
+                    ),
+                  ] else
+                    Row(
+                      children: [
+                        if (selectionCheckbox != null) ...[
+                          selectionCheckbox,
+                          const SizedBox(width: 6),
+                        ],
+                        statusBadge,
+                        if (localBadge != null) ...[
+                          const SizedBox(width: 8),
+                          if (isLight) Flexible(child: localBadge) else localBadge,
+                        ],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Ordem: ${ordem.ordem}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: isLight ? colors.textPrimary : null,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        onPressed: () => _copiarOrdem(ordem.ordem),
-                        tooltip: 'Copiar ordem',
-                      ),
-                    ],
-                  ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.copy,
+                            size: 18,
+                            color: isLight ? colors.primary : Colors.blue,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () => _copiarOrdem(ordem.ordem),
+                          tooltip: 'Copiar ordem',
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 8),
                   if (ordem.textoBreve != null)
                     Text(
@@ -825,7 +1322,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14,
-                        color: Colors.grey[700],
+                        color: isLight ? colors.textSecondary : Colors.grey[700],
                       ),
                     ),
                   const SizedBox(height: 8),
@@ -847,19 +1344,39 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
-                        const SizedBox(width: 4),
-                        Text(
-                          ordem.inicioBase != null && ordem.fimBase != null
-                              ? '${_formatDate(ordem.inicioBase!)} - ${_formatDate(ordem.fimBase!)}'
-                              : ordem.inicioBase != null
-                                  ? 'Início: ${_formatDate(ordem.inicioBase!)}'
-                                  : 'Fim: ${_formatDate(ordem.fimBase!)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[600],
-                          ),
+                        Icon(
+                          Icons.calendar_today,
+                          size: 16,
+                          color: isLight ? colors.textSecondary : Colors.grey[600],
                         ),
+                        const SizedBox(width: 4),
+                        if (isLight)
+                          Flexible(
+                            fit: FlexFit.tight,
+                            child: Text(
+                              ordem.inicioBase != null && ordem.fimBase != null
+                                  ? '${_formatDate(ordem.inicioBase!)} - ${_formatDate(ordem.fimBase!)}'
+                                  : ordem.inicioBase != null
+                                      ? 'Início: ${_formatDate(ordem.inicioBase!)}'
+                                      : 'Fim: ${_formatDate(ordem.fimBase!)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            ordem.inicioBase != null && ordem.fimBase != null
+                                ? '${_formatDate(ordem.inicioBase!)} - ${_formatDate(ordem.fimBase!)}'
+                                : ordem.inicioBase != null
+                                    ? 'Início: ${_formatDate(ordem.inicioBase!)}'
+                                    : 'Fim: ${_formatDate(ordem.fimBase!)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
                       ],
                     ),
                   ],
@@ -873,6 +1390,8 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildListView() {
+    final isLight = _isLightTheme(context);
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     return ListView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.all(8),
@@ -890,11 +1409,13 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
         final isSelected = _selectedOrdemIds.contains(ordem.id);
         return ListTile(
           leading: CircleAvatar(
-            backgroundColor: _getStatusColor(ordem.statusUsuario),
+            backgroundColor: _statusBg(ordem.statusUsuario, colors, isLight),
             child: Text(
               ordem.tipo ?? '?',
-              style: const TextStyle(
-                color: Colors.white,
+              maxLines: isLight ? 1 : null,
+              overflow: isLight ? TextOverflow.ellipsis : null,
+              style: TextStyle(
+                color: _statusFg(ordem.statusUsuario, colors, isLight),
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
               ),
@@ -902,7 +1423,10 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
           ),
           title: Text(
             'Ordem: ${ordem.ordem}',
-            style: const TextStyle(fontWeight: FontWeight.w500),
+            style: TextStyle(
+              fontWeight: FontWeight.w500,
+              color: isLight ? colors.textPrimary : null,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -912,13 +1436,18 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
               if ((ordem.local != null && ordem.local!.isNotEmpty) || (ordem.localInstalacao != null && ordem.localInstalacao!.isNotEmpty))
                 Text(
                   'Local: ${(ordem.local != null && ordem.local!.isNotEmpty) ? ordem.local! : ordem.localInstalacao ?? ''}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isLight ? colors.textSecondary : Colors.grey[700],
+                    fontWeight: FontWeight.w500,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               if (ordem.textoBreve != null)
                 Text(
                   ordem.textoBreve!,
+                  style: isLight ? TextStyle(color: colors.textSecondary) : null,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -929,15 +1458,32 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                       : ordem.inicioBase != null
                           ? 'Início: ${_formatDate(ordem.inicioBase!)}'
                           : 'Fim: ${_formatDate(ordem.fimBase!)}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  maxLines: isLight ? 1 : null,
+                  overflow: isLight ? TextOverflow.ellipsis : null,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isLight ? colors.textSecondary : Colors.grey[600],
+                  ),
                 ),
             ],
           ),
-          trailing: isSelected
-              ? const Icon(Icons.check_circle, color: Colors.blue)
-              : const Icon(Icons.chevron_right),
+          trailing: isLight
+              ? Checkbox(
+                  value: isSelected,
+                  onChanged: (_) => _toggleOrdemSelection(ordem.id),
+                  activeColor: colors.primary,
+                  checkColor: colors.primaryForeground,
+                  side: BorderSide(color: colors.borderStrong, width: 1.5),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                )
+              : (isSelected
+                  ? const Icon(Icons.check_circle, color: Colors.blue)
+                  : const Icon(Icons.chevron_right)),
           selected: isSelected,
-          selectedTileColor: EntitySelectorDialogShell.resolveColors(context).selected,
+          selectedTileColor: isLight
+              ? Color.alphaBlend(colors.selected, colors.surface)
+              : colors.selected,
           onTap: () => _toggleOrdemSelection(ordem.id),
         );
       },
@@ -945,13 +1491,17 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildTableView() {
+    final isLight = _isLightTheme(context);
+    final colors = EntitySelectorDialogShell.resolveColors(context);
     final headerStyle = EntitySelectorDialogShell.tableHeaderTextStyle(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return Scrollbar(
       controller: _scrollController,
       thumbVisibility: true,
       child: SingleChildScrollView(
         controller: _scrollController,
         child: SingleChildScrollView(
+          controller: isLight ? _horizontalScrollController : null,
           scrollDirection: Axis.horizontal,
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -965,7 +1515,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                 horizontalMargin: 12,
                 headingRowHeight: 38,
                 dataRowMinHeight: 34,
-                dataRowMaxHeight: 44,
+                dataRowMaxHeight: isLight && textScale > 1.2 ? double.infinity : 44,
                 columns: [
                   DataColumn(label: Text('Local', style: headerStyle)),
                   DataColumn(label: Text('Tipo', style: headerStyle)),
@@ -1008,7 +1558,7 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
                     decoration: BoxDecoration(
-                      color: EntitySelectorDialogShell.resolveColors(context).surfaceSecondary,
+                      color: colors.surfaceSecondary,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
@@ -1028,8 +1578,13 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                       ),
                       const SizedBox(width: 8),
                       InkWell(
+                        focusColor: isLight ? colors.focus : null,
                         onTap: () => _copiarOrdem(ordem.ordem),
-                        child: const Icon(Icons.copy, size: 16, color: Colors.blue),
+                        child: Icon(
+                          Icons.copy,
+                          size: 16,
+                          color: isLight ? colors.primary : Colors.blue,
+                        ),
                       ),
                     ],
                   ),
@@ -1061,20 +1616,18 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: _getStatusColor(ordem.statusUsuario),
+                      color: _statusBg(ordem.statusUsuario, colors, isLight),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      ordem.statusUsuario != null
-                          ? ordem.statusUsuario!.substring(0, ordem.statusUsuario!.length >= 4 ? 4 : ordem.statusUsuario!.length)
-                          : '-',
-                      style: const TextStyle(
-                        color: Colors.white,
+                      _statusUsuarioShort(ordem.statusUsuario),
+                      style: TextStyle(
+                        color: _statusFg(ordem.statusUsuario, colors, isLight),
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
                 ),
                 // 7. Tolerância (data + dias, como na tela de ordens)
                 DataCell(_buildPrazoWithDateBadge(ordem)),
@@ -1083,14 +1636,14 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
                   Text(
                     ordem.inicioBase != null ? _formatDate(ordem.inicioBase!) : '-',
                     style: const TextStyle(fontSize: 11),
-                ),
+                  ),
                 ),
                 // 9. Fim Base
                 DataCell(
                   Text(
                     ordem.fimBase != null ? _formatDate(ordem.fimBase!) : '-',
                     style: const TextStyle(fontSize: 11),
-                ),
+                  ),
                 ),
                 // 10. GPM
                 DataCell(
@@ -1123,19 +1676,23 @@ class _OrdemSelectionDialogState extends State<OrdemSelectionDialog> {
   }
 
   Widget _buildInfoChip(IconData icon, String label) {
+    final isLight = _isLightTheme(context);
     final colors = EntitySelectorDialogShell.resolveColors(context);
+    final text = Text(
+      label,
+      style: TextStyle(
+        fontSize: 12,
+        color: colors.textSecondary,
+      ),
+      maxLines: isLight ? 1 : null,
+      overflow: isLight ? TextOverflow.ellipsis : null,
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 16, color: colors.textSecondary),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: colors.textSecondary,
-          ),
-        ),
+        if (isLight) Flexible(child: text) else text,
       ],
     );
   }
