@@ -3,10 +3,17 @@ import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../models/capacidade_operacional_models.dart';
 import '../../models/backlog_macro_models.dart';
 import '../../services/capacidade_service.dart';
+import '../../services/theme_service.dart';
 
 /// Painel Gerencial de Balanceamento de Capacidade Operacional,
 /// Indicadores de Confiabilidade, Memória de Cálculo, Priorização Explicável e Simulação.
 class CapacidadeBalanceamentoPanel extends StatefulWidget {
+  static const Key cabecalhoNarrowLightKey = Key('capacidade_panel_cabecalho_narrow_light');
+  static const Key cabecalhoDesktopKey = Key('capacidade_panel_cabecalho_desktop');
+  static const Key abasNarrowLightKey = Key('capacidade_panel_abas_narrow_light');
+  static const Key abasDesktopKey = Key('capacidade_panel_abas_desktop');
+  static const Key memoriaCalculoButtonKey = Key('capacidade_panel_memoria_calculo_button');
+
   final BalanceamentoCapacidadeMes balanceamento;
   final List<CapacidadeExecutorMes> capacidadesExecutores;
   final List<BacklogNotaItem> notasDoMes;
@@ -31,7 +38,22 @@ class CapacidadeBalanceamentoPanel extends StatefulWidget {
 }
 
 class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPanel> {
+  static const double _cabecalhoWrapBreakpoint = 720.0;
+  static const double _cabecalhoSimulacaoWrapBreakpoint = 840.0;
+  static const double _abasWrapBreakpoint = 780.0;
+
   final CapacidadeService _capacidadeService = CapacidadeService();
+
+  bool _isTemaClaroAtivo(BuildContext context) {
+    return ThemeService.getCurrentTheme() == AppTheme.light &&
+        Theme.of(context).brightness == Brightness.light;
+  }
+
+  double _larguraEfetivaLocal(BuildContext context, BoxConstraints constraints) {
+    if (!constraints.hasBoundedWidth) return double.infinity;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return constraints.maxWidth / (textScale > 1.0 ? textScale : 1.0);
+  }
 
   // Modo de visualização: 'resumo', 'priorizacao', 'simulacao', 'executores'
   String _abaInterna = 'resumo';
@@ -165,61 +187,137 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
       StatusBalanceamentoMensal.ocioso => isNaoConfiavel ? 'Capacidade aparentemente disponível' : 'Capacidade Disponível com Folga',
     };
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    final isLightTheme = _isTemaClaroAtivo(context);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveWidth = _larguraEfetivaLocal(context, constraints);
+        final breakpoint = _modoSimulacaoAtivo
+            ? _cabecalhoSimulacaoWrapBreakpoint
+            : _cabecalhoWrapBreakpoint;
+        final useNarrowLightLayout =
+            isLightTheme && constraints.hasBoundedWidth && effectiveWidth < breakpoint;
+
+        if (useNarrowLightLayout) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                key: CapacidadeBalanceamentoPanel.cabecalhoNarrowLightKey,
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildBadgeStatus(statusColor, statusLabel, allowWrap: true),
+                  _buildChipConfiabilidade(bal, allowWrap: true),
+                  if (_modoSimulacaoAtivo) _buildBadgeModoSimulacao(allowWrap: true),
+                  _buildBotaoMemoriaCalculo(context, bal, compactLight: true),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            key: CapacidadeBalanceamentoPanel.cabecalhoDesktopKey,
+            children: [
+              _buildBadgeStatus(statusColor, statusLabel),
+              const SizedBox(width: 10),
+              _buildChipConfiabilidade(bal),
+              const Spacer(),
+              if (_modoSimulacaoAtivo) _buildBadgeModoSimulacao(),
+              const SizedBox(width: 8),
+              _buildBotaoMemoriaCalculo(context, bal),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBadgeStatus(Color statusColor, String statusLabel, {bool allowWrap = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: statusColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: statusColor.withValues(alpha: 0.5)),
+      ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: statusColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: statusColor.withValues(alpha: 0.5)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.speed, size: 16, color: statusColor),
-                const SizedBox(width: 6),
-                Text(
-                  statusLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: statusColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          _buildChipConfiabilidade(bal),
-          const Spacer(),
-          if (_modoSimulacaoAtivo)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.purple.shade50,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.purple.shade300),
-              ),
+          Icon(Icons.speed, size: 16, color: statusColor),
+          const SizedBox(width: 6),
+          if (allowWrap)
+            Flexible(
               child: Text(
-                'MODO SIMULAÇÃO ATIVO',
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.purple.shade800),
+                statusLabel,
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: statusColor,
+                ),
+              ),
+            )
+          else
+            Text(
+              statusLabel,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: statusColor,
               ),
             ),
-          const SizedBox(width: 8),
-          TextButton.icon(
-            icon: const Icon(Icons.calculate_outlined, size: 16),
-            label: const Text('Memória de Cálculo', style: TextStyle(fontSize: 12)),
-            onPressed: () => _exibirMemoriaCalculo(context, bal),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildChipConfiabilidade(BalanceamentoCapacidadeMes bal) {
+  Widget _buildBadgeModoSimulacao({bool allowWrap = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.purple.shade300),
+      ),
+      child: Text(
+        'MODO SIMULAÇÃO ATIVO',
+        softWrap: allowWrap ? true : null,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.purple.shade800),
+      ),
+    );
+  }
+
+  Widget _buildBotaoMemoriaCalculo(
+    BuildContext context,
+    BalanceamentoCapacidadeMes bal, {
+    bool compactLight = false,
+  }) {
+    return TextButton.icon(
+      key: CapacidadeBalanceamentoPanel.memoriaCalculoButtonKey,
+      icon: const Icon(Icons.calculate_outlined, size: 16),
+      label: Text(
+        'Memória de Cálculo',
+        softWrap: compactLight ? true : null,
+        style: const TextStyle(fontSize: 12),
+      ),
+      style: compactLight
+          ? TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              minimumSize: const Size(0, 40),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            )
+          : null,
+      onPressed: () => _exibirMemoriaCalculo(context, bal),
+    );
+  }
+
+  Widget _buildChipConfiabilidade(BalanceamentoCapacidadeMes bal, {bool allowWrap = false}) {
     final (cor, label, icone) = switch (bal.nivelConfiabilidade) {
       NivelConfiabilidadeCapacidade.alta => (
           Colors.green.shade700,
@@ -252,10 +350,19 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
           children: [
             Icon(icone, size: 14, color: cor),
             const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cor),
-            ),
+            if (allowWrap)
+              Flexible(
+                child: Text(
+                  label,
+                  softWrap: true,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cor),
+                ),
+              )
+            else
+              Text(
+                label,
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cor),
+              ),
           ],
         ),
       ),
@@ -406,6 +513,14 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
   // 4. ABAS INTERNAS
   // ===========================================================================
   Widget _buildAbasInternas(BuildContext context, TaskFlowThemeExtension? ext) {
+    final isLightTheme = _isTemaClaroAtivo(context);
+    final abas = [
+      (id: 'resumo', label: 'Demandas do Mês (${widget.notasDoMes.length})', icone: Icons.summarize_outlined),
+      (id: 'priorizacao', label: 'Priorização Explicável', icone: Icons.low_priority_outlined),
+      (id: 'simulacao', label: 'Simulação (What-If)', icone: Icons.tune_outlined),
+      (id: 'executores', label: 'Equipe & Horas (${widget.capacidadesExecutores.length})', icone: Icons.groups_outlined),
+    ];
+
     return Container(
       decoration: BoxDecoration(
         border: Border(
@@ -413,13 +528,100 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
           bottom: BorderSide(color: ext?.colors.borderSubtle ?? Colors.grey.shade200),
         ),
       ),
-      child: Row(
-        children: [
-          _buildAbaItem('resumo', 'Demandas do Mês (${widget.notasDoMes.length})', Icons.summarize_outlined),
-          _buildAbaItem('priorizacao', 'Priorização Explicável', Icons.low_priority_outlined),
-          _buildAbaItem('simulacao', 'Simulação (What-If)', Icons.tune_outlined),
-          _buildAbaItem('executores', 'Equipe & Horas (${widget.capacidadesExecutores.length})', Icons.groups_outlined),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final effectiveWidth = _larguraEfetivaLocal(context, constraints);
+          final useNarrowLightLayout =
+              isLightTheme && constraints.hasBoundedWidth && effectiveWidth < _abasWrapBreakpoint;
+
+          if (!useNarrowLightLayout) {
+            return Row(
+              key: CapacidadeBalanceamentoPanel.abasDesktopKey,
+              children: [
+                for (final aba in abas)
+                  _buildAbaItem(aba.id, aba.label, aba.icone),
+              ],
+            );
+          }
+
+          return SizedBox(
+            width: constraints.maxWidth,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Wrap(
+                key: CapacidadeBalanceamentoPanel.abasNarrowLightKey,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final aba in abas)
+                    _buildAbaItemNarrowLight(context, ext, aba.id, aba.label, aba.icone),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAbaItemNarrowLight(
+    BuildContext context,
+    TaskFlowThemeExtension? ext,
+    String id,
+    String label,
+    IconData icone,
+  ) {
+    final ativo = _abaInterna == id;
+    final primaryColor = ext?.colors.primary ?? Theme.of(context).primaryColor;
+    final corTexto = ativo ? primaryColor : (ext?.colors.textSecondary ?? Colors.grey.shade700);
+    final corFundo = ativo
+        ? primaryColor.withValues(alpha: 0.12)
+        : (ext?.colors.surfaceSecondary ?? Colors.grey.shade50);
+    final corBorda = ativo
+        ? primaryColor
+        : (ext?.colors.borderSubtle ?? Colors.grey.shade300);
+
+    return Semantics(
+      button: true,
+      selected: ativo,
+      child: Material(
+        color: corFundo,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: corBorda,
+            width: ativo ? 1.5 : 1,
+          ),
+        ),
+        child: InkWell(
+          key: Key('capacidade_panel_aba_$id'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _abaInterna = id),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icone, size: 16, color: corTexto),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      softWrap: true,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: ativo ? FontWeight.bold : FontWeight.w500,
+                        color: corTexto,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -429,6 +631,7 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
     final cor = ativo ? Theme.of(context).primaryColor : Colors.grey.shade600;
 
     return InkWell(
+      key: Key('capacidade_panel_aba_$id'),
       onTap: () => setState(() => _abaInterna = id),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1088,6 +1291,8 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
     final mem = bal.memoriaCalculo;
     if (mem == null) return;
 
+    final isLightTheme = _isTemaClaroAtivo(context);
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1095,7 +1300,12 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
           children: [
             const Icon(Icons.calculate_outlined, color: Colors.blue),
             const SizedBox(width: 8),
-            Text('Memória de Cálculo — ${bal.labelMesAno}'),
+            if (isLightTheme)
+              Expanded(
+                child: Text('Memória de Cálculo — ${bal.labelMesAno}'),
+              )
+            else
+              Text('Memória de Cálculo — ${bal.labelMesAno}'),
           ],
         ),
         content: SizedBox(
