@@ -1,4 +1,6 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../foundations/tf_density.dart';
 import '../../foundations/tf_radius.dart';
 import '../../theme/taskflow_theme_extension.dart';
@@ -32,6 +34,7 @@ class TFButton extends StatefulWidget {
   final IconData? trailingIcon;
   final bool loading;
   final bool fullWidth;
+  final bool allowMultiline;
   final FocusNode? focusNode;
   final String? semanticLabel;
 
@@ -45,6 +48,7 @@ class TFButton extends StatefulWidget {
     this.trailingIcon,
     this.loading = false,
     this.fullWidth = false,
+    this.allowMultiline = false,
     this.focusNode,
     this.semanticLabel,
   });
@@ -59,6 +63,14 @@ class _TFButtonState extends State<TFButton> {
   bool _isFocused = false;
 
   bool get _isEnabled => widget.onPressed != null && !widget.loading;
+
+  @override
+  void didUpdateWidget(covariant TFButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isEnabled && _isPressed) {
+      _isPressed = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +127,9 @@ class _TFButtonState extends State<TFButton> {
           child: Text(
             widget.label,
             style: labelStyle.copyWith(color: fg),
-            overflow: TextOverflow.ellipsis,
+            textAlign: widget.allowMultiline ? TextAlign.center : null,
+            softWrap: widget.allowMultiline ? true : null,
+            overflow: widget.allowMultiline ? null : TextOverflow.ellipsis,
           ),
         ),
         if (!widget.loading && widget.trailingIcon != null) ...[
@@ -127,12 +141,17 @@ class _TFButtonState extends State<TFButton> {
 
     Widget button = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      height: height,
+      height: widget.allowMultiline ? null : height,
       constraints: BoxConstraints(
         minWidth: height,
-        minHeight: 32.0,
+        minHeight: widget.allowMultiline ? height : 32.0,
       ),
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      padding: widget.allowMultiline
+          ? EdgeInsets.symmetric(
+              horizontal: math.min(horizontalPadding, spacing.md),
+              vertical: spacing.xs + spacing.xxs,
+            )
+          : EdgeInsets.symmetric(horizontal: horizontalPadding),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: TFRadius.borderRadiusSm,
@@ -149,6 +168,7 @@ class _TFButtonState extends State<TFButton> {
       ),
       child: Center(
         widthFactor: widget.fullWidth ? null : 1.0,
+        heightFactor: widget.allowMultiline ? 1.0 : null,
         child: content,
       ),
     );
@@ -162,7 +182,26 @@ class _TFButtonState extends State<TFButton> {
         enabled: _isEnabled,
         onShowFocusHighlight: (f) => setState(() => _isFocused = f),
         onShowHoverHighlight: (h) => setState(() => _isHovered = h),
+        shortcuts: widget.allowMultiline
+            ? const <ShortcutActivator, Intent>{
+                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              }
+            : null,
+        actions: widget.allowMultiline
+            ? <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    if (_isEnabled) {
+                      widget.onPressed?.call();
+                    }
+                    return null;
+                  },
+                ),
+              }
+            : null,
         child: GestureDetector(
+          behavior: widget.allowMultiline ? HitTestBehavior.opaque : null,
           onTapDown: _isEnabled ? (_) => setState(() => _isPressed = true) : null,
           onTapUp: _isEnabled ? (_) => setState(() => _isPressed = false) : null,
           onTapCancel: _isEnabled ? () => setState(() => _isPressed = false) : null,
