@@ -2596,11 +2596,15 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   void _showFleetDetails(Frota frota) {
+    final isLight = _isLightOnlyTheme(context);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      backgroundColor: isLight ? context.tfColors.surface : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(isLight ? context.tfRadius.lg : 20),
+        ),
       ),
       builder: (context) => _FleetDetailsModal(frota: frota),
     );
@@ -2638,11 +2642,15 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
       return;
     }
 
+    final isLight = _isLightOnlyTheme(context);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      backgroundColor: isLight ? context.tfColors.surface : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(isLight ? context.tfRadius.lg : 20),
+        ),
       ),
       builder: (context) => _FleetTasksModal(
         frota: frota,
@@ -2665,202 +2673,19 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     if (statusObj != null) {
       return statusObj.color;
     }
-    
-    // Fallback para cores padrão se não encontrar
-    switch (status) {
-      case 'ANDA':
-        return Colors.orange;
-      case 'CONC':
-        return Colors.green;
-      case 'PROG':
-        return Colors.blue;
-      default:
-        return Colors.grey;
-    }
-  }
 
-  Widget _buildTaskInfoRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 14, color: Colors.grey[600]),
-          const SizedBox(width: 6),
-          Text(
-            '$label: ',
-            style: TextStyle(fontSize: 13, color: Colors.grey[600], fontWeight: FontWeight.w500),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(fontSize: 13, color: Colors.grey[800]),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 2,
-            ),
-          ),
-        ],
-      ),
-    );
+    return _defaultFleetTaskStatusColor(status);
   }
 
   Widget _buildTaskCard(Task task) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Colors.grey[300]!,
-          width: 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 4,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: _getStatusColor(task.status),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      task.tarefa,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${task.tipo} • ${task.executor}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildTaskInfoRow(Icons.calendar_today_outlined, 'Início', DateFormat('dd/MM/yyyy HH:mm', 'pt_BR').format(task.dataInicio)),
-                    _buildTaskInfoRow(Icons.calendar_today, 'Fim', DateFormat('dd/MM/yyyy HH:mm', 'pt_BR').format(task.dataFim)),
-                    if (task.locais.isNotEmpty)
-                      _buildTaskInfoRow(Icons.place_outlined, 'Local', task.locais.join(', ')),
-                    _buildTaskInfoRow(
-                      Icons.person_outline,
-                      'Executor',
-                      task.executor.isNotEmpty ? task.executor : (task.executores.isNotEmpty ? task.executores.join(', ') : '—'),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _getStatusColor(task.status).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  task.status,
-                  style: TextStyle(
-                    color: _getStatusColor(task.status),
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              // Botão de compartilhar
-              IconButton(
-                icon: Icon(
-                  Icons.share,
-                  size: 18,
-                  color: Colors.blue[600],
-                ),
-                onPressed: () => _shareTaskInfo(context, task),
-                tooltip: 'Compartilhar tarefa',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
-              if (widget.onEdit != null || widget.onDelete != null || widget.onDuplicate != null || widget.onCreateSubtask != null)
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 18, color: Colors.grey),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'edit':
-                        widget.onEdit?.call(task);
-                        break;
-                      case 'delete':
-                        widget.onDelete?.call(task);
-                        break;
-                      case 'duplicate':
-                        widget.onDuplicate?.call(task);
-                        break;
-                      case 'subtask':
-                        widget.onCreateSubtask?.call(task);
-                        break;
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    if (widget.onEdit != null)
-                      const PopupMenuItem(
-                        value: 'edit',
-                        child: Row(
-                          children: [
-                            Icon(Icons.edit, size: 18, color: Colors.blue),
-                            SizedBox(width: 8),
-                            Text('Editar'),
-                          ],
-                        ),
-                      ),
-                    if (widget.onDuplicate != null)
-                      const PopupMenuItem(
-                        value: 'duplicate',
-                        child: Row(
-                          children: [
-                            Icon(Icons.copy, size: 18, color: Colors.orange),
-                            SizedBox(width: 8),
-                            Text('Duplicar'),
-                          ],
-                        ),
-                      ),
-                    if (widget.onCreateSubtask != null && task.isMainTask)
-                      const PopupMenuItem(
-                        value: 'subtask',
-                        child: Row(
-                          children: [
-                            Icon(Icons.add_task, size: 18, color: Colors.green),
-                            SizedBox(width: 8),
-                            Text('Inserir Subtarefa'),
-                          ],
-                        ),
-                      ),
-                    if (widget.onDelete != null)
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete, size: 18, color: Colors.red),
-                            SizedBox(width: 8),
-                            Text('Excluir'),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ],
-      ),
+    return _FleetTaskCard(
+      task: task,
+      statusColor: _getStatusColor(task.status),
+      onShare: () => _shareTaskInfo(context, task),
+      onEdit: widget.onEdit,
+      onDelete: widget.onDelete,
+      onDuplicate: widget.onDuplicate,
+      onCreateSubtask: widget.onCreateSubtask,
     );
   }
 
@@ -2907,6 +2732,567 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 }
 
+bool _isLightOnlyTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness != Brightness.light) return false;
+  final colors = context.tfColors;
+  final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite;
+  return !isAxia;
+}
+
+Color _defaultFleetTaskStatusColor(String status) {
+  switch (status) {
+    case 'ANDA':
+      return Colors.orange;
+    case 'CONC':
+      return Colors.green;
+    case 'PROG':
+      return Colors.blue;
+    default:
+      return Colors.grey;
+  }
+}
+
+Color _readableLightStatusTextColor(Color statusColor) {
+  final hsl = HSLColor.fromColor(statusColor);
+  final targetLightness = hsl.lightness > 0.34 ? 0.30 : hsl.lightness;
+  return hsl.withLightness(targetLightness).toColor();
+}
+
+Widget _buildLightModalShell(
+  BuildContext context, {
+  required Widget header,
+  required Widget body,
+  Widget? footer,
+}) {
+  final colors = context.tfColors;
+  final spacing = context.tfSpacing;
+  final radius = context.tfRadius;
+  final screenHeight = MediaQuery.of(context).size.height;
+
+  return Material(
+    color: colors.surface,
+    borderRadius: BorderRadius.vertical(top: Radius.circular(radius.lg)),
+    clipBehavior: Clip.antiAlias,
+    child: SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: screenHeight * 0.9),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                margin: EdgeInsets.only(top: spacing.sm),
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colors.borderDefault,
+                  borderRadius: radius.borderFull,
+                ),
+              ),
+            ),
+            header,
+            Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+            body,
+            if (footer != null) ...[
+              Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+              footer,
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+@visibleForTesting
+Widget buildFleetDetailsModalForTesting({
+  required Frota frota,
+}) {
+  return _FleetDetailsModal(frota: frota);
+}
+
+@visibleForTesting
+Widget buildFleetTasksModalForTesting({
+  required Frota frota,
+  required List<Task> tasks,
+  required DateTime startDate,
+  required DateTime endDate,
+  Color Function(String status)? getStatusColor,
+  VoidCallback Function(Task task)? onShareBuilder,
+  Function(Task)? onEdit,
+  Function(Task)? onDelete,
+  Function(Task)? onDuplicate,
+  Function(Task)? onCreateSubtask,
+}) {
+  final resolveStatusColor = getStatusColor ?? _defaultFleetTaskStatusColor;
+  return _FleetTasksModal(
+    frota: frota,
+    tasks: tasks,
+    startDate: startDate,
+    endDate: endDate,
+    buildTaskCard: (task) => _FleetTaskCard(
+      task: task,
+      statusColor: resolveStatusColor(task.status),
+      onShare: onShareBuilder?.call(task) ?? () {},
+      onEdit: onEdit,
+      onDelete: onDelete,
+      onDuplicate: onDuplicate,
+      onCreateSubtask: onCreateSubtask,
+    ),
+    getStatusColor: resolveStatusColor,
+    onEdit: onEdit,
+    onDelete: onDelete,
+    onDuplicate: onDuplicate,
+    onCreateSubtask: onCreateSubtask,
+  );
+}
+
+class _FleetTaskCard extends StatelessWidget {
+  final Task task;
+  final Color statusColor;
+  final VoidCallback onShare;
+  final Function(Task)? onEdit;
+  final Function(Task)? onDelete;
+  final Function(Task)? onDuplicate;
+  final Function(Task)? onCreateSubtask;
+
+  const _FleetTaskCard({
+    required this.task,
+    required this.statusColor,
+    required this.onShare,
+    this.onEdit,
+    this.onDelete,
+    this.onDuplicate,
+    this.onCreateSubtask,
+  });
+
+  bool get _hasActions =>
+      onEdit != null ||
+      onDelete != null ||
+      onDuplicate != null ||
+      onCreateSubtask != null;
+
+  void _handleActionSelected(String value) {
+    switch (value) {
+      case 'edit':
+        onEdit?.call(task);
+        break;
+      case 'delete':
+        onDelete?.call(task);
+        break;
+      case 'duplicate':
+        onDuplicate?.call(task);
+        break;
+      case 'subtask':
+        onCreateSubtask?.call(task);
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLight = _isLightOnlyTheme(context);
+    final infoRows = _buildInfoRows(context, isLight);
+    final statusBadge = _buildStatusBadge(context, isLight);
+    final shareButton = _buildShareButton(context, isLight);
+    final actionsMenu = _hasActions ? _buildActionsMenu(context, isLight) : null;
+
+    if (!isLight) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.grey[50],
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: Colors.grey[300]!,
+            width: 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        task.tarefa,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${task.tipo} • ${task.executor}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Colors.grey[600],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...infoRows,
+                    ],
+                  ),
+                ),
+                statusBadge,
+                shareButton,
+                if (actionsMenu != null) actionsMenu,
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+    final isMobile = Responsive.isMobile(context);
+    final lightSubtitle = [
+      if (task.tipo.trim().isNotEmpty) task.tipo,
+      if (task.executor.trim().isNotEmpty) task.executor,
+    ].join(' • ');
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: radius.borderMd,
+        border: Border.all(color: colors.borderSubtle, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(color: statusColor, width: 4),
+          ),
+        ),
+        padding: EdgeInsets.all(isMobile ? spacing.md : spacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: statusBadge,
+                  ),
+                ),
+                SizedBox(width: spacing.sm),
+                shareButton,
+                if (actionsMenu != null) actionsMenu,
+              ],
+            ),
+            SizedBox(height: spacing.sm),
+            Text(
+              task.tarefa,
+              style: typography.sectionTitle.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+              softWrap: true,
+            ),
+            if (lightSubtitle.isNotEmpty) ...[
+              SizedBox(height: spacing.xs),
+              Text(
+                lightSubtitle,
+                style: typography.bodyMedium.copyWith(
+                  color: colors.textSecondary,
+                ),
+                softWrap: true,
+              ),
+            ],
+            SizedBox(height: spacing.md),
+            Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+            SizedBox(height: spacing.sm),
+            ...infoRows,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusBadge(BuildContext context, bool isLight) {
+    if (!isLight) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: statusColor.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          task.status,
+          style: TextStyle(
+            color: statusColor,
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+          ),
+        ),
+      );
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm,
+        vertical: spacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          statusColor.withValues(alpha: 0.12),
+          colors.surface,
+        ),
+        borderRadius: radius.borderSm,
+        border: Border.all(
+          color: statusColor.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Text(
+        task.status,
+        style: typography.labelMedium.copyWith(
+          color: _readableLightStatusTextColor(statusColor),
+          fontWeight: FontWeight.w700,
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        softWrap: true,
+      ),
+    );
+  }
+
+  Widget _buildShareButton(BuildContext context, bool isLight) {
+    final colors = isLight ? context.tfColors : null;
+    final spacing = isLight ? context.tfSpacing : null;
+
+    return IconButton(
+      icon: Icon(
+        Icons.share,
+        size: 18,
+        color: isLight ? colors!.primary : Colors.blue[600],
+      ),
+      onPressed: onShare,
+      tooltip: 'Compartilhar tarefa',
+      visualDensity: isLight ? VisualDensity.compact : null,
+      padding: isLight ? EdgeInsets.all(spacing!.xs) : EdgeInsets.zero,
+      constraints: isLight
+          ? const BoxConstraints(minWidth: 36, minHeight: 36)
+          : const BoxConstraints(),
+    );
+  }
+
+  Widget _buildActionsMenu(BuildContext context, bool isLight) {
+    final colors = isLight ? context.tfColors : null;
+    final spacing = isLight ? context.tfSpacing : null;
+
+    PopupMenuItem<String> buildMenuItem({
+      required String value,
+      required IconData icon,
+      required Color iconColor,
+      required String label,
+    }) {
+      return PopupMenuItem<String>(
+        value: value,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: iconColor),
+            SizedBox(width: spacing?.sm ?? 8),
+            Flexible(
+              child: Text(
+                label,
+                softWrap: true,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return PopupMenuButton<String>(
+      icon: Icon(
+        Icons.more_vert,
+        size: 18,
+        color: isLight ? colors!.textSecondary : Colors.grey,
+      ),
+      tooltip: isLight ? 'Mais ações' : null,
+      padding: isLight ? EdgeInsets.all(spacing!.xs) : EdgeInsets.zero,
+      constraints: isLight ? null : const BoxConstraints(),
+      onSelected: _handleActionSelected,
+      itemBuilder: (context) => [
+        if (onEdit != null)
+          buildMenuItem(
+            value: 'edit',
+            icon: Icons.edit,
+            iconColor: isLight ? colors!.primary : Colors.blue,
+            label: 'Editar',
+          ),
+        if (onDuplicate != null)
+          buildMenuItem(
+            value: 'duplicate',
+            icon: Icons.copy,
+            iconColor: isLight ? colors!.warning : Colors.orange,
+            label: 'Duplicar',
+          ),
+        if (onCreateSubtask != null && task.isMainTask)
+          buildMenuItem(
+            value: 'subtask',
+            icon: Icons.add_task,
+            iconColor: isLight ? colors!.success : Colors.green,
+            label: 'Inserir Subtarefa',
+          ),
+        if (onDelete != null)
+          buildMenuItem(
+            value: 'delete',
+            icon: Icons.delete,
+            iconColor: isLight ? colors!.danger : Colors.red,
+            label: 'Excluir',
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _buildInfoRows(BuildContext context, bool isLight) {
+    final executorDisplay = task.executor.isNotEmpty
+        ? task.executor
+        : (task.executores.isNotEmpty ? task.executores.join(', ') : '—');
+    final dateFmt = DateFormat('dd/MM/yyyy HH:mm', 'pt_BR');
+
+    return [
+      _buildInfoRow(
+        context,
+        Icons.calendar_today_outlined,
+        'Início',
+        dateFmt.format(task.dataInicio),
+        isLight,
+      ),
+      _buildInfoRow(
+        context,
+        Icons.calendar_today,
+        'Fim',
+        dateFmt.format(task.dataFim),
+        isLight,
+      ),
+      if (task.locais.isNotEmpty)
+        _buildInfoRow(
+          context,
+          Icons.place_outlined,
+          'Local',
+          task.locais.join(', '),
+          isLight,
+        ),
+      _buildInfoRow(
+        context,
+        Icons.person_outline,
+        'Executor',
+        executorDisplay,
+        isLight,
+      ),
+    ];
+  }
+
+  Widget _buildInfoRow(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value,
+    bool isLight,
+  ) {
+    if (!isLight) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 14, color: Colors.grey[600]),
+            const SizedBox(width: 6),
+            Text(
+              '$label: ',
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey[600],
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: TextStyle(fontSize: 13, color: Colors.grey[800]),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    return Padding(
+      padding: EdgeInsets.only(top: spacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 15, color: colors.textSecondary),
+          ),
+          SizedBox(width: spacing.xs + 2),
+          Expanded(
+            child: Wrap(
+              spacing: 0,
+              runSpacing: spacing.xxs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '$label: ',
+                  style: typography.bodyMedium.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: typography.bodyMedium.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                  softWrap: true,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // Modal para mostrar detalhes da frota
 class _FleetDetailsModal extends StatelessWidget {
   final Frota frota;
@@ -2915,181 +3301,535 @@ class _FleetDetailsModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isLight = _isLightOnlyTheme(context);
     final isMobile = Responsive.isMobile(context);
     final screenHeight = MediaQuery.of(context).size.height;
-    
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: screenHeight * 0.9,
-      ),
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header com avatar e nome
-            Container(
-              padding: EdgeInsets.all(isMobile ? 12 : 14),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.blue[600]!, Colors.blue[400]!],
-                ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: isMobile ? 25 : 30,
-                    backgroundColor: Colors.white,
-                    child: Icon(
-                      Icons.directions_car,
-                      color: Colors.blue[600],
-                      size: isMobile ? 28 : 32,
-                    ),
-                  ),
-                  SizedBox(width: isMobile ? 12 : 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          frota.nome,
-                          style: TextStyle(
-                            fontSize: isMobile ? 16 : 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        SizedBox(height: isMobile ? 4 : 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            _getTipoVeiculoLabel(frota.tipoVeiculo),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.share, color: Colors.white),
-                    onPressed: () => _shareFleetInfo(context),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(height: isMobile ? 12 : 16),
-            // Informações
-            _buildInfoSection(
-              context,
-              'Informações do Veículo',
-              [
-                _buildInfoItem(context, Icons.badge, 'Placa', frota.placa, isMobile, showCopyButton: true),
-                if (frota.marca != null && frota.marca!.isNotEmpty)
-                  _buildInfoItem(context, Icons.business, 'Marca', frota.marca!, isMobile, showCopyButton: true),
-                _buildInfoItem(
-                  context,
-                  Icons.directions_car,
-                  'Tipo',
-                  _getTipoVeiculoLabel(frota.tipoVeiculo),
-                  isMobile,
-                ),
-              ],
-              isMobile,
-            ),
-            SizedBox(height: isMobile ? 12 : 16),
-            _buildInfoSection(
-              context,
-              'Organizacional',
-              [
-                if (frota.regional != null)
-                  _buildInfoItem(context, Icons.location_city, 'Regional', frota.regional!, isMobile),
-                if (frota.divisao != null)
-                  _buildInfoItem(context, Icons.business_center, 'Divisão', frota.divisao!, isMobile),
-                if (frota.segmento != null)
-                  _buildInfoItem(context, Icons.category, 'Segmento', frota.segmento!, isMobile),
-              ],
-              isMobile,
-            ),
-            SizedBox(height: isMobile ? 12 : 16),
-            _buildInfoSection(
-              context,
-              'Status',
-              [
-                _buildInfoItem(
-                  context,
-                  Icons.check_circle,
-                  'Status',
-                  frota.ativo ? 'Ativo' : 'Inativo',
-                  isMobile,
-                  valueColor: frota.ativo ? Colors.green : Colors.red,
-                ),
-                if (frota.emManutencao)
-                  _buildInfoItem(
-                    context,
-                    Icons.build,
-                    'Manutenção',
-                    'Em Manutenção',
-                    isMobile,
-                    valueColor: Colors.orange,
-                  ),
-              ],
-              isMobile,
-            ),
-            if (frota.observacoes != null && frota.observacoes!.isNotEmpty) ...[
+    final sections = _buildSections(context, isMobile, isLight);
+    final closeButton = _buildCloseButton(context, isMobile, isLight);
+
+    if (!isLight) {
+      return Container(
+        constraints: BoxConstraints(
+          maxHeight: screenHeight * 0.9,
+        ),
+        padding: EdgeInsets.all(isMobile ? 12 : 16),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildLegacyHeader(context, isMobile),
               SizedBox(height: isMobile ? 12 : 16),
-              _buildInfoSection(
-                context,
-                'Observações',
-                [
-                  Padding(
-                    padding: EdgeInsets.all(isMobile ? 8 : 10),
-                    child: Text(
-                      frota.observacoes!,
-                      style: TextStyle(
-                        fontSize: isMobile ? 13 : 14,
-                        color: Colors.grey[700],
-                      ),
-                    ),
+              ...sections,
+              SizedBox(height: isMobile ? 12 : 16),
+              closeButton,
+            ],
+          ),
+        ),
+      );
+    }
+
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+
+    return _buildLightModalShell(
+      context,
+      header: _buildLightHeader(context, isMobile),
+      body: Flexible(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(isMobile ? spacing.md : spacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: sections,
+          ),
+        ),
+      ),
+      footer: Container(
+        color: colors.surface,
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? spacing.md : spacing.lg,
+          spacing.sm,
+          isMobile ? spacing.md : spacing.lg,
+          spacing.md,
+        ),
+        child: closeButton,
+      ),
+    );
+  }
+
+  Widget _buildLightHeader(BuildContext context, bool isMobile) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        isMobile ? spacing.md : spacing.lg,
+        spacing.sm,
+        spacing.sm,
+        spacing.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: isMobile ? 40 : 44,
+            height: isMobile ? 40 : 44,
+            decoration: BoxDecoration(
+              color: colors.infoBackground,
+              borderRadius: radius.borderMd,
+              border: Border.all(
+                color: colors.primary.withValues(alpha: 0.2),
+              ),
+            ),
+            child: Icon(
+              Icons.directions_car,
+              color: colors.primary,
+              size: isMobile ? 22 : 24,
+            ),
+          ),
+          SizedBox(width: isMobile ? spacing.sm : spacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  frota.nome.trim().isNotEmpty
+                      ? frota.nome
+                      : 'Frota sem identificação',
+                  style: (isMobile
+                          ? typography.sectionTitle
+                          : typography.sectionTitle.copyWith(fontSize: 18))
+                      .copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
                   ),
-                ],
-                isMobile,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
+                ),
+                SizedBox(height: spacing.xs),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: spacing.sm,
+                    vertical: spacing.xxs + 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    borderRadius: radius.borderSm,
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Text(
+                    _getTipoVeiculoLabel(frota.tipoVeiculo),
+                    style: typography.labelSmall.copyWith(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: spacing.xs),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                icon: Icon(
+                  Icons.share,
+                  color: colors.textSecondary,
+                  size: 20,
+                ),
+                tooltip: 'Compartilhar dados da frota',
+                onPressed: () => _shareFleetInfo(context),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(
+                  minWidth: 36,
+                  minHeight: 36,
+                ),
+                padding: EdgeInsets.all(spacing.xs),
+              ),
+              IconButton(
+                icon: Icon(
+                  Icons.close,
+                  color: colors.textSecondary,
+                  size: 20,
+                ),
+                tooltip: 'Fechar',
+                onPressed: () => Navigator.of(context).pop(),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(
+                  minWidth: 36,
+                  minHeight: 36,
+                ),
+                padding: EdgeInsets.all(spacing.xs),
               ),
             ],
-            SizedBox(height: isMobile ? 12 : 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.symmetric(vertical: isMobile ? 12 : 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  backgroundColor: Colors.blue[600],
-                  foregroundColor: Colors.white,
-                  elevation: 2,
-                ),
-                child: Text(
-                  'Fechar',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLegacyHeader(BuildContext context, bool isMobile) {
+    return Container(
+      padding: EdgeInsets.all(isMobile ? 12 : 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.blue[600]!, Colors.blue[400]!],
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: isMobile ? 25 : 30,
+            backgroundColor: Colors.white,
+            child: Icon(
+              Icons.directions_car,
+              color: Colors.blue[600],
+              size: isMobile ? 28 : 32,
+            ),
+          ),
+          SizedBox(width: isMobile ? 12 : 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  frota.nome,
                   style: TextStyle(
-                    fontSize: isMobile ? 14 : 16,
-                    fontWeight: FontWeight.w600,
+                    fontSize: isMobile ? 16 : 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+                SizedBox(height: isMobile ? 4 : 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _getTipoVeiculoLabel(frota.tipoVeiculo),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.share, color: Colors.white),
+            onPressed: () => _shareFleetInfo(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildSections(BuildContext context, bool isMobile, bool isLight) {
+    final colors = isLight ? context.tfColors : null;
+    final typography = isLight ? context.tfTypography : null;
+    final spacing = isLight ? context.tfSpacing : null;
+    final radius = isLight ? context.tfRadius : null;
+    final sectionGap = isLight
+        ? (isMobile ? spacing!.md : spacing!.lg)
+        : (isMobile ? 12.0 : 16.0);
+
+    final hasPlaca = frota.placa.trim().isNotEmpty;
+    final placaDisplay = isLight && !hasPlaca ? 'Não informado' : frota.placa;
+    final hasMarca = frota.marca != null &&
+        (isLight ? frota.marca!.trim().isNotEmpty : frota.marca!.isNotEmpty);
+    final hasRegional = frota.regional != null &&
+        (!isLight || frota.regional!.trim().isNotEmpty);
+    final hasDivisao = frota.divisao != null &&
+        (!isLight || frota.divisao!.trim().isNotEmpty);
+    final hasSegmento = frota.segmento != null &&
+        (!isLight || frota.segmento!.trim().isNotEmpty);
+    final hasObservacoes = frota.observacoes != null &&
+        (isLight
+            ? frota.observacoes!.trim().isNotEmpty
+            : frota.observacoes!.isNotEmpty);
+
+    final orgItems = <Widget>[
+      if (hasRegional)
+        _buildInfoItem(
+          context,
+          Icons.location_city,
+          'Regional',
+          frota.regional!,
+          isMobile,
+          isLight: isLight,
+        ),
+      if (hasDivisao)
+        _buildInfoItem(
+          context,
+          Icons.business_center,
+          'Divisão',
+          frota.divisao!,
+          isMobile,
+          isLight: isLight,
+        ),
+      if (hasSegmento)
+        _buildInfoItem(
+          context,
+          Icons.category,
+          'Segmento',
+          frota.segmento!,
+          isMobile,
+          isLight: isLight,
+        ),
+    ];
+
+    return [
+      _buildInfoSection(
+        context,
+        'Informações do Veículo',
+        [
+          _buildInfoItem(
+            context,
+            Icons.badge,
+            'Placa',
+            placaDisplay,
+            isMobile,
+            isLight: isLight,
+            showCopyButton: isLight ? hasPlaca : true,
+          ),
+          if (hasMarca)
+            _buildInfoItem(
+              context,
+              Icons.business,
+              'Marca',
+              frota.marca!,
+              isMobile,
+              isLight: isLight,
+              showCopyButton: true,
+            ),
+          _buildInfoItem(
+            context,
+            Icons.directions_car,
+            'Tipo',
+            _getTipoVeiculoLabel(frota.tipoVeiculo),
+            isMobile,
+            isLight: isLight,
+          ),
+        ],
+        isMobile,
+        isLight,
+      ),
+      SizedBox(height: sectionGap),
+      _buildInfoSection(
+        context,
+        'Organizacional',
+        orgItems.isNotEmpty || !isLight
+            ? orgItems
+            : [
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(spacing!.md),
+                  decoration: BoxDecoration(
+                    color: colors!.surfaceSecondary,
+                    borderRadius: radius!.borderSm,
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                      SizedBox(width: spacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Nenhuma informação organizacional cadastrada',
+                          style: typography!.bodySmall.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                          softWrap: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+        isMobile,
+        isLight,
+      ),
+      SizedBox(height: sectionGap),
+      _buildInfoSection(
+        context,
+        'Status',
+        [
+          _buildInfoItem(
+            context,
+            isLight && !frota.ativo ? Icons.cancel_outlined : Icons.check_circle,
+            'Status',
+            frota.ativo ? 'Ativo' : 'Inativo',
+            isMobile,
+            isLight: isLight,
+            valueColor: frota.ativo ? Colors.green : Colors.red,
+            iconBgColor: isLight
+                ? (frota.ativo
+                    ? colors!.successBackground
+                    : colors!.dangerBackground)
+                : null,
+            iconColor: isLight
+                ? (frota.ativo
+                    ? TFPrimitiveColors.green700
+                    : TFPrimitiveColors.red700)
+                : null,
+            customValue: isLight
+                ? _buildLightStatusPill(
+                    context,
+                    label: frota.ativo ? 'Ativo' : 'Inativo',
+                    bgColor: frota.ativo
+                        ? colors!.successBackground
+                        : colors!.dangerBackground,
+                    fgColor: frota.ativo
+                        ? TFPrimitiveColors.green700
+                        : TFPrimitiveColors.red700,
+                    borderColor: (frota.ativo ? colors.success : colors.danger)
+                        .withValues(alpha: 0.35),
+                  )
+                : null,
+          ),
+          if (frota.emManutencao)
+            _buildInfoItem(
+              context,
+              Icons.build,
+              'Manutenção',
+              'Em Manutenção',
+              isMobile,
+              isLight: isLight,
+              valueColor: Colors.orange,
+              iconBgColor: isLight ? colors!.warningBackground : null,
+              iconColor: isLight ? TFPrimitiveColors.amber700 : null,
+              customValue: isLight
+                  ? _buildLightStatusPill(
+                      context,
+                      label: 'Em Manutenção',
+                      bgColor: colors!.warningBackground,
+                      fgColor: colors.warningForeground,
+                      borderColor: colors.warning.withValues(alpha: 0.45),
+                    )
+                  : null,
+            ),
+        ],
+        isMobile,
+        isLight,
+      ),
+      if (hasObservacoes) ...[
+        SizedBox(height: sectionGap),
+        _buildInfoSection(
+          context,
+          'Observações',
+          [
+            if (isLight)
+              Text(
+                frota.observacoes!,
+                style: typography!.bodyMedium.copyWith(
+                  color: colors!.textPrimary,
+                  height: 1.45,
+                ),
+                softWrap: true,
+              )
+            else
+              Padding(
+                padding: EdgeInsets.all(isMobile ? 8 : 10),
+                child: Text(
+                  frota.observacoes!,
+                  style: TextStyle(
+                    fontSize: isMobile ? 13 : 14,
+                    color: Colors.grey[700],
                   ),
                 ),
               ),
-            ),
           ],
+          isMobile,
+          isLight,
         ),
+      ],
+    ];
+  }
+
+  Widget _buildCloseButton(BuildContext context, bool isMobile, bool isLight) {
+    final colors = isLight ? context.tfColors : null;
+    final typography = isLight ? context.tfTypography : null;
+    final spacing = isLight ? context.tfSpacing : null;
+    final radius = isLight ? context.tfRadius : null;
+
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: () => Navigator.of(context).pop(),
+        style: ElevatedButton.styleFrom(
+          padding: isLight
+              ? EdgeInsets.symmetric(
+                  vertical: isMobile ? spacing!.md : spacing!.md + 2,
+                  horizontal: spacing.lg,
+                )
+              : EdgeInsets.symmetric(vertical: isMobile ? 12 : 14),
+          shape: RoundedRectangleBorder(
+            borderRadius:
+                isLight ? radius!.borderSm : BorderRadius.circular(10),
+          ),
+          backgroundColor: isLight ? colors!.primary : Colors.blue[600],
+          foregroundColor: isLight ? colors!.primaryForeground : Colors.white,
+          elevation: isLight ? 0 : 2,
+        ),
+        child: Text(
+          'Fechar',
+          style: isLight
+              ? typography!.labelLarge.copyWith(color: colors!.primaryForeground)
+              : TextStyle(
+                  fontSize: isMobile ? 14 : 16,
+                  fontWeight: FontWeight.w600,
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLightStatusPill(
+    BuildContext context, {
+    required String label,
+    required Color bgColor,
+    required Color fgColor,
+    required Color borderColor,
+  }) {
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm,
+        vertical: spacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: radius.borderSm,
+        border: Border.all(color: borderColor),
+      ),
+      child: Text(
+        label,
+        style: typography.labelMedium.copyWith(
+          color: fgColor,
+          fontWeight: FontWeight.w700,
+        ),
+        softWrap: true,
       ),
     );
   }
@@ -3124,21 +3864,33 @@ class _FleetDetailsModal extends StatelessWidget {
     String title,
     List<Widget> items,
     bool isMobile,
+    bool isLight,
   ) {
+    final colors = isLight ? context.tfColors : null;
+    final typography = isLight ? context.tfTypography : null;
+    final spacing = isLight ? context.tfSpacing : null;
+    final radius = isLight ? context.tfRadius : null;
+
     return Container(
-      padding: EdgeInsets.all(isMobile ? 12 : 14),
+      padding: EdgeInsets.all(
+        isLight
+            ? (isMobile ? spacing!.md : spacing!.lg)
+            : (isMobile ? 12 : 14),
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: isLight ? colors!.background : Colors.white,
+        borderRadius: isLight ? radius!.borderMd : BorderRadius.circular(12),
+        boxShadow: isLight
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.grey.withOpacity(0.08),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
         border: Border.all(
-          color: Colors.grey[200]!,
+          color: isLight ? colors!.borderSubtle : Colors.grey[200]!,
           width: 1,
         ),
       ),
@@ -3147,13 +3899,22 @@ class _FleetDetailsModal extends StatelessWidget {
         children: [
           Text(
             title,
-            style: TextStyle(
-              fontSize: isMobile ? 14 : 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey[800],
-            ),
+            style: isLight
+                ? typography!.cardTitle.copyWith(
+                    color: colors!.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  )
+                : TextStyle(
+                    fontSize: isMobile ? 14 : 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey[800],
+                  ),
           ),
-          SizedBox(height: isMobile ? 8 : 10),
+          SizedBox(
+            height: isLight
+                ? (isMobile ? spacing!.sm : spacing!.md)
+                : (isMobile ? 8 : 10),
+          ),
           ...items,
         ],
       ),
@@ -3166,67 +3927,131 @@ class _FleetDetailsModal extends StatelessWidget {
     String label,
     String value,
     bool isMobile, {
+    required bool isLight,
     Color? valueColor,
     bool showCopyButton = false,
+    Widget? customValue,
+    Color? iconBgColor,
+    Color? iconColor,
   }) {
+    final colors = isLight ? context.tfColors : null;
+    final typography = isLight ? context.tfTypography : null;
+    final spacing = isLight ? context.tfSpacing : null;
+    final radius = isLight ? context.tfRadius : null;
+    final canCopy = showCopyButton &&
+        value != 'Não informado' &&
+        (!isLight || value.trim().isNotEmpty);
+
     return Padding(
-      padding: EdgeInsets.only(bottom: isMobile ? 8 : 10),
+      padding: EdgeInsets.only(
+        bottom: isLight
+            ? (isMobile ? spacing!.sm : spacing!.md)
+            : (isMobile ? 8 : 10),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: EdgeInsets.all(isMobile ? 6 : 7),
+            padding: EdgeInsets.all(
+              isLight
+                  ? (isMobile ? spacing!.xs + 2 : spacing!.sm - 1)
+                  : (isMobile ? 6 : 7),
+            ),
             decoration: BoxDecoration(
-              color: Colors.blue[50],
-              borderRadius: BorderRadius.circular(6),
+              color: isLight
+                  ? (iconBgColor ?? colors!.infoBackground)
+                  : Colors.blue[50],
+              borderRadius:
+                  isLight ? radius!.borderSm : BorderRadius.circular(6),
             ),
             child: Icon(
               icon,
               size: isMobile ? 16 : 18,
-              color: Colors.blue[700],
+              color: isLight
+                  ? (iconColor ?? colors!.primary)
+                  : Colors.blue[700],
             ),
           ),
-          SizedBox(width: isMobile ? 10 : 12),
+          SizedBox(
+            width: isLight
+                ? (isMobile ? spacing!.sm + 2 : spacing!.md)
+                : (isMobile ? 10 : 12),
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   label,
-                  style: TextStyle(
-                    fontSize: isMobile ? 11 : 12,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: isLight
+                      ? typography!.labelSmall.copyWith(
+                          color: colors!.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : TextStyle(
+                          fontSize: isMobile ? 11 : 12,
+                          color: Colors.grey[600],
+                          fontWeight: FontWeight.w500,
+                        ),
                 ),
-                SizedBox(height: isMobile ? 2 : 3),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: isMobile ? 13 : 14,
-                    color: valueColor ?? Colors.grey[800],
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                SizedBox(height: isLight ? spacing!.xxs : (isMobile ? 2 : 3)),
+                customValue ??
+                    Text(
+                      value,
+                      style: isLight
+                          ? typography!.bodyLarge.copyWith(
+                              color: colors!.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            )
+                          : TextStyle(
+                              fontSize: isMobile ? 13 : 14,
+                              color: valueColor ?? Colors.grey[800],
+                              fontWeight: FontWeight.w600,
+                            ),
+                      softWrap: isLight ? true : null,
+                      maxLines: isLight ? null : 2,
+                      overflow: isLight ? null : TextOverflow.ellipsis,
+                    ),
               ],
             ),
           ),
-          if (showCopyButton && value != 'Não informado')
+          if (canCopy)
             Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: InkWell(
-                onTap: () async { await _copyToClipboard(context, value, label); },
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.copy,
-                    size: isMobile ? 16 : 18,
-                    color: Colors.blue[600],
-                  ),
-                ),
+              padding: EdgeInsets.only(left: isLight ? spacing!.xs : 8),
+              child: Builder(
+                builder: (context) {
+                  final copyControl = InkWell(
+                    onTap: () async {
+                      await _copyToClipboard(context, value, label);
+                    },
+                    borderRadius:
+                        isLight ? radius!.borderSm : BorderRadius.circular(4),
+                    child: isLight
+                        ? Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.copy,
+                              size: isMobile ? 16 : 18,
+                              color: colors!.primary,
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.copy,
+                              size: isMobile ? 16 : 18,
+                              color: Colors.blue[600],
+                            ),
+                          ),
+                  );
+                  return isLight
+                      ? Tooltip(message: 'Copiar $label', child: copyControl)
+                      : copyControl;
+                },
               ),
             ),
         ],
@@ -3326,114 +4151,342 @@ class _FleetTasksModalState extends State<_FleetTasksModal> {
     super.dispose();
   }
 
+  void _goToPreviousPage() {
+    _pageController.previousPage(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  void _goToNextPage() {
+    _pageController.nextPage(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  Widget _buildPageView({EdgeInsets? pagePadding}) {
+    return PageView.builder(
+      controller: _pageController,
+      itemCount: widget.tasks.length,
+      onPageChanged: (index) {
+        setState(() {
+          _currentIndex = index;
+        });
+      },
+      itemBuilder: (context, index) {
+        return SingleChildScrollView(
+          padding: pagePadding,
+          child: widget.buildTaskCard(widget.tasks[index]),
+        );
+      },
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context, bool isMobile, bool isLight) {
+    final emptyDescription =
+        '${widget.frota.nome} não possui atividades no período selecionado';
+    if (!isLight) {
+      return Center(
+        child: Text(emptyDescription, textAlign: TextAlign.center),
+      );
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? spacing.lg : spacing.xl),
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: radius.borderMd,
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: colors.surfaceSecondary,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.event_busy_outlined,
+              size: 24,
+              color: colors.textSecondary,
+            ),
+          ),
+          SizedBox(height: spacing.sm),
+          Text(
+            'Nenhuma atividade no período',
+            style: typography.cardTitle.copyWith(color: colors.textPrimary),
+            textAlign: TextAlign.center,
+          ),
+          SizedBox(height: spacing.xs),
+          Text(
+            emptyDescription,
+            style: typography.bodySmall.copyWith(color: colors.textSecondary),
+            textAlign: TextAlign.center,
+            softWrap: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaginationRow(
+    BuildContext context,
+    bool isLight,
+    int safeIndex,
+  ) {
+    final tasks = widget.tasks;
+    final colors = isLight ? context.tfColors : null;
+    final radius = isLight ? context.tfRadius : null;
+
+    final dots = List.generate(
+      tasks.length,
+      (index) => Container(
+        width: isLight && index == safeIndex ? 16 : 8,
+        height: 8,
+        margin: EdgeInsets.symmetric(horizontal: isLight ? 3 : 4),
+        decoration: isLight
+            ? BoxDecoration(
+                borderRadius: radius!.borderFull,
+                color: index == safeIndex
+                    ? colors!.primary
+                    : colors!.borderDefault,
+              )
+            : BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    index == safeIndex ? Colors.blue[600] : Colors.grey[300],
+              ),
+      ),
+    );
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.chevron_left),
+          tooltip: isLight ? 'Atividade anterior' : null,
+          color: isLight ? colors!.textPrimary : null,
+          disabledColor: isLight ? colors!.textDisabled : null,
+          onPressed: safeIndex > 0 ? _goToPreviousPage : null,
+        ),
+        if (isLight)
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: dots,
+              ),
+            ),
+          )
+        else
+          ...dots,
+        IconButton(
+          icon: const Icon(Icons.chevron_right),
+          tooltip: isLight ? 'Próxima atividade' : null,
+          color: isLight ? colors!.textPrimary : null,
+          disabledColor: isLight ? colors!.textDisabled : null,
+          onPressed: safeIndex < tasks.length - 1 ? _goToNextPage : null,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isLight = _isLightOnlyTheme(context);
     final isMobile = Responsive.isMobile(context);
     final screenHeight = MediaQuery.of(context).size.height;
     final tasks = widget.tasks;
+    final safeIndex =
+        tasks.isEmpty ? 0 : _currentIndex.clamp(0, tasks.length - 1);
+    final countText =
+        '${tasks.length} atividade${tasks.length != 1 ? 's' : ''} no período';
+    final pageCounterText = '${safeIndex + 1} de ${tasks.length}';
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: screenHeight * 0.9,
-      ),
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Atividades de ${widget.frota.nome}',
-                  style: TextStyle(
-                    fontSize: isMobile ? 18 : 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-          SizedBox(height: isMobile ? 8 : 12),
-          Text(
-            '${tasks.length} atividade${tasks.length != 1 ? 's' : ''} no período',
-            style: TextStyle(
-              fontSize: isMobile ? 12 : 14,
-              color: Colors.grey[600],
-            ),
-          ),
-          if (tasks.length > 1) ...[
-            const SizedBox(height: 4),
-            Text(
-              '${_currentIndex + 1} de ${tasks.length}',
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-          ],
-          SizedBox(height: isMobile ? 12 : 16),
-          Expanded(
-            child: tasks.length > 1
-                ? PageView.builder(
-                    controller: _pageController,
-                    itemCount: tasks.length,
-                    onPageChanged: (index) {
-                      setState(() {
-                        _currentIndex = index;
-                      });
-                    },
-                    itemBuilder: (context, index) {
-                      return SingleChildScrollView(
-                        child: widget.buildTaskCard(tasks[index]),
-                      );
-                    },
-                  )
-                : SingleChildScrollView(
-                    child: widget.buildTaskCard(tasks.first),
-                  ),
-          ),
-          if (tasks.length > 1) ...[
-            SizedBox(height: isMobile ? 12 : 16),
+    if (!isLight) {
+      return Container(
+        constraints: BoxConstraints(
+          maxHeight: screenHeight * 0.9,
+        ),
+        padding: EdgeInsets.all(isMobile ? 12 : 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                IconButton(
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: _currentIndex > 0
-                      ? () => _pageController.previousPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          )
-                      : null,
-                ),
-                ...List.generate(
-                  tasks.length,
-                  (index) => Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: index == _currentIndex ? Colors.blue[600] : Colors.grey[300],
+                Expanded(
+                  child: Text(
+                    'Atividades de ${widget.frota.nome}',
+                    style: TextStyle(
+                      fontSize: isMobile ? 18 : 20,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: _currentIndex < tasks.length - 1
-                      ? () => _pageController.nextPage(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeInOut,
-                          )
-                      : null,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
+            SizedBox(height: isMobile ? 8 : 12),
+            Text(
+              countText,
+              style: TextStyle(
+                fontSize: isMobile ? 12 : 14,
+                color: Colors.grey[600],
+              ),
+            ),
+            if (tasks.length > 1) ...[
+              const SizedBox(height: 4),
+              Text(
+                pageCounterText,
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
+            ],
+            SizedBox(height: isMobile ? 12 : 16),
+            Expanded(
+              child: tasks.isEmpty
+                  ? _buildEmptyState(context, isMobile, false)
+                  : tasks.length > 1
+                      ? _buildPageView()
+                      : SingleChildScrollView(
+                          child: widget.buildTaskCard(tasks.first),
+                        ),
+            ),
+            if (tasks.length > 1) ...[
+              SizedBox(height: isMobile ? 12 : 16),
+              _buildPaginationRow(context, false, safeIndex),
+            ],
           ],
-        ],
+        ),
+      );
+    }
+
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+    final contentPadding = EdgeInsets.all(isMobile ? spacing.md : spacing.lg);
+
+    return _buildLightModalShell(
+      context,
+      header: Padding(
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? spacing.md : spacing.lg,
+          spacing.sm,
+          spacing.sm,
+          spacing.md,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Atividades de ${widget.frota.nome}',
+                    style: (isMobile
+                            ? typography.sectionTitle
+                            : typography.pageTitle.copyWith(fontSize: 20))
+                        .copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
+                  ),
+                ),
+                SizedBox(width: spacing.xs),
+                IconButton(
+                  icon: Icon(Icons.close, color: colors.textSecondary),
+                  tooltip: 'Fechar',
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: spacing.xs),
+            Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  countText,
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                if (tasks.length > 1)
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: spacing.sm,
+                      vertical: spacing.xxs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceSecondary,
+                      borderRadius: radius.borderFull,
+                      border: Border.all(color: colors.borderSubtle),
+                    ),
+                    child: Text(
+                      pageCounterText,
+                      style: typography.labelSmall.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
+      body: tasks.isEmpty
+          ? Flexible(
+              child: SingleChildScrollView(
+                padding: contentPadding,
+                child: _buildEmptyState(context, isMobile, true),
+              ),
+            )
+          : tasks.length == 1
+              ? Flexible(
+                  child: SingleChildScrollView(
+                    padding: contentPadding,
+                    child: widget.buildTaskCard(tasks.first),
+                  ),
+                )
+              : Expanded(
+                  child: _buildPageView(pagePadding: contentPadding),
+                ),
+      footer: tasks.length > 1
+          ? Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? spacing.sm : spacing.lg,
+                vertical: spacing.sm,
+              ),
+              child: _buildPaginationRow(context, true, safeIndex),
+            )
+          : null,
     );
   }
 }
