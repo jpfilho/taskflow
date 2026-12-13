@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/foundations/tf_radius.dart';
 import '../../models/nota_sap.dart';
 import '../../models/nota_sap_grupo.dart';
@@ -6,6 +7,7 @@ import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_grupo_service.dart';
 import '../../services/nota_sap_service.dart';
 import '../../services/nota_sap_similaridade_service.dart';
+import '../../services/theme_service.dart';
 import '../nota_analise_workspace.dart';
 import '../nota_sap_selection_dialog.dart';
 
@@ -916,115 +918,218 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
     final g = _grupoAtivo!;
     final isAtrasada = g.isPrevisaoUltrapassada();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 800),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Cabeçalho Principal: Grupo
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(TFRadius.r12),
-                  border: Border.all(color: _cardBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.hub_outlined, color: _primaryColor, size: 24),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'GRUPO: ${g.nome.toUpperCase()}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: _textMain,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.green.shade50,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.green.shade200),
-                          ),
-                          child: Text(
-                            g.statusGrupo.label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.green.shade800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (g.descricao != null && g.descricao!.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(g.descricao!, style: const TextStyle(fontSize: 13, color: _textMuted)),
-                    ],
-                    if (g.motivo != null && g.motivo!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(g.motivo!, style: const TextStyle(fontSize: 12, color: _textMuted)),
-                    ],
-                    const SizedBox(height: 16),
-                    const Divider(height: 1),
-                    const SizedBox(height: 16),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrowLight =
+            ThemeService.getCurrentTheme() == AppTheme.light &&
+            constraints.maxWidth < TFBreakpoints.xs;
 
-                    // Bloco Previsão de Programação
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 12,
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(isNarrowLight ? 16 : 24),
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Cabeçalho Principal: Grupo
+                  Container(
+                    padding: EdgeInsets.all(isNarrowLight ? 16 : 20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(TFRadius.r12),
+                      border: Border.all(color: _cardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minWidth: 240),
-                          child: Column(
+                        if (isNarrowLight)
+                          Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 2),
+                                    child: Icon(
+                                      Icons.hub_outlined,
+                                      color: _primaryColor,
+                                      size: 24,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'GRUPO: ${g.nome.toUpperCase()}',
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: _textMain,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: Colors.green.shade200,
+                                  ),
+                                ),
+                                child: Text(
+                                  g.statusGrupo.label,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.green.shade800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.hub_outlined,
+                                color: _primaryColor,
+                                size: 24,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'GRUPO: ${g.nome.toUpperCase()}',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: _textMain,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: Colors.green.shade200,
+                                  ),
+                                ),
+                                child: Text(
+                                  g.statusGrupo.label,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.green.shade800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        if (g.descricao != null && g.descricao!.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            g.descricao!,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: _textMuted,
+                            ),
+                          ),
+                        ],
+                        if (g.motivo != null && g.motivo!.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            g.motivo!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: _textMuted,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        const Divider(height: 1),
+                        const SizedBox(height: 16),
+
+                        // Bloco Previsão de Programação
+                        if (isNarrowLight)
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               const Text(
                                 'PREVISÃO DE PROGRAMAÇÃO',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _textMuted),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: _textMuted,
+                                ),
                               ),
                               const SizedBox(height: 4),
                               Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 spacing: 8,
-                                runSpacing: 4,
+                                runSpacing: 6,
                                 children: [
                                   Text(
                                     g.previsaoFormatada.toUpperCase(),
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,
-                                      color: g.temPrevisao ? _primaryColor : _textMuted,
+                                      color: g.temPrevisao
+                                          ? _primaryColor
+                                          : _textMuted,
                                     ),
                                   ),
                                   if (isAtrasada)
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
                                       decoration: BoxDecoration(
-                                        color: _warningColor.withValues(alpha: 0.1),
+                                        color: _warningColor.withValues(
+                                          alpha: 0.1,
+                                        ),
                                         borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: _warningColor.withValues(alpha: 0.4)),
+                                        border: Border.all(
+                                          color: _warningColor.withValues(
+                                            alpha: 0.4,
+                                          ),
+                                        ),
                                       ),
                                       child: const Row(
                                         mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Icon(Icons.warning_amber_rounded, size: 12, color: _warningColor),
+                                          Padding(
+                                            padding: EdgeInsets.only(top: 2),
+                                            child: Icon(
+                                              Icons.warning_amber_rounded,
+                                              size: 12,
+                                              color: _warningColor,
+                                            ),
+                                          ),
                                           SizedBox(width: 4),
-                                          Text(
-                                            'Previsão ultrapassada',
-                                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _warningColor),
+                                          Flexible(
+                                            child: Text(
+                                              'Previsão ultrapassada',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: _textMain,
+                                              ),
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -1032,128 +1137,627 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                 ],
                               ),
                               if (isAtrasada) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 4),
                                 const Text(
                                   'Mês previsto já decorrido sem programação completa',
-                                  style: TextStyle(fontSize: 11, color: _warningColor, fontWeight: FontWeight.w500),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: _textMain,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ],
                               if (g.motivoPrevisao != null) ...[
                                 const SizedBox(height: 4),
                                 Text(
                                   'Motivo: ${g.motivoPrevisao}',
-                                  style: const TextStyle(fontSize: 12, color: _textMuted, fontStyle: FontStyle.italic),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: _textMuted,
+                                    fontStyle: FontStyle.italic,
+                                  ),
                                 ),
                               ],
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _abrirDialogAlterarPrevisao,
+                                      icon: const Icon(
+                                        Icons.edit_calendar_outlined,
+                                        size: 14,
+                                      ),
+                                      label: Text(
+                                        g.temPrevisao
+                                            ? 'Alterar Previsão'
+                                            : 'Definir Previsão',
+                                        softWrap: true,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 10,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  IconButton(
+                                    onPressed: _abrirDialogHistoricoPrevisoes,
+                                    icon: const Icon(Icons.history, size: 18),
+                                    tooltip: 'Histórico de Previsões',
+                                  ),
+                                ],
+                              ),
+                            ],
+                          )
+                        else
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 240),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'PREVISÃO DE PROGRAMAÇÃO',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: _textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      children: [
+                                        Text(
+                                          g.previsaoFormatada.toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                            color: g.temPrevisao
+                                                ? _primaryColor
+                                                : _textMuted,
+                                          ),
+                                        ),
+                                        if (isAtrasada)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: _warningColor.withValues(
+                                                alpha: 0.1,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                              border: Border.all(
+                                                color: _warningColor.withValues(
+                                                  alpha: 0.4,
+                                                ),
+                                              ),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.warning_amber_rounded,
+                                                  size: 12,
+                                                  color: _warningColor,
+                                                ),
+                                                SizedBox(width: 4),
+                                                Text(
+                                                  'Previsão ultrapassada',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: _warningColor,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    if (isAtrasada) ...[
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Mês previsto já decorrido sem programação completa',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: _warningColor,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                    if (g.motivoPrevisao != null) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Motivo: ${g.motivoPrevisao}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: _textMuted,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: _abrirDialogAlterarPrevisao,
+                                    icon: const Icon(
+                                      Icons.edit_calendar_outlined,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      g.temPrevisao
+                                          ? 'Alterar Previsão'
+                                          : 'Definir Previsão',
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: _abrirDialogHistoricoPrevisoes,
+                                    icon: const Icon(Icons.history, size: 18),
+                                    tooltip: 'Histórico de Previsões',
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+
+                        const SizedBox(height: 16),
+                        const Divider(height: 1),
+                        const SizedBox(height: 16),
+
+                        // Situação Derivada de Programação
+                        if (_statusProgramacao != null)
+                          isNarrowLight
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Padding(
+                                          padding: EdgeInsets.only(top: 2),
+                                          child: Icon(
+                                            Icons.checklist_rtl_outlined,
+                                            size: 18,
+                                            color: _primaryColor,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _statusProgramacao!.resumoFormatado,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: _textMain,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: TextButton(
+                                        onPressed: _encerrarGrupo,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor:
+                                              Colors.grey.shade700,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Encerrar Grupo',
+                                          softWrap: true,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.checklist_rtl_outlined,
+                                      size: 18,
+                                      color: _primaryColor,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      _statusProgramacao!.resumoFormatado,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: _textMain,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    TextButton(
+                                      onPressed: _encerrarGrupo,
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Colors.grey.shade700,
+                                      ),
+                                      child: const Text('Encerrar Grupo'),
+                                    ),
+                                  ],
+                                ),
+                      ],
+                    ),
+                  ),
+
+                  SizedBox(height: isNarrowLight ? 20 : 24),
+
+                  // Seção: NOTAS VINCULADAS PARA PROGRAMAÇÃO
+                  if (isNarrowLight)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            OutlinedButton.icon(
-                              onPressed: _abrirDialogAlterarPrevisao,
-                              icon: const Icon(Icons.edit_calendar_outlined, size: 14),
-                              label: Text(g.temPrevisao ? 'Alterar Previsão' : 'Definir Previsão'),
+                            const Expanded(
+                              child: Text(
+                                'NOTAS VINCULADAS PARA PROGRAMAÇÃO',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: _textMain,
+                                ),
+                              ),
                             ),
-                            IconButton(
-                              onPressed: _abrirDialogHistoricoPrevisoes,
-                              icon: const Icon(Icons.history, size: 18),
-                              tooltip: 'Histórico de Previsões',
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _surfaceBg,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: _cardBorder),
+                              ),
+                              child: Text(
+                                '${_itens.length}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _textMain,
+                                ),
+                              ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: _buscandoNotas
+                                ? null
+                                : _abrirDialogAdicionarNotaAoGrupo,
+                            icon: _buscandoNotas
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.add, size: 14),
+                            label: Text(
+                              _buscandoNotas
+                                  ? 'Buscando...'
+                                  : 'Adicionar Nota',
+                              softWrap: true,
+                              textAlign: TextAlign.center,
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _primaryColor,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      children: [
+                        const Text(
+                          'NOTAS VINCULADAS PARA PROGRAMAÇÃO',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: _textMain,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _surfaceBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: _cardBorder),
+                          ),
+                          child: Text(
+                            '${_itens.length}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: _textMain,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        ElevatedButton.icon(
+                          onPressed: _buscandoNotas
+                              ? null
+                              : _abrirDialogAdicionarNotaAoGrupo,
+                          icon: _buscandoNotas
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.add, size: 14),
+                          label: Text(
+                            _buscandoNotas ? 'Buscando...' : 'Adicionar Nota',
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _primaryColor,
+                            foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
                       ],
                     ),
 
-                    const SizedBox(height: 16),
-                    const Divider(height: 1),
-                    const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
-                    // Situação Derivada de Programação
-                    if (_statusProgramacao != null)
-                      Row(
-                        children: [
-                          const Icon(Icons.checklist_rtl_outlined, size: 18, color: _primaryColor),
-                          const SizedBox(width: 8),
-                          Text(
-                            _statusProgramacao!.resumoFormatado,
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _textMain),
-                          ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: _encerrarGrupo,
-                            style: TextButton.styleFrom(foregroundColor: Colors.grey.shade700),
-                            child: const Text('Encerrar Grupo'),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Seção: NOTAS VINCULADAS PARA PROGRAMAÇÃO
-              Row(
-                children: [
-                  const Text(
-                    'NOTAS VINCULADAS PARA PROGRAMAÇÃO',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _textMain),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _surfaceBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _cardBorder),
-                    ),
-                    child: Text(
-                      '${_itens.length}',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _textMain),
-                    ),
-                  ),
-                  const Spacer(),
-                  ElevatedButton.icon(
-                    onPressed: _buscandoNotas ? null : _abrirDialogAdicionarNotaAoGrupo,
-                    icon: _buscandoNotas
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.add, size: 14),
-                    label: Text(_buscandoNotas ? 'Buscando...' : 'Adicionar Nota'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _primaryColor,
-                      foregroundColor: Colors.white,
-                      visualDensity: VisualDensity.compact,
+                  // Lista de Cards das Notas Vinculadas
+                  ..._itens.map(
+                    (item) => _buildCardNotaItem(
+                      item,
+                      isNarrowLight: isNarrowLight,
                     ),
                   ),
                 ],
               ),
-
-              const SizedBox(height: 12),
-
-              // Lista de Cards das Notas Vinculadas
-              ..._itens.map((item) => _buildCardNotaItem(item)),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildCardNotaItem(NotaSapGrupoItem item) {
+  Widget _buildCardNotaItem(
+    NotaSapGrupoItem item, {
+    bool isNarrowLight = false,
+  }) {
     final nota = item.nota;
     final isAtual = item.notaSapId == widget.nota.id;
     final isProg = item.isProgramada;
+
+    if (isNarrowLight) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isAtual ? const Color(0xFFF0FDFA) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isAtual ? _primaryColor.withValues(alpha: 0.5) : _cardBorder,
+            width: isAtual ? 1.5 : 1.0,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isProg ? Colors.green.shade50 : _surfaceBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    isProg ? Icons.task_alt : Icons.description_outlined,
+                    size: 20,
+                    color: isProg ? Colors.green : _primaryColor,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Nota ${nota?.nota ?? item.notaSapId}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: _textMain,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (isAtual)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _primaryColor,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      'Nota Atual',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                if (isProg && item.tarefasVinculadas.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.blue.shade200),
+                    ),
+                    child: Text(
+                      'Tarefa #${item.tarefasVinculadas.first.id}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.blue.shade900,
+                      ),
+                    ),
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isProg
+                        ? Colors.green.shade50
+                        : Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: isProg
+                          ? Colors.green.shade200
+                          : Colors.amber.shade200,
+                    ),
+                  ),
+                  child: Text(
+                    isProg ? 'Programada' : 'Ainda não programada',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: isProg ? Colors.green.shade800 : _textMain,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              nota?.descricao ?? 'Carregando descrição...',
+              style: const TextStyle(fontSize: 12, color: _textMain),
+            ),
+            if (nota?.equipamento != null || nota?.localInstalacao != null) ...[
+              const SizedBox(height: 8),
+              if (nota?.equipamento != null)
+                Text(
+                  'Ativo: ${nota!.equipamento}',
+                  style: const TextStyle(fontSize: 11, color: _textMuted),
+                ),
+              if (nota?.equipamento != null && nota?.localInstalacao != null)
+                const SizedBox(height: 2),
+              if (nota?.localInstalacao != null)
+                Text(
+                  nota!.localInstalacao!,
+                  style: const TextStyle(fontSize: 11, color: _textMuted),
+                ),
+            ],
+            const SizedBox(height: 8),
+            const Divider(height: 1),
+            const SizedBox(height: 4),
+            if (!isAtual && nota != null)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _abrirDetalhesNota(nota),
+                    icon: const Icon(Icons.open_in_new, size: 14),
+                    label: const Text('Abrir Nota', softWrap: true),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => _removerNota(item),
+                    icon: const Icon(
+                      Icons.link_off,
+                      size: 18,
+                      color: Colors.redAccent,
+                    ),
+                    tooltip: 'Remover esta Nota do grupo',
+                  ),
+                ],
+              )
+            else
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  onPressed: () => _removerNota(item),
+                  icon: const Icon(
+                    Icons.link_off,
+                    size: 18,
+                    color: Colors.redAccent,
+                  ),
+                  tooltip: 'Remover esta Nota do grupo',
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
