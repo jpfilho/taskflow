@@ -24,6 +24,7 @@ class TFMobileCard extends StatelessWidget {
   final VoidCallback? onTap;
   final String? semanticLabel;
   final EdgeInsetsGeometry? padding;
+  final bool stackStatusAboveTitle;
 
   const TFMobileCard({
     super.key,
@@ -43,6 +44,7 @@ class TFMobileCard extends StatelessWidget {
     this.onTap,
     this.semanticLabel,
     this.padding,
+    this.stackStatusAboveTitle = false,
   });
 
   @override
@@ -52,6 +54,118 @@ class TFMobileCard extends StatelessWidget {
     final borderColor = TFMobileColors.border(context);
     final textPrimary = TFMobileColors.textPrimary(context);
     final textSecondary = TFMobileColors.textSecondary(context);
+    final hasPendingSync =
+        offlinePending || (syncStatus != null && syncStatus == TFSyncStatus.pending);
+    final hasOtherSync = !hasPendingSync &&
+        syncStatus != null &&
+        syncStatus != TFSyncStatus.synced;
+
+    final titleColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TFMobileTypography.titleMedium.copyWith(
+            color: textPrimary,
+          ),
+          maxLines: stackStatusAboveTitle ? null : 2,
+          overflow: stackStatusAboveTitle ? null : TextOverflow.ellipsis,
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: TFMobileSpacing.xxs),
+          Text(
+            subtitle!,
+            style: TFMobileTypography.bodyMedium.copyWith(
+              color: textSecondary,
+            ),
+            maxLines: stackStatusAboveTitle ? null : 2,
+            overflow: stackStatusAboveTitle ? null : TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+
+    final statusChips = <Widget>[
+      if (status != null)
+        TFMobileStatusChip.operational(
+          status: status!,
+          dense: true,
+        ),
+      if (hasPendingSync)
+        const TFMobileStatusChip.sync(
+          status: TFSyncStatus.pending,
+          dense: true,
+        )
+      else if (hasOtherSync)
+        TFMobileStatusChip.sync(
+          status: syncStatus!,
+          dense: true,
+        ),
+    ];
+
+    final Widget header;
+    if (stackStatusAboveTitle) {
+      header = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (statusChips.isNotEmpty) ...[
+            Wrap(
+              spacing: TFMobileSpacing.xs,
+              runSpacing: TFMobileSpacing.xs,
+              children: statusChips,
+            ),
+            const SizedBox(height: TFMobileSpacing.sm),
+          ],
+          if (leading != null)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                leading!,
+                const SizedBox(width: TFMobileSpacing.md),
+                Expanded(child: titleColumn),
+              ],
+            )
+          else
+            titleColumn,
+        ],
+      );
+    } else {
+      header = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(width: TFMobileSpacing.md),
+          ],
+          Expanded(child: titleColumn),
+          const SizedBox(width: TFMobileSpacing.sm),
+          // Tags e Status
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (status != null)
+                TFMobileStatusChip.operational(
+                  status: status!,
+                  dense: true,
+                ),
+              if (hasPendingSync) ...[
+                const SizedBox(height: TFMobileSpacing.xs),
+                const TFMobileStatusChip.sync(
+                  status: TFSyncStatus.pending,
+                  dense: true,
+                ),
+              ] else if (hasOtherSync) ...[
+                const SizedBox(height: TFMobileSpacing.xs),
+                TFMobileStatusChip.sync(
+                  status: syncStatus!,
+                  dense: true,
+                ),
+              ],
+            ],
+          ),
+        ],
+      );
+    }
 
     Widget content = Padding(
       padding: padding ?? const EdgeInsets.all(TFMobileSpacing.lg),
@@ -60,66 +174,7 @@ class TFMobileCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           // Header: Leading + Título/Subtítulo + Status / Sync
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (leading != null) ...[
-                leading!,
-                const SizedBox(width: TFMobileSpacing.md),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TFMobileTypography.titleMedium.copyWith(
-                        color: textPrimary,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: TFMobileSpacing.xxs),
-                      Text(
-                        subtitle!,
-                        style: TFMobileTypography.bodyMedium.copyWith(
-                          color: textSecondary,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: TFMobileSpacing.sm),
-              // Tags e Status
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (status != null)
-                    TFMobileStatusChip.operational(
-                      status: status!,
-                      dense: true,
-                    ),
-                  if (offlinePending || (syncStatus != null && syncStatus == TFSyncStatus.pending)) ...[
-                    const SizedBox(height: TFMobileSpacing.xs),
-                    TFMobileStatusChip.sync(
-                      status: TFSyncStatus.pending,
-                      dense: true,
-                    ),
-                  ] else if (syncStatus != null && syncStatus != TFSyncStatus.synced) ...[
-                    const SizedBox(height: TFMobileSpacing.xs),
-                    TFMobileStatusChip.sync(
-                      status: syncStatus!,
-                      dense: true,
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
+          header,
 
           // Body customizado
           if (body != null) ...[
