@@ -17,6 +17,7 @@ import '../services/conflict_service.dart';
 import '../services/sync_service.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../design_system/components/inputs/tf_date_range_picker.dart';
+import '../services/theme_service.dart';
 
 /// Escala de visualização do eixo temporal do Gantt.
 enum GanttScale {
@@ -42,6 +43,77 @@ class GanttPeriod {
     required this.label,
     this.groupLabel,
   });
+}
+
+/// Razão mínima de contraste WCAG AA para texto normal nas barras do Gantt no tema Claro.
+const double kGanttBarMinTextContrastRatio = 4.5;
+
+/// Calcula a razão de contraste WCAG 2.1 entre [foreground] e [background],
+/// compondo eventuais transparências sobre [baseSurface].
+double calculateGanttBarContrastRatio(
+  Color foreground,
+  Color background, {
+  Color baseSurface = Colors.white,
+}) {
+  final effectiveBackground = Color.alphaBlend(background, baseSurface);
+  final effectiveForeground = Color.alphaBlend(foreground, effectiveBackground);
+  final l1 = effectiveForeground.computeLuminance();
+  final l2 = effectiveBackground.computeLuminance();
+  final lighter = math.max(l1, l2);
+  final darker = math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/// Resolve a cor de texto da barra do Gantt Isolado ([GanttChart]).
+///
+/// Regras:
+/// - Conflito de frota mantém texto branco (comportamento atual).
+/// - Quando [activeTheme] está ausente (`null`), fora do tema [AppTheme.light]
+///   (Escuro/AXIA), com conflito (executor ou frota) ou durante arraste,
+///   preserva integralmente o comportamento legado.
+/// - Em barra estável no tema [AppTheme.light]: preserva [configuredTextColor]
+///   quando atingir [minContrastRatio] (padrão 4,5:1) sobre o fundo real
+///   efetivo (composto sobre [surfaceColor] se translúcido); caso contrário,
+///   seleciona preto ou branco conforme maior contraste.
+Color resolveGanttBarTextColor({
+  required Color backgroundColor,
+  required Color configuredTextColor,
+  required AppTheme? activeTheme,
+  Color surfaceColor = Colors.white,
+  bool hasExecutorConflict = false,
+  bool hasFleetConflict = false,
+  bool isDragging = false,
+  double minContrastRatio = kGanttBarMinTextContrastRatio,
+}) {
+  if (hasFleetConflict) {
+    return Colors.white;
+  }
+
+  if (activeTheme != AppTheme.light || hasExecutorConflict || isDragging) {
+    return configuredTextColor;
+  }
+
+  final effectiveBackground = Color.alphaBlend(backgroundColor, surfaceColor);
+  final configuredContrast = calculateGanttBarContrastRatio(
+    configuredTextColor,
+    effectiveBackground,
+    baseSurface: surfaceColor,
+  );
+  if (configuredContrast >= minContrastRatio) {
+    return configuredTextColor;
+  }
+
+  final blackContrast = calculateGanttBarContrastRatio(
+    Colors.black,
+    effectiveBackground,
+    baseSurface: surfaceColor,
+  );
+  final whiteContrast = calculateGanttBarContrastRatio(
+    Colors.white,
+    effectiveBackground,
+    baseSurface: surfaceColor,
+  );
+  return blackContrast >= whiteContrast ? Colors.black : Colors.white;
 }
 
 class GanttChart extends StatefulWidget {
@@ -5198,9 +5270,15 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
                     ? const SizedBox.shrink()
                     : _buildSegmentContent(
                         currentBarWidth,
-                        segmentTextColorOverride: hasConflictFrota
-                            ? Colors.white
-                            : null,
+                        segmentTextColorOverride: resolveGanttBarTextColor(
+                          backgroundColor: widget.color,
+                          configuredTextColor: widget.textColor,
+                          activeTheme: ThemeService.getCurrentTheme(),
+                          surfaceColor: context.tfColors.surface,
+                          hasExecutorConflict: hasConflict,
+                          hasFleetConflict: hasConflictFrota,
+                          isDragging: _isDragging,
+                        ),
                       ),
               ),
             ),
