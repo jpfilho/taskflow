@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../design_system/foundations/tf_radius.dart';
 import '../../models/nota_sap_analise.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_analise_service.dart';
+import '../../services/theme_service.dart';
 
 class NotaWorkspaceDiscussionTab extends StatefulWidget {
   final String notaSapId;
@@ -274,8 +276,14 @@ class _NotaWorkspaceDiscussionTabState
       currentUserId = AuthServiceSimples().currentUser?.id;
     } catch (_) {}
 
-    return Column(
-      children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isClaroEstreito =
+            ThemeService.getCurrentTheme() == AppTheme.light &&
+                constraints.maxWidth < TFBreakpoints.xs;
+
+        return Column(
+          children: [
         // Banner de topo informativo
         Container(
           padding: EdgeInsets.symmetric(
@@ -379,6 +387,7 @@ class _NotaWorkspaceDiscussionTabState
                               colors: colors,
                               typography: typography,
                               spacing: spacing,
+                              isClaroEstreito: isClaroEstreito,
                             );
                           },
                         ),
@@ -387,8 +396,17 @@ class _NotaWorkspaceDiscussionTabState
         // Barra de reply / edição se ativa
         if (_replyingTo != null || _editingComentario != null)
           Container(
-            padding: EdgeInsets.symmetric(
-                horizontal: spacing.md, vertical: spacing.xs),
+            padding: isClaroEstreito
+                ? EdgeInsets.fromLTRB(
+                    spacing.md,
+                    spacing.xs,
+                    spacing.xs,
+                    spacing.xs,
+                  )
+                : EdgeInsets.symmetric(
+                    horizontal: spacing.md,
+                    vertical: spacing.xs,
+                  ),
             color: colors.surfaceSecondary,
             child: Row(
               children: [
@@ -401,20 +419,47 @@ class _NotaWorkspaceDiscussionTabState
                 ),
                 SizedBox(width: spacing.xs),
                 Expanded(
-                  child: Text(
-                    _editingComentario != null
-                        ? 'Editando comentário'
-                        : 'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}: "${_replyingTo?.mensagem ?? ''}"',
-                    style: typography.caption.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: isClaroEstreito && _editingComentario == null
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}',
+                              style: typography.caption.copyWith(
+                                color: colors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '"${_replyingTo?.mensagem ?? ''}"',
+                              style: typography.caption.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        )
+                      : Text(
+                          _editingComentario != null
+                              ? 'Editando comentário'
+                              : 'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}: "${_replyingTo?.mensagem ?? ''}"',
+                          style: typography.caption.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close, size: 16),
+                  constraints: isClaroEstreito
+                      ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                      : null,
                   onPressed: _cancelarEdicaoOuReply,
                   tooltip: 'Cancelar',
                 ),
@@ -486,6 +531,8 @@ class _NotaWorkspaceDiscussionTabState
           ),
         ),
       ],
+        );
+      },
     );
   }
 
@@ -497,13 +544,138 @@ class _NotaWorkspaceDiscussionTabState
     required dynamic colors,
     required dynamic typography,
     required dynamic spacing,
+    bool isClaroEstreito = false,
   }) {
     return Padding(
       padding: EdgeInsets.only(bottom: spacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          if (isClaroEstreito)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: CircleAvatar(
+                    radius: 12,
+                    backgroundColor: colors.primary.withAlpha(30),
+                    child: Text(
+                      (c.usuarioNome != null && c.usuarioNome!.isNotEmpty)
+                          ? c.usuarioNome![0].toUpperCase()
+                          : 'U',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        c.usuarioNome ?? 'Usuário',
+                        softWrap: true,
+                        style: typography.labelMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      SizedBox(height: spacing.xxs),
+                      Wrap(
+                        spacing: spacing.xs,
+                        runSpacing: spacing.xxs,
+                        children: [
+                          Text(
+                            _formatDate(c.createdAt),
+                            style: typography.caption.copyWith(
+                              color: colors.textSecondary,
+                              fontSize: 10.0,
+                            ),
+                          ),
+                          if (c.updatedAt != null &&
+                              c.updatedAt != c.createdAt)
+                            Text(
+                              '(editado)',
+                              style: typography.caption.copyWith(
+                                color: colors.textSecondary,
+                                fontSize: 10.0,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (isMe)
+                        Wrap(
+                          spacing: spacing.xs,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.reply, size: 16),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              tooltip: 'Responder',
+                              onPressed: () {
+                                setState(() {
+                                  _replyingTo = c;
+                                  _editingComentario = null;
+                                });
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              tooltip: 'Editar',
+                              onPressed: () => _iniciarEdicao(c),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 16),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              color: Colors.red.shade600,
+                              tooltip: 'Excluir',
+                              onPressed: () => _confirmarExclusao(c),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+                if (!isMe) ...[
+                  SizedBox(width: spacing.xs),
+                  IconButton(
+                    icon: const Icon(Icons.reply, size: 16),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    tooltip: 'Responder',
+                    onPressed: () {
+                      setState(() {
+                        _replyingTo = c;
+                        _editingComentario = null;
+                      });
+                    },
+                  ),
+                ],
+              ],
+            )
+          else
+            Row(
             children: [
               CircleAvatar(
                 radius: 12,
