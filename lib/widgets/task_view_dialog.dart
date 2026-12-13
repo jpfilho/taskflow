@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../design_system/taskflow_design_system.dart';
@@ -47,6 +48,8 @@ class TaskViewDialog extends StatefulWidget {
 }
 
 class _TaskViewDialogState extends State<TaskViewDialog> {
+  static final ThemeData _lightThemeRef = TaskFlowTheme.light();
+
   final NotaSAPService _notaSAPService = NotaSAPService();
   final OrdemService _ordemService = OrdemService();
   final ATService _atService = ATService();
@@ -57,6 +60,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   final TaskService _taskService = TaskService();
   final ExecutorService _executorService = ExecutorService();
   final ChatService _chatService = ChatService();
+  final ScrollController _detailsScrollController = ScrollController();
   
   List<NotaSAP> _notasSAP = [];
   List<Ordem> _ordens = [];
@@ -77,6 +81,12 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     _loadSAPData();
     _checkEditPermission();
     _loadChatGrupo();
+  }
+
+  @override
+  void dispose() {
+    _detailsScrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadChatGrupo() async {
@@ -298,218 +308,311 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     }
   }
 
+  bool _isLightTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.brightness == Brightness.light &&
+        theme.colorScheme.primary == _lightThemeRef.colorScheme.primary &&
+        theme.colorScheme.surface == _lightThemeRef.colorScheme.surface &&
+        theme.scaffoldBackgroundColor == _lightThemeRef.scaffoldBackgroundColor;
+  }
+
+  Widget _wrapLightBadge(
+    Widget badge, {
+    required String accessibleLabel,
+    required String visibleLabel,
+    required bool isLightTheme,
+  }) {
+    if (!isLightTheme) return badge;
+    final scrollableBadge = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      primary: false,
+      child: badge,
+    );
+    final accessibleBadge = accessibleLabel != visibleLabel
+        ? Semantics(
+            label: accessibleLabel,
+            excludeSemantics: true,
+            child: scrollableBadge,
+          )
+        : scrollableBadge;
+    return Tooltip(
+      message: accessibleLabel,
+      child: accessibleBadge,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    final screenSize = MediaQuery.of(context).size;
-    final isMobile = screenSize.width < 600;
-    final showSideChat = !isMobile && screenSize.width >= 960 && _chatVisible;
+    final isLightTheme = _isLightTheme(context);
+    final screenSize = MediaQuery.sizeOf(context);
     final task = widget.task;
-    final hasBoundedHeight = showSideChat || _chatExpanded;
 
-    final detailsScroll = SingleChildScrollView(
-      padding: EdgeInsets.all(isMobile ? 12 : 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildKpiSummaryStrip(context, task, isMobile),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final useTwoColumns = constraints.maxWidth >= 680;
-              final col1 = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildClassificationCard(context, task),
-                  const SizedBox(height: 16),
-                  _buildLocationsCard(context, task),
-                  if (task.observacoes != null &&
-                      task.observacoes!.trim().isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    _buildObservationsCard(context, task),
-                  ],
-                ],
-              );
-              final col2 = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildTeamAndResourcesCard(context, task),
-                  const SizedBox(height: 16),
-                  _buildScheduleAndPeriodsCard(context, task),
-                  const SizedBox(height: 16),
-                  _buildAuditCard(context, task),
-                ],
-              );
+    return LayoutBuilder(
+      builder: (context, outerConstraints) {
+        final outerWidth = outerConstraints.maxWidth.isFinite
+            ? outerConstraints.maxWidth
+            : screenSize.width;
+        final useCompactInset =
+            isLightTheme ? outerWidth < 600 : screenSize.width < 600;
 
-              if (!useTwoColumns) {
-                return Column(
+        return Dialog(
+          backgroundColor: colors.surface,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: useCompactInset ? 8 : 24,
+            vertical: useCompactInset ? 12 : 24,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(context.tfRadius.lg),
+            side: BorderSide(color: colors.borderSubtle),
+          ),
+          child: LayoutBuilder(
+            builder: (context, dialogConstraints) {
+              final localWidth = dialogConstraints.maxWidth.isFinite
+                  ? dialogConstraints.maxWidth
+                  : screenSize.width;
+              final localHeight = dialogConstraints.maxHeight.isFinite
+                  ? dialogConstraints.maxHeight
+                  : screenSize.height;
+              final isCompact =
+                  isLightTheme ? localWidth < 600 : screenSize.width < 600;
+              final canShowSideChat = isLightTheme
+                  ? (!isCompact && localWidth >= 960)
+                  : (!isCompact && screenSize.width >= 960);
+              final showSideChat = canShowSideChat && _chatVisible;
+              final hasBoundedHeight = showSideChat || _chatExpanded;
+              final maxHeaderHeight = math.min(localHeight * 0.42, 340.0);
+
+              final detailsScroll = SingleChildScrollView(
+                controller: _detailsScrollController,
+                padding: EdgeInsets.all(isCompact ? 12 : 20),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    col1,
+                    _buildKpiSummaryStrip(context, task, isCompact),
                     const SizedBox(height: 16),
-                    col2,
-                  ],
-                );
-              }
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final useTwoColumns = constraints.maxWidth >= 680;
+                        final col1 = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildClassificationCard(context, task),
+                            const SizedBox(height: 16),
+                            _buildLocationsCard(context, task),
+                            if (task.observacoes != null &&
+                                task.observacoes!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              _buildObservationsCard(context, task),
+                            ],
+                          ],
+                        );
+                        final col2 = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildTeamAndResourcesCard(context, task),
+                            const SizedBox(height: 16),
+                            _buildScheduleAndPeriodsCard(context, task),
+                            const SizedBox(height: 16),
+                            _buildAuditCard(context, task),
+                          ],
+                        );
 
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: col1),
-                  const SizedBox(width: 16),
-                  Expanded(child: col2),
-                ],
+                        if (!useTwoColumns) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              col1,
+                              const SizedBox(height: 16),
+                              col2,
+                            ],
+                          );
+                        }
+
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: col1),
+                            const SizedBox(width: 16),
+                            Expanded(child: col2),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSAPSectionWrapper(context),
+                    const SizedBox(height: 16),
+                    _buildSection(
+                      'Apoios Operacionais',
+                      [
+                        TaskApoioViewSection(
+                          task: task,
+                          controller: _apoioController,
+                          usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
+                          usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
+                          showHeader: false,
+                          podeEditar: widget.onEdit != null,
+                          onAbrirAtividade: (linked) {
+                            showDialog(
+                              context: context,
+                              builder: (_) => TaskViewDialog(
+                                task: linked,
+                                onEdit: widget.onEdit,
+                                onUpdated: widget.onUpdated,
+                                apoioController: _apoioController,
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () => GanttIntegradoDialog.abrir(
+                              context,
+                              controller: _apoioController,
+                              atividadePrincipal: task,
+                              usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
+                              usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
+                              onAbrirAtividade: (linked) {
+                                showDialog(
+                                  context: context,
+                                  builder: (_) => TaskViewDialog(
+                                    task: linked,
+                                    onEdit: widget.onEdit,
+                                    onUpdated: widget.onUpdated,
+                                    apoioController: _apoioController,
+                                  ),
+                                );
+                              },
+                            ),
+                            icon: const Icon(Icons.view_timeline_outlined, size: 16),
+                            label: const Text('Visualizar Gantt Integrado'),
+                          ),
+                        ),
+                      ],
+                      icon: Icons.handshake_outlined,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSection(
+                      'Anexos',
+                      [
+                        AnexosSection(
+                          taskId: task.id,
+                          isEditing: true,
+                        ),
+                      ],
+                      icon: Icons.attach_file,
+                    ),
+                    if (_authService.currentUser?.isRoot == true) ...[
+                      const SizedBox(height: 16),
+                      _buildSection(
+                        'Documentos (PEX, APR, CRC)',
+                        [
+                          PEXAPRCRCView(task: task),
+                        ],
+                        icon: Icons.description_outlined,
+                      ),
+                    ],
+                    if (!showSideChat) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 400,
+                        child: _buildChatColumn(context, isExpandedMode: false, isCardMode: true),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+
+              final double dialogWidth = isCompact
+                  ? double.infinity
+                  : (isLightTheme
+                      ? math.min(localWidth, showSideChat || _chatExpanded ? 1340.0 : 1040.0)
+                      : (showSideChat || _chatExpanded ? 1340.0 : 1040.0));
+              final double? dialogHeight = hasBoundedHeight
+                  ? (isLightTheme
+                      ? math.min(localHeight, screenSize.height * 0.90)
+                      : screenSize.height * 0.90)
+                  : null;
+              final BoxConstraints dialogBoxConstraints = isLightTheme
+                  ? BoxConstraints(
+                      maxHeight: math.min(localHeight, screenSize.height * 0.92),
+                      maxWidth: math.min(localWidth, screenSize.width * 0.96),
+                    )
+                  : BoxConstraints(
+                      maxHeight: screenSize.height * 0.92,
+                      maxWidth: screenSize.width * 0.96,
+                    );
+
+              return Container(
+                width: dialogWidth,
+                height: dialogHeight,
+                constraints: dialogBoxConstraints,
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: BorderRadius.circular(context.tfRadius.lg),
+                ),
+                child: Column(
+                  mainAxisSize: hasBoundedHeight ? MainAxisSize.max : MainAxisSize.min,
+                  children: [
+                    _buildHeader(
+                      context,
+                      task,
+                      isCompact,
+                      isLightTheme: isLightTheme,
+                      canShowSideChat: canShowSideChat,
+                      maxHeaderHeight: maxHeaderHeight,
+                    ),
+                    if (_chatExpanded)
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.all(isCompact ? 8 : 16),
+                          child: _buildChatColumn(context, isExpandedMode: true),
+                        ),
+                      )
+                    else if (showSideChat)
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: detailsScroll),
+                            Container(width: 1, color: colors.borderDefault),
+                            SizedBox(
+                              width: 370,
+                              child: _buildChatColumn(context, isExpandedMode: false),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Flexible(child: detailsScroll),
+                    _buildFooter(
+                      context,
+                      colors,
+                      typography,
+                      isLightTheme: isLightTheme,
+                      isCompact: isCompact,
+                    ),
+                  ],
+                ),
               );
             },
           ),
-          const SizedBox(height: 16),
-          _buildSAPSectionWrapper(context),
-          const SizedBox(height: 16),
-          _buildSection(
-            'Apoios Operacionais',
-            [
-              TaskApoioViewSection(
-                task: task,
-                controller: _apoioController,
-                usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
-                usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
-                showHeader: false,
-                podeEditar: widget.onEdit != null,
-                onAbrirAtividade: (linked) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => TaskViewDialog(
-                      task: linked,
-                      onEdit: widget.onEdit,
-                      onUpdated: widget.onUpdated,
-                      apoioController: _apoioController,
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: () => GanttIntegradoDialog.abrir(
-                    context,
-                    controller: _apoioController,
-                    atividadePrincipal: task,
-                    usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
-                    usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
-                    onAbrirAtividade: (linked) {
-                      showDialog(
-                        context: context,
-                        builder: (_) => TaskViewDialog(
-                          task: linked,
-                          onEdit: widget.onEdit,
-                          onUpdated: widget.onUpdated,
-                          apoioController: _apoioController,
-                        ),
-                      );
-                    },
-                  ),
-                  icon: const Icon(Icons.view_timeline_outlined, size: 16),
-                  label: const Text('Visualizar Gantt Integrado'),
-                ),
-              ),
-            ],
-            icon: Icons.handshake_outlined,
-          ),
-          const SizedBox(height: 16),
-          _buildSection(
-            'Anexos',
-            [
-              AnexosSection(
-                taskId: task.id,
-                isEditing: true,
-              ),
-            ],
-            icon: Icons.attach_file,
-          ),
-          if (_authService.currentUser?.isRoot == true) ...[
-            const SizedBox(height: 16),
-            _buildSection(
-              'Documentos (PEX, APR, CRC)',
-              [
-                PEXAPRCRCView(task: task),
-              ],
-              icon: Icons.description_outlined,
-            ),
-          ],
-          if (!showSideChat) ...[
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 400,
-              child: _buildChatColumn(context, isExpandedMode: false, isCardMode: true),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    return Dialog(
-      backgroundColor: colors.surface,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 8 : 24,
-        vertical: isMobile ? 12 : 24,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(context.tfRadius.lg),
-        side: BorderSide(color: colors.borderSubtle),
-      ),
-      child: Container(
-        width: isMobile ? double.infinity : (showSideChat || _chatExpanded ? 1340 : 1040),
-        height: hasBoundedHeight ? screenSize.height * 0.90 : null,
-        constraints: BoxConstraints(
-          maxHeight: screenSize.height * 0.92,
-          maxWidth: screenSize.width * 0.96,
-        ),
-        decoration: BoxDecoration(
-          color: colors.background,
-          borderRadius: BorderRadius.circular(context.tfRadius.lg),
-        ),
-        child: Column(
-          mainAxisSize: hasBoundedHeight ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            _buildHeader(context, task, isMobile, showSideChat: showSideChat),
-            if (_chatExpanded)
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.all(isMobile ? 8 : 16),
-                  child: _buildChatColumn(context, isExpandedMode: true),
-                ),
-              )
-            else if (showSideChat)
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: detailsScroll),
-                    Container(width: 1, color: colors.borderDefault),
-                    SizedBox(
-                      width: 370,
-                      child: _buildChatColumn(context, isExpandedMode: false),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Flexible(child: detailsScroll),
-            _buildFooter(context, colors, typography),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 
   Widget _buildHeader(
     BuildContext context,
     Task task,
-    bool isMobile, {
-    bool showSideChat = false,
+    bool isCompact, {
+    required bool isLightTheme,
+    bool canShowSideChat = false,
+    double maxHeaderHeight = 340.0,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -517,9 +620,172 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             task.statusNome.toUpperCase() != task.status.toUpperCase()
         ? '${task.status} — ${task.statusNome}'
         : task.status;
+    final statusVisibleLabel = isCompact ? task.status : statusLabel;
+    final prioridadeTexto = task.prioridade?.trim() ?? '';
+    final prioridadeLabel = 'Prioridade: $prioridadeTexto';
+
+    final badgesWrap = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _wrapLightBadge(
+          TFStatusBadge(
+            label: statusVisibleLabel,
+            severity: _statusSeverity(task.status),
+            icon: Icons.flag_outlined,
+            compact: true,
+          ),
+          accessibleLabel: statusLabel,
+          visibleLabel: statusVisibleLabel,
+          isLightTheme: isLightTheme,
+        ),
+        if (task.tipo.isNotEmpty)
+          _wrapLightBadge(
+            TFStatusBadge(
+              label: task.tipo,
+              severity: TFStatusSeverity.info,
+              icon: Icons.category_outlined,
+              compact: true,
+            ),
+            accessibleLabel: task.tipo,
+            visibleLabel: task.tipo,
+            isLightTheme: isLightTheme,
+          ),
+        if (prioridadeTexto.isNotEmpty)
+          _wrapLightBadge(
+            TFStatusBadge(
+              label: prioridadeLabel,
+              severity: _prioridadeSeverity(prioridadeTexto),
+              icon: Icons.priority_high,
+              compact: true,
+            ),
+            accessibleLabel: prioridadeLabel,
+            visibleLabel: prioridadeLabel,
+            isLightTheme: isLightTheme,
+          ),
+        if (task.hasConflict)
+          _wrapLightBadge(
+            const TFStatusBadge(
+              label: 'Conflito de Agenda',
+              severity: TFStatusSeverity.danger,
+              icon: Icons.warning_amber_rounded,
+              compact: true,
+            ),
+            accessibleLabel: 'Conflito de Agenda',
+            visibleLabel: 'Conflito de Agenda',
+            isLightTheme: isLightTheme,
+          ),
+        if (task.parentId != null && task.parentId!.isNotEmpty)
+          _wrapLightBadge(
+            const TFStatusBadge(
+              label: 'Subtarefa',
+              severity: TFStatusSeverity.neutral,
+              icon: Icons.subdirectory_arrow_right,
+              compact: true,
+            ),
+            accessibleLabel: 'Subtarefa',
+            visibleLabel: 'Subtarefa',
+            isLightTheme: isLightTheme,
+          ),
+      ],
+    );
+
+    final titleWidget = Semantics(
+      header: true,
+      child: SelectableText(
+        task.tarefa,
+        style: typography.sectionTitle.copyWith(
+          color: colors.textPrimary,
+          fontSize: isCompact ? 16 : 19,
+          height: 1.25,
+        ),
+      ),
+    );
+
+    final ordemTexto = task.ordem?.trim() ?? '';
+    final Widget? ordemWidget = ordemTexto.isNotEmpty
+        ? (isLightTheme
+            ? Semantics(
+                button: true,
+                hint: 'Copiar ordem',
+                child: InkWell(
+                  onTap: () => _copiarParaAreaTransferencia(ordemTexto, 'Ordem copiada!'),
+                  borderRadius: BorderRadius.circular(context.tfRadius.sm),
+                  focusColor: colors.primary.withValues(alpha: 0.12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Ordem: $ordemTexto',
+                            style: typography.caption.copyWith(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.copy, size: 13, color: colors.primary),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : InkWell(
+                onTap: () => _copiarParaAreaTransferencia(ordemTexto, 'Ordem copiada!'),
+                borderRadius: BorderRadius.circular(context.tfRadius.sm),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Ordem: $ordemTexto',
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.copy, size: 13, color: colors.primary),
+                    ],
+                  ),
+                ),
+              ))
+        : null;
+
+    final closeButton = IconButton(
+      icon: Icon(Icons.close, color: colors.textSecondary),
+      onPressed: () => Navigator.of(context).pop(),
+      tooltip: 'Fechar',
+    );
+
+    final standardContentColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        badgesWrap,
+        const SizedBox(height: 10),
+        titleWidget,
+        if (ordemWidget != null) ...[
+          const SizedBox(height: 6),
+          ordemWidget,
+        ],
+      ],
+    );
 
     return Container(
-      padding: EdgeInsets.all(isMobile ? 16 : 20),
+      padding: (isLightTheme && isCompact)
+          ? const EdgeInsets.fromLTRB(12, 12, 8, 12)
+          : EdgeInsets.all(isCompact ? 16 : 20),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.only(
@@ -530,127 +796,82 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           bottom: BorderSide(color: colors.borderDefault, width: 1),
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (!isMobile) ...[
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colors.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(context.tfRadius.md),
-                border: Border.all(
-                  color: colors.primary.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Icon(Icons.assignment_outlined, color: colors.primary, size: 24),
-            ),
-            const SizedBox(width: 14),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+      child: (isLightTheme && isCompact)
+          ? ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeaderHeight),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    TFStatusBadge(
-                      label: isMobile ? task.status : statusLabel,
-                      severity: _statusSeverity(task.status),
-                      icon: Icons.flag_outlined,
-                      compact: true,
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: badgesWrap,
                     ),
-                    if (task.tipo.isNotEmpty)
-                      TFStatusBadge(
-                        label: task.tipo,
-                        severity: TFStatusSeverity.info,
-                        icon: Icons.category_outlined,
-                        compact: true,
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: titleWidget),
+                        const SizedBox(width: 4),
+                        closeButton,
+                      ],
+                    ),
+                    if (ordemWidget != null) ...[
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: ordemWidget,
                       ),
-                    if (task.prioridade != null && task.prioridade!.trim().isNotEmpty)
-                      TFStatusBadge(
-                        label: 'Prioridade: ${task.prioridade!.trim()}',
-                        severity: _prioridadeSeverity(task.prioridade!),
-                        icon: Icons.priority_high,
-                        compact: true,
-                      ),
-                    if (task.hasConflict)
-                      const TFStatusBadge(
-                        label: 'Conflito de Agenda',
-                        severity: TFStatusSeverity.danger,
-                        icon: Icons.warning_amber_rounded,
-                        compact: true,
-                      ),
-                    if (task.parentId != null && task.parentId!.isNotEmpty)
-                      const TFStatusBadge(
-                        label: 'Subtarefa',
-                        severity: TFStatusSeverity.neutral,
-                        icon: Icons.subdirectory_arrow_right,
-                        compact: true,
-                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 10),
-                SelectableText(
-                  task.tarefa,
-                  style: typography.sectionTitle.copyWith(
-                    color: colors.textPrimary,
-                    fontSize: isMobile ? 16 : 19,
-                    height: 1.25,
-                  ),
-                ),
-                if (task.ordem != null && task.ordem!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  InkWell(
-                    onTap: () => _copiarParaAreaTransferencia(task.ordem!.trim(), 'Ordem copiada!'),
-                    borderRadius: BorderRadius.circular(context.tfRadius.sm),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Ordem: ${task.ordem!.trim()}',
-                            style: typography.caption.copyWith(
-                              color: colors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(Icons.copy, size: 13, color: colors.primary),
-                        ],
+              ),
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isCompact) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: colors.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(context.tfRadius.md),
+                      border: Border.all(
+                        color: colors.primary.withValues(alpha: 0.25),
                       ),
                     ),
+                    child: Icon(Icons.assignment_outlined, color: colors.primary, size: 24),
                   ),
+                  const SizedBox(width: 14),
                 ],
+                Expanded(
+                  child: isLightTheme
+                      ? ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: maxHeaderHeight),
+                          child: SingleChildScrollView(
+                            child: standardContentColumn,
+                          ),
+                        )
+                      : standardContentColumn,
+                ),
+                const SizedBox(width: 8),
+                if (canShowSideChat && !_chatExpanded)
+                  IconButton(
+                    icon: Icon(
+                      _chatVisible ? Icons.chat : Icons.chat_bubble_outline,
+                      color: _chatVisible ? colors.primary : colors.textSecondary,
+                    ),
+                    tooltip: _chatVisible ? 'Ocultar coluna do Chat' : 'Mostrar coluna do Chat',
+                    onPressed: () {
+                      setState(() {
+                        _chatVisible = !_chatVisible;
+                      });
+                    },
+                  ),
+                closeButton,
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          if (!isMobile && MediaQuery.of(context).size.width >= 960 && !_chatExpanded)
-            IconButton(
-              icon: Icon(
-                _chatVisible ? Icons.chat : Icons.chat_bubble_outline,
-                color: _chatVisible ? colors.primary : colors.textSecondary,
-              ),
-              tooltip: _chatVisible ? 'Ocultar coluna do Chat' : 'Mostrar coluna do Chat',
-              onPressed: () {
-                setState(() {
-                  _chatVisible = !_chatVisible;
-                });
-              },
-            ),
-          IconButton(
-            icon: Icon(Icons.close, color: colors.textSecondary),
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Fechar',
-          ),
-        ],
-      ),
     );
   }
 
@@ -769,47 +990,59 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                         ),
                       )
                     : Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.chat_bubble_outline,
-                                size: 36,
-                                color: colors.textMuted,
+                        child: _isLightTheme(context)
+                            ? SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: _buildEmptyChatContent(colors, typography),
+                              )
+                            : Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: _buildEmptyChatContent(colors, typography),
                               ),
-                              const SizedBox(height: 10),
-                              Text(
-                                'Nenhum chat iniciado para esta atividade.',
-                                textAlign: TextAlign.center,
-                                style: typography.bodyMedium.copyWith(
-                                  color: colors.textSecondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Inicie uma conversa vinculada a esta tarefa para alinhar execução e evidências com a equipe.',
-                                textAlign: TextAlign.center,
-                                style: typography.caption.copyWith(color: colors.textMuted),
-                              ),
-                              const SizedBox(height: 14),
-                              TFButton(
-                                label: 'Iniciar Chat',
-                                leadingIcon: Icons.add_comment_outlined,
-                                variant: TFButtonVariant.primary,
-                                size: TFButtonSize.small,
-                                loading: _creatingChat,
-                                onPressed: _iniciarOuAbrirChat,
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildEmptyChatContent(
+    TFSemanticColors colors,
+    TFTypography typography,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.chat_bubble_outline,
+          size: 36,
+          color: colors.textMuted,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Nenhum chat iniciado para esta atividade.',
+          textAlign: TextAlign.center,
+          style: typography.bodyMedium.copyWith(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Inicie uma conversa vinculada a esta tarefa para alinhar execução e evidências com a equipe.',
+          textAlign: TextAlign.center,
+          style: typography.caption.copyWith(color: colors.textMuted),
+        ),
+        const SizedBox(height: 14),
+        TFButton(
+          label: 'Iniciar Chat',
+          leadingIcon: Icons.add_comment_outlined,
+          variant: TFButtonVariant.primary,
+          size: TFButtonSize.small,
+          loading: _creatingChat,
+          onPressed: _iniciarOuAbrirChat,
+        ),
+      ],
     );
   }
 
@@ -883,6 +1116,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLightTheme = _isLightTheme(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -904,6 +1138,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                     color: colors.textMuted,
                     fontWeight: FontWeight.w600,
                   ),
+                  maxLines: isLightTheme ? 2 : null,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -917,7 +1152,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               fontWeight: FontWeight.w700,
               fontSize: 13,
             ),
-            maxLines: 1,
+            maxLines: isLightTheme ? 2 : 1,
             overflow: TextOverflow.ellipsis,
           ),
           if (progress != null) ...[
@@ -1192,6 +1427,30 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             ? const Color(0xFF92400E)
             : badgeColor;
 
+    final isLightTheme = _isLightTheme(context);
+    final segmentDot = Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: badgeColor,
+        shape: BoxShape.circle,
+      ),
+    );
+    final periodoText = Text(
+      periodoLabel,
+      style: typography.caption.copyWith(
+        color: labelTextColor,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final dateWidget = Text(
+      dateText,
+      style: typography.caption.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -1199,35 +1458,33 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         borderRadius: BorderRadius.circular(context.tfRadius.sm),
         border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: badgeColor,
-              shape: BoxShape.circle,
+      child: isLightTheme
+          ? Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 2,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    segmentDot,
+                    const SizedBox(width: 6),
+                    Flexible(child: periodoText),
+                  ],
+                ),
+                dateWidget,
+              ],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                segmentDot,
+                const SizedBox(width: 6),
+                periodoText,
+                const SizedBox(width: 6),
+                dateWidget,
+              ],
             ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            periodoLabel,
-            style: typography.caption.copyWith(
-              color: labelTextColor,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            dateText,
-            style: typography.caption.copyWith(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1412,8 +1669,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                         final bg = tipo != null ? _periodColor(context, tipo) : Colors.transparent;
                         final fg = tipo != null ? Colors.white : colors.textSecondary;
 
+                        final isLightTheme = _isLightTheme(context);
                         final cell = Container(
-                          height: 24,
+                          height: isLightTheme ? null : 24,
+                          constraints: isLightTheme
+                              ? const BoxConstraints(minHeight: 24)
+                              : null,
+                          padding: isLightTheme
+                              ? const EdgeInsets.symmetric(vertical: 2)
+                              : null,
                           margin: const EdgeInsets.symmetric(horizontal: 1.5),
                           decoration: BoxDecoration(
                             color: bg,
@@ -1719,10 +1983,60 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   Widget _buildFooter(
     BuildContext context,
     TFSemanticColors colors,
-    TFTypography typography,
-  ) {
+    TFTypography typography, {
+    required bool isLightTheme,
+    bool isCompact = false,
+  }) {
+    final baseCloseStyle = OutlinedButton.styleFrom(
+      backgroundColor: colors.surfaceSecondary,
+      foregroundColor: colors.textPrimary,
+      side: BorderSide(color: colors.borderStrong, width: 1.2),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      minimumSize: isLightTheme ? const Size(0, 44) : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: TFRadius.borderRadiusSm,
+      ),
+    );
+    final closeButtonStyle = isLightTheme
+        ? baseCloseStyle.copyWith(
+            side: WidgetStateProperty.resolveWith<BorderSide>((states) {
+              if (states.contains(WidgetState.focused)) {
+                return BorderSide(color: colors.primary, width: 2);
+              }
+              return BorderSide(color: colors.borderStrong, width: 1.2);
+            }),
+          )
+        : baseCloseStyle;
+
+    final closeActionButton = OutlinedButton.icon(
+      onPressed: () => Navigator.of(context).pop(),
+      icon: Icon(Icons.close, size: 18, color: colors.textPrimary),
+      label: Text(
+        'Fechar',
+        style: typography.labelMedium.copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      style: closeButtonStyle,
+    );
+
+    final Widget? editActionButton = _canEdit
+        ? TFButton(
+            label: 'Editar Tarefa',
+            leadingIcon: Icons.edit_outlined,
+            variant: TFButtonVariant.primary,
+            onPressed: _editarTarefa,
+          )
+        : null;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: isLightTheme
+          ? EdgeInsets.symmetric(
+              horizontal: isCompact ? 12 : 20,
+              vertical: isCompact ? 10 : 14,
+            )
+          : const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.only(
@@ -1733,40 +2047,30 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           top: BorderSide(color: colors.borderDefault, width: 1),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (_canEdit) ...[
-            TFButton(
-              label: 'Editar Tarefa',
-              leadingIcon: Icons.edit_outlined,
-              variant: TFButtonVariant.primary,
-              onPressed: _editarTarefa,
-            ),
-            const SizedBox(width: 10),
-          ],
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close, size: 18, color: colors.textPrimary),
-            label: Text(
-              'Fechar',
-              style: typography.labelMedium.copyWith(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w600,
+      child: isLightTheme
+          ? SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  if (editActionButton != null) editActionButton,
+                  closeActionButton,
+                ],
               ),
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (editActionButton != null) ...[
+                  editActionButton,
+                  const SizedBox(width: 10),
+                ],
+                closeActionButton,
+              ],
             ),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: colors.surfaceSecondary,
-              foregroundColor: colors.textPrimary,
-              side: BorderSide(color: colors.borderStrong, width: 1.2),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: TFRadius.borderRadiusSm,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1785,22 +2089,25 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 17, color: colors.primary),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: Text(
-                  title,
-                  style: typography.cardTitle.copyWith(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
+          Semantics(
+            header: true,
+            child: Row(
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 17, color: colors.primary),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    title,
+                    style: typography.cardTitle.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           Divider(color: colors.borderSubtle, height: 20),
           ...children,
@@ -1817,44 +2124,84 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLightTheme = _isLightTheme(context);
+    final labelText = Text(
+      label,
+      style: typography.bodySmall.copyWith(
+        fontWeight: FontWeight.w600,
+        color: colors.textSecondary,
+      ),
+    );
+    final valueText = SelectableText(
+      value,
+      style: typography.bodyMedium.copyWith(
+        color: colors.textPrimary,
+        height: 1.35,
+      ),
+    );
+    final Widget? copyButton = copyValue != null
+        ? IconButton(
+            icon: Icon(Icons.copy, size: 15, color: colors.primary),
+            padding: EdgeInsets.zero,
+            visualDensity: isLightTheme ? VisualDensity.compact : null,
+            constraints: isLightTheme
+                ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                : const BoxConstraints(),
+            tooltip: 'Copiar $label',
+            onPressed: () => _copiarParaAreaTransferencia(
+              copyValue,
+              copyMessage ?? '$label copiado!',
+            ),
+          )
+        : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 130,
-            child: Text(
-              label,
-              style: typography.bodySmall.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colors.textSecondary,
-              ),
+      child: isLightTheme
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 340) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      labelText,
+                      const SizedBox(height: 2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: valueText),
+                          if (copyButton != null) copyButton,
+                        ],
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 130,
+                      child: labelText,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: valueText),
+                    if (copyButton != null) copyButton,
+                  ],
+                );
+              },
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 130,
+                  child: labelText,
+                ),
+                Expanded(child: valueText),
+                if (copyButton != null) copyButton,
+              ],
             ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: typography.bodyMedium.copyWith(
-                color: colors.textPrimary,
-                height: 1.35,
-              ),
-            ),
-          ),
-          if (copyValue != null)
-            IconButton(
-              icon: Icon(Icons.copy, size: 15, color: colors.primary),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              tooltip: 'Copiar $label',
-              onPressed: () => _copiarParaAreaTransferencia(
-                copyValue,
-                copyMessage ?? '$label copiado!',
-              ),
-            ),
-        ],
-      ),
     );
   }
 

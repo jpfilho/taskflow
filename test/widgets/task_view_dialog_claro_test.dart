@@ -1,0 +1,433 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:task2026/config/supabase_config.dart';
+import 'package:task2026/design_system/taskflow_design_system.dart';
+import 'package:task2026/features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
+import 'package:task2026/features/apoios_operacionais/presentation/widgets/task_apoio_view_section.dart';
+import 'package:task2026/models/task.dart';
+import 'package:task2026/widgets/anexos_section.dart';
+import 'package:task2026/widgets/task_view_dialog.dart';
+
+double _wcagContrastRatio(Color a, Color b) {
+  final l1 = a.computeLuminance();
+  final l2 = b.computeLuminance();
+  final brightest = math.max(l1, l2);
+  final darkest = math.min(l1, l2);
+  return (brightest + 0.05) / (darkest + 0.05);
+}
+
+Task _buildLongFixtureTask() {
+  return Task(
+    id: 'task-ui-ativ-011-fixture-longa',
+    status: 'PROG',
+    regional: 'REGIONAL NORDESTE OPERACIONAL AMPLIADA — SETOR NORTE',
+    divisao: 'NEPTRFMT — MANUTENÇÃO DE SUBESTAÇÕES E LINHAS 230KV',
+    segmento: 'MANUTENÇÃO PREVENTIVA DE EQUIPAMENTOS DE ALTA TENSÃO',
+    locais: const [
+      'SUBESTAÇÃO TERESINA NORTE 230/69KV — SETOR A',
+      'SUBESTAÇÃO PIRIPIRI II — PÁTIO DE MANOBRAS',
+      'SUBESTAÇÃO BOA ESPERANÇA — BARRAMENTO PRINCIPAL',
+    ],
+    tipo: 'Manutenção Preventiva 230kV',
+    tarefa:
+        'TSD: Manutenção preventiva completa no transformador de potência '
+        '05T2/TSD 230/69kV com substituição de para-raios, ensaio dielétrico, '
+        'inspeção termográfica detalhada e coordenação de desligamento programado',
+    ordem: '400098765432-MP-TSD-230KV-TRANSFORMADOR-05T2-ETAPA-COMPLETA',
+    si: 'SI-2026-0098745-DESLIGAMENTO-PROGRAMADO-230KV',
+    precisaSi: true,
+    prioridade: 'Alta — Crítica',
+    equipes: const [
+      'EQUIPE DE MANUTENÇÃO PESADA SUBESTAÇÕES 230KV',
+      'EQUIPE DE PROTEÇÃO AUTOMAÇÃO E CONTROLE REGIONAL',
+    ],
+    executores: const [
+      'JOÃO PEDRO DA SILVA FERREIRA',
+      'MARCOS PAULO OLIVEIRA SANTOS',
+      'ANA CLARA MENDES ALBUQUERQUE',
+      'CARLOS EDUARDO NOGUEIRA LIMA',
+    ],
+    coordenador: 'ENG. LEONARDO HENRIQUE CAVALCANTE DE ALBUQUERQUE',
+    frota: 'VIATURA 4X4 MUNCK-014 · CAMINHÃO CESTO AÉREO-027',
+    observacoes:
+        'Etapa 1: confirmar bloqueio elétrico, aterramento temporário e liberação '
+        'junto ao centro de operação regional antes do início dos ensaios.\n\n'
+        'Etapa 2: registrar leituras de resistência de isolamento, relação de '
+        'transformação e termografia pós-energização para anexar evidências '
+        'completas na atividade e alinhar apoios operacionais entre equipes.',
+    parentId: 'task-pai-2026-subestacao-tsd-001',
+    dataInicio: DateTime(2026, 12, 10),
+    dataFim: DateTime(2026, 12, 18),
+  );
+}
+
+Future<void> _openTaskViewDialogClaro(
+  WidgetTester tester, {
+  required Size viewportSize,
+  required Task task,
+  required TaskApoioUiController apoioController,
+  double textScale = 1.6,
+  EdgeInsets viewInsets = EdgeInsets.zero,
+  double? constrainedChildWidth,
+  Function(Task)? onEdit,
+  Function(Task)? onUpdated,
+}) async {
+  SharedPreferences.setMockInitialValues({});
+  tester.view.physicalSize = viewportSize;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: TaskFlowTheme.light(),
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        return MediaQuery(
+          data: media.copyWith(
+            textScaler: TextScaler.linear(textScale),
+            viewInsets: viewInsets,
+          ),
+          child: child!,
+        );
+      },
+      home: Scaffold(
+        body: Builder(
+          builder: (context) {
+            if (constrainedChildWidth != null) {
+              return Center(
+                child: SizedBox(
+                  width: constrainedChildWidth,
+                  height: viewportSize.height,
+                  child: TaskViewDialog(
+                    task: task,
+                    onEdit: onEdit,
+                    onUpdated: onUpdated,
+                    apoioController: apoioController,
+                  ),
+                ),
+              );
+            }
+            return Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => TaskViewDialog(
+                      task: task,
+                      onEdit: onEdit,
+                      onUpdated: onUpdated,
+                      apoioController: apoioController,
+                    ),
+                  );
+                },
+                child: const Text('Abrir Detalhes'),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
+  if (constrainedChildWidth == null) {
+    await tester.tap(find.text('Abrir Detalhes'));
+    await tester.pump(); // primeira frame da transição de entrada do DialogRoute
+  }
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+Future<void> _closeDialogViaFooter(WidgetTester tester) async {
+  final footerCloseFinder = _footerCloseButtonFinder();
+  expect(footerCloseFinder, findsOneWidget);
+  expect(
+    footerCloseFinder.hitTestable(),
+    findsOneWidget,
+    reason: 'Botão Fechar do rodapé deve ser atingível por hit-test real',
+  );
+
+  await tester.tap(footerCloseFinder);
+  await tester.pump(); // primeira frame da transição de fechamento
+  await tester.pumpAndSettle();
+
+  expect(find.byType(TaskViewDialog), findsNothing);
+  expect(tester.takeException(), isNull);
+}
+
+Finder _footerCloseButtonFinder() {
+  return find.ancestor(
+    of: find.text('Fechar'),
+    matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+  );
+}
+
+Finder _detailsScrollViewFinder() {
+  return find.descendant(
+    of: find.byType(TaskViewDialog),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is SingleChildScrollView && widget.controller != null,
+    ),
+  );
+}
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    try {
+      await SupabaseConfig.initialize();
+    } catch (_) {}
+  });
+
+  group('UI-ATIV-011 — TaskViewDialog no tema Claro (regressão longa e rolagem)', () {
+    testWidgets(
+      '360x800 com texto 1,6x: cabeçalho, badges, rolagem abaixo da dobra até Apoios Operacionais e foco/fechamento no rodapé sem overflow',
+      (tester) async {
+        final task = _buildLongFixtureTask();
+        final apoioController = TaskApoioUiController();
+
+        await _openTaskViewDialogClaro(
+          tester,
+          viewportSize: const Size(360, 800),
+          task: task,
+          apoioController: apoioController,
+          textScale: 1.6,
+          onEdit: (_) {},
+          onUpdated: (_) {},
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(TaskViewDialog), findsOneWidget);
+
+        // Cabeçalho e badges com textos longos preservados
+        expect(
+          find.descendant(
+            of: find.byType(TFStatusBadge),
+            matching: find.text('PROG'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(TFStatusBadge),
+            matching: find.text('Manutenção Preventiva 230kV'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(TFStatusBadge),
+            matching: find.text('Prioridade: Alta — Crítica'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(TFStatusBadge),
+            matching: find.text('Subtarefa'),
+          ),
+          findsOneWidget,
+        );
+        // Garante que a ampliação 1,6x não foi reduzida dentro do TFStatusBadge
+        final badgeContext = tester.element(find.byType(TFStatusBadge).first);
+        expect(
+          MediaQuery.textScalerOf(badgeContext).scale(1.0),
+          closeTo(1.6, 0.01),
+        );
+        expect(find.byTooltip('Prioridade: Alta — Crítica'), findsOneWidget);
+        expect(find.byTooltip('Manutenção Preventiva 230kV'), findsOneWidget);
+        expect(find.textContaining('TSD: Manutenção preventiva completa'), findsWidgets);
+        expect(
+          find.text('Ordem: 400098765432-MP-TSD-230KV-TRANSFORMADOR-05T2-ETAPA-COMPLETA'),
+          findsOneWidget,
+        );
+        expect(find.byTooltip('Fechar'), findsOneWidget);
+
+        // Valida contraste WCAG AA no tema Claro (tokens TFDS)
+        final ctx = tester.element(find.byType(TaskViewDialog));
+        final colors = ctx.tfColors;
+        expect(
+          _wcagContrastRatio(colors.textPrimary, colors.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: 'textPrimary sobre surface no tema Claro',
+        );
+        expect(
+          _wcagContrastRatio(colors.textSecondary, colors.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: 'textSecondary sobre surface no tema Claro',
+        );
+        expect(
+          _wcagContrastRatio(colors.textPrimary, colors.surfaceSecondary),
+          greaterThanOrEqualTo(4.5),
+          reason: 'Botão Fechar do rodapé no tema Claro',
+        );
+
+        // Apoios Operacionais inicia abaixo da dobra na fixture longa
+        final detailsScrollFinder = _detailsScrollViewFinder();
+        expect(detailsScrollFinder, findsOneWidget);
+        final viewportRect = tester.getRect(detailsScrollFinder);
+        final apoiosFinder = find.text('Apoios Operacionais');
+        expect(apoiosFinder, findsOneWidget);
+        expect(
+          tester.getTopLeft(apoiosFinder).dy,
+          greaterThan(viewportRect.bottom),
+          reason: 'Apoios Operacionais deve iniciar abaixo da dobra na fixture longa',
+        );
+
+        // Rola abaixo da dobra até Apoios Operacionais e ação do Gantt Integrado
+        await tester.ensureVisible(apoiosFinder);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(tester.takeException(), isNull);
+
+        final detailsScrollWidget =
+            tester.widget<SingleChildScrollView>(detailsScrollFinder);
+        expect(detailsScrollWidget.controller!.offset, greaterThan(0));
+
+        final apoiosRectAfter = tester.getRect(apoiosFinder);
+        expect(apoiosRectAfter.top, greaterThanOrEqualTo(viewportRect.top - 1));
+        expect(apoiosRectAfter.bottom, lessThanOrEqualTo(viewportRect.bottom + 1));
+
+        final apoioSection = tester.widget<TaskApoioViewSection>(
+          find.byType(TaskApoioViewSection),
+        );
+        expect(apoioSection.controller, same(apoioController));
+        expect(apoioSection.podeEditar, isTrue);
+
+        final ganttBtnFinder = find.text('Visualizar Gantt Integrado');
+        await tester.ensureVisible(ganttBtnFinder);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(ganttBtnFinder, findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Preserva seções de Vínculos SAP, Anexos e toolbar do Chat
+        expect(find.byType(AnexosSection), findsOneWidget);
+        expect(find.text('Chat da Atividade'), findsOneWidget);
+
+        // Valida estilo de foco e fechamento no rodapé Fechar
+        final footerCloseFinder = _footerCloseButtonFinder();
+        expect(footerCloseFinder, findsOneWidget);
+        final footerCloseButton = tester.widget<OutlinedButton>(footerCloseFinder);
+        final focusedSide =
+            footerCloseButton.style?.side?.resolve({WidgetState.focused});
+        final restingSide = footerCloseButton.style?.side?.resolve({});
+        expect(focusedSide?.color, equals(colors.primary));
+        expect(focusedSide?.width, greaterThan(restingSide?.width ?? 0));
+
+        await _closeDialogViaFooter(tester);
+      },
+    );
+
+    testWidgets(
+      '390x844 com texto 1,6x e teclado ativo: cabeçalho limitado preserva rolagem até Apoios Operacionais e rodapé Fechar acessível sem overflow',
+      (tester) async {
+        final task = _buildLongFixtureTask();
+        final apoioController = TaskApoioUiController();
+
+        await _openTaskViewDialogClaro(
+          tester,
+          viewportSize: const Size(390, 844),
+          task: task,
+          apoioController: apoioController,
+          textScale: 1.6,
+          viewInsets: const EdgeInsets.only(bottom: 280),
+          onEdit: (_) {},
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(TaskViewDialog), findsOneWidget);
+
+        // Mesmo com teclado ativo, área de detalhes mantém altura útil para rolar até Apoios Operacionais
+        final detailsScrollFinder = _detailsScrollViewFinder();
+        final viewportRect = tester.getRect(detailsScrollFinder);
+        expect(viewportRect.height, greaterThan(120));
+
+        final apoiosFinder = find.text('Apoios Operacionais');
+        await tester.ensureVisible(apoiosFinder);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(tester.takeException(), isNull);
+
+        final apoiosRectAfter = tester.getRect(apoiosFinder);
+        expect(apoiosRectAfter.top, greaterThanOrEqualTo(viewportRect.top - 1));
+        expect(apoiosRectAfter.bottom, lessThanOrEqualTo(viewportRect.bottom + 1));
+
+        // Rodapé Fechar permanece visível acima do teclado, hit-testável e fecha o diálogo
+        final footerCloseFinder = _footerCloseButtonFinder();
+        expect(footerCloseFinder, findsOneWidget);
+        final footerRect = tester.getRect(footerCloseFinder);
+        expect(footerRect.bottom, lessThanOrEqualTo(844 - 280));
+
+        await _closeDialogViaFooter(tester);
+      },
+    );
+
+    testWidgets(
+      'Largura local estreita (375px dentro de tela 1440x900) com texto 1,6x adapta cabeçalho e corpo pela largura local e rola até Apoios Operacionais sem overflow',
+      (tester) async {
+        final task = _buildLongFixtureTask();
+        final apoioController = TaskApoioUiController();
+
+        await _openTaskViewDialogClaro(
+          tester,
+          viewportSize: const Size(1440, 900),
+          constrainedChildWidth: 375,
+          task: task,
+          apoioController: apoioController,
+          textScale: 1.6,
+          onEdit: (_) {},
+        );
+
+        expect(tester.takeException(), isNull);
+        // Largura local < 960 não exibe botão de coluna lateral de chat
+        expect(find.byTooltip('Ocultar coluna do Chat'), findsNothing);
+        expect(find.byTooltip('Mostrar coluna do Chat'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(TFStatusBadge),
+            matching: find.text('Prioridade: Alta — Crítica'),
+          ),
+          findsOneWidget,
+        );
+
+        final apoiosFinder = find.text('Apoios Operacionais');
+        expect(apoiosFinder, findsOneWidget);
+        await tester.ensureVisible(apoiosFinder);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(tester.takeException(), isNull);
+
+        expect(_footerCloseButtonFinder(), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Desktop 1440x900 com texto 1,6x preserva coluna lateral de chat, hierarquia de cabeçalho, Apoios Operacionais e rodapé Fechar sem overflow',
+      (tester) async {
+        final task = _buildLongFixtureTask();
+        final apoioController = TaskApoioUiController();
+
+        await _openTaskViewDialogClaro(
+          tester,
+          viewportSize: const Size(1440, 900),
+          task: task,
+          apoioController: apoioController,
+          textScale: 1.6,
+          onEdit: (_) {},
+          onUpdated: (_) {},
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byTooltip('Ocultar coluna do Chat'), findsOneWidget);
+        expect(find.text('Chat da Atividade'), findsOneWidget);
+        expect(find.text('Apoios Operacionais'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Apoios Operacionais'));
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(tester.takeException(), isNull);
+
+        await _closeDialogViaFooter(tester);
+      },
+    );
+  });
+}
