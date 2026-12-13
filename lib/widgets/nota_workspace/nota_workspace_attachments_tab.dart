@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../design_system/theme/taskflow_theme_extension.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/foundations/tf_radius.dart';
 import '../../models/nota_sap.dart';
 import '../../models/nota_sap_analise.dart';
@@ -13,6 +14,7 @@ import '../../models/nota_sap_analise_evidencia.dart';
 import '../../models/nota_sap_anotacao.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_analise_service.dart';
+import '../../services/theme_service.dart';
 import 'nota_anexo_viewer_dialog.dart';
 import 'nota_anexo_annotation_editor.dart';
 import 'nota_workspace_historico_anexos_section.dart';
@@ -767,7 +769,7 @@ class _NotaWorkspaceAttachmentsTabState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // 1. Cabeçalho-Resumo de Evidências (Dashboard & Contadores por tipo)
-              _buildCabecalhoResumo(colors, typography, spacing),
+              _buildCabecalhoResumo(colors, typography, spacing, constraints.maxWidth),
 
               SizedBox(height: spacing.md),
 
@@ -1024,7 +1026,11 @@ class _NotaWorkspaceAttachmentsTabState
     dynamic colors,
     dynamic typography,
     dynamic spacing,
+    double availableWidth,
   ) {
+    final isCompactLight =
+        ThemeService.getCurrentTheme() == AppTheme.light &&
+        availableWidth < TFBreakpoints.xs;
     final total = _anexos.length;
     final totalRelevantes = _anexos.where((a) => a.relevanteAnalise).length;
     final totalNaAnalise = _anexos
@@ -1058,94 +1064,191 @@ class _NotaWorkspaceAttachmentsTabState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Linha de Título + Botão de Upload
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: colors.primary.withAlpha(25),
-                  borderRadius: BorderRadius.circular(TFRadius.r8),
-                ),
-                child: Icon(Icons.photo_library_outlined,
-                    color: colors.primary, size: 24),
-              ),
-              SizedBox(width: spacing.md),
-              Expanded(
-                child: Column(
+          if (isCompactLight)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          'Workspace de Evidências Técnicas',
-                          style: typography.sectionTitle.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16.0,
-                          ),
-                        ),
-                        if (totalRelevantes > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade100,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.amber.shade400),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.star,
-                                    size: 13, color: Colors.amber.shade900),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '$totalRelevantes evidência(s) crítica(s)',
-                                  style: TextStyle(
-                                    fontSize: 11.0,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.amber.shade900,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: colors.primary.withAlpha(25),
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                      child: Icon(Icons.photo_library_outlined,
+                          color: colors.primary, size: 24),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Documentação visual e técnica para apoio a diagnóstico, escopo, segurança e materiais da Nota SAP.',
-                      style: typography.caption.copyWith(
-                        color: colors.textSecondary,
-                        fontSize: 12.0,
+                    SizedBox(width: spacing.md),
+                    Expanded(
+                      child: Text(
+                        'Workspace de Evidências Técnicas',
+                        style: typography.sectionTitle.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16.0,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              SizedBox(width: spacing.sm),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.primaryForeground,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: spacing.md,
-                    vertical: spacing.sm,
+                if (totalRelevantes > 0) ...[
+                  SizedBox(height: spacing.sm),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade100,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.amber.shade400),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Icon(Icons.star,
+                              size: 13, color: Colors.amber.shade900),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '$totalRelevantes evidência(s) crítica(s)',
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: 11.0,
+                                fontWeight: FontWeight.bold,
+                                color: colors.warningForeground,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  'Documentação visual e técnica para apoio a diagnóstico, escopo, segurança e materiais da Nota SAP.',
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontSize: 12.0,
                   ),
                 ),
-                icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                label: const Text('Novo Anexo'),
-                onPressed: _isUploading ? null : () => _iniciarUpload(context),
-              ),
-            ],
-          ),
+                SizedBox(height: spacing.sm),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.primaryForeground,
+                      minimumSize: const Size(0, 44),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: spacing.md,
+                        vertical: spacing.sm,
+                      ),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                    ),
+                    icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                    label: const Text('Novo Anexo'),
+                    onPressed: _isUploading ? null : () => _iniciarUpload(context),
+                  ),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withAlpha(25),
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                  ),
+                  child: Icon(Icons.photo_library_outlined,
+                      color: colors.primary, size: 24),
+                ),
+                SizedBox(width: spacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            'Workspace de Evidências Técnicas',
+                            style: typography.sectionTitle.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16.0,
+                            ),
+                          ),
+                          if (totalRelevantes > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.amber.shade400),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.star,
+                                      size: 13, color: Colors.amber.shade900),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '$totalRelevantes evidência(s) crítica(s)',
+                                    style: TextStyle(
+                                      fontSize: 11.0,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber.shade900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Documentação visual e técnica para apoio a diagnóstico, escopo, segurança e materiais da Nota SAP.',
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                          fontSize: 12.0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: spacing.sm),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.primaryForeground,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: spacing.md,
+                      vertical: spacing.sm,
+                    ),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                    ),
+                  ),
+                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                  label: const Text('Novo Anexo'),
+                  onPressed: _isUploading ? null : () => _iniciarUpload(context),
+                ),
+              ],
+            ),
 
           if (_isUploading) ...[
             SizedBox(height: spacing.md),
@@ -1164,14 +1267,26 @@ class _NotaWorkspaceAttachmentsTabState
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                   SizedBox(width: spacing.sm),
-                  Text(
-                    _uploadStatusText ?? 'Enviando arquivo ao Storage...',
-                    style: typography.bodyMedium.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 12.0,
+                  if (isCompactLight)
+                    Expanded(
+                      child: Text(
+                        _uploadStatusText ?? 'Enviando arquivo ao Storage...',
+                        style: typography.bodyMedium.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.0,
+                        ),
+                      ),
+                    )
+                  else
+                    Text(
+                      _uploadStatusText ?? 'Enviando arquivo ao Storage...',
+                      style: typography.bodyMedium.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.0,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -1183,6 +1298,9 @@ class _NotaWorkspaceAttachmentsTabState
           LayoutBuilder(
             builder: (context, constraints) {
               final isWide = constraints.maxWidth >= 640;
+              final metricCardWidth = isCompactLight
+                  ? math.max(0.0, ((constraints.maxWidth - 8) / 2).floorToDouble())
+                  : (isWide ? 130.0 : (constraints.maxWidth - 24) / 2);
               return Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -1199,10 +1317,12 @@ class _NotaWorkspaceAttachmentsTabState
                         _filtroOrigem = null;
                       });
                     },
-                    width: isWide ? 130 : (constraints.maxWidth - 24) / 2,
+                    width: metricCardWidth,
+                    isCompactLight: isCompactLight,
+                    compactTextColor: colors.textPrimary,
                   ),
                   _buildMetricCard(
-                    title: '★ Relevantes',
+                    title: isCompactLight ? 'Relevantes' : '★ Relevantes',
                     value: '$totalRelevantes',
                     icon: Icons.star,
                     color: Colors.amber.shade800,
@@ -1213,10 +1333,12 @@ class _NotaWorkspaceAttachmentsTabState
                         _filtroOrigem = null;
                       });
                     },
-                    width: isWide ? 130 : (constraints.maxWidth - 24) / 2,
+                    width: metricCardWidth,
+                    isCompactLight: isCompactLight,
+                    compactTextColor: colors.warningForeground,
                   ),
                   _buildMetricCard(
-                    title: '📎 Na Análise',
+                    title: isCompactLight ? 'Na Análise' : '📎 Na Análise',
                     value: '$totalNaAnalise',
                     icon: Icons.attach_file,
                     color: Colors.purple.shade700,
@@ -1227,7 +1349,9 @@ class _NotaWorkspaceAttachmentsTabState
                         _filtroOrigem = null;
                       });
                     },
-                    width: isWide ? 130 : (constraints.maxWidth - 24) / 2,
+                    width: metricCardWidth,
+                    isCompactLight: isCompactLight,
+                    compactTextColor: colors.textPrimary,
                   ),
                   _buildMetricCard(
                     title: 'Imagens / Fotos',
@@ -1241,7 +1365,9 @@ class _NotaWorkspaceAttachmentsTabState
                         _filtroOrigem = null;
                       });
                     },
-                    width: isWide ? 130 : (constraints.maxWidth - 24) / 2,
+                    width: metricCardWidth,
+                    isCompactLight: isCompactLight,
+                    compactTextColor: colors.textPrimary,
                   ),
                   _buildMetricCard(
                     title: 'Laudos & PDFs',
@@ -1255,7 +1381,9 @@ class _NotaWorkspaceAttachmentsTabState
                         _filtroOrigem = null;
                       });
                     },
-                    width: isWide ? 130 : (constraints.maxWidth - 24) / 2,
+                    width: metricCardWidth,
+                    isCompactLight: isCompactLight,
+                    compactTextColor: colors.textPrimary,
                   ),
                   _buildMetricCard(
                     title: 'Origem SAP',
@@ -1268,7 +1396,9 @@ class _NotaWorkspaceAttachmentsTabState
                         _filtroOrigem = _filtroOrigem == 'SAP' ? null : 'SAP';
                       });
                     },
-                    width: isWide ? 130 : (constraints.maxWidth - 24) / 2,
+                    width: metricCardWidth,
+                    isCompactLight: isCompactLight,
+                    compactTextColor: colors.textPrimary,
                   ),
                 ],
               );
@@ -1287,7 +1417,10 @@ class _NotaWorkspaceAttachmentsTabState
     required bool ativo,
     required VoidCallback onTap,
     required double width,
+    bool isCompactLight = false,
+    Color? compactTextColor,
   }) {
+    final resolvedCompactTextColor = compactTextColor ?? color;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(TFRadius.r8),
@@ -1303,38 +1436,71 @@ class _NotaWorkspaceAttachmentsTabState
             width: ativo ? 1.5 : 1.0,
           ),
         ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
+        child: isCompactLight
+            ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Row(
+                    children: [
+                      Icon(icon, size: 18, color: color),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          value,
+                          style: TextStyle(
+                            fontSize: 15.0,
+                            fontWeight: FontWeight.bold,
+                            color: resolvedCompactTextColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     title,
+                    softWrap: true,
                     style: TextStyle(
-                      fontSize: 10.0,
+                      fontSize: 11.0,
                       fontWeight: ativo ? FontWeight.bold : FontWeight.w500,
-                      color: ativo ? color : Colors.grey.shade700,
+                      color: ativo ? resolvedCompactTextColor : Colors.grey.shade700,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 15.0,
-                      fontWeight: FontWeight.bold,
-                      color: color,
+                ],
+              )
+            : Row(
+                children: [
+                  Icon(icon, size: 20, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 10.0,
+                            fontWeight: ativo ? FontWeight.bold : FontWeight.w500,
+                            color: ativo ? color : Colors.grey.shade700,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          value,
+                          style: TextStyle(
+                            fontSize: 15.0,
+                            fontWeight: FontWeight.bold,
+                            color: color,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1349,210 +1515,408 @@ class _NotaWorkspaceAttachmentsTabState
     double screenWidth,
   ) {
     final bool podeExibirSplit = screenWidth >= 1100;
+    final bool isCompactLight =
+        ThemeService.getCurrentTheme() == AppTheme.light &&
+        screenWidth < TFBreakpoints.xs;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Linha 1: Campo de Busca + Controles de Visualização, Agrupamento e Painel
-        Row(
-          children: [
-            // Campo de Busca
-            Expanded(
-              child: SizedBox(
-                height: 38,
-                child: TextField(
-                  controller: _buscaController,
-                  decoration: InputDecoration(
-                    hintText: 'Buscar por nome, evidência técnica, ID SAP ou legenda...',
-                    hintStyle: TextStyle(fontSize: 12.0, color: colors.textSecondary),
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: _termoBusca.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 16),
-                            onPressed: () => _buscaController.clear(),
-                          )
-                        : null,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                      borderSide: BorderSide(color: colors.borderSubtle),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                      borderSide: BorderSide(color: colors.borderSubtle),
-                    ),
-                    filled: true,
-                    fillColor: colors.surface,
-                  ),
-                  style: const TextStyle(fontSize: 13.0),
+        if (isCompactLight) ...[
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: TextField(
+              controller: _buscaController,
+              decoration: InputDecoration(
+                hintText: 'Buscar por nome, evidência técnica, ID SAP ou legenda...',
+                hintStyle: TextStyle(fontSize: 12.0, color: colors.textSecondary),
+                prefixIcon: const Icon(Icons.search, size: 18),
+                suffixIcon: _termoBusca.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 16),
+                        onPressed: () => _buscaController.clear(),
+                      )
+                    : null,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
                 ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderSubtle),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderSubtle),
+                ),
+                filled: true,
+                fillColor: colors.surface,
               ),
+              style: const TextStyle(fontSize: 13.0),
             ),
-            const SizedBox(width: 8),
-
-            // Alternador de Modo de Exibição (Cards vs Lista)
-            Container(
-              height: 38,
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(TFRadius.r8),
-                border: Border.all(color: colors.borderSubtle),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: Icon(Icons.grid_view_outlined,
-                        size: 18,
-                        color: _modoExibicao == _ModoExibicao.cards
-                            ? colors.primary
-                            : colors.textSecondary),
-                    tooltip: 'Modo Cards (Grade)',
-                    onPressed: () {
-                      setState(() => _modoExibicao = _ModoExibicao.cards);
-                    },
-                  ),
-                  Container(width: 1, height: 20, color: colors.borderSubtle),
-                  IconButton(
-                    icon: Icon(Icons.view_list_outlined,
-                        size: 20,
-                        color: _modoExibicao == _ModoExibicao.lista
-                            ? colors.primary
-                            : colors.textSecondary),
-                    tooltip: 'Modo Lista Detalhada',
-                    onPressed: () {
-                      setState(() => _modoExibicao = _ModoExibicao.lista);
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Menu de Agrupamento
-            PopupMenuButton<_ModoAgrupamento>(
-              tooltip: 'Agrupar evidências',
-              initialValue: _modoAgrupamento,
-              onSelected: (val) {
-                setState(() => _modoAgrupamento = val);
-              },
-              itemBuilder: (ctx) => _ModoAgrupamento.values.map((ag) {
-                return PopupMenuItem(
-                  value: ag,
-                  child: Row(
-                    children: [
-                      Icon(
-                        _modoAgrupamento == ag
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                        size: 16,
-                        color: _modoAgrupamento == ag
-                            ? colors.primary
-                            : colors.textSecondary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(ag.label, style: const TextStyle(fontSize: 12.0)),
-                    ],
-                  ),
-                );
-              }).toList(),
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+          ),
+          SizedBox(height: spacing.sm),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              // Alternador de Modo de Exibição (Cards vs Lista)
+              Container(
+                constraints: const BoxConstraints(minHeight: 40),
                 decoration: BoxDecoration(
                   color: colors.surface,
                   borderRadius: BorderRadius.circular(TFRadius.r8),
                   border: Border.all(color: colors.borderSubtle),
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.layers_outlined, size: 16, color: colors.textSecondary),
-                    const SizedBox(width: 6),
-                    Text(
-                      _modoAgrupamento.label,
-                      style: TextStyle(fontSize: 11.0, color: colors.textPrimary),
+                    IconButton(
+                      icon: Icon(Icons.grid_view_outlined,
+                          size: 18,
+                          color: _modoExibicao == _ModoExibicao.cards
+                              ? colors.primary
+                              : colors.textSecondary),
+                      tooltip: 'Modo Cards (Grade)',
+                      onPressed: () {
+                        setState(() => _modoExibicao = _ModoExibicao.cards);
+                      },
                     ),
-                    const Icon(Icons.arrow_drop_down, size: 16),
+                    Container(width: 1, height: 20, color: colors.borderSubtle),
+                    IconButton(
+                      icon: Icon(Icons.view_list_outlined,
+                          size: 20,
+                          color: _modoExibicao == _ModoExibicao.lista
+                              ? colors.primary
+                              : colors.textSecondary),
+                      tooltip: 'Modo Lista Detalhada',
+                      onPressed: () {
+                        setState(() => _modoExibicao = _ModoExibicao.lista);
+                      },
+                    ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
 
-            // Menu de Ordenação
-            PopupMenuButton<_OrdenacaoAnexo>(
-              tooltip: 'Ordenar',
-              initialValue: _ordenacao,
-              onSelected: (val) {
-                setState(() => _ordenacao = val);
-              },
-              itemBuilder: (ctx) => _OrdenacaoAnexo.values.map((ord) {
-                return PopupMenuItem(
-                  value: ord,
-                  child: Row(
-                    children: [
-                      Icon(
-                        _ordenacao == ord
-                            ? Icons.check
-                            : Icons.sort,
-                        size: 16,
-                        color: _ordenacao == ord ? colors.primary : Colors.transparent,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(ord.label, style: const TextStyle(fontSize: 12.0)),
-                    ],
-                  ),
-                );
-              }).toList(),
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(TFRadius.r8),
-                  border: Border.all(color: colors.borderSubtle),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.sort, size: 16, color: colors.textSecondary),
-                    const SizedBox(width: 6),
-                    Text(
-                      _ordenacao.label,
-                      style: TextStyle(fontSize: 11.0, color: colors.textPrimary),
-                    ),
-                    const Icon(Icons.arrow_drop_down, size: 16),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Botão Alternar Histórico Visual Lateral (Desktop)
-            if (podeExibirSplit)
-              IconButton(
-                icon: Icon(
-                  _mostrarPainelLateral
-                      ? Icons.vertical_split
-                      : Icons.vertical_split_outlined,
-                  size: 20,
-                  color: _mostrarPainelLateral ? colors.primary : colors.textSecondary,
-                ),
-                tooltip: _mostrarPainelLateral
-                    ? 'Ocultar Histórico de Anexos Lateral'
-                    : 'Exibir Histórico de Anexos ao Lado',
-                onPressed: () {
-                  setState(() => _mostrarPainelLateral = !_mostrarPainelLateral);
+              // Menu de Agrupamento
+              PopupMenuButton<_ModoAgrupamento>(
+                tooltip: 'Agrupar evidências',
+                initialValue: _modoAgrupamento,
+                onSelected: (val) {
+                  setState(() => _modoAgrupamento = val);
                 },
+                itemBuilder: (ctx) => _ModoAgrupamento.values.map((ag) {
+                  return PopupMenuItem(
+                    value: ag,
+                    child: Row(
+                      children: [
+                        Icon(
+                          _modoAgrupamento == ag
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          size: 16,
+                          color: _modoAgrupamento == ag
+                              ? colors.primary
+                              : colors.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(ag.label, style: const TextStyle(fontSize: 12.0)),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.layers_outlined, size: 16, color: colors.textSecondary),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _modoAgrupamento.label,
+                          softWrap: true,
+                          style: TextStyle(fontSize: 11.0, color: colors.textPrimary),
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
               ),
 
-            // Botão Recarregar
-            IconButton(
-              icon: const Icon(Icons.refresh, size: 20),
-              tooltip: 'Recarregar anexos do servidor',
-              onPressed: _carregarAnexos,
-            ),
-          ],
-        ),
+              // Menu de Ordenação
+              PopupMenuButton<_OrdenacaoAnexo>(
+                tooltip: 'Ordenar',
+                initialValue: _ordenacao,
+                onSelected: (val) {
+                  setState(() => _ordenacao = val);
+                },
+                itemBuilder: (ctx) => _OrdenacaoAnexo.values.map((ord) {
+                  return PopupMenuItem(
+                    value: ord,
+                    child: Row(
+                      children: [
+                        Icon(
+                          _ordenacao == ord
+                              ? Icons.check
+                              : Icons.sort,
+                          size: 16,
+                          color: _ordenacao == ord ? colors.primary : Colors.transparent,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(ord.label, style: const TextStyle(fontSize: 12.0)),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.sort, size: 16, color: colors.textSecondary),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _ordenacao.label,
+                          softWrap: true,
+                          style: TextStyle(fontSize: 11.0, color: colors.textPrimary),
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Botão Recarregar
+              IconButton(
+                icon: const Icon(Icons.refresh, size: 20),
+                tooltip: 'Recarregar anexos do servidor',
+                onPressed: _carregarAnexos,
+              ),
+            ],
+          ),
+        ] else
+          Row(
+            children: [
+              // Campo de Busca
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: TextField(
+                    controller: _buscaController,
+                    decoration: InputDecoration(
+                      hintText: 'Buscar por nome, evidência técnica, ID SAP ou legenda...',
+                      hintStyle: TextStyle(fontSize: 12.0, color: colors.textSecondary),
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      suffixIcon: _termoBusca.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 16),
+                              onPressed: () => _buscaController.clear(),
+                            )
+                          : null,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                        borderSide: BorderSide(color: colors.borderSubtle),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                        borderSide: BorderSide(color: colors.borderSubtle),
+                      ),
+                      filled: true,
+                      fillColor: colors.surface,
+                    ),
+                    style: const TextStyle(fontSize: 13.0),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Alternador de Modo de Exibição (Cards vs Lista)
+              Container(
+                height: 38,
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(color: colors.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: Icon(Icons.grid_view_outlined,
+                          size: 18,
+                          color: _modoExibicao == _ModoExibicao.cards
+                              ? colors.primary
+                              : colors.textSecondary),
+                      tooltip: 'Modo Cards (Grade)',
+                      onPressed: () {
+                        setState(() => _modoExibicao = _ModoExibicao.cards);
+                      },
+                    ),
+                    Container(width: 1, height: 20, color: colors.borderSubtle),
+                    IconButton(
+                      icon: Icon(Icons.view_list_outlined,
+                          size: 20,
+                          color: _modoExibicao == _ModoExibicao.lista
+                              ? colors.primary
+                              : colors.textSecondary),
+                      tooltip: 'Modo Lista Detalhada',
+                      onPressed: () {
+                        setState(() => _modoExibicao = _ModoExibicao.lista);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Menu de Agrupamento
+              PopupMenuButton<_ModoAgrupamento>(
+                tooltip: 'Agrupar evidências',
+                initialValue: _modoAgrupamento,
+                onSelected: (val) {
+                  setState(() => _modoAgrupamento = val);
+                },
+                itemBuilder: (ctx) => _ModoAgrupamento.values.map((ag) {
+                  return PopupMenuItem(
+                    value: ag,
+                    child: Row(
+                      children: [
+                        Icon(
+                          _modoAgrupamento == ag
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          size: 16,
+                          color: _modoAgrupamento == ag
+                              ? colors.primary
+                              : colors.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(ag.label, style: const TextStyle(fontSize: 12.0)),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.layers_outlined, size: 16, color: colors.textSecondary),
+                      const SizedBox(width: 6),
+                      Text(
+                        _modoAgrupamento.label,
+                        style: TextStyle(fontSize: 11.0, color: colors.textPrimary),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Menu de Ordenação
+              PopupMenuButton<_OrdenacaoAnexo>(
+                tooltip: 'Ordenar',
+                initialValue: _ordenacao,
+                onSelected: (val) {
+                  setState(() => _ordenacao = val);
+                },
+                itemBuilder: (ctx) => _OrdenacaoAnexo.values.map((ord) {
+                  return PopupMenuItem(
+                    value: ord,
+                    child: Row(
+                      children: [
+                        Icon(
+                          _ordenacao == ord
+                              ? Icons.check
+                              : Icons.sort,
+                          size: 16,
+                          color: _ordenacao == ord ? colors.primary : Colors.transparent,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(ord.label, style: const TextStyle(fontSize: 12.0)),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.sort, size: 16, color: colors.textSecondary),
+                      const SizedBox(width: 6),
+                      Text(
+                        _ordenacao.label,
+                        style: TextStyle(fontSize: 11.0, color: colors.textPrimary),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Botão Alternar Histórico Visual Lateral (Desktop)
+              if (podeExibirSplit)
+                IconButton(
+                  icon: Icon(
+                    _mostrarPainelLateral
+                        ? Icons.vertical_split
+                        : Icons.vertical_split_outlined,
+                    size: 20,
+                    color: _mostrarPainelLateral ? colors.primary : colors.textSecondary,
+                  ),
+                  tooltip: _mostrarPainelLateral
+                      ? 'Ocultar Histórico de Anexos Lateral'
+                      : 'Exibir Histórico de Anexos ao Lado',
+                  onPressed: () {
+                    setState(() => _mostrarPainelLateral = !_mostrarPainelLateral);
+                  },
+                ),
+
+              // Botão Recarregar
+              IconButton(
+                icon: const Icon(Icons.refresh, size: 20),
+                tooltip: 'Recarregar anexos do servidor',
+                onPressed: _carregarAnexos,
+              ),
+            ],
+          ),
 
         const SizedBox(height: 10),
 
