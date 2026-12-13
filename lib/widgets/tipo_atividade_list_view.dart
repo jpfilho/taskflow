@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../models/tipo_atividade.dart';
@@ -28,6 +29,7 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
 
   @override
   void dispose() {
+    _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -39,6 +41,7 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
 
     try {
       final tipos = await _tipoAtividadeService.getAllTiposAtividade();
+      if (!mounted) return;
       setState(() {
         _tiposAtividade = tipos;
         _filteredTiposAtividade = tipos;
@@ -46,17 +49,16 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
       });
     } catch (e) {
       print('Erro ao carregar tipos de atividade: $e');
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar tipos de atividade: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erro ao carregar tipos de atividade: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -74,6 +76,7 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
   Future<void> _searchTiposAtividade(String query) async {
     try {
       final results = await _tipoAtividadeService.searchTiposAtividade(query);
+      if (!mounted) return;
       setState(() {
         _filteredTiposAtividade = results;
       });
@@ -251,6 +254,827 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
 
   @override
   Widget build(BuildContext context) {
+    return TipoAtividadeListViewPresentation(
+      hasAnyTiposAtividade: _tiposAtividade.isNotEmpty,
+      filteredTiposAtividade: _filteredTiposAtividade,
+      isLoading: _isLoading,
+      isTableView: _isTableView,
+      searchController: _searchController,
+      onBack: () => Navigator.of(context).pop(),
+      onCreate: _createTipoAtividade,
+      onToggleView: () {
+        setState(() {
+          _isTableView = !_isTableView;
+        });
+      },
+      onRefresh: _loadTiposAtividade,
+      onClearSearch: () => _searchController.clear(),
+      onEdit: _editTipoAtividade,
+      onDuplicate: _duplicateTipoAtividade,
+      onDelete: _deleteTipoAtividade,
+    );
+  }
+}
+
+/// Composição visual pura da lista de tipos de atividade.
+///
+/// Reutilizada por [TipoAtividadeListView] sem acoplar estado de serviço,
+/// permitindo auditar layout responsivo e escalas de texto no Tema Claro
+/// sem alterar outros temas nem componentes compartilhados.
+class TipoAtividadeListViewPresentation extends StatelessWidget {
+  final bool hasAnyTiposAtividade;
+  final List<TipoAtividade> filteredTiposAtividade;
+  final bool isLoading;
+  final bool isTableView;
+  final TextEditingController searchController;
+  final VoidCallback onBack;
+  final VoidCallback onCreate;
+  final VoidCallback onToggleView;
+  final VoidCallback onRefresh;
+  final VoidCallback onClearSearch;
+  final ValueChanged<TipoAtividade> onEdit;
+  final ValueChanged<TipoAtividade> onDuplicate;
+  final ValueChanged<TipoAtividade> onDelete;
+
+  const TipoAtividadeListViewPresentation({
+    super.key,
+    required this.hasAnyTiposAtividade,
+    required this.filteredTiposAtividade,
+    required this.isLoading,
+    required this.isTableView,
+    required this.searchController,
+    required this.onBack,
+    required this.onCreate,
+    required this.onToggleView,
+    required this.onRefresh,
+    required this.onClearSearch,
+    required this.onEdit,
+    required this.onDuplicate,
+    required this.onDelete,
+  });
+
+  bool _isClaroTheme(BuildContext context, TFSemanticColors colors) {
+    if (Theme.of(context).brightness != Brightness.light) {
+      return false;
+    }
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  Color _parseColor(String? hex) {
+    if (hex == null || hex.trim().isEmpty) {
+      return Colors.grey;
+    }
+    try {
+      final normalized = hex.trim().replaceFirst('#', '');
+      if (normalized.length == 6) {
+        return Color(int.parse('0xFF$normalized'));
+      }
+      if (normalized.length == 8) {
+        return Color(int.parse('0x$normalized'));
+      }
+      return Colors.grey;
+    } catch (_) {
+      return Colors.grey;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    if (_isClaroTheme(context, colors)) {
+      return _buildClaroLayout(context);
+    }
+    return _buildLegacyLayout(context);
+  }
+
+  Widget _buildClaroLayout(BuildContext context) {
+    final spacing = context.tfSpacing;
+    final colors = context.tfColors;
+    final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+
+    return Scaffold(
+      backgroundColor: colors.background,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+            final maxHeight = constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : MediaQuery.sizeOf(context).height;
+            final isMobile = maxWidth < TFBreakpoints.sm;
+            final pagePadding = isMobile ? spacing.sm : spacing.base;
+            final availableWidth = math.max(0.0, maxWidth - (pagePadding * 2));
+            final isTightWidth = availableWidth < 400;
+            final showCards = isMobile || !isTableView;
+            final useScrollablePage = maxWidth < TFBreakpoints.md ||
+                maxHeight < 700 ||
+                textScale >= 1.35;
+            final useCompactSearch =
+                maxWidth < TFBreakpoints.xs && textScale >= 1.4;
+
+            final header = _buildClaroHeader(
+              context,
+              availableWidth: availableWidth,
+              textScale: textScale,
+            );
+            final searchSection = _buildClaroSearchSection(
+              context,
+              useCompactSearch: useCompactSearch,
+            );
+
+            if (useScrollablePage) {
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      pagePadding,
+                      pagePadding,
+                      pagePadding,
+                      0,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          header,
+                          searchSection,
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (isLoading)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: pagePadding,
+                        vertical: spacing.lg,
+                      ),
+                      sliver: const SliverToBoxAdapter(
+                        child: TFLoading(
+                          mode: TFLoadingMode.section,
+                          message: 'Carregando tipos de atividade...',
+                        ),
+                      ),
+                    )
+                  else if (filteredTiposAtividade.isEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: pagePadding),
+                      sliver: SliverToBoxAdapter(
+                        child: _buildEmptyState(isClaro: true),
+                      ),
+                    )
+                  else if (showCards)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: pagePadding),
+                      sliver: SliverList.separated(
+                        itemCount: filteredTiposAtividade.length,
+                        separatorBuilder: (_, __) =>
+                            SizedBox(height: spacing.sm),
+                        itemBuilder: (context, index) => _buildClaroCard(
+                          context,
+                          filteredTiposAtividade[index],
+                          isTightWidth: isTightWidth,
+                          textScale: textScale,
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: pagePadding),
+                      sliver: SliverToBoxAdapter(
+                        child: _buildClaroDesktopTable(
+                          context,
+                          availableWidth: availableWidth,
+                          textScale: textScale,
+                        ),
+                      ),
+                    ),
+                  SliverToBoxAdapter(child: SizedBox(height: pagePadding)),
+                ],
+              );
+            }
+
+            return Padding(
+              padding: EdgeInsets.all(pagePadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  searchSection,
+                  Expanded(
+                    child: isLoading
+                        ? const TFLoading(
+                            mode: TFLoadingMode.section,
+                            message: 'Carregando tipos de atividade...',
+                          )
+                        : filteredTiposAtividade.isEmpty
+                            ? _buildEmptyState(isClaro: true)
+                            : showCards
+                                ? _buildClaroCardList(
+                                    context,
+                                    isTightWidth: isTightWidth,
+                                    textScale: textScale,
+                                  )
+                                : _buildClaroDesktopTable(
+                                    context,
+                                    availableWidth: availableWidth,
+                                    textScale: textScale,
+                                  ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildViewToggleButton() {
+    return TFIconButton(
+      icon: isTableView ? Icons.view_list_rounded : Icons.table_chart_rounded,
+      tooltip: isTableView ? 'Visualizar em Lista' : 'Visualizar em Tabela',
+      variant: TFIconButtonVariant.subtle,
+      onPressed: onToggleView,
+    );
+  }
+
+  Widget _buildRefreshButton() {
+    return TFIconButton(
+      icon: TFIcons.refresh,
+      tooltip: 'Recarregar tipos',
+      variant: TFIconButtonVariant.subtle,
+      onPressed: onRefresh,
+    );
+  }
+
+  Widget _buildClaroHeader(
+    BuildContext context, {
+    required double availableWidth,
+    required double textScale,
+  }) {
+    final spacing = context.tfSpacing;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final useStackedHeader =
+        availableWidth < TFBreakpoints.md || textScale > 1.35;
+    final isNarrowZoomed = availableWidth < 360 && textScale >= 1.6;
+    final useCompactTitleStyle = availableWidth < 360 && textScale >= 1.8;
+
+    final toggleViewButton = _buildViewToggleButton();
+    final refreshButton = _buildRefreshButton();
+    final createButton = TFButton(
+      label: 'Novo Tipo',
+      leadingIcon: TFIcons.add,
+      allowMultiline: true,
+      fullWidth: isNarrowZoomed,
+      onPressed: onCreate,
+    );
+
+    if (!useStackedHeader) {
+      return TFPageHeader(
+        title: 'Tipos de Atividade',
+        subtitle:
+            'Configuração de categorias, cores do Gantt e segmentos operacionais',
+        onBack: onBack,
+        primaryAction: createButton,
+        secondaryActions: [toggleViewButton, refreshButton],
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: useCompactTitleStyle ? spacing.xs : spacing.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 40,
+                height: 40,
+                child: TFIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Voltar',
+                  variant: TFIconButtonVariant.subtle,
+                  onPressed: onBack,
+                ),
+              ),
+              SizedBox(width: spacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Tipos de Atividade',
+                      softWrap: true,
+                      style: (useCompactTitleStyle
+                              ? typography.sectionTitle
+                              : typography.pageTitle)
+                          .copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: spacing.xxs),
+                    Text(
+                      'Configuração de categorias, cores do Gantt e segmentos operacionais',
+                      softWrap: true,
+                      style: (useCompactTitleStyle
+                              ? typography.bodySmall
+                              : typography.bodyMedium)
+                          .copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: useCompactTitleStyle ? spacing.xs : spacing.sm),
+          if (isNarrowZoomed)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                createButton,
+                SizedBox(height: spacing.xs),
+                Wrap(
+                  spacing: spacing.sm,
+                  runSpacing: spacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: toggleViewButton,
+                    ),
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: refreshButton,
+                    ),
+                  ],
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: toggleViewButton,
+                ),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: refreshButton,
+                ),
+                createButton,
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroSearchSection(
+    BuildContext context, {
+    required bool useCompactSearch,
+  }) {
+    final spacing = context.tfSpacing;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: spacing.base),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: searchController,
+        builder: (context, value, _) {
+          final hasQuery = value.text.isNotEmpty;
+          final hasActiveFilter = value.text.trim().isNotEmpty;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (useCompactSearch) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      TFIcons.search,
+                      size: 18,
+                      color: colors.textSecondary,
+                    ),
+                    SizedBox(width: spacing.xs),
+                    Expanded(
+                      child: Text(
+                        'Buscar por código ou descrição',
+                        softWrap: true,
+                        style: typography.labelMedium.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: spacing.xs),
+              ],
+              TFTextField(
+                controller: searchController,
+                hint: useCompactSearch
+                    ? 'Digite código ou descrição'
+                    : 'Buscar por código ou descrição...',
+                prefixIcon: useCompactSearch
+                    ? null
+                    : Icon(
+                        TFIcons.search,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                suffixIcon: (!useCompactSearch && hasQuery)
+                    ? IconButton(
+                        icon: Icon(
+                          TFIcons.close,
+                          size: 18,
+                          color: colors.textSecondary,
+                        ),
+                        onPressed: onClearSearch,
+                        tooltip: 'Limpar busca',
+                      )
+                    : null,
+              ),
+              if ((hasActiveFilter && !isLoading) ||
+                  (useCompactSearch && hasQuery)) ...[
+                SizedBox(height: spacing.xs),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: spacing.sm,
+                  runSpacing: spacing.xs,
+                  children: [
+                    if (hasActiveFilter && !isLoading)
+                      Text(
+                        filteredTiposAtividade.length == 1
+                            ? '1 tipo de atividade encontrado'
+                            : '${filteredTiposAtividade.length} tipos de atividade encontrados',
+                        softWrap: true,
+                        style: typography.bodySmall.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    if (useCompactSearch && hasQuery)
+                      TFButton(
+                        label: 'Limpar busca',
+                        leadingIcon: TFIcons.close,
+                        variant: TFButtonVariant.secondary,
+                        allowMultiline: true,
+                        onPressed: onClearSearch,
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildEmptyState({required bool isClaro}) {
+    return TFEmptyState(
+      icon: TFIcons.search,
+      title: !hasAnyTiposAtividade
+          ? 'Nenhum tipo cadastrado'
+          : 'Nenhum tipo de atividade encontrado',
+      description: !hasAnyTiposAtividade
+          ? 'Cadastre o primeiro tipo de atividade para parametrizar tarefas.'
+          : 'Tente buscar por outro termo ou limpe o campo de busca.',
+      action: !hasAnyTiposAtividade
+          ? TFButton(
+              label: 'Cadastrar Primeiro Tipo',
+              leadingIcon: TFIcons.add,
+              allowMultiline: isClaro,
+              onPressed: onCreate,
+            )
+          : TFButton(
+              label: 'Limpar Busca',
+              variant: TFButtonVariant.secondary,
+              allowMultiline: isClaro,
+              onPressed: onClearSearch,
+            ),
+    );
+  }
+
+  Widget _buildClaroStatusBadge(BuildContext context, bool ativo) {
+    if (!ativo) {
+      return const TFStatusBadge(
+        label: 'Inativo',
+        severity: TFStatusSeverity.neutral,
+        compact: true,
+      );
+    }
+
+    final theme = Theme.of(context);
+    final tfTheme = context.tfTheme;
+    final extensions = theme.extensions.values.toList();
+    extensions.removeWhere((ext) => ext is TaskFlowThemeExtension);
+    extensions.add(
+      tfTheme.copyWith(
+        colors: tfTheme.colors.copyWith(
+          success: TFPrimitiveColors.green700,
+        ),
+      ),
+    );
+    final badgeTheme = theme.copyWith(extensions: extensions);
+
+    return Theme(
+      data: badgeTheme,
+      child: const TFStatusBadge(
+        label: 'Ativo',
+        severity: TFStatusSeverity.success,
+        compact: true,
+      ),
+    );
+  }
+
+  Widget _buildClaroDesktopTable(
+    BuildContext context, {
+    required double availableWidth,
+    required double textScale,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final useCompactTable =
+        availableWidth < TFBreakpoints.md && textScale > 1.2;
+    final double codigoColumnWidth = useCompactTable
+        ? 136.0
+        : (textScale >= 1.6 ? 168.0 : (textScale > 1.1 ? 140.0 : 120.0));
+    final double corColumnWidth =
+        useCompactTable ? 80.0 : (textScale >= 1.8 ? 104.0 : 80.0);
+    final double statusColumnWidth = useCompactTable
+        ? 144.0
+        : (textScale >= 1.8 ? 184.0 : (textScale > 1.1 ? 150.0 : 116.0));
+    final double actionsColumnWidth = useCompactTable ? 140.0 : 160.0;
+
+    Widget buildHeaderLabel(String text) {
+      return Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return TFDataTable<TipoAtividade>(
+      items: filteredTiposAtividade,
+      zebra: true,
+      densityMode: useCompactTable ? TFDensityMode.compact : null,
+      columns: [
+        TFDataColumn<TipoAtividade>(
+          id: 'codigo',
+          label: buildHeaderLabel('Código'),
+          width: codigoColumnWidth,
+          cellBuilder: (context, tipo) => Text(
+            tipo.codigo,
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        TFDataColumn<TipoAtividade>(
+          id: 'descricao',
+          label: buildHeaderLabel('Descrição'),
+          cellBuilder: (context, tipo) => Text(
+            tipo.descricao,
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(color: colors.textPrimary),
+          ),
+        ),
+        TFDataColumn<TipoAtividade>(
+          id: 'cor',
+          label: buildHeaderLabel('Cor'),
+          width: corColumnWidth,
+          cellBuilder: (context, tipo) => Semantics(
+            label: tipo.cor != null && tipo.cor!.isNotEmpty
+                ? 'Cor ${tipo.cor}'
+                : 'Cor padrão',
+            child: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: _parseColor(tipo.cor),
+                shape: BoxShape.circle,
+                border: Border.all(color: colors.borderSubtle),
+              ),
+            ),
+          ),
+        ),
+        TFDataColumn<TipoAtividade>(
+          id: 'status',
+          label: buildHeaderLabel('Status'),
+          width: statusColumnWidth,
+          cellBuilder: (context, tipo) =>
+              _buildClaroStatusBadge(context, tipo.ativo),
+        ),
+        TFDataColumn<TipoAtividade>(
+          id: 'acoes',
+          label: buildHeaderLabel('Ações'),
+          width: actionsColumnWidth,
+          alignment: Alignment.centerRight,
+          cellBuilder: (context, tipo) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TFIconButton(
+                icon: TFIcons.edit,
+                tooltip: 'Editar tipo',
+                variant: TFIconButtonVariant.standard,
+                onPressed: () => onEdit(tipo),
+              ),
+              TFIconButton(
+                icon: Icons.copy_rounded,
+                tooltip: 'Duplicar tipo',
+                variant: TFIconButtonVariant.subtle,
+                onPressed: () => onDuplicate(tipo),
+              ),
+              TFIconButton(
+                icon: TFIcons.delete,
+                tooltip: 'Excluir tipo',
+                variant: TFIconButtonVariant.danger,
+                onPressed: () => onDelete(tipo),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClaroCardList(
+    BuildContext context, {
+    required bool isTightWidth,
+    required double textScale,
+  }) {
+    final spacing = context.tfSpacing;
+
+    return ListView.separated(
+      itemCount: filteredTiposAtividade.length,
+      separatorBuilder: (_, __) => SizedBox(height: spacing.sm),
+      itemBuilder: (context, index) => _buildClaroCard(
+        context,
+        filteredTiposAtividade[index],
+        isTightWidth: isTightWidth,
+        textScale: textScale,
+      ),
+    );
+  }
+
+  Widget _buildClaroCard(
+    BuildContext context,
+    TipoAtividade tipo, {
+    required bool isTightWidth,
+    required double textScale,
+  }) {
+    final spacing = context.tfSpacing;
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final stackHeaderBadge = isTightWidth || textScale >= 1.4;
+
+    final colorDot = Semantics(
+      label: tipo.cor != null && tipo.cor!.isNotEmpty
+          ? 'Cor ${tipo.cor}'
+          : 'Cor padrão',
+      child: Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          color: _parseColor(tipo.cor),
+          shape: BoxShape.circle,
+          border: Border.all(color: colors.borderSubtle),
+        ),
+      ),
+    );
+
+    final statusBadge = _buildClaroStatusBadge(context, tipo.ativo);
+
+    return TFCard(
+      variant: TFCardVariant.defaultCard,
+      padding: EdgeInsets.symmetric(
+        horizontal: isTightWidth ? spacing.md : spacing.base,
+        vertical: spacing.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (stackHeaderBadge) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: colorDot,
+                ),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    tipo.codigo,
+                    softWrap: true,
+                    style:
+                        typography.cardTitle.copyWith(color: colors.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: spacing.xs),
+            statusBadge,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: colorDot,
+                ),
+                SizedBox(width: spacing.xs),
+                Expanded(
+                  child: Text(
+                    tipo.codigo,
+                    softWrap: true,
+                    style:
+                        typography.cardTitle.copyWith(color: colors.textPrimary),
+                  ),
+                ),
+                SizedBox(width: spacing.sm),
+                statusBadge,
+              ],
+            ),
+          SizedBox(height: spacing.xs),
+          Text(
+            tipo.descricao,
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(color: colors.textSecondary),
+          ),
+          SizedBox(height: spacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: spacing.xs,
+              runSpacing: spacing.xs,
+              children: [
+                TFButton(
+                  label: 'Editar',
+                  leadingIcon: TFIcons.edit,
+                  variant: TFButtonVariant.secondary,
+                  allowMultiline: true,
+                  onPressed: () => onEdit(tipo),
+                ),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: TFIconButton(
+                    icon: Icons.copy_rounded,
+                    tooltip: 'Duplicar',
+                    variant: TFIconButtonVariant.subtle,
+                    onPressed: () => onDuplicate(tipo),
+                  ),
+                ),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: TFIconButton(
+                    icon: TFIcons.delete,
+                    tooltip: 'Excluir',
+                    variant: TFIconButtonVariant.danger,
+                    onPressed: () => onDelete(tipo),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLegacyLayout(BuildContext context) {
     final isMobile = TFBreakpoints.isMobile(context);
     final spacing = context.tfSpacing;
     final colors = context.tfColors;
@@ -265,77 +1089,67 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
             children: [
               TFPageHeader(
                 title: 'Tipos de Atividade',
-                subtitle: 'Configuração de categorias, cores do Gantt e segmentos operacionais',
-                onBack: () => Navigator.of(context).pop(),
+                subtitle:
+                    'Configuração de categorias, cores do Gantt e segmentos operacionais',
+                onBack: onBack,
                 primaryAction: TFButton(
                   label: 'Novo Tipo',
                   leadingIcon: TFIcons.add,
-                  onPressed: _createTipoAtividade,
+                  onPressed: onCreate,
                 ),
                 secondaryActions: [
                   TFIconButton(
-                    icon: _isTableView ? Icons.view_list_rounded : Icons.table_chart_rounded,
-                    tooltip: _isTableView ? 'Visualizar em Lista' : 'Visualizar em Tabela',
+                    icon: isTableView
+                        ? Icons.view_list_rounded
+                        : Icons.table_chart_rounded,
+                    tooltip: isTableView
+                        ? 'Visualizar em Lista'
+                        : 'Visualizar em Tabela',
                     variant: TFIconButtonVariant.subtle,
-                    onPressed: () {
-                      setState(() {
-                        _isTableView = !_isTableView;
-                      });
-                    },
+                    onPressed: onToggleView,
                   ),
                   TFIconButton(
                     icon: TFIcons.refresh,
                     tooltip: 'Recarregar tipos',
                     variant: TFIconButtonVariant.subtle,
-                    onPressed: _loadTiposAtividade,
+                    onPressed: onRefresh,
                   ),
                 ],
               ),
               Padding(
                 padding: EdgeInsets.only(bottom: spacing.base),
                 child: TFTextField(
-                  controller: _searchController,
+                  controller: searchController,
                   hint: 'Buscar por código ou descrição...',
-                  prefixIcon: Icon(TFIcons.search, size: 18, color: colors.textSecondary),
-                  suffixIcon: _searchController.text.isNotEmpty
+                  prefixIcon: Icon(
+                    TFIcons.search,
+                    size: 18,
+                    color: colors.textSecondary,
+                  ),
+                  suffixIcon: searchController.text.isNotEmpty
                       ? IconButton(
-                          icon: Icon(TFIcons.close, size: 16, color: colors.textMuted),
-                          onPressed: () => _searchController.clear(),
+                          icon: Icon(
+                            TFIcons.close,
+                            size: 16,
+                            color: colors.textMuted,
+                          ),
+                          onPressed: onClearSearch,
                           tooltip: 'Limpar busca',
                         )
                       : null,
                 ),
               ),
               Expanded(
-                child: _isLoading
+                child: isLoading
                     ? const TFLoading(
                         mode: TFLoadingMode.section,
                         message: 'Carregando tipos de atividade...',
                       )
-                    : _filteredTiposAtividade.isEmpty
-                        ? TFEmptyState(
-                            icon: TFIcons.search,
-                            title: _tiposAtividade.isEmpty
-                                ? 'Nenhum tipo cadastrado'
-                                : 'Nenhum tipo de atividade encontrado',
-                            description: _tiposAtividade.isEmpty
-                                ? 'Cadastre o primeiro tipo de atividade para parametrizar tarefas.'
-                                : 'Tente buscar por outro termo ou limpe o campo de busca.',
-                            action: _tiposAtividade.isEmpty
-                                ? TFButton(
-                                    label: 'Cadastrar Primeiro Tipo',
-                                    leadingIcon: TFIcons.add,
-                                    onPressed: _createTipoAtividade,
-                                  )
-                                : TFButton(
-                                    label: 'Limpar Busca',
-                                    variant: TFButtonVariant.secondary,
-                                    onPressed: () => _searchController.clear(),
-                                  ),
-                          )
-                        : (isMobile || !_isTableView)
-                            ? _buildMobileList()
-                            : _buildDesktopTable(),
+                    : filteredTiposAtividade.isEmpty
+                        ? _buildEmptyState(isClaro: false)
+                        : (isMobile || !isTableView)
+                            ? _buildLegacyMobileList(context)
+                            : _buildLegacyDesktopTable(context),
               ),
             ],
           ),
@@ -344,12 +1158,12 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
     );
   }
 
-  Widget _buildDesktopTable() {
+  Widget _buildLegacyDesktopTable(BuildContext context) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     return TFDataTable<TipoAtividade>(
-      items: _filteredTiposAtividade,
+      items: filteredTiposAtividade,
       zebra: true,
       columns: [
         TFDataColumn<TipoAtividade>.text(
@@ -394,7 +1208,9 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
           width: 110,
           cellBuilder: (context, tipo) => TFStatusBadge(
             label: tipo.ativo ? 'Ativo' : 'Inativo',
-            severity: tipo.ativo ? TFStatusSeverity.success : TFStatusSeverity.neutral,
+            severity: tipo.ativo
+                ? TFStatusSeverity.success
+                : TFStatusSeverity.neutral,
             compact: true,
           ),
         ),
@@ -410,19 +1226,19 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
                 icon: TFIcons.edit,
                 tooltip: 'Editar tipo',
                 variant: TFIconButtonVariant.standard,
-                onPressed: () => _editTipoAtividade(tipo),
+                onPressed: () => onEdit(tipo),
               ),
               TFIconButton(
                 icon: Icons.copy_rounded,
                 tooltip: 'Duplicar tipo',
                 variant: TFIconButtonVariant.subtle,
-                onPressed: () => _duplicateTipoAtividade(tipo),
+                onPressed: () => onDuplicate(tipo),
               ),
               TFIconButton(
                 icon: TFIcons.delete,
                 tooltip: 'Excluir tipo',
                 variant: TFIconButtonVariant.danger,
-                onPressed: () => _deleteTipoAtividade(tipo),
+                onPressed: () => onDelete(tipo),
               ),
             ],
           ),
@@ -431,19 +1247,22 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
     );
   }
 
-  Widget _buildMobileList() {
+  Widget _buildLegacyMobileList(BuildContext context) {
     final spacing = context.tfSpacing;
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     return ListView.separated(
-      itemCount: _filteredTiposAtividade.length,
+      itemCount: filteredTiposAtividade.length,
       separatorBuilder: (_, __) => SizedBox(height: spacing.sm),
       itemBuilder: (context, index) {
-        final tipo = _filteredTiposAtividade[index];
+        final tipo = filteredTiposAtividade[index];
         return TFCard(
           variant: TFCardVariant.defaultCard,
-          padding: EdgeInsets.symmetric(horizontal: spacing.base, vertical: spacing.sm),
+          padding: EdgeInsets.symmetric(
+            horizontal: spacing.base,
+            vertical: spacing.sm,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -457,7 +1276,11 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
                         height: 16,
                         decoration: BoxDecoration(
                           color: tipo.cor != null && tipo.cor!.isNotEmpty
-                              ? Color(int.parse(tipo.cor!.replaceFirst('#', '0xFF')))
+                              ? Color(
+                                  int.parse(
+                                    tipo.cor!.replaceFirst('#', '0xFF'),
+                                  ),
+                                )
                               : Colors.grey,
                           shape: BoxShape.circle,
                         ),
@@ -465,13 +1288,16 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
                       SizedBox(width: spacing.xs),
                       Text(
                         tipo.codigo,
-                        style: typography.cardTitle.copyWith(color: colors.textPrimary),
+                        style: typography.cardTitle
+                            .copyWith(color: colors.textPrimary),
                       ),
                     ],
                   ),
                   TFStatusBadge(
                     label: tipo.ativo ? 'Ativo' : 'Inativo',
-                    severity: tipo.ativo ? TFStatusSeverity.success : TFStatusSeverity.neutral,
+                    severity: tipo.ativo
+                        ? TFStatusSeverity.success
+                        : TFStatusSeverity.neutral,
                     compact: true,
                   ),
                 ],
@@ -479,7 +1305,8 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
               SizedBox(height: spacing.xs),
               Text(
                 tipo.descricao,
-                style: typography.bodyMedium.copyWith(color: colors.textSecondary),
+                style:
+                    typography.bodyMedium.copyWith(color: colors.textSecondary),
               ),
               SizedBox(height: spacing.sm),
               Row(
@@ -489,20 +1316,20 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
                     label: 'Editar',
                     leadingIcon: TFIcons.edit,
                     variant: TFButtonVariant.secondary,
-                    onPressed: () => _editTipoAtividade(tipo),
+                    onPressed: () => onEdit(tipo),
                   ),
                   SizedBox(width: spacing.xs),
                   TFIconButton(
                     icon: Icons.copy_rounded,
                     tooltip: 'Duplicar',
                     variant: TFIconButtonVariant.subtle,
-                    onPressed: () => _duplicateTipoAtividade(tipo),
+                    onPressed: () => onDuplicate(tipo),
                   ),
                   TFIconButton(
                     icon: TFIcons.delete,
                     tooltip: 'Excluir',
                     variant: TFIconButtonVariant.danger,
-                    onPressed: () => _deleteTipoAtividade(tipo),
+                    onPressed: () => onDelete(tipo),
                   ),
                 ],
               ),
