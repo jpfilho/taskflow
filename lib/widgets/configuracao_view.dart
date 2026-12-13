@@ -35,6 +35,18 @@ class ConfiguracaoView extends StatefulWidget {
 }
 
 class _ConfiguracaoViewState extends State<ConfiguracaoView> {
+  final FocusNode _themeCardFocusNode =
+      FocusNode(debugLabel: 'config_theme_card');
+  final FocusNode _densityCardFocusNode =
+      FocusNode(debugLabel: 'config_density_card');
+
+  @override
+  void dispose() {
+    _themeCardFocusNode.dispose();
+    _densityCardFocusNode.dispose();
+    super.dispose();
+  }
+
   TFSemanticColors _resolveColors(BuildContext context) {
     final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
     if (ext != null) return ext.colors;
@@ -43,13 +55,26 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
         : TFSemanticColors.light();
   }
 
+  bool _isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = _resolveColors(context);
+    return theme.brightness == Brightness.light &&
+        colors.primary != ThemeService.axiaBlue &&
+        colors.background != ThemeService.axiaOffWhite;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = _resolveColors(context);
+    final isClaro = _isClaroTheme(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final themeProvider = widget.themeProvider;
     final isMobile = Responsive.isMobile(context);
     final isTablet = Responsive.isTablet(context);
     final isDesktop = Responsive.isDesktop(context);
+    final cadastroMainAxisExtent = isClaro && textScale > 1.0
+        ? (isMobile ? 132.0 : 148.0) + (textScale - 1.0) * 72.0
+        : (isMobile ? 132.0 : 148.0);
     
     // Calcular quantas colunas baseado no tamanho da tela
     int crossAxisCount = 1;
@@ -419,15 +444,28 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                         size: isMobile ? 20 : 22,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        (topico['nome'] as String).toUpperCase(),
-                        style: TextStyle(
-                          fontSize: isMobile ? 16 : 18,
-                          fontWeight: FontWeight.bold,
-                          color: colors.textPrimary,
-                          letterSpacing: 1.0,
+                      if (isClaro)
+                        Expanded(
+                          child: Text(
+                            (topico['nome'] as String).toUpperCase(),
+                            style: TextStyle(
+                              fontSize: isMobile ? 16 : 18,
+                              fontWeight: FontWeight.bold,
+                              color: colors.textPrimary,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          (topico['nome'] as String).toUpperCase(),
+                          style: TextStyle(
+                            fontSize: isMobile ? 16 : 18,
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
+                            letterSpacing: 1.0,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -439,7 +477,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                     crossAxisCount: crossAxisCount,
                     crossAxisSpacing: isMobile ? 14 : 20,
                     mainAxisSpacing: isMobile ? 14 : 20,
-                    mainAxisExtent: isMobile ? 132 : 148,
+                    mainAxisExtent: cadastroMainAxisExtent,
                   ),
                   itemCount: cadastros.length,
                   itemBuilder: (context, index) {
@@ -471,6 +509,10 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     ThemeProvider themeProvider,
     TFSemanticColors colors,
   ) {
+    if (_isClaroTheme(context)) {
+      return _buildClaroThemeCard(context, themeProvider);
+    }
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
@@ -689,6 +731,10 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     ThemeProvider themeProvider,
     TFSemanticColors colors,
   ) {
+    if (_isClaroTheme(context)) {
+      return _buildClaroDensityCard(context, themeProvider);
+    }
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
@@ -903,6 +949,213 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildClaroThemeCard(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) {
+    return _ClaroPreferenceCard(
+      focusNode: _themeCardFocusNode,
+      icon: Icons.palette,
+      title: 'Tema do Aplicativo',
+      subtitleBuilder: (context, subtitleStyle) {
+        return ListenableBuilder(
+          listenable: themeProvider,
+          builder: (context, child) {
+            final themeName =
+                themeProvider.getThemeName(themeProvider.currentTheme);
+            return Text(
+              'Tema atual: $themeName',
+              style: subtitleStyle,
+            );
+          },
+        );
+      },
+      onTap: () => _showClaroThemeDialog(context, themeProvider),
+    );
+  }
+
+  void _showClaroThemeDialog(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final dTheme = dialogContext.tfTheme;
+        final dColors = dTheme.colors;
+        final dSpacing = dTheme.spacing;
+
+        return _ClaroSelectionDialog(
+          title: 'Tema do Aplicativo',
+          icon: Icons.palette,
+          onClose: () => Navigator.pop(dialogContext),
+          body: ListenableBuilder(
+            listenable: themeProvider,
+            builder: (ctx, child) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < AppTheme.values.length; i++) ...[
+                    if (i > 0) SizedBox(height: dSpacing.md),
+                    Builder(
+                      builder: (optionContext) {
+                        final theme = AppTheme.values[i];
+                        final isSelected = themeProvider.currentTheme == theme;
+                        final themeName = themeProvider.getThemeName(theme);
+
+                        final IconData themeIcon;
+                        final Color iconColor;
+                        final Color iconBackground;
+                        switch (theme) {
+                          case AppTheme.light:
+                            themeIcon = Icons.light_mode;
+                            iconColor = isSelected
+                                ? dColors.primary
+                                : dColors.textSecondary;
+                            iconBackground = isSelected
+                                ? dColors.infoBackground
+                                : dColors.surfaceSecondary;
+                            break;
+                          case AppTheme.dark:
+                            themeIcon = Icons.dark_mode;
+                            iconColor = TFPrimitiveColors.slate800;
+                            iconBackground = isSelected
+                                ? TFPrimitiveColors.slate200
+                                : dColors.surfaceSecondary;
+                            break;
+                          case AppTheme.axia:
+                            themeIcon = Icons.color_lens;
+                            iconColor = TFPrimitiveColors.axiaNavy;
+                            iconBackground = isSelected
+                                ? dColors.infoBackground
+                                : dColors.surfaceSecondary;
+                            break;
+                        }
+
+                        return _ClaroSelectionOptionTile(
+                          label: themeName,
+                          icon: themeIcon,
+                          iconColor: iconColor,
+                          iconBackground: iconBackground,
+                          isSelected: isSelected,
+                          autofocus: isSelected,
+                          onTap: () {
+                            themeProvider.setTheme(theme);
+                            Navigator.pop(dialogContext);
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildClaroDensityCard(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) {
+    return _ClaroPreferenceCard(
+      focusNode: _densityCardFocusNode,
+      icon: Icons.density_medium,
+      title: 'Densidade da Interface',
+      subtitleBuilder: (context, subtitleStyle) {
+        return ListenableBuilder(
+          listenable: themeProvider,
+          builder: (context, child) {
+            final densityName =
+                themeProvider.getDensityName(themeProvider.currentDensity);
+            final densityDesc = themeProvider
+                .getDensityDescription(themeProvider.currentDensity);
+            return Text(
+              'Densidade atual: $densityName ($densityDesc)',
+              style: subtitleStyle,
+            );
+          },
+        );
+      },
+      onTap: () => _showClaroDensityDialog(context, themeProvider),
+    );
+  }
+
+  void _showClaroDensityDialog(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final dTheme = dialogContext.tfTheme;
+        final dColors = dTheme.colors;
+        final dSpacing = dTheme.spacing;
+
+        return _ClaroSelectionDialog(
+          title: 'Densidade da Interface',
+          icon: Icons.density_medium,
+          onClose: () => Navigator.pop(dialogContext),
+          body: ListenableBuilder(
+            listenable: themeProvider,
+            builder: (ctx, child) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < TFDensityMode.values.length; i++) ...[
+                    if (i > 0) SizedBox(height: dSpacing.md),
+                    Builder(
+                      builder: (optionContext) {
+                        final mode = TFDensityMode.values[i];
+                        final isSelected = themeProvider.currentDensity == mode;
+                        final densityName = themeProvider.getDensityName(mode);
+                        final densityDesc =
+                            themeProvider.getDensityDescription(mode);
+
+                        final IconData modeIcon;
+                        switch (mode) {
+                          case TFDensityMode.comfortable:
+                            modeIcon = Icons.view_comfortable;
+                            break;
+                          case TFDensityMode.compact:
+                            modeIcon = Icons.view_compact;
+                            break;
+                          case TFDensityMode.dense:
+                            modeIcon = Icons.density_small;
+                            break;
+                        }
+
+                        return _ClaroSelectionOptionTile(
+                          label: densityName,
+                          description: densityDesc,
+                          icon: modeIcon,
+                          iconColor: isSelected
+                              ? dColors.primary
+                              : dColors.textSecondary,
+                          iconBackground: isSelected
+                              ? dColors.infoBackground
+                              : dColors.surfaceSecondary,
+                          isSelected: isSelected,
+                          autofocus: isSelected,
+                          onTap: () {
+                            themeProvider.setDensity(mode);
+                            Navigator.pop(dialogContext);
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -1350,6 +1603,564 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ClaroPreferenceCard extends StatefulWidget {
+  final FocusNode focusNode;
+  final IconData icon;
+  final String title;
+  final Widget Function(BuildContext context, TextStyle subtitleStyle)
+      subtitleBuilder;
+  final VoidCallback onTap;
+
+  const _ClaroPreferenceCard({
+    required this.focusNode,
+    required this.icon,
+    required this.title,
+    required this.subtitleBuilder,
+    required this.onTap,
+  });
+
+  @override
+  State<_ClaroPreferenceCard> createState() => _ClaroPreferenceCardState();
+}
+
+class _ClaroPreferenceCardState extends State<_ClaroPreferenceCard> {
+  bool _isHovered = false;
+  bool _isFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tfTheme = context.tfTheme;
+    final colors = tfTheme.colors;
+    final typography = tfTheme.typography;
+    final spacing = tfTheme.spacing;
+    final radius = tfTheme.radius;
+    final borders = tfTheme.borders;
+    final elevation = tfTheme.elevation;
+    final motion = tfTheme.motion;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.maxWidth;
+        final isCompact = localWidth < 460.0;
+        final isTight = localWidth < 360.0 && textScale >= 1.35;
+
+        final horizontalPad =
+            isTight ? spacing.md : (isCompact ? spacing.lg : spacing.xl);
+        final verticalPad =
+            isTight ? spacing.md : (isCompact ? spacing.lg : spacing.xl);
+        final iconBoxSize = isTight ? 40.0 : (isCompact ? 48.0 : 52.0);
+        final iconSize = isTight ? 20.0 : 24.0;
+        final contentGap = isTight ? spacing.md : spacing.lg;
+
+        final titleStyle =
+            (isCompact ? typography.cardTitle : typography.sectionTitle)
+                .copyWith(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w600,
+        );
+        final subtitleStyle =
+            (isCompact ? typography.bodyMedium : typography.bodyLarge).copyWith(
+          color: colors.textSecondary,
+        );
+
+        final borderColor = _isFocused
+            ? colors.borderFocus
+            : (_isHovered ? colors.borderStrong : colors.borderDefault);
+        final borderWidth =
+            _isFocused ? borders.widthFocus : borders.widthSubtle;
+
+        return Semantics(
+          button: true,
+          container: true,
+          child: AnimatedContainer(
+            duration: motion.fast,
+            curve: motion.standardCurve,
+            decoration: BoxDecoration(
+              color: _isHovered ? colors.surfaceElevated : colors.surface,
+              borderRadius: radius.borderLg,
+              border: Border.all(color: borderColor, width: borderWidth),
+              boxShadow: _isFocused
+                  ? [
+                      ...elevation.raised,
+                      BoxShadow(
+                        color: colors.focus,
+                        blurRadius: 0,
+                        spreadRadius: 2,
+                      ),
+                    ]
+                  : elevation.raised,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: radius.borderLg,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                focusNode: widget.focusNode,
+                onTap: widget.onTap,
+                onHover: (hovered) {
+                  if (_isHovered != hovered) {
+                    setState(() => _isHovered = hovered);
+                  }
+                },
+                onFocusChange: (focused) {
+                  if (_isFocused != focused) {
+                    setState(() => _isFocused = focused);
+                  }
+                },
+                hoverColor: colors.hover,
+                focusColor: colors.focus,
+                borderRadius: radius.borderLg,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPad,
+                    vertical: verticalPad,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: isTight
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: iconBoxSize,
+                        height: iconBoxSize,
+                        decoration: BoxDecoration(
+                          color: colors.infoBackground,
+                          borderRadius: radius.borderMd,
+                        ),
+                        child: Icon(
+                          widget.icon,
+                          color: colors.primary,
+                          size: iconSize,
+                        ),
+                      ),
+                      SizedBox(width: contentGap),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(widget.title, style: titleStyle),
+                            SizedBox(height: spacing.xs),
+                            widget.subtitleBuilder(context, subtitleStyle),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: spacing.sm),
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: isTight ? spacing.xs : 0,
+                        ),
+                        child: Icon(
+                          TFIcons.chevronRight,
+                          color: colors.textSecondary,
+                          size: 20,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ClaroSelectionDialog extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Widget body;
+  final VoidCallback onClose;
+
+  const _ClaroSelectionDialog({
+    required this.title,
+    required this.icon,
+    required this.body,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tfTheme = context.tfTheme;
+    final colors = tfTheme.colors;
+    final typography = tfTheme.typography;
+    final spacing = tfTheme.spacing;
+    final radius = tfTheme.radius;
+    final borders = tfTheme.borders;
+    final elevation = tfTheme.elevation;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: spacing.lg,
+        vertical: spacing.md,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final localWidth = constraints.maxWidth;
+          final localHeight = constraints.maxHeight;
+          final dialogWidth = localWidth < 460.0 ? localWidth : 460.0;
+          final isNarrow = dialogWidth < 400.0;
+          final isTightHeight = localHeight < 420.0;
+          final isUltraCompactHeight = localHeight < 280.0;
+
+          final horizontalPad = isNarrow ? spacing.lg : spacing.xxl;
+          final headerVerticalPad = isTightHeight ? spacing.md : spacing.lg;
+          final bodyVerticalPad = isTightHeight ? spacing.md : spacing.lg;
+          final footerVerticalPad = isTightHeight ? spacing.sm : spacing.md;
+
+          final header = Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: horizontalPad,
+              vertical: headerVerticalPad,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: isNarrow ? 36.0 : 40.0,
+                  height: isNarrow ? 36.0 : 40.0,
+                  decoration: BoxDecoration(
+                    color: colors.infoBackground,
+                    borderRadius: radius.borderSm,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: isNarrow ? 18.0 : 20.0,
+                    color: colors.primary,
+                  ),
+                ),
+                SizedBox(width: spacing.md),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: typography.sectionTitle.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          final closeButtonStyle = OutlinedButton.styleFrom(
+            foregroundColor: colors.textPrimary,
+            backgroundColor: colors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius.borderSm,
+            ),
+            minimumSize: const Size(0, 44),
+            padding: EdgeInsets.symmetric(
+              horizontal: spacing.lg,
+              vertical: spacing.sm,
+            ),
+            textStyle: typography.labelLarge,
+          ).copyWith(
+            side: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.focused)) {
+                return borders.sideFocus(colors.borderFocus);
+              }
+              if (states.contains(WidgetState.hovered)) {
+                return borders.sideSubtle(colors.borderStrong);
+              }
+              return borders.sideSubtle(colors.borderDefault);
+            }),
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.focused)) {
+                return colors.focus;
+              }
+              if (states.contains(WidgetState.hovered)) {
+                return colors.hover;
+              }
+              return null;
+            }),
+          );
+
+          final footer = Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: horizontalPad,
+              vertical: footerVerticalPad,
+            ),
+            color: colors.surfaceSecondary.withValues(alpha: 0.5),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: spacing.sm,
+              runSpacing: spacing.sm,
+              children: [
+                OutlinedButton(
+                  onPressed: onClose,
+                  style: closeButtonStyle,
+                  child: const Text('Fechar'),
+                ),
+              ],
+            ),
+          );
+
+          final Widget dialogContent;
+          if (isUltraCompactHeight) {
+            dialogContent = SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPad,
+                      vertical: bodyVerticalPad,
+                    ),
+                    child: body,
+                  ),
+                  Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                  footer,
+                ],
+              ),
+            );
+          } else {
+            dialogContent = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPad,
+                      vertical: bodyVerticalPad,
+                    ),
+                    child: body,
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                footer,
+              ],
+            );
+          }
+
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: dialogWidth,
+              maxHeight: localHeight,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius.borderLg,
+                boxShadow: elevation.overlay,
+              ),
+              child: Material(
+                key: const Key('claro_selection_dialog_surface'),
+                color: colors.surfaceElevated,
+                shape: RoundedRectangleBorder(
+                  borderRadius: radius.borderLg,
+                  side: borders.sideSubtle(colors.borderDefault),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: dialogContent,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ClaroSelectionOptionTile extends StatefulWidget {
+  final String label;
+  final String? description;
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBackground;
+  final bool isSelected;
+  final bool autofocus;
+  final VoidCallback onTap;
+
+  const _ClaroSelectionOptionTile({
+    required this.label,
+    this.description,
+    required this.icon,
+    required this.iconColor,
+    required this.iconBackground,
+    required this.isSelected,
+    required this.autofocus,
+    required this.onTap,
+  });
+
+  @override
+  State<_ClaroSelectionOptionTile> createState() =>
+      _ClaroSelectionOptionTileState();
+}
+
+class _ClaroSelectionOptionTileState extends State<_ClaroSelectionOptionTile> {
+  bool _isHovered = false;
+  bool _isFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tfTheme = context.tfTheme;
+    final colors = tfTheme.colors;
+    final typography = tfTheme.typography;
+    final spacing = tfTheme.spacing;
+    final radius = tfTheme.radius;
+    final borders = tfTheme.borders;
+    final motion = tfTheme.motion;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.maxWidth;
+        final isCompact = localWidth < 320.0;
+        final isTight = localWidth < 320.0 && textScale >= 1.35;
+
+        final backgroundColor = widget.isSelected
+            ? colors.selected
+            : (_isHovered ? colors.surfaceSecondary : colors.surface);
+        final borderColor = _isFocused
+            ? colors.borderFocus
+            : (widget.isSelected
+                ? colors.primary
+                : (_isHovered ? colors.borderStrong : colors.borderDefault));
+        final borderWidth = (_isFocused || widget.isSelected)
+            ? borders.widthStrong
+            : borders.widthSubtle;
+
+        final iconContainerSize = isTight ? 32.0 : 36.0;
+        final iconSize = isTight ? 18.0 : 20.0;
+        final alignTop = widget.description != null || isTight;
+
+        return Semantics(
+          button: true,
+          selected: widget.isSelected,
+          inMutuallyExclusiveGroup: true,
+          child: AnimatedContainer(
+            duration: motion.fast,
+            curve: motion.standardCurve,
+            decoration: BoxDecoration(
+              color: backgroundColor,
+              borderRadius: radius.borderMd,
+              border: Border.all(color: borderColor, width: borderWidth),
+              boxShadow: _isFocused
+                  ? [
+                      BoxShadow(
+                        color: colors.focus,
+                        blurRadius: 0,
+                        spreadRadius: 2,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: radius.borderMd,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                autofocus: widget.autofocus,
+                onTap: widget.onTap,
+                onHover: (hovered) {
+                  if (_isHovered != hovered) {
+                    setState(() => _isHovered = hovered);
+                  }
+                },
+                onFocusChange: (focused) {
+                  if (_isFocused != focused) {
+                    setState(() => _isFocused = focused);
+                  }
+                },
+                hoverColor: colors.hover,
+                focusColor: colors.focus,
+                borderRadius: radius.borderMd,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48.0),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isCompact ? spacing.md : spacing.lg,
+                      vertical: spacing.md,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: alignTop
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: iconContainerSize,
+                          height: iconContainerSize,
+                          decoration: BoxDecoration(
+                            color: widget.iconBackground,
+                            borderRadius: radius.borderSm,
+                          ),
+                          child: Icon(
+                            widget.icon,
+                            size: iconSize,
+                            color: widget.iconColor,
+                          ),
+                        ),
+                        SizedBox(width: spacing.md),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.label,
+                                style: typography.cardTitle.copyWith(
+                                  fontWeight: widget.isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: widget.isSelected
+                                      ? colors.primaryPressed
+                                      : colors.textPrimary,
+                                ),
+                              ),
+                              if (widget.description != null) ...[
+                                SizedBox(height: spacing.xs),
+                                Text(
+                                  widget.description!,
+                                  style: typography.bodySmall.copyWith(
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        SizedBox(width: spacing.sm),
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: alignTop ? spacing.xs : 0,
+                          ),
+                          child: Icon(
+                            widget.isSelected
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            size: 20,
+                            color: widget.isSelected
+                                ? colors.primary
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
