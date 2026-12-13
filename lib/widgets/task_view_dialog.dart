@@ -316,6 +316,78 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         theme.scaffoldBackgroundColor == _lightThemeRef.scaffoldBackgroundColor;
   }
 
+  Widget _buildHeaderBadge(
+    BuildContext context, {
+    required String visibleLabel,
+    required String accessibleLabel,
+    required TFStatusSeverity severity,
+    required IconData icon,
+    required bool isLightTheme,
+  }) {
+    final bool needsLightContrastOverride = isLightTheme &&
+        (severity == TFStatusSeverity.warning ||
+            severity == TFStatusSeverity.danger);
+
+    final Widget badge;
+    if (needsLightContrastOverride) {
+      final colors = context.tfColors;
+      final typography = context.tfTypography;
+      final bool isWarning = severity == TFStatusSeverity.warning;
+      final Color accentColor = isWarning
+          ? colors.warning
+          : Theme.of(context).colorScheme.error;
+      final Color bgColor = Color.alphaBlend(
+        accentColor.withValues(alpha: isWarning ? 0.16 : 0.12),
+        colors.surface,
+      );
+      final Color fgColor = Color.alphaBlend(
+        colors.textPrimary.withValues(alpha: isWarning ? 0.50 : 0.45),
+        accentColor,
+      );
+      final Color borderColor = Color.alphaBlend(
+        accentColor.withValues(alpha: 0.38),
+        colors.surface,
+      );
+
+      badge = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(context.tfRadius.sm),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: fgColor),
+            const SizedBox(width: 4),
+            Text(
+              visibleLabel,
+              style: typography.caption.copyWith(
+                color: fgColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      badge = TFStatusBadge(
+        label: visibleLabel,
+        severity: severity,
+        icon: icon,
+        compact: true,
+      );
+    }
+
+    return _wrapLightBadge(
+      badge,
+      accessibleLabel: accessibleLabel,
+      visibleLabel: visibleLabel,
+      isLightTheme: isLightTheme,
+    );
+  }
+
   Widget _wrapLightBadge(
     Widget badge, {
     required String accessibleLabel,
@@ -629,63 +701,48 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _wrapLightBadge(
-          TFStatusBadge(
-            label: statusVisibleLabel,
-            severity: _statusSeverity(task.status),
-            icon: Icons.flag_outlined,
-            compact: true,
-          ),
-          accessibleLabel: statusLabel,
+        _buildHeaderBadge(
+          context,
           visibleLabel: statusVisibleLabel,
+          accessibleLabel: statusLabel,
+          severity: _statusSeverity(task.status),
+          icon: Icons.flag_outlined,
           isLightTheme: isLightTheme,
         ),
         if (task.tipo.isNotEmpty)
-          _wrapLightBadge(
-            TFStatusBadge(
-              label: task.tipo,
-              severity: TFStatusSeverity.info,
-              icon: Icons.category_outlined,
-              compact: true,
-            ),
-            accessibleLabel: task.tipo,
+          _buildHeaderBadge(
+            context,
             visibleLabel: task.tipo,
+            accessibleLabel: task.tipo,
+            severity: TFStatusSeverity.info,
+            icon: Icons.category_outlined,
             isLightTheme: isLightTheme,
           ),
         if (prioridadeTexto.isNotEmpty)
-          _wrapLightBadge(
-            TFStatusBadge(
-              label: prioridadeLabel,
-              severity: _prioridadeSeverity(prioridadeTexto),
-              icon: Icons.priority_high,
-              compact: true,
-            ),
-            accessibleLabel: prioridadeLabel,
+          _buildHeaderBadge(
+            context,
             visibleLabel: prioridadeLabel,
+            accessibleLabel: prioridadeLabel,
+            severity: _prioridadeSeverity(prioridadeTexto),
+            icon: Icons.priority_high,
             isLightTheme: isLightTheme,
           ),
         if (task.hasConflict)
-          _wrapLightBadge(
-            const TFStatusBadge(
-              label: 'Conflito de Agenda',
-              severity: TFStatusSeverity.danger,
-              icon: Icons.warning_amber_rounded,
-              compact: true,
-            ),
-            accessibleLabel: 'Conflito de Agenda',
+          _buildHeaderBadge(
+            context,
             visibleLabel: 'Conflito de Agenda',
+            accessibleLabel: 'Conflito de Agenda',
+            severity: TFStatusSeverity.danger,
+            icon: Icons.warning_amber_rounded,
             isLightTheme: isLightTheme,
           ),
         if (task.parentId != null && task.parentId!.isNotEmpty)
-          _wrapLightBadge(
-            const TFStatusBadge(
-              label: 'Subtarefa',
-              severity: TFStatusSeverity.neutral,
-              icon: Icons.subdirectory_arrow_right,
-              compact: true,
-            ),
-            accessibleLabel: 'Subtarefa',
+          _buildHeaderBadge(
+            context,
             visibleLabel: 'Subtarefa',
+            accessibleLabel: 'Subtarefa',
+            severity: TFStatusSeverity.neutral,
+            icon: Icons.subdirectory_arrow_right,
             isLightTheme: isLightTheme,
           ),
       ],
@@ -1135,7 +1192,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                 child: Text(
                   title,
                   style: typography.caption.copyWith(
-                    color: colors.textMuted,
+                    color: isLightTheme ? colors.textSecondary : colors.textMuted,
                     fontWeight: FontWeight.w600,
                   ),
                   maxLines: isLightTheme ? 2 : null,

@@ -157,6 +157,126 @@ Future<void> _closeDialogViaFooter(WidgetTester tester) async {
   expect(tester.takeException(), isNull);
 }
 
+Finder _exactTextWidgetFinder(String text) {
+  return find.byWidgetPredicate(
+    (widget) => widget is Text && widget.data == text,
+  );
+}
+
+Color _resolveAncestorBackgroundColor(WidgetTester tester, Finder textFinder) {
+  final containerFinder = find.ancestor(
+    of: textFinder,
+    matching: find.byWidgetPredicate((widget) {
+      if (widget is! Container) return false;
+      final decoration = widget.decoration;
+      return decoration is BoxDecoration && decoration.color != null;
+    }),
+  );
+  expect(containerFinder, findsWidgets);
+  final container = tester.widget<Container>(containerFinder.first);
+  return (container.decoration! as BoxDecoration).color!;
+}
+
+void _expectRenderedTextContrastAtLeast(
+  WidgetTester tester, {
+  required Finder textFinder,
+  required double minRatio,
+  required String reason,
+  Color? expectedTextColor,
+  Color? forbiddenTextColor,
+  bool requireNonWhiteSemanticBackground = false,
+  IconData? expectedSiblingIcon,
+}) {
+  expect(textFinder, findsOneWidget, reason: 'Texto esperado para contraste: $reason');
+  final textWidget = tester.widget<Text>(textFinder);
+  final fg = textWidget.style?.color;
+  expect(fg, isNotNull, reason: 'Cor de texto aplicada ausente em $reason');
+  if (expectedTextColor != null) {
+    expect(fg, equals(expectedTextColor), reason: reason);
+  }
+  if (forbiddenTextColor != null) {
+    expect(fg, isNot(equals(forbiddenTextColor)), reason: reason);
+  }
+
+  final containerFinder = find.ancestor(
+    of: textFinder,
+    matching: find.byWidgetPredicate((widget) {
+      if (widget is! Container) return false;
+      final decoration = widget.decoration;
+      return decoration is BoxDecoration && decoration.color != null;
+    }),
+  );
+  expect(containerFinder, findsWidgets, reason: 'Container pai com fundo ausente em $reason');
+  final bg = _resolveAncestorBackgroundColor(tester, textFinder);
+  final ctx = tester.element(textFinder);
+  final renderedBg = Color.alphaBlend(bg, ctx.tfColors.surface);
+  final renderedFg = Color.alphaBlend(fg!, renderedBg);
+
+  if (requireNonWhiteSemanticBackground) {
+    expect(
+      renderedBg,
+      isNot(equals(ctx.tfColors.surface)),
+      reason: 'Fundo semântico deve ser preservado em $reason',
+    );
+  }
+
+  expect(
+    _wcagContrastRatio(renderedFg, renderedBg),
+    greaterThanOrEqualTo(minRatio),
+    reason: '$reason (fg=$renderedFg sobre bg=$renderedBg)',
+  );
+
+  if (expectedSiblingIcon != null) {
+    final iconFinder = find.descendant(
+      of: containerFinder.first,
+      matching: find.byIcon(expectedSiblingIcon),
+    );
+    expect(iconFinder, findsOneWidget, reason: 'Ícone esperado em $reason');
+    final iconWidget = tester.widget<Icon>(iconFinder);
+    expect(iconWidget.color, equals(fg), reason: 'Cor do ícone em $reason');
+  }
+}
+
+void _expectLightKpiAndBadgeRenderedContrast(WidgetTester tester) {
+  final ctx = tester.element(find.byType(TaskViewDialog));
+  final colors = ctx.tfColors;
+
+  for (final kpiTitle in const [
+    'Período (9 dias)',
+    'Recursos Alocados',
+    'Integração SAP / SI',
+  ]) {
+    _expectRenderedTextContrastAtLeast(
+      tester,
+      textFinder: _exactTextWidgetFinder(kpiTitle),
+      minRatio: 4.5,
+      expectedTextColor: colors.textSecondary,
+      forbiddenTextColor: colors.textMuted,
+      reason: 'Título do KPI "$kpiTitle" no tema Claro',
+    );
+  }
+
+  _expectRenderedTextContrastAtLeast(
+    tester,
+    textFinder: _exactTextWidgetFinder('PROG'),
+    minRatio: 4.5,
+    forbiddenTextColor: colors.warning,
+    requireNonWhiteSemanticBackground: true,
+    expectedSiblingIcon: Icons.flag_outlined,
+    reason: 'Badge de status PROG (warning) no tema Claro',
+  );
+
+  _expectRenderedTextContrastAtLeast(
+    tester,
+    textFinder: _exactTextWidgetFinder('Prioridade: Alta — Crítica'),
+    minRatio: 4.5,
+    forbiddenTextColor: Theme.of(ctx).colorScheme.error,
+    requireNonWhiteSemanticBackground: true,
+    expectedSiblingIcon: Icons.priority_high,
+    reason: 'Badge de Prioridade: Alta — Crítica (danger) no tema Claro',
+  );
+}
+
 Finder _footerCloseButtonFinder() {
   return find.ancestor(
     of: find.text('Fechar'),
@@ -203,13 +323,10 @@ void main() {
         expect(find.byType(TaskViewDialog), findsOneWidget);
 
         // Cabeçalho e badges com textos longos preservados
-        expect(
-          find.descendant(
-            of: find.byType(TFStatusBadge),
-            matching: find.text('PROG'),
-          ),
-          findsOneWidget,
-        );
+        final progBadgeTextFinder = _exactTextWidgetFinder('PROG');
+        final priorityBadgeTextFinder =
+            _exactTextWidgetFinder('Prioridade: Alta — Crítica');
+        expect(progBadgeTextFinder, findsOneWidget);
         expect(
           find.descendant(
             of: find.byType(TFStatusBadge),
@@ -217,13 +334,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(
-          find.descendant(
-            of: find.byType(TFStatusBadge),
-            matching: find.text('Prioridade: Alta — Crítica'),
-          ),
-          findsOneWidget,
-        );
+        expect(priorityBadgeTextFinder, findsOneWidget);
         expect(
           find.descendant(
             of: find.byType(TFStatusBadge),
@@ -231,10 +342,14 @@ void main() {
           ),
           findsOneWidget,
         );
-        // Garante que a ampliação 1,6x não foi reduzida dentro do TFStatusBadge
+        // Garante que a ampliação 1,6x não foi reduzida nos badges (TFStatusBadge e badge Claro acessível)
         final badgeContext = tester.element(find.byType(TFStatusBadge).first);
         expect(
           MediaQuery.textScalerOf(badgeContext).scale(1.0),
+          closeTo(1.6, 0.01),
+        );
+        expect(
+          MediaQuery.textScalerOf(tester.element(progBadgeTextFinder)).scale(1.0),
           closeTo(1.6, 0.01),
         );
         expect(find.byTooltip('Prioridade: Alta — Crítica'), findsOneWidget);
@@ -246,18 +361,14 @@ void main() {
         );
         expect(find.byTooltip('Fechar'), findsOneWidget);
 
-        // Valida contraste WCAG AA no tema Claro (tokens TFDS)
+        // Valida contraste WCAG AA (>= 4,5:1) diretamente nas cores aplicadas aos widgets no Claro
+        _expectLightKpiAndBadgeRenderedContrast(tester);
         final ctx = tester.element(find.byType(TaskViewDialog));
         final colors = ctx.tfColors;
         expect(
           _wcagContrastRatio(colors.textPrimary, colors.surface),
           greaterThanOrEqualTo(4.5),
           reason: 'textPrimary sobre surface no tema Claro',
-        );
-        expect(
-          _wcagContrastRatio(colors.textSecondary, colors.surface),
-          greaterThanOrEqualTo(4.5),
-          reason: 'textSecondary sobre surface no tema Claro',
         );
         expect(
           _wcagContrastRatio(colors.textPrimary, colors.surfaceSecondary),
@@ -339,6 +450,9 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(TaskViewDialog), findsOneWidget);
 
+        // Valida contraste real aplicado aos KPIs e badges em 390px com texto 1,6x
+        _expectLightKpiAndBadgeRenderedContrast(tester);
+
         // Mesmo com teclado ativo, área de detalhes mantém altura útil para rolar até Apoios Operacionais
         final detailsScrollFinder = _detailsScrollViewFinder();
         final viewportRect = tester.getRect(detailsScrollFinder);
@@ -383,13 +497,8 @@ void main() {
         // Largura local < 960 não exibe botão de coluna lateral de chat
         expect(find.byTooltip('Ocultar coluna do Chat'), findsNothing);
         expect(find.byTooltip('Mostrar coluna do Chat'), findsNothing);
-        expect(
-          find.descendant(
-            of: find.byType(TFStatusBadge),
-            matching: find.text('Prioridade: Alta — Crítica'),
-          ),
-          findsOneWidget,
-        );
+        expect(_exactTextWidgetFinder('Prioridade: Alta — Crítica'), findsOneWidget);
+        _expectLightKpiAndBadgeRenderedContrast(tester);
 
         final apoiosFinder = find.text('Apoios Operacionais');
         expect(apoiosFinder, findsOneWidget);
