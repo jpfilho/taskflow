@@ -73,30 +73,96 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     return !isAxia;
   }
 
-  Widget _buildHeader(TFSemanticColors colors, {required bool compact}) {
+  TextStyle _headerTitleStyle(
+    TFSemanticColors colors, {
+    required bool compact,
+    required bool tight,
+    required double textScale,
+  }) {
+    final fontSize = tight && textScale >= 1.8
+        ? 12.5
+        : tight
+        ? 15.0
+        : 18.0;
+    return TextStyle(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w700,
+      color: colors.textPrimary,
+      height: tight
+          ? 1.12
+          : compact
+          ? 1.15
+          : null,
+    );
+  }
+
+  double _measureTitleHeight(
+    BuildContext context,
+    double maxWidth,
+    TextStyle style,
+  ) {
+    if (!maxWidth.isFinite || maxWidth <= 0) {
+      return 0;
+    }
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
+    final painter = TextPainter(
+      text: TextSpan(text: widget.title, style: effectiveStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout(maxWidth: maxWidth);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  Widget _buildHeader(
+    TFSemanticColors colors, {
+    required bool compact,
+    bool tight = false,
+    double textScale = 1.0,
+  }) {
+    final titleStyle = _headerTitleStyle(
+      colors,
+      compact: compact,
+      tight: tight,
+      textScale: textScale,
+    );
+
     return Padding(
-      padding: compact
+      padding: tight
+          ? const EdgeInsets.fromLTRB(10, 4, 2, 4)
+          : compact
           ? const EdgeInsets.fromLTRB(12, 4, 4, 4)
           : const EdgeInsets.fromLTRB(16, 14, 8, 10),
       child: Row(
+        crossAxisAlignment: compact
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Text(
               widget.title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
-                height: compact ? 1.15 : null,
-              ),
-              maxLines: compact ? 1 : null,
-              overflow: TextOverflow.ellipsis,
+              style: titleStyle,
+              softWrap: compact ? true : null,
+              overflow: compact ? null : TextOverflow.ellipsis,
             ),
           ),
           IconButton(
             tooltip: 'Fechar',
-            icon: Icon(Icons.close, color: colors.textSecondary),
-            style: compact
+            iconSize: tight ? 20 : null,
+            icon: Icon(
+              Icons.close,
+              size: tight ? 20 : null,
+              color: colors.textSecondary,
+            ),
+            style: tight
+                ? IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(32, 32),
+                    padding: const EdgeInsets.all(4),
+                  )
+                : compact
                 ? IconButton.styleFrom(
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     minimumSize: const Size(40, 40),
@@ -110,9 +176,15 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     );
   }
 
-  Widget _buildSearchField(TFSemanticColors colors, {required bool compact}) {
+  Widget _buildSearchField(
+    TFSemanticColors colors, {
+    required bool compact,
+    bool tight = false,
+  }) {
     return Padding(
-      padding: compact
+      padding: tight
+          ? const EdgeInsets.fromLTRB(10, 4, 10, 4)
+          : compact
           ? const EdgeInsets.fromLTRB(12, 6, 12, 6)
           : const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: TextField(
@@ -121,13 +193,19 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
         style: TextStyle(
           color: colors.textPrimary,
           fontSize: 14,
-          height: compact ? 1.2 : null,
+          height: tight
+              ? 1.15
+              : compact
+              ? 1.2
+              : null,
         ),
         decoration: InputDecoration(
           hintText: widget.searchHint ?? 'Pesquisar empregado...',
           hintStyle: TextStyle(color: colors.textMuted),
           prefixIcon: Icon(Icons.search, color: colors.textSecondary),
-          prefixIconConstraints: compact
+          prefixIconConstraints: tight
+              ? const BoxConstraints(minWidth: 36, minHeight: 36)
+              : compact
               ? const BoxConstraints(minWidth: 38, minHeight: 38)
               : null,
           suffixIcon: _searchQuery.isNotEmpty
@@ -149,11 +227,15 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                   },
                 )
               : null,
-          suffixIconConstraints: compact
+          suffixIconConstraints: tight
+              ? const BoxConstraints(minWidth: 36, minHeight: 36)
+              : compact
               ? const BoxConstraints(minWidth: 38, minHeight: 38)
               : null,
           isDense: true,
-          contentPadding: compact
+          contentPadding: tight
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+              : compact
               ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
               : null,
           filled: true,
@@ -276,12 +358,14 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     TFSemanticColors colors,
     String option, {
     required bool compact,
+    bool tight = false,
   }) {
     final isSelected = _selectedValues.contains(option);
     return CheckboxListTile(
       dense: false,
+      visualDensity: tight ? VisualDensity.compact : null,
       controlAffinity: ListTileControlAffinity.leading,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      contentPadding: EdgeInsets.symmetric(horizontal: tight ? 4 : 8),
       activeColor: colors.primary,
       checkColor: colors.primaryForeground,
       side: BorderSide(color: colors.borderStrong, width: 1.5),
@@ -301,19 +385,33 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
         style: TextStyle(
           fontSize: 14,
           color: colors.textPrimary,
-          height: compact ? 1.25 : null,
+          height: tight
+              ? 1.2
+              : compact
+              ? 1.25
+              : null,
         ),
       ),
     );
   }
 
-  Widget _buildFooter(TFSemanticColors colors, {required bool compact}) {
+  Widget _buildFooter(
+    TFSemanticColors colors, {
+    required bool compact,
+    bool tight = false,
+  }) {
     final cancelButton = TextButton(
       style: TextButton.styleFrom(
         foregroundColor: colors.textSecondary,
         tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
-        minimumSize: compact ? const Size(48, 40) : null,
-        padding: compact
+        minimumSize: tight
+            ? const Size(48, 36)
+            : compact
+            ? const Size(48, 40)
+            : null,
+        padding: tight
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
+            : compact
             ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
             : null,
       ),
@@ -325,11 +423,17 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
         backgroundColor: colors.primary,
         foregroundColor: colors.primaryForeground,
         tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
-        minimumSize: compact ? const Size(48, 40) : null,
+        minimumSize: tight
+            ? const Size(48, 36)
+            : compact
+            ? const Size(48, 40)
+            : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
-        padding: compact
+        padding: tight
+            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
+            : compact
             ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
             : const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       ),
@@ -345,7 +449,9 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: compact
+        padding: tight
+            ? const EdgeInsets.fromLTRB(12, 4, 12, 4)
+            : compact
             ? const EdgeInsets.fromLTRB(12, 6, 12, 6)
             : const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: useOverflowBar
@@ -353,7 +459,11 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
                 alignment: MainAxisAlignment.end,
                 overflowAlignment: OverflowBarAlignment.end,
                 spacing: 12,
-                overflowSpacing: compact ? 6 : 8,
+                overflowSpacing: tight
+                    ? 4
+                    : compact
+                    ? 6
+                    : 8,
                 children: [cancelButton, applyButton],
               )
             : Row(
@@ -369,12 +479,32 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
   }
 
   Widget _buildCompactClaroBody(
+    BuildContext context,
     TFSemanticColors colors,
     List<String> filteredOptions,
     bool allFilteredSelected,
-    BoxConstraints constraints,
-  ) {
-    final pinChrome = constraints.maxHeight >= 280;
+    BoxConstraints constraints, {
+    required bool tight,
+    required double textScale,
+  }) {
+    final headerHorizontalChrome = tight ? 44.0 : 56.0;
+    final titleStyle = _headerTitleStyle(
+      colors,
+      compact: true,
+      tight: tight,
+      textScale: textScale,
+    );
+    final measuredHeaderHeight =
+        _measureTitleHeight(
+          context,
+          math.max(0.0, constraints.maxWidth - headerHorizontalChrome),
+          titleStyle,
+        ) +
+        8.0;
+    final pinFooter = constraints.maxHeight >= 220;
+    final pinTopChrome =
+        constraints.maxHeight >= 280 &&
+        measuredHeaderHeight <= constraints.maxHeight * 0.36;
 
     final emptyStateContent = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -388,10 +518,19 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     );
 
     final slivers = <Widget>[
-      if (!pinChrome) ...[
-        SliverToBoxAdapter(child: _buildHeader(colors, compact: true)),
+      if (!pinTopChrome) ...[
+        SliverToBoxAdapter(
+          child: _buildHeader(
+            colors,
+            compact: true,
+            tight: tight,
+            textScale: textScale,
+          ),
+        ),
         SliverToBoxAdapter(child: Divider(height: 1, color: colors.borderSubtle)),
-        SliverToBoxAdapter(child: _buildSearchField(colors, compact: true)),
+        SliverToBoxAdapter(
+          child: _buildSearchField(colors, compact: true, tight: tight),
+        ),
         SliverToBoxAdapter(child: Divider(height: 1, color: colors.borderSubtle)),
       ],
       if (filteredOptions.isEmpty) ...[
@@ -416,7 +555,12 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
         ),
         SliverToBoxAdapter(child: Divider(height: 1, color: colors.borderSubtle)),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+          padding: EdgeInsets.fromLTRB(
+            tight ? 4 : 8,
+            4,
+            tight ? 4 : 8,
+            4,
+          ),
           sliver: SliverList.separated(
             itemCount: filteredOptions.length,
             separatorBuilder: (context, index) =>
@@ -425,13 +569,16 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
               colors,
               filteredOptions[index],
               compact: true,
+              tight: tight,
             ),
           ),
         ),
       ],
-      if (!pinChrome) ...[
+      if (!pinFooter) ...[
         SliverToBoxAdapter(child: Divider(height: 1, color: colors.borderSubtle)),
-        SliverToBoxAdapter(child: _buildFooter(colors, compact: true)),
+        SliverToBoxAdapter(
+          child: _buildFooter(colors, compact: true, tight: tight),
+        ),
       ],
     ];
 
@@ -444,20 +591,27 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
       ),
     );
 
-    if (!pinChrome) {
+    if (!pinFooter) {
       return scrollArea;
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(colors, compact: true),
-        Divider(height: 1, color: colors.borderSubtle),
-        _buildSearchField(colors, compact: true),
-        Divider(height: 1, color: colors.borderSubtle),
+        if (pinTopChrome) ...[
+          _buildHeader(
+            colors,
+            compact: true,
+            tight: tight,
+            textScale: textScale,
+          ),
+          Divider(height: 1, color: colors.borderSubtle),
+          _buildSearchField(colors, compact: true, tight: tight),
+          Divider(height: 1, color: colors.borderSubtle),
+        ],
         Expanded(child: scrollArea),
         Divider(height: 1, color: colors.borderSubtle),
-        _buildFooter(colors, compact: true),
+        _buildFooter(colors, compact: true, tight: tight),
       ],
     );
   }
@@ -474,14 +628,20 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
     final textScale = mediaQuery.textScaler.scale(14.0) / 14.0;
     final useCompactClaroLayout =
         isClaro && (usableWidth < 600 || usableHeight < 600 || textScale > 1.15);
+    final useTightClaroLayout =
+        useCompactClaroLayout && (usableWidth < 360 || usableHeight < 420);
 
-    final insetPadding = useCompactClaroLayout
+    final insetPadding = useTightClaroLayout
+        ? const EdgeInsets.symmetric(horizontal: 8, vertical: 6)
+        : useCompactClaroLayout
         ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
         : const EdgeInsets.symmetric(horizontal: 16, vertical: 24);
     final availableWidth = math.max(0.0, usableWidth - insetPadding.horizontal);
     final availableHeight = math.max(0.0, usableHeight - insetPadding.vertical);
 
-    final dialogWidth = useCompactClaroLayout
+    final dialogWidth = useTightClaroLayout
+        ? math.min(560.0, availableWidth)
+        : useCompactClaroLayout
         ? math.min(560.0, math.min(media.width * 0.94, availableWidth))
         : (media.width > 560 ? 560.0 : media.width * 0.94);
     final dialogHeight = useCompactClaroLayout
@@ -508,11 +668,14 @@ class _MultiSelectFilterDialogState extends State<MultiSelectFilterDialog> {
         ),
         child: useCompactClaroLayout
             ? LayoutBuilder(
-                builder: (context, constraints) => _buildCompactClaroBody(
+                builder: (layoutContext, constraints) => _buildCompactClaroBody(
+                  layoutContext,
                   colors,
                   filteredOptions,
                   allFilteredSelected,
                   constraints,
+                  tight: useTightClaroLayout,
+                  textScale: textScale,
                 ),
               )
             : Column(

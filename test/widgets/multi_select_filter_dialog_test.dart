@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/widgets/multi_select_filter_dialog.dart';
@@ -634,6 +635,229 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    for (final responsiveActions in const <bool>[false, true]) {
+      final modeLabel = responsiveActions
+          ? 'com opt-in responsiveActions'
+          : 'no construtor padrão';
+
+      testWidgets(
+        'Título longo quebra inteiro sem reticências no tema Claro 320x640 texto 200% teclado 260px ($modeLabel)',
+        (tester) async {
+          const fullTitle = 'Filtrar centros de trabalho';
+          final initialSelection = <String>{'DELTA OPERAÇÃO 04'};
+          Set<String>? callbackResult;
+          Set<String>? dialogResult;
+
+          await pumpDialogHost(
+            tester,
+            theme: TaskFlowTheme.light(),
+            viewportSize: const Size(320, 640),
+            textScale: 2.0,
+            keyboardHeight: 260,
+            responsiveActions: responsiveActions,
+            initialSelection: initialSelection,
+            title: fullTitle,
+            searchHint: 'Pesquisar centro de trabalho...',
+            onSelectionChanged: (selected) => callbackResult = selected,
+            onDialogResult: (result) => dialogResult = result,
+          );
+
+          await tester.tap(find.text('Abrir'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          const usableViewport = Rect.fromLTWH(0, 0, 320, 380);
+          final dialogRect = getDialogSurfaceRect(tester);
+          expect(
+            dialogRect.bottom,
+            lessThanOrEqualTo(usableViewport.bottom + 0.5),
+          );
+          expect(
+            dialogRect.right,
+            lessThanOrEqualTo(usableViewport.right + 0.5),
+          );
+
+          // Mede RenderParagraph para comprovar título completo quebrado em linhas sem reticências
+          final titleFinder = find.text(fullTitle);
+          expect(titleFinder, findsOneWidget);
+          final titleWidget = tester.widget<Text>(titleFinder);
+          expect(titleWidget.maxLines, isNull);
+          expect(titleWidget.overflow, isNot(TextOverflow.ellipsis));
+
+          final renderParagraph = tester.renderObject<RenderParagraph>(
+            titleFinder,
+          );
+          expect(renderParagraph.didExceedMaxLines, isFalse);
+          expect(renderParagraph.text.toPlainText(), equals(fullTitle));
+
+          final wordMatches = RegExp(r'\S+').allMatches(fullTitle).toList();
+          expect(wordMatches, isNotEmpty);
+          final lineTops = <int>{};
+          for (final match in wordMatches) {
+            final wordBoxes = renderParagraph.getBoxesForSelection(
+              TextSelection(baseOffset: match.start, extentOffset: match.end),
+            );
+            expect(wordBoxes, isNotEmpty);
+            for (final box in wordBoxes) {
+              expect(box.right - box.left, greaterThan(0));
+              expect(box.left, greaterThanOrEqualTo(-0.5));
+              expect(
+                box.right,
+                lessThanOrEqualTo(renderParagraph.size.width + 0.5),
+              );
+              expect(box.top, greaterThanOrEqualTo(-0.5));
+              expect(
+                box.bottom,
+                lessThanOrEqualTo(renderParagraph.size.height + 0.5),
+              );
+              lineTops.add(box.top.round());
+            }
+          }
+          expect(lineTops.length, greaterThanOrEqualTo(2));
+
+          final lastCharBoxes = renderParagraph.getBoxesForSelection(
+            const TextSelection(
+              baseOffset: fullTitle.length - 1,
+              extentOffset: fullTitle.length,
+            ),
+          );
+          expect(lastCharBoxes, isNotEmpty);
+          expect(
+            lastCharBoxes.first.right - lastCharBoxes.first.left,
+            greaterThan(0),
+          );
+          expect(
+            lastCharBoxes.first.right,
+            lessThanOrEqualTo(renderParagraph.size.width + 0.5),
+          );
+          expect(
+            lastCharBoxes.first.bottom,
+            lessThanOrEqualTo(renderParagraph.size.height + 0.5),
+          );
+
+          final titleRect = tester.getRect(titleFinder);
+          expect(titleRect.left, greaterThanOrEqualTo(dialogRect.left - 0.5));
+          expect(titleRect.right, lessThanOrEqualTo(dialogRect.right + 0.5));
+          expect(titleRect.top, greaterThanOrEqualTo(dialogRect.top - 0.5));
+          expect(titleRect.bottom, lessThanOrEqualTo(dialogRect.bottom + 0.5));
+
+          // Busca, área de rolagem única e rodapé (Cancelar + Aplicar) simultaneamente visíveis
+          final searchFinder = find.byType(TextField);
+          final cancelFinder = find.text('Cancelar');
+          final applyFinder = find.text('Aplicar');
+          final closeFinder = find.byTooltip('Fechar');
+          final verticalScrollable = findDialogVerticalScrollables();
+          expect(verticalScrollable, findsOneWidget);
+
+          expectInsideAndClickable(
+            tester,
+            closeFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+          expectInsideAndClickable(
+            tester,
+            searchFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+          expectInsideAndClickable(
+            tester,
+            cancelFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+          expectInsideAndClickable(
+            tester,
+            applyFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+
+          final searchRect = tester.getRect(searchFinder);
+          final scrollRect = tester.getRect(verticalScrollable);
+          final cancelRect = tester.getRect(cancelFinder);
+          final applyRect = tester.getRect(applyFinder);
+          expect(cancelRect.overlaps(applyRect), isFalse);
+          expect(titleRect.bottom, lessThanOrEqualTo(searchRect.top + 1.0));
+          expect(scrollRect.height, greaterThan(80));
+          expect(scrollRect.top, greaterThanOrEqualTo(searchRect.bottom - 1.0));
+          expect(scrollRect.bottom, lessThanOrEqualTo(cancelRect.top + 1.0));
+
+          // Fluxo real de rolagem, seleção, busca e retorno permanece inalterado
+          final lastOptionFinder = find.text('HOTEL OPERAÇÃO 08');
+          await tester.scrollUntilVisible(
+            lastOptionFinder,
+            60,
+            scrollable: verticalScrollable,
+          );
+          await tester.ensureVisible(lastOptionFinder);
+          await tester.pumpAndSettle();
+          expect(
+            tester.state<ScrollableState>(verticalScrollable).position.pixels,
+            greaterThan(0),
+          );
+          expectInsideAndClickable(
+            tester,
+            lastOptionFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+          await tester.tap(lastOptionFinder);
+          await tester.pumpAndSettle();
+
+          await tester.enterText(searchFinder, 'ALFA');
+          await tester.pumpAndSettle();
+          expect(find.text('BRAVO OPERAÇÃO 02'), findsNothing);
+
+          final selectAllFinder = find.text('Selecionar Todos');
+          await tester.scrollUntilVisible(
+            selectAllFinder,
+            -60,
+            scrollable: verticalScrollable,
+          );
+          await tester.ensureVisible(selectAllFinder);
+          await tester.pumpAndSettle();
+          expectInsideAndClickable(
+            tester,
+            selectAllFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+          await tester.tap(selectAllFinder);
+          await tester.pumpAndSettle();
+
+          expectInsideAndClickable(
+            tester,
+            applyFinder,
+            usableViewport: usableViewport,
+            dialogRect: dialogRect,
+          );
+          await tester.tap(applyFinder);
+          await tester.pumpAndSettle();
+
+          expect(find.byType(MultiSelectFilterDialog), findsNothing);
+          expect(
+            callbackResult,
+            equals({
+              'DELTA OPERAÇÃO 04',
+              'HOTEL OPERAÇÃO 08',
+              'ALFA OPERAÇÃO 01',
+            }),
+          );
+          expect(
+            dialogResult,
+            equals({
+              'DELTA OPERAÇÃO 04',
+              'HOTEL OPERAÇÃO 08',
+              'ALFA OPERAÇÃO 01',
+            }),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
     for (final entry in <String, ThemeData>{
       'Escuro': TaskFlowTheme.dark(),
