@@ -34,6 +34,7 @@ import '../services/nota_sap_service.dart';
 import '../models/nota_sap.dart';
 import 'notas_sap_vinculadas_dialog.dart';
 import '../services/auth_service_simples.dart';
+import '../services/theme_service.dart';
 import '../services/usuario_service.dart';
 import '../services/frota_service.dart';
 import '../models/frota.dart';
@@ -2178,10 +2179,21 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     }
   }
 
+  bool _isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.tfColors;
+    return ThemeService.getCurrentTheme() == AppTheme.light &&
+        theme.brightness == Brightness.light &&
+        colors.primary != ThemeService.axiaBlue &&
+        colors.background != ThemeService.axiaOffWhite;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
+    final spacing = context.tfSpacing;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = _isClaroTheme(context);
     final tabAccent = isDark ? colors.info : colors.primary;
     final primaryBtnBg =
         isDark ? const Color(0xFF1D4ED8) : SapTableStyle.headerNavy(context);
@@ -2189,14 +2201,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     final title = widget.task == null
         ? (isSubtask ? 'Criar Subtarefa' : 'Criar Tarefa')
         : 'Editar Tarefa';
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final viewInsets = mediaQuery.viewInsets;
+    final textScale = mediaQuery.textScaler.scale(1.0);
+    final effectiveTextScale = math.max(1.0, textScale);
+    final availableHeight = math.max(0.0, screenSize.height - viewInsets.bottom);
+    final isKeyboardOpen = isClaro && viewInsets.bottom > 0;
     final isMobile = Responsive.isMobile(context);
-    final screenSize = MediaQuery.of(context).size;
     final dialogWidth = isMobile
         ? double.infinity
         : math.min(widget.maxDesktopWidth ?? 1000.0, screenSize.width * 0.94);
-    final isCompactHeight = screenSize.height < 820;
-    final isWideForm = !isMobile && dialogWidth >= 680;
-    final useScrollableTabs = isMobile || dialogWidth < 820;
+    final isCompactHeight = (isClaro ? availableHeight : screenSize.height) < 820;
     final basicOuterPadding = EdgeInsets.symmetric(
       horizontal: isMobile ? 16 : 20,
       vertical: isCompactHeight ? 14 : 18,
@@ -2208,6 +2224,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     final basicSectionGap = isCompactHeight ? 10.0 : 12.0;
 
     return Dialog(
+      insetPadding: isClaro
+          ? EdgeInsets.symmetric(
+              horizontal: isMobile ? spacing.sm : spacing.xxl,
+              vertical: (isMobile || isKeyboardOpen) ? spacing.md : spacing.xxl,
+            )
+          : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       elevation: 0,
       backgroundColor: Colors.transparent,
@@ -2216,8 +2238,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         child: Container(
           width: dialogWidth,
           constraints: BoxConstraints(
-            maxHeight: screenSize.height * 0.92,
-            maxWidth: screenSize.width * 0.95,
+            maxHeight: isClaro
+                ? availableHeight * (isKeyboardOpen ? 0.96 : 0.92)
+                : screenSize.height * 0.92,
+            maxWidth: (isClaro && isMobile)
+                ? screenSize.width
+                : screenSize.width * 0.95,
           ),
           decoration: BoxDecoration(
             color: colors.surface,
@@ -2231,7 +2257,52 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               ),
             ],
           ),
-          child: Column(
+          child: LayoutBuilder(
+            builder: (context, dialogConstraints) {
+              final localWidth = dialogConstraints.maxWidth.isFinite
+                  ? dialogConstraints.maxWidth
+                  : (dialogWidth.isFinite ? dialogWidth : screenSize.width);
+              final isNarrowDialog = localWidth < Responsive.mobileBreakpoint;
+              final isWideForm = isClaro
+                  ? (!isNarrowDialog && localWidth >= 680)
+                  : (!isMobile && dialogWidth >= 680);
+              final tabCount = _isUserRoot ? 8 : 7;
+              final minFillStripWidth =
+                  math.max(820.0, tabCount * 116.0) * effectiveTextScale;
+              final useScrollableTabs = isClaro
+                  ? (isNarrowDialog || localWidth < minFillStripWidth)
+                  : (isMobile || dialogWidth < 820);
+              final tabFontSize = isClaro
+                  ? (isNarrowDialog ? 12.0 : (localWidth < 900 ? 13.0 : 14.0))
+                  : (isMobile ? 12.0 : (dialogWidth < 900 ? 13.0 : 14.0));
+              final double? tabHeight = isClaro
+                  ? math.max(
+                      72.0,
+                      (20.0 + 6.0 + tabFontSize * effectiveTextScale * 1.45 + 12.0)
+                          .ceilToDouble(),
+                    )
+                  : null;
+              final isWideSapTab = isClaro
+                  ? (!isNarrowDialog && localWidth >= 900)
+                  : Responsive.isDesktop(context);
+              final compactFooter = isClaro &&
+                  (isNarrowDialog || isKeyboardOpen || effectiveTextScale >= 1.3);
+              final footerHorizontalPadding = isClaro
+                  ? (isNarrowDialog ? spacing.lg : spacing.xxl)
+                  : 24.0;
+              final footerVerticalPadding = isClaro
+                  ? ((isKeyboardOpen || (isNarrowDialog && effectiveTextScale >= 1.3))
+                      ? spacing.md
+                      : (isNarrowDialog ? spacing.lg : spacing.xl))
+                  : 20.0;
+              final cancelHorizontalPadding = isClaro
+                  ? (compactFooter ? spacing.lg : spacing.xxl)
+                  : 24.0;
+              final primaryHorizontalPadding = isClaro
+                  ? (compactFooter ? spacing.xl : spacing.xxxl)
+                  : 32.0;
+
+              return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Header navy corporativo e suporte a arrasto (drag) no desktop/web
@@ -2334,51 +2405,71 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 indicatorSize: TabBarIndicatorSize.tab,
                 isScrollable: useScrollableTabs,
                 labelPadding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 12 : 10,
+                  horizontal: isClaro
+                      ? (isNarrowDialog || useScrollableTabs
+                            ? spacing.md
+                            : 10.0)
+                      : (isMobile ? 12.0 : 10.0),
                 ),
                 labelStyle: TextStyle(
-                  fontSize: isMobile ? 12 : (dialogWidth < 900 ? 13 : 14),
+                  fontSize: tabFontSize,
                   fontWeight: FontWeight.w600,
                 ),
                 unselectedLabelStyle: TextStyle(
-                  fontSize: isMobile ? 12 : (dialogWidth < 900 ? 13 : 14),
+                  fontSize: tabFontSize,
                   fontWeight: FontWeight.w500,
                 ),
                 tabAlignment: useScrollableTabs
                     ? TabAlignment.start
                     : TabAlignment.fill, // Fill em janelas largas
                 tabs: [
-                  const Tab(
-                    icon: Icon(Icons.info_outline, size: 20),
+                  Tab(
+                    height: tabHeight,
+                    icon: const Icon(Icons.info_outline, size: 20),
                     text: 'Básicas',
                   ),
-                  const Tab(
-                    icon: Icon(Icons.people_outline, size: 20),
+                  Tab(
+                    height: tabHeight,
+                    icon: const Icon(Icons.people_outline, size: 20),
                     text: 'Respons.',
                   ),
-                  const Tab(
-                    icon: Icon(Icons.car_rental, size: 20),
+                  Tab(
+                    height: tabHeight,
+                    icon: const Icon(Icons.car_rental, size: 20),
                     text: 'Frota',
                   ),
-                  const Tab(
-                    icon: Icon(Icons.calendar_today, size: 20),
+                  Tab(
+                    height: tabHeight,
+                    icon: const Icon(Icons.calendar_today, size: 20),
                     text: 'Datas',
                   ),
-                  const Tab(
-                    icon: Icon(Icons.note_outlined, size: 20),
+                  Tab(
+                    height: tabHeight,
+                    icon: const Icon(Icons.note_outlined, size: 20),
                     text: 'Obs.',
                   ),
-                  const Tab(
-                    icon: Icon(Icons.attach_file, size: 20),
+                  Tab(
+                    height: tabHeight,
+                    icon: const Icon(Icons.attach_file, size: 20),
                     text: 'Anexos',
                   ),
                   // Aba PEX/APR apenas para usuários root
                   if (_isUserRoot)
-                    const Tab(
-                      icon: Icon(Icons.description, size: 20),
+                    Tab(
+                      height: tabHeight,
+                      icon: const Icon(Icons.description, size: 20),
                       text: 'PEX/APR',
                     ),
-                  _buildSAPGroupTab(context),
+                  _buildSAPGroupTab(
+                    context,
+                    useClaroLayout: isClaro,
+                    isWideTab: isWideSapTab,
+                    isScrollable: useScrollableTabs,
+                    tabFontSize: isClaro
+                        ? (isWideSapTab ? 13.0 : 12.0)
+                        : (isWideSapTab ? 13.0 : 11.0),
+                    tabHeight: tabHeight,
+                  ),
                 ],
               ),
             ),
@@ -2712,7 +2803,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             ),
             // Footer moderno
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              width: isClaro ? double.infinity : null,
+              padding: EdgeInsets.symmetric(
+                horizontal: footerHorizontalPadding,
+                vertical: footerVerticalPadding,
+              ),
               decoration: BoxDecoration(
                 color: colors.surfaceSecondary,
                 border: Border(
@@ -2723,70 +2818,140 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   bottomRight: Radius.circular(20),
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.textSecondary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text(
-                      'Cancelar',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: _save,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryBtnBg,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      elevation: 2,
-                      shadowColor: primaryBtnBg.withValues(alpha: 0.3),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+              child: isClaro
+                  ? Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: spacing.md,
+                      runSpacing: spacing.sm,
                       children: [
-                        Icon(
-                          widget.task == null
-                              ? Icons.add_circle_outline
-                              : Icons.save_outlined,
-                          size: 18,
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.textSecondary,
+                            minimumSize: const Size(0, 44),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: cancelHorizontalPadding,
+                              vertical: spacing.md,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'Cancelar',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          widget.task == null ? 'Criar' : 'Salvar',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                        ElevatedButton(
+                          onPressed: _save,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primaryBtnBg,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 44),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: primaryHorizontalPadding,
+                              vertical: spacing.md,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            elevation: 2,
+                            shadowColor: primaryBtnBg.withValues(alpha: 0.3),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.task == null
+                                    ? Icons.add_circle_outline
+                                    : Icons.save_outlined,
+                                size: 18,
+                              ),
+                              SizedBox(width: spacing.sm),
+                              Flexible(
+                                child: Text(
+                                  widget.task == null ? 'Criar' : 'Salvar',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.textSecondary,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'Cancelar',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        ElevatedButton(
+                          onPressed: _save,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primaryBtnBg,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 32,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            elevation: 2,
+                            shadowColor: primaryBtnBg.withValues(alpha: 0.3),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.task == null
+                                    ? Icons.add_circle_outline
+                                    : Icons.save_outlined,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                widget.task == null ? 'Criar' : 'Salvar',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
             ),
           ],
-        ),
+        );
+            },
+          ),
       ),
       ),
     );
@@ -4385,6 +4550,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     }
 
     final colors = context.tfColors;
+    final isClaro = _isClaroTheme(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -4402,16 +4568,50 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         else
           DropdownButtonFormField<String>(
             initialValue: _tipoExecutorEquipe,
+            isExpanded: isClaro,
             dropdownColor: colors.surface,
             style: TextStyle(fontSize: 14, color: colors.textPrimary),
             decoration: _tfInputDecoration(label: 'Tipo'),
-            items: const [
-              DropdownMenuItem(
-                value: 'executor',
-                child: Text('Executor Individual'),
-              ),
-              DropdownMenuItem(value: 'equipe', child: Text('Equipe')),
-            ],
+            selectedItemBuilder: isClaro
+                ? (context) => const [
+                    Text(
+                      'Executor Individual',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'Equipe',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ]
+                : null,
+            items: isClaro
+                ? const [
+                    DropdownMenuItem(
+                      value: 'executor',
+                      child: Text(
+                        'Executor Individual',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'equipe',
+                      child: Text(
+                        'Equipe',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ]
+                : const [
+                    DropdownMenuItem(
+                      value: 'executor',
+                      child: Text('Executor Individual'),
+                    ),
+                    DropdownMenuItem(value: 'equipe', child: Text('Equipe')),
+                  ],
             onChanged: (value) {
               setState(() {
                 _tipoExecutorEquipe = value;
@@ -8026,15 +8226,29 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   // Método para construir a tab do grupo SAP
-  Widget _buildSAPGroupTab(BuildContext context) {
-    final isDesktop = Responsive.isDesktop(context);
+  Widget _buildSAPGroupTab(
+    BuildContext context, {
+    required bool useClaroLayout,
+    required bool isWideTab,
+    required bool isScrollable,
+    required double tabFontSize,
+    required double? tabHeight,
+  }) {
     final totalCount =
         _notasSAPVinculadas.length +
         _ordensVinculadas.length +
         _atsVinculadas.length +
         _sisVinculadas.length;
+    final sapLabel = Text(
+      'SAP',
+      softWrap: false,
+      maxLines: 1,
+      overflow: useClaroLayout ? TextOverflow.fade : TextOverflow.clip,
+      style: TextStyle(fontSize: tabFontSize),
+    );
 
     return Tab(
+      height: tabHeight,
       child: Builder(
         builder: (tabContext) => PopupMenuButton<String>(
           offset: const Offset(0, 10),
@@ -8048,24 +8262,40 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(Icons.inventory_2, size: isDesktop ? 20.0 : 18.0),
+                  Icon(Icons.inventory_2, size: isWideTab ? 20.0 : 18.0),
                   if (totalCount > 0)
                     Positioned(
                       right: -6,
                       top: -6,
                       child: Container(
-                        width: isDesktop ? 14.0 : 12.0,
-                        height: isDesktop ? 14.0 : 12.0,
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
+                        width: useClaroLayout ? null : (isWideTab ? 14.0 : 12.0),
+                        height: useClaroLayout ? null : (isWideTab ? 14.0 : 12.0),
+                        constraints: useClaroLayout
+                            ? BoxConstraints(
+                                minWidth: isWideTab ? 14.0 : 12.0,
+                                minHeight: isWideTab ? 14.0 : 12.0,
+                              )
+                            : null,
+                        padding: useClaroLayout
+                            ? const EdgeInsets.symmetric(horizontal: 2)
+                            : null,
+                        decoration: useClaroLayout
+                            ? BoxDecoration(
+                                color: Colors.red,
+                                borderRadius: BorderRadius.circular(999),
+                              )
+                            : const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
                         child: Center(
+                          widthFactor: useClaroLayout ? 1.0 : null,
+                          heightFactor: useClaroLayout ? 1.0 : null,
                           child: Text(
                             totalCount > 9 ? '9+' : totalCount.toString(),
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: isDesktop ? 8.0 : 7.0,
+                              fontSize: isWideTab ? 8.0 : 7.0,
                               fontWeight: FontWeight.bold,
                             ),
                             textAlign: TextAlign.center,
@@ -8075,15 +8305,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     ),
                 ],
               ),
-              SizedBox(width: isDesktop ? 6 : 4),
-              Text(
-                'SAP',
-                softWrap: false,
-                maxLines: 1,
-                style: TextStyle(fontSize: isDesktop ? 13.0 : 11.0),
-              ),
-              SizedBox(width: isDesktop ? 2 : 1),
-              Icon(Icons.arrow_drop_down, size: isDesktop ? 16.0 : 14.0),
+              SizedBox(width: isWideTab ? 6 : 4),
+              (useClaroLayout && !isScrollable)
+                  ? Flexible(child: sapLabel)
+                  : sapLabel,
+              SizedBox(width: isWideTab ? 2 : 1),
+              Icon(Icons.arrow_drop_down, size: isWideTab ? 16.0 : 14.0),
             ],
           ),
           itemBuilder: (context) {
