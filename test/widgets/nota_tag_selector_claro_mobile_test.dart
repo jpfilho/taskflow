@@ -108,6 +108,14 @@ class _FakeNotaSapTagService implements NotaSapTagService {
   }) async {}
 }
 
+double _contrastRatio(Color a, Color b) {
+  final l1 = a.computeLuminance();
+  final l2 = b.computeLuminance();
+  final lighter = l1 > l2 ? l1 : l2;
+  final darker = l1 > l2 ? l2 : l1;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 void main() {
   const categoriaLonga =
       'MANUTENÇÃO PREVENTIVA DE SUBESTAÇÕES E LINHAS DE TRANSMISSÃO';
@@ -276,9 +284,31 @@ void main() {
         expect(novaTagRect.top, greaterThanOrEqualTo(tituloRect.bottom - 0.5));
         expect(novaTagRect.right, lessThanOrEqualTo(360));
 
-        // Busca alcançável
+        // Contraste do botão Nova Tag (>= 4,5:1 com branco) no Claro estreito
+        final novaTagButton = tester.widget<ElevatedButton>(novaTagFinder);
+        final novaTagBg =
+            novaTagButton.style?.backgroundColor?.resolve(<WidgetState>{});
+        final novaTagFg =
+            novaTagButton.style?.foregroundColor?.resolve(<WidgetState>{});
+        expect(novaTagBg, equals(const Color(0xFF1D4ED8)));
+        expect(novaTagFg, equals(Colors.white));
+        expect(_contrastRatio(novaTagBg!, novaTagFg!), greaterThanOrEqualTo(4.5));
+
+        // Busca alcançável com hintText reduzido e semântica acessível completa
         final buscaFinder = find.byType(TextField);
         expect(buscaFinder, findsOneWidget);
+        final buscaField = tester.widget<TextField>(buscaFinder);
+        expect(buscaField.decoration?.hintText, equals('Buscar tag'));
+        final semanticsHandle = tester.ensureSemantics();
+        try {
+          await tester.pump();
+          expect(
+            find.bySemanticsLabel(RegExp('Buscar tag por nome ou categoria')),
+            findsOneWidget,
+          );
+        } finally {
+          semanticsHandle.dispose();
+        }
         final buscaRect = tester.getRect(buscaFinder);
         expect(buscaRect.right, lessThanOrEqualTo(360));
 
@@ -524,10 +554,22 @@ void main() {
         );
         expect(find.byType(ListTile), findsWidgets);
         final tituloDesktop = tester.getRect(find.text('Adicionar Tag à Nota'));
-        final novaTagDesktop = tester.getRect(
-          find.widgetWithText(ElevatedButton, 'Nova Tag'),
-        );
+        final novaTagDesktopFinder =
+            find.widgetWithText(ElevatedButton, 'Nova Tag');
+        final novaTagDesktop = tester.getRect(novaTagDesktopFinder);
         expect(novaTagDesktop.left, greaterThanOrEqualTo(tituloDesktop.right));
+        expect(
+          tester
+              .widget<ElevatedButton>(novaTagDesktopFinder)
+              .style
+              ?.backgroundColor
+              ?.resolve(<WidgetState>{}),
+          equals(Colors.blueAccent),
+        );
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).decoration?.hintText,
+          equals('Buscar tag por nome, categoria...'),
+        );
 
         final listaDesktop = find.byType(ListView);
         expect(

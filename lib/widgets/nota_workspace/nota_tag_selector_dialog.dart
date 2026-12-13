@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../design_system/foundations/tf_breakpoints.dart';
+import '../../design_system/foundations/tf_colors.dart';
 import '../../models/nota_sap_tag.dart';
 import '../../services/theme_service.dart';
 import '../../services/usuario_service.dart';
@@ -442,7 +443,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                     horizontal: 12,
                     vertical: 8,
                   ),
-                  backgroundColor: Colors.blueAccent,
+                  backgroundColor: TFPrimitiveColors.blue700,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
@@ -503,29 +504,40 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
 
     final query = _buscaController.text.trim();
 
+    final Widget campoBusca = TextField(
+      controller: _buscaController,
+      autofocus: true,
+      decoration: InputDecoration(
+        hintText: isClaroEstreito
+            ? 'Buscar tag'
+            : 'Buscar tag por nome, categoria...',
+        prefixIcon: const Icon(Icons.search, size: 20),
+        suffixIcon: _buscaController.text.isNotEmpty
+            ? IconButton(
+                icon: const Icon(Icons.clear, size: 18),
+                onPressed: () => _buscaController.clear(),
+              )
+            : null,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      ),
+    );
+
     return Column(
       key: const ValueKey('modo_selecao'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Campo de busca
-        TextField(
-          controller: _buscaController,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: 'Buscar tag por nome, categoria...',
-            prefixIcon: const Icon(Icons.search, size: 20),
-            suffixIcon: _buscaController.text.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear, size: 18),
-                    onPressed: () => _buscaController.clear(),
-                  )
-                : null,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          ),
-        ),
+        if (isClaroEstreito)
+          Semantics(
+            label: 'Buscar tag por nome ou categoria',
+            child: campoBusca,
+          )
+        else
+          campoBusca,
         const SizedBox(height: 10),
 
         // Filtro por categorias se houver
