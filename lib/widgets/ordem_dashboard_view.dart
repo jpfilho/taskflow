@@ -1,21 +1,74 @@
 import 'package:flutter/material.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../models/ordem.dart';
+import '../services/theme_service.dart';
 import '../utils/responsive.dart';
 
 class OrdemDashboardView extends StatelessWidget {
+  static const double claroNarrowMaxWidth = TFBreakpoints.xs;
+
+  static const Key ordensAbertasLocalCardKey = Key(
+    'ordens_abertas_por_local_card',
+  );
+  static const Key ordensAbertasLocalClaroListKey = Key(
+    'ordens_abertas_locais_claro_narrow_list',
+  );
+  static const Key ordensAbertasLocalLegacyListKey = Key(
+    'ordens_abertas_locais_legacy_list',
+  );
+
+  static Key ordensAbertasLocalRowKey(int index) =>
+      ValueKey<String>('ordens_abertas_local_row_$index');
+  static Key ordensAbertasLocalTrackKey(int index) =>
+      ValueKey<String>('ordens_abertas_local_track_$index');
+  static Key ordensAbertasLocalBarKey(int index) =>
+      ValueKey<String>('ordens_abertas_local_bar_$index');
+
+  static bool shouldUseClaroNarrowLayout({
+    required AppTheme appTheme,
+    required double viewportWidth,
+  }) {
+    return appTheme == AppTheme.light && viewportWidth <= claroNarrowMaxWidth;
+  }
+
+  static List<Color> resolveLocalBarColors(TFSemanticColors colors) {
+    return [
+      colors.primary,
+      colors.info,
+      colors.success,
+      colors.warning,
+      colors.danger,
+      Colors.teal,
+      Colors.cyan,
+      Colors.indigo,
+      Colors.deepPurple,
+      Colors.blueGrey,
+    ];
+  }
+
   final List<Ordem> ordens;
   final Set<String> ordensProgramadasIds;
+  final AppTheme? appTheme;
 
   const OrdemDashboardView({
     super.key,
     required this.ordens,
     this.ordensProgramadasIds = const {},
+    this.appTheme,
   });
 
   bool _isOrdemConcluida(Ordem ordem) {
     final status = ordem.statusSistema?.toUpperCase() ?? '';
     return status.contains('ENCE') || status.contains('ENTE');
+  }
+
+  bool _isClaroNarrow(BuildContext context, bool isMobile) {
+    final effectiveTheme = appTheme ?? ThemeService.getCurrentTheme();
+    return isMobile &&
+        shouldUseClaroNarrowLayout(
+          appTheme: effectiveTheme,
+          viewportWidth: MediaQuery.sizeOf(context).width,
+        );
   }
 
   Map<String, dynamic> _calculateStats(List<Ordem> ordens) {
@@ -324,7 +377,12 @@ class OrdemDashboardView extends StatelessWidget {
     }
 
     if (abertasPorLocal.isEmpty) {
-      return _buildEmptyChart(context, 'Ordens Abertas por Local', isMobile);
+      return _buildEmptyChart(
+        context,
+        'Ordens Abertas por Local',
+        isMobile,
+        cardKey: ordensAbertasLocalCardKey,
+      );
     }
 
     final sortedEntries = abertasPorLocal.entries.toList()
@@ -333,6 +391,8 @@ class OrdemDashboardView extends StatelessWidget {
     final maxValue = topEntries.isNotEmpty
         ? topEntries.map((e) => e.value).reduce((a, b) => a > b ? a : b).toDouble()
         : 1.0;
+
+    final useClaroNarrow = _isClaroNarrow(context, isMobile);
 
     return _buildChartCard(
       context,
@@ -344,9 +404,15 @@ class OrdemDashboardView extends StatelessWidget {
         topEntries,
         maxValue,
         isMobile,
+        useStackedLayout: useClaroNarrow,
+        listKey: useClaroNarrow
+            ? ordensAbertasLocalClaroListKey
+            : ordensAbertasLocalLegacyListKey,
+        attachLocalTestKeys: true,
       ),
       null,
       isMobile,
+      cardKey: ordensAbertasLocalCardKey,
     );
   }
 
@@ -416,38 +482,120 @@ class OrdemDashboardView extends StatelessWidget {
     return colors[(mes - 1) % colors.length];
   }
 
+  Widget _buildProportionalBar({
+    required TFSemanticColors colors,
+    required Color barColor,
+    required double widthFactor,
+    required double height,
+    Key? trackKey,
+    Key? barKey,
+  }) {
+    return Stack(
+      children: [
+        Container(
+          key: trackKey,
+          width: double.infinity,
+          height: height,
+          decoration: BoxDecoration(
+            color: colors.surfaceSecondary,
+            borderRadius: BorderRadius.circular(TFRadius.r4),
+          ),
+        ),
+        FractionallySizedBox(
+          widthFactor: widthFactor,
+          child: Container(
+            key: barKey,
+            height: height,
+            decoration: BoxDecoration(
+              color: barColor,
+              borderRadius: BorderRadius.circular(TFRadius.r4),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildHorizontalBarChartForLocals(
     BuildContext context,
     List<MapEntry<String, int>> entries,
     double maxValue,
-    bool isMobile,
-  ) {
+    bool isMobile, {
+    bool useStackedLayout = false,
+    Key? listKey,
+    bool attachLocalTestKeys = false,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-
-    final barColors = [
-      colors.primary,
-      colors.info,
-      colors.success,
-      colors.warning,
-      colors.danger,
-      Colors.teal,
-      Colors.cyan,
-      Colors.indigo,
-      Colors.deepPurple,
-      Colors.blueGrey,
-    ];
+    final barColors = resolveLocalBarColors(colors);
 
     return Column(
+      key: listKey,
+      crossAxisAlignment: useStackedLayout
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
       children: entries.asMap().entries.map((entry) {
         final index = entry.key;
         final item = entry.value;
         final local = item.key;
         final count = item.value;
         final percentage = maxValue > 0 ? count / maxValue : 0.0;
+        final widthFactor = percentage.clamp(0.02, 1.0);
         final barColor = barColors[index % barColors.length];
+        final rowKey = attachLocalTestKeys ? ordensAbertasLocalRowKey(index) : null;
+        final trackKey =
+            attachLocalTestKeys ? ordensAbertasLocalTrackKey(index) : null;
+        final barKey = attachLocalTestKeys ? ordensAbertasLocalBarKey(index) : null;
+
+        if (useStackedLayout) {
+          final isLast = index == entries.length - 1;
+          return Padding(
+            key: rowKey,
+            padding: EdgeInsets.only(bottom: isLast ? 0 : TFSpacing.s12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        local,
+                        style: typography.bodySmall.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                        softWrap: true,
+                      ),
+                    ),
+                    const SizedBox(width: TFSpacing.s8),
+                    Text(
+                      count.toString(),
+                      style: typography.bodySmall.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                      textAlign: TextAlign.end,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TFSpacing.s4),
+                _buildProportionalBar(
+                  colors: colors,
+                  barColor: barColor,
+                  widthFactor: widthFactor,
+                  height: 10,
+                  trackKey: trackKey,
+                  barKey: barKey,
+                ),
+              ],
+            ),
+          );
+        }
 
         return Padding(
+          key: rowKey,
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             children: [
@@ -465,26 +613,13 @@ class OrdemDashboardView extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Stack(
-                  children: [
-                    Container(
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceSecondary,
-                        borderRadius: BorderRadius.circular(TFRadius.r4),
-                      ),
-                    ),
-                    FractionallySizedBox(
-                      widthFactor: percentage.clamp(0.02, 1.0),
-                      child: Container(
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: barColor,
-                          borderRadius: BorderRadius.circular(TFRadius.r4),
-                        ),
-                      ),
-                    ),
-                  ],
+                child: _buildProportionalBar(
+                  colors: colors,
+                  barColor: barColor,
+                  widthFactor: widthFactor,
+                  height: 18,
+                  trackKey: trackKey,
+                  barKey: barKey,
                 ),
               ),
               const SizedBox(width: 8),
@@ -634,6 +769,7 @@ class OrdemDashboardView extends StatelessWidget {
   Widget _buildPrazoSection(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final useClaroNarrow = _isClaroNarrow(context, isMobile);
     final ordensVencidas = stats['ordensVencidas'] as List<Ordem>;
     final ordensEmRisco = stats['ordensEmRisco'] as List<Ordem>;
 
@@ -651,15 +787,28 @@ class OrdemDashboardView extends StatelessWidget {
             children: [
               Icon(Icons.warning_amber, color: colors.danger, size: 20),
               const SizedBox(width: 8),
-              Text(
-                'Ordens Críticas / Atrasadas (${ordensVencidas.length})',
-                style: typography.sectionTitle.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: colors.textPrimary,
+              if (useClaroNarrow)
+                Expanded(
+                  child: Text(
+                    'Ordens Críticas / Atrasadas (${ordensVencidas.length})',
+                    style: typography.sectionTitle.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                )
+              else ...[
+                Text(
+                  'Ordens Críticas / Atrasadas (${ordensVencidas.length})',
+                  style: typography.sectionTitle.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colors.textPrimary,
+                  ),
                 ),
-              ),
-              const Spacer(),
-              if (ordensEmRisco.isNotEmpty)
+                const Spacer(),
+              ],
+              if (ordensEmRisco.isNotEmpty) ...[
+                if (useClaroNarrow) const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
@@ -674,6 +823,7 @@ class OrdemDashboardView extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: TFSpacing.s12),
@@ -756,6 +906,7 @@ class OrdemDashboardView extends StatelessWidget {
   Widget _buildTopLocaisGPMs(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final useClaroNarrow = _isClaroNarrow(context, isMobile);
     final porLocal = stats['porLocal'] as Map<String, int>;
     final porGPM = stats['porGPM'] as Map<String, int>;
 
@@ -783,7 +934,17 @@ class OrdemDashboardView extends StatelessWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(e.key, style: typography.bodyMedium),
+                      if (useClaroNarrow) ...[
+                        Expanded(
+                          child: Text(
+                            e.key,
+                            style: typography.bodyMedium,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: TFSpacing.s8),
+                      ] else
+                        Text(e.key, style: typography.bodyMedium),
                       Text('${e.value}', style: typography.bodyMedium.copyWith(fontWeight: FontWeight.bold, color: colors.primary)),
                     ],
                   ),
@@ -811,7 +972,17 @@ class OrdemDashboardView extends StatelessWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(e.key, style: typography.bodyMedium),
+                      if (useClaroNarrow) ...[
+                        Expanded(
+                          child: Text(
+                            e.key,
+                            style: typography.bodyMedium,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: TFSpacing.s8),
+                      ] else
+                        Text(e.key, style: typography.bodyMedium),
                       Text('${e.value}', style: typography.bodyMedium.copyWith(fontWeight: FontWeight.bold, color: colors.info)),
                     ],
                   ),
@@ -831,12 +1002,15 @@ class OrdemDashboardView extends StatelessWidget {
     Color iconColor,
     Widget chart,
     Widget? legend,
-    bool isMobile,
-  ) {
+    bool isMobile, {
+    Key? cardKey,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final useClaroNarrow = _isClaroNarrow(context, isMobile);
 
     return Container(
+      key: cardKey,
       padding: EdgeInsets.all(isMobile ? TFSpacing.s12 : TFSpacing.s16),
       decoration: BoxDecoration(
         color: colors.surface,
@@ -850,14 +1024,26 @@ class OrdemDashboardView extends StatelessWidget {
             children: [
               Icon(icon, color: iconColor, size: isMobile ? 18 : 20),
               SizedBox(width: isMobile ? TFSpacing.s8 : TFSpacing.s8),
-              Text(
-                title,
-                style: typography.sectionTitle.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontSize: isMobile ? 14 : 16,
-                  color: colors.textPrimary,
+              if (useClaroNarrow)
+                Expanded(
+                  child: Text(
+                    title,
+                    style: typography.sectionTitle.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontSize: isMobile ? 14 : 16,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  title,
+                  style: typography.sectionTitle.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontSize: isMobile ? 14 : 16,
+                    color: colors.textPrimary,
+                  ),
                 ),
-              ),
             ],
           ),
           SizedBox(height: isMobile ? TFSpacing.s12 : TFSpacing.s16),
@@ -871,11 +1057,17 @@ class OrdemDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildEmptyChart(BuildContext context, String title, bool isMobile) {
+  Widget _buildEmptyChart(
+    BuildContext context,
+    String title,
+    bool isMobile, {
+    Key? cardKey,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     return Container(
+      key: cardKey,
       padding: EdgeInsets.all(isMobile ? TFSpacing.s12 : TFSpacing.s16),
       decoration: BoxDecoration(
         color: colors.surface,
