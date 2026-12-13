@@ -2,11 +2,16 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../design_system/theme/taskflow_theme_extension.dart';
+import '../design_system/foundations/tf_breakpoints.dart';
+import '../design_system/foundations/tf_colors.dart';
 import '../design_system/foundations/tf_radius.dart';
+import '../design_system/foundations/tf_spacing.dart';
+import '../design_system/foundations/tf_typography.dart';
 import '../models/nota_sap.dart';
 import '../models/nota_sap_analise.dart';
 import '../services/auth_service_simples.dart';
 import '../services/nota_sap_analise_service.dart';
+import '../services/theme_service.dart';
 import 'nota_workspace/nota_workspace_analysis_tab.dart';
 import 'nota_workspace/nota_workspace_attachments_tab.dart';
 import 'nota_workspace/nota_workspace_discussion_tab.dart';
@@ -167,11 +172,6 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
   late final NotaSapTagService _tagService;
   List<NotaSapTag> _tagsDaNota = [];
   bool _carregandoTags = false;
-
-  bool get _temNavegacao => _listaNotas.length > 1;
-  bool get _temAnterior => _indiceAtual > 0;
-  bool get _temProxima => _indiceAtual < _listaNotas.length - 1;
-  bool get _notaAtualEstaSelecionada => _notasSelecionadas.contains(_notaAtual.id);
 
   NotaAnaliseStatus get _currentStatus =>
       _analise?.statusAnalise ?? NotaAnaliseStatus.naoIniciada;
@@ -666,901 +666,106 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
     super.dispose();
   }
 
-  Color _getStatusColor(NotaAnaliseStatus s) {
-    switch (s) {
-      case NotaAnaliseStatus.naoIniciada:
-        return Colors.grey.shade600;
-      case NotaAnaliseStatus.emAnalise:
-        return Colors.blue.shade600;
-      case NotaAnaliseStatus.concluida:
-        return Colors.green.shade600;
-      case NotaAnaliseStatus.aguardandoInformacao:
-        return Colors.orange.shade700;
-      case NotaAnaliseStatus.cancelada:
-        return Colors.red.shade600;
-    }
-  }
-
-  String _buildInfoDataCabecalho() {
-    if (_notaAtual.estaConcluida && _notaAtual.dataConclusao != null) {
-      final dt = _notaAtual.dataConclusao!;
-      final dia = dt.day.toString().padLeft(2, '0');
-      final mes = dt.month.toString().padLeft(2, '0');
-      return ' • Concluída em: $dia/$mes/${dt.year}';
-    } else if (_notaAtual.criadoEm != null) {
-      final dt = _notaAtual.criadoEm!;
-      final dia = dt.day.toString().padLeft(2, '0');
-      final mes = dt.month.toString().padLeft(2, '0');
-      return ' • Criada em: $dia/$mes/${dt.year}';
-    }
-    return '';
-  }
-
-  /// Monta o texto de Local e Sala que antecede a descrição da Nota SAP no cabeçalho
-  String _buildPrefixoLocalESala() {
-    final partes = <String>[];
-    final local = (_notaAtual.local ?? _notaAtual.localInstalacao ?? '').trim();
-    final sala = (_notaAtual.sala ?? '').trim();
-
-    if (local.isNotEmpty) partes.add(local);
-    if (sala.isNotEmpty) partes.add('Sala: $sala');
-
-    return partes.join(' • ');
-  }
-
-  /// Retorna o texto completo (Local, Sala e Descrição) para tooltip
-  String _buildTextoCompletoNota() {
-    final prefixo = _buildPrefixoLocalESala();
-    final desc = (_notaAtual.descricao ?? '').trim();
-    if (prefixo.isNotEmpty && desc.isNotEmpty) {
-      return '$prefixo — $desc';
-    } else if (prefixo.isNotEmpty) {
-      return prefixo;
-    }
-    return desc;
-  }
-
-  /// Constrói os botões de navegação para a Nota Anterior e Nota Seguinte
-  Widget _buildNavegacaoNotas(dynamic colors, dynamic typography) {
-    if (!_temNavegacao) return const SizedBox.shrink();
-
-    final isNarrow = MediaQuery.of(context).size.width < 640;
-
-    return Container(
-      margin: const EdgeInsets.only(right: 6),
-      decoration: BoxDecoration(
-        color: colors.surfaceSecondary,
-        borderRadius: BorderRadius.circular(TFRadius.r8),
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Tooltip(
-            message: _temAnterior
-                ? 'Nota Anterior (Alt+←)'
-                : 'Primeira nota da lista',
-            child: InkWell(
-              borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(TFRadius.r8),
-              ),
-              onTap: _temAnterior
-                  ? () => _navegarParaIndice(_indiceAtual - 1)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.chevron_left,
-                      size: 20,
-                      color: _temAnterior
-                          ? colors.primary
-                          : colors.textSecondary.withAlpha(90),
-                    ),
-                    if (!isNarrow) ...[
-                      const SizedBox(width: 2),
-                      Text(
-                        'Anterior',
-                        style: typography.caption.copyWith(
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.w600,
-                          color: _temAnterior
-                              ? colors.textPrimary
-                              : colors.textSecondary.withAlpha(90),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Container(
-            height: 18,
-            width: 1,
-            color: colors.borderSubtle,
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${_indiceAtual + 1}',
-                  style: typography.caption.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.primary,
-                  ),
-                ),
-                Text(
-                  ' / ${_listaNotas.length}',
-                  style: typography.caption.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            height: 18,
-            width: 1,
-            color: colors.borderSubtle,
-          ),
-          Tooltip(
-            message: _temProxima
-                ? 'Próxima Nota (Alt+→)'
-                : 'Última nota da lista',
-            child: InkWell(
-              borderRadius: const BorderRadius.horizontal(
-                right: Radius.circular(TFRadius.r8),
-              ),
-              onTap: _temProxima
-                  ? () => _navegarParaIndice(_indiceAtual + 1)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!isNarrow) ...[
-                      Text(
-                        'Próxima',
-                        style: typography.caption.copyWith(
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.w600,
-                          color: _temProxima
-                              ? colors.textPrimary
-                              : colors.textSecondary.withAlpha(90),
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                    ],
-                    Icon(
-                      Icons.chevron_right,
-                      size: 20,
-                      color: _temProxima
-                          ? colors.primary
-                          : colors.textSecondary.withAlpha(90),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
-    final spacing = context.tfSpacing;
-
-    final statusColor = _getStatusColor(_currentStatus);
-
-    final prefixoLocalSala = _buildPrefixoLocalESala();
-    final temDescricao = prefixoLocalSala.isNotEmpty ||
-        (_notaAtual.descricao != null &&
-            _notaAtual.descricao!.trim().isNotEmpty);
-
-    return PopScope(
-      canPop: !_hasUnsavedChanges,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        final podeFechar = await _tentarFechar();
-        if (podeFechar && context.mounted) {
-          Navigator.of(context).pop();
-        }
-      },
-      child: CallbackShortcuts(
-        bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () {
-            if (_temAnterior) _navegarParaIndice(_indiceAtual - 1);
+    return NotaAnaliseWorkspacePresentation(
+      notaAtual: _notaAtual,
+      indiceAtual: _indiceAtual,
+      totalNotas: _listaNotas.length,
+      currentStatus: _currentStatus,
+      readOnly: widget.readOnly,
+      hasUnsavedChanges: _hasUnsavedChanges,
+      isSavingAnalise: _isSavingAnalise,
+      tagsDaNota: _tagsDaNota,
+      carregandoTags: _carregandoTags,
+      notasSelecionadas: _notasSelecionadas,
+      tabController: _tabController,
+      initialTab: widget.initialTab,
+      onNavegarAnterior: () => _navegarParaIndice(_indiceAtual - 1),
+      onNavegarProxima: () => _navegarParaIndice(_indiceAtual + 1),
+      onTentarFechar: _tentarFechar,
+      onSalvarAnalise: () => _salvarAnalise(),
+      onAlternarSelecaoNotaAtual: _alternarSelecaoNotaAtual,
+      onLimparSelecaoNotas: _limparSelecaoNotas,
+      onProgramar: _aoClicarProgramar,
+      onAdicionarTag: _adicionarTag,
+      onRemoverTag: _removerTag,
+      tabViews: [
+        NotaWorkspaceOverviewTab(
+          key: ValueKey('tab_overview_${_notaAtual.id}'),
+          nota: _notaAtual,
+          onTagsChanged: () {
+            _carregarTags();
+            widget.onNotaMudou?.call(_notaAtual);
           },
-          const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true): () {
-            if (_temProxima) _navegarParaIndice(_indiceAtual + 1);
-          },
-          const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
-            if (_hasUnsavedChanges && !_isSavingAnalise) {
-              _salvarAnalise();
-            }
-          },
-          const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () {
-            if (_hasUnsavedChanges && !_isSavingAnalise) {
-              _salvarAnalise();
-            }
-          },
-          const SingleActivator(LogicalKeyboardKey.escape): () async {
-            if (_hasUnsavedChanges) {
-              final podeFechar = await _tentarFechar();
-              if (podeFechar && context.mounted) {
-                Navigator.of(context).pop();
-              }
-            }
-          },
-        },
-        child: Focus(
-          autofocus: true,
-          child: Scaffold(
-            backgroundColor: colors.surface,
-            body: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    border: Border(bottom: BorderSide(color: colors.borderSubtle)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: spacing.md,
-                        vertical: spacing.sm,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: colors.primary.withAlpha(25),
-                              borderRadius: BorderRadius.circular(TFRadius.r8),
-                            ),
-                            child: Icon(Icons.assignment,
-                                color: colors.primary, size: 22),
-                          ),
-                          SizedBox(width: spacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: spacing.xs,
-                                  runSpacing: 2,
-                                  children: [
-                                    if (_notaAtual.tipo != null &&
-                                        _notaAtual.tipo!.trim().isNotEmpty) ...[
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF1E3A5F),
-                                          borderRadius:
-                                              BorderRadius.circular(TFRadius.r4),
-                                        ),
-                                        child: Text(
-                                          _notaAtual.tipo!.trim(),
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.white,
-                                            letterSpacing: 0.3,
-                                          ),
-                                        ),
-                                      ),
-                                      SizedBox(width: spacing.xs / 2),
-                                    ],
-                                    Text(
-                                      'Nota SAP: ${_notaAtual.nota}',
-                                      style: typography.sectionTitle.copyWith(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        color: colors.textPrimary,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: Icon(Icons.copy,
-                                          size: 15, color: colors.textSecondary),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      tooltip: 'Copiar número da nota',
-                                      onPressed: () {
-                                        Clipboard.setData(
-                                            ClipboardData(text: _notaAtual.nota));
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Nota copiada!'),
-                                            duration: Duration(seconds: 1),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                    SizedBox(width: spacing.sm),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: statusColor.withAlpha(30),
-                                        borderRadius:
-                                            BorderRadius.circular(TFRadius.r8),
-                                        border: Border.all(
-                                            color: statusColor.withAlpha(100)),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 6,
-                                            height: 6,
-                                            decoration: BoxDecoration(
-                                              color: statusColor,
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                          SizedBox(width: spacing.xs),
-                                          Text(
-                                            _currentStatus.label,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: statusColor,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (_notaAtual.statusSistema != null &&
-                                        _notaAtual.statusSistema!.trim().isNotEmpty) ...[
-                                      SizedBox(width: spacing.xs),
-                                      Builder(builder: (context) {
-                                        final sis = _notaAtual.statusSistema!.toUpperCase();
-                                        final isConcluida = sis.contains('ENCE') ||
-                                            sis.contains('ENTE') ||
-                                            sis.contains('MSEN');
-                                        final bg = isConcluida
-                                            ? const Color(0xFFF0FDF4)
-                                            : const Color(0xFFFFF7ED);
-                                        final border = isConcluida
-                                            ? const Color(0xFF86EFAC)
-                                            : const Color(0xFFFDBA74);
-                                        final textCol = isConcluida
-                                            ? const Color(0xFF15803D)
-                                            : const Color(0xFFC2410C);
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: bg,
-                                            borderRadius:
-                                                BorderRadius.circular(TFRadius.r8),
-                                            border: Border.all(color: border),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.settings_suggest_outlined,
-                                                size: 12,
-                                                color: textCol,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Sis: ${_notaAtual.statusSistema!.trim()}',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: textCol,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      }),
-                                    ],
-                                    if (_notaAtual.statusUsuario != null &&
-                                        _notaAtual.statusUsuario!.trim().isNotEmpty) ...[
-                                      SizedBox(width: spacing.xs),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF5F3FF),
-                                          borderRadius:
-                                              BorderRadius.circular(TFRadius.r8),
-                                          border: Border.all(
-                                              color: const Color(0xFFDDD6FE)),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.person_outline_rounded,
-                                              size: 12,
-                                              color: Color(0xFF6D28D9),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              'Usu: ${_notaAtual.statusUsuario!.trim()}',
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                color: Color(0xFF6D28D9),
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                    if (widget.readOnly) ...[
-                                      SizedBox(width: spacing.xs),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: Colors.blueGrey.withAlpha(30),
-                                          borderRadius:
-                                              BorderRadius.circular(TFRadius.r8),
-                                          border: Border.all(
-                                              color: Colors.blueGrey.withAlpha(100)),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(Icons.visibility_outlined,
-                                                size: 12, color: Colors.blueGrey),
-                                            SizedBox(width: spacing.xs),
-                                            const Text(
-                                              'Modo Consulta',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.blueGrey,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                if (temDescricao) ...[
-                                  Tooltip(
-                                    message: _buildTextoCompletoNota(),
-                                    waitDuration: const Duration(milliseconds: 500),
-                                    child: Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          if (prefixoLocalSala.isNotEmpty) ...[
-                                            TextSpan(
-                                              text: prefixoLocalSala,
-                                              style: typography.bodyMedium.copyWith(
-                                                color: colors.primary,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            if (_notaAtual.descricao != null &&
-                                                _notaAtual.descricao!.trim().isNotEmpty)
-                                              TextSpan(
-                                                text: ' — ',
-                                                style: typography.bodyMedium.copyWith(
-                                                  color: colors.textSecondary,
-                                                  fontWeight: FontWeight.normal,
-                                                ),
-                                              ),
-                                          ],
-                                          if (_notaAtual.descricao != null &&
-                                              _notaAtual.descricao!.trim().isNotEmpty)
-                                            TextSpan(
-                                              text: _notaAtual.descricao!.trim(),
-                                              style: typography.bodyMedium.copyWith(
-                                                color: colors.textPrimary,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                ],
-                                Text(
-                                  '${_notaAtual.localInstalacao ?? _notaAtual.local ?? 'Local não inf.'}${_notaAtual.sala != null && _notaAtual.sala!.trim().isNotEmpty ? ' • Sala: ${_notaAtual.sala!.trim()}' : ''} • ${_notaAtual.equipamento ?? 'Sem equip.'} • Prioridade: ${_notaAtual.textPrioridade ?? 'Normal'}${_notaAtual.statusSistema != null && _notaAtual.statusSistema!.trim().isNotEmpty ? ' • Sis: ${_notaAtual.statusSistema!.trim()}' : ''}${_notaAtual.statusUsuario != null && _notaAtual.statusUsuario!.trim().isNotEmpty ? ' • Usu: ${_notaAtual.statusUsuario!.trim()}' : ''}${_buildInfoDataCabecalho()}',
-                                  style: typography.caption.copyWith(
-                                    color: colors.textSecondary,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_temNavegacao) ...[
-                            _buildNavegacaoNotas(colors, typography),
-                            const SizedBox(width: 4),
-                          ],
-                          IconButton(
-                            icon: const Icon(Icons.close),
-                            tooltip: 'Fechar',
-                            color: colors.textSecondary,
-                            onPressed: () async {
-                              final podeFechar = await _tentarFechar();
-                              if (podeFechar && context.mounted) {
-                                Navigator.of(context).pop();
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    TabBar(
-                      controller: _tabController,
-                      isScrollable: true,
-                      labelColor: colors.primary,
-                      unselectedLabelColor: colors.textSecondary,
-                      indicatorColor: colors.primary,
-                      indicatorWeight: 3,
-                      labelStyle: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600),
-                      tabs: const [
-                        Tab(
-                          icon: Icon(Icons.description_outlined, size: 18),
-                          text: 'Visão Geral',
-                        ),
-                        Tab(
-                          icon: Icon(Icons.psychology_outlined, size: 18),
-                          text: 'Análise Técnica',
-                        ),
-                        Tab(
-                          icon: Icon(Icons.inventory_2_outlined, size: 18),
-                          text: 'Materiais',
-                        ),
-                        Tab(
-                          icon: Icon(Icons.attach_file_outlined, size: 18),
-                          text: 'Anexos',
-                        ),
-                        Tab(
-                          icon: Icon(Icons.forum_outlined, size: 18),
-                          text: 'Discussão Técnica',
-                        ),
-                        Tab(
-                          icon: Icon(Icons.history_edu_outlined, size: 18),
-                          text: 'Similaridade & Histórico',
-                        ),
-                        Tab(
-                          icon: Icon(Icons.hub_outlined, size: 18),
-                          text: 'Vínculo & Previsão',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              _buildPainelObservacoesPersistente(colors, typography, spacing),
-              _buildBarraDeTagsPersistente(colors, typography),
-              Expanded(
-                child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      NotaWorkspaceOverviewTab(
-                        key: ValueKey('tab_overview_${_notaAtual.id}'),
-                        nota: _notaAtual,
-                        onTagsChanged: () {
-                          _carregarTags();
-                          widget.onNotaMudou?.call(_notaAtual);
-                        },
-                      ),
-                NotaWorkspaceAnalysisTab(
-                  key: _analysisTabKey,
-                  analiseInicial: _analise,
-                  notaSapId: _notaAtual.id,
-                  nota: _notaAtual,
-                  isReadOnly: widget.readOnly,
-                  service: _service,
-                  isLoading: _isLoadingAnalise,
-                  isSaving: _isSavingAnalise,
-                  onAbrirNotaHistorica: widget.readOnly
-                      ? null
-                      : (notaHistorica) {
-                          NotaAnaliseWorkspace.abrir(
-                            context,
-                            nota: notaHistorica,
-                            readOnly: true,
-                          );
-                        },
-                  onDirtyChanged: (dirty) {
-                    if (mounted) setState(() => _hasUnsavedChanges = dirty);
-                  },
-                  onSalvar: (a) => _salvarAnalise(),
-                ),
-                NotaWorkspaceMaterialsTab(
-                  key: ValueKey('tab_materials_${_notaAtual.id}'),
-                  notaSapId: _notaAtual.id,
-                  analiseId: _analise?.id,
-                  service: _service,
-                ),
-                NotaWorkspaceAttachmentsTab(
-                  key: ValueKey('tab_attachments_${_notaAtual.id}'),
-                  notaSapId: _notaAtual.id,
-                  service: _service,
-                  nota: _notaAtual,
-                  onAbrirNotaHistorica: widget.readOnly
-                      ? null
-                      : (notaHistorica) {
-                          NotaAnaliseWorkspace.abrir(
-                            context,
-                            nota: notaHistorica,
-                            readOnly: true,
-                          );
-                        },
-                ),
-                NotaWorkspaceDiscussionTab(
-                  key: ValueKey('tab_discussion_${_notaAtual.id}'),
-                  notaSapId: _notaAtual.id,
-                  service: _service,
-                ),
-                NotaSapSimilaridadePanel(
-                  key: ValueKey('tab_similarity_${_notaAtual.id}'),
-                  nota: _notaAtual,
-                  onAbrirNotaHistorica: widget.readOnly
-                      ? null
-                      : (notaHistorica) {
-                          NotaAnaliseWorkspace.abrir(
-                            context,
-                            nota: notaHistorica,
-                            readOnly: true,
-                          );
-                        },
-                ),
-                NotaWorkspaceGruposTab(
-                  key: ValueKey('tab_grupos_${_notaAtual.id}'),
-                  nota: _notaAtual,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-            bottomNavigationBar: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: spacing.md,
-                vertical: spacing.sm,
-              ),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                border: Border(top: BorderSide(color: colors.borderSubtle)),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isCompact = constraints.maxWidth < 850;
-                  final showStatusText = constraints.maxWidth >= 800;
-
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (showStatusText)
-                        Expanded(
-                          child: _hasUnsavedChanges
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.warning_amber_rounded,
-                                        size: 16, color: Colors.amber.shade800),
-                                    SizedBox(width: spacing.xs),
-                                    Flexible(
-                                      child: Text(
-                                        'Alterações não salvas na análise',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: typography.caption.copyWith(
-                                          color: Colors.amber.shade900,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              : Text(
-                                  widget.readOnly
-                                      ? 'Consulta Técnica • Apenas visualização de dados'
-                                      : 'TaskFlow • Análise Prévia SAP',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: typography.caption.copyWith(
-                                    color: colors.textSecondary.withAlpha(180),
-                                  ),
-                                ),
-                        ),
-                      if (!widget.readOnly) ...[
-                        Flexible(
-                          fit: FlexFit.loose,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (_notasSelecionadas.isNotEmpty) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: colors.primary.withAlpha(20),
-                                      borderRadius:
-                                          BorderRadius.circular(TFRadius.r8),
-                                      border: Border.all(
-                                          color: colors.primary.withAlpha(80)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.check_circle,
-                                            size: 16, color: colors.primary),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          '${_notasSelecionadas.length} selecionada${_notasSelecionadas.length > 1 ? 's' : ''}',
-                                          style: typography.caption.copyWith(
-                                            fontWeight: FontWeight.bold,
-                                            color: colors.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        InkWell(
-                                          borderRadius: BorderRadius.circular(
-                                              TFRadius.rFull),
-                                          onTap: _limparSelecaoNotas,
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(2),
-                                            child: Icon(Icons.close,
-                                                size: 14,
-                                                color: colors.primary),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  SizedBox(width: spacing.xs),
-                                ],
-                                if (_tabController.index == 1 ||
-                                    _hasUnsavedChanges) ...[
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: colors.primary,
-                                      side: BorderSide(
-                                        color: _hasUnsavedChanges
-                                            ? colors.primary
-                                            : colors.borderSubtle,
-                                      ),
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal:
-                                            isCompact ? spacing.sm : spacing.md,
-                                        vertical: spacing.sm,
-                                      ),
-                                    ),
-                                    icon: _isSavingAnalise
-                                        ? const SizedBox(
-                                            width: 14,
-                                            height: 14,
-                                            child: CircularProgressIndicator(
-                                                strokeWidth: 2),
-                                          )
-                                        : const Icon(Icons.save_outlined,
-                                            size: 16),
-                                    label: const Text('Salvar Análise'),
-                                    onPressed: _isSavingAnalise
-                                        ? null
-                                        : () => _salvarAnalise(),
-                                  ),
-                                  SizedBox(width: spacing.sm),
-                                ],
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: _notaAtualEstaSelecionada
-                                        ? colors.primary
-                                        : colors.textPrimary,
-                                    backgroundColor: _notaAtualEstaSelecionada
-                                        ? colors.primary.withAlpha(25)
-                                        : Colors.transparent,
-                                    side: BorderSide(
-                                      color: _notaAtualEstaSelecionada
-                                          ? colors.primary
-                                          : colors.borderSubtle,
-                                      width: _notaAtualEstaSelecionada
-                                          ? 1.5
-                                          : 1.0,
-                                    ),
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal:
-                                          isCompact ? spacing.sm : spacing.md,
-                                      vertical: spacing.sm,
-                                    ),
-                                  ),
-                                  icon: Icon(
-                                    _notaAtualEstaSelecionada
-                                        ? Icons.check_box
-                                        : Icons.check_box_outline_blank,
-                                    size: 18,
-                                    color: _notaAtualEstaSelecionada
-                                        ? colors.primary
-                                        : colors.textSecondary,
-                                  ),
-                                  label: Text(
-                                    _notaAtualEstaSelecionada
-                                        ? 'Selecionada'
-                                        : 'Selecionar',
-                                    style: TextStyle(
-                                      fontWeight: _notaAtualEstaSelecionada
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                    ),
-                                  ),
-                                  onPressed: _alternarSelecaoNotaAtual,
-                                ),
-                                SizedBox(width: spacing.xs),
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: colors.primary,
-                                    foregroundColor: colors.primaryForeground,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal:
-                                          isCompact ? spacing.md : spacing.lg,
-                                      vertical: spacing.sm,
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.event_available,
-                                      size: 18),
-                                  label: Text(
-                                    _notasSelecionadas.length > 1
-                                        ? 'Programar Tarefas (${_notasSelecionadas.length})'
-                                        : 'Programar Tarefa',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold),
-                                  ),
-                                  onPressed: _aoClicarProgramar,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ] else ...[
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: colors.primary,
-                            foregroundColor: colors.primaryForeground,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: spacing.md,
-                              vertical: spacing.sm,
-                            ),
-                          ),
-                          icon: const Icon(Icons.close, size: 16),
-                          label: const Text('Fechar'),
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ],
+        ),
+        NotaWorkspaceAnalysisTab(
+          key: _analysisTabKey,
+          analiseInicial: _analise,
+          notaSapId: _notaAtual.id,
+          nota: _notaAtual,
+          isReadOnly: widget.readOnly,
+          service: _service,
+          isLoading: _isLoadingAnalise,
+          isSaving: _isSavingAnalise,
+          onAbrirNotaHistorica: widget.readOnly
+              ? null
+              : (notaHistorica) {
+                  NotaAnaliseWorkspace.abrir(
+                    context,
+                    nota: notaHistorica,
+                    readOnly: true,
                   );
                 },
-              ),
-            ),
-          ),
+          onDirtyChanged: (dirty) {
+            if (mounted) setState(() => _hasUnsavedChanges = dirty);
+          },
+          onSalvar: (a) => _salvarAnalise(),
         ),
-      ),
+        NotaWorkspaceMaterialsTab(
+          key: ValueKey('tab_materials_${_notaAtual.id}'),
+          notaSapId: _notaAtual.id,
+          analiseId: _analise?.id,
+          service: _service,
+        ),
+        NotaWorkspaceAttachmentsTab(
+          key: ValueKey('tab_attachments_${_notaAtual.id}'),
+          notaSapId: _notaAtual.id,
+          service: _service,
+          nota: _notaAtual,
+          onAbrirNotaHistorica: widget.readOnly
+              ? null
+              : (notaHistorica) {
+                  NotaAnaliseWorkspace.abrir(
+                    context,
+                    nota: notaHistorica,
+                    readOnly: true,
+                  );
+                },
+        ),
+        NotaWorkspaceDiscussionTab(
+          key: ValueKey('tab_discussion_${_notaAtual.id}'),
+          notaSapId: _notaAtual.id,
+          service: _service,
+        ),
+        NotaSapSimilaridadePanel(
+          key: ValueKey('tab_similarity_${_notaAtual.id}'),
+          nota: _notaAtual,
+          onAbrirNotaHistorica: widget.readOnly
+              ? null
+              : (notaHistorica) {
+                  NotaAnaliseWorkspace.abrir(
+                    context,
+                    nota: notaHistorica,
+                    readOnly: true,
+                  );
+                },
+        ),
+        NotaWorkspaceGruposTab(
+          key: ValueKey('tab_grupos_${_notaAtual.id}'),
+          nota: _notaAtual,
+        ),
+      ],
     );
   }
 
@@ -1691,6 +896,1461 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
       }
     }
   }
+}
+
+class _WorkspaceTabSpec {
+  final IconData icon;
+  final String label;
+
+  const _WorkspaceTabSpec({
+    required this.icon,
+    required this.label,
+  });
+}
+
+const List<_WorkspaceTabSpec> _kWorkspaceTabs = [
+  _WorkspaceTabSpec(
+    icon: Icons.description_outlined,
+    label: 'Visão Geral',
+  ),
+  _WorkspaceTabSpec(
+    icon: Icons.psychology_outlined,
+    label: 'Análise Técnica',
+  ),
+  _WorkspaceTabSpec(
+    icon: Icons.inventory_2_outlined,
+    label: 'Materiais',
+  ),
+  _WorkspaceTabSpec(
+    icon: Icons.attach_file_outlined,
+    label: 'Anexos',
+  ),
+  _WorkspaceTabSpec(
+    icon: Icons.forum_outlined,
+    label: 'Discussão Técnica',
+  ),
+  _WorkspaceTabSpec(
+    icon: Icons.history_edu_outlined,
+    label: 'Similaridade & Histórico',
+  ),
+  _WorkspaceTabSpec(
+    icon: Icons.hub_outlined,
+    label: 'Vínculo & Previsão',
+  ),
+];
+
+/// Ponto de apresentação do shell do Workspace de Notas SAP (cabeçalho, abas
+/// principais, barras persistentes, TabBarView e rodapé), chamado diretamente
+/// por [NotaAnaliseWorkspace] e reutilizável em testes sem instanciar Supabase.
+class NotaAnaliseWorkspacePresentation extends StatefulWidget {
+  final NotaSAP notaAtual;
+  final int indiceAtual;
+  final int totalNotas;
+  final NotaAnaliseStatus currentStatus;
+  final bool readOnly;
+  final bool hasUnsavedChanges;
+  final bool isSavingAnalise;
+  final List<NotaSapTag> tagsDaNota;
+  final bool carregandoTags;
+  final Set<String> notasSelecionadas;
+  final TabController? tabController;
+  final int initialTab;
+  final List<Widget> tabViews;
+  final VoidCallback? onNavegarAnterior;
+  final VoidCallback? onNavegarProxima;
+  final Future<bool> Function()? onTentarFechar;
+  final VoidCallback? onSalvarAnalise;
+  final VoidCallback? onAlternarSelecaoNotaAtual;
+  final VoidCallback? onLimparSelecaoNotas;
+  final VoidCallback? onProgramar;
+  final VoidCallback? onAdicionarTag;
+  final ValueChanged<NotaSapTag>? onRemoverTag;
+
+  const NotaAnaliseWorkspacePresentation({
+    super.key,
+    required this.notaAtual,
+    this.indiceAtual = 0,
+    this.totalNotas = 1,
+    this.currentStatus = NotaAnaliseStatus.naoIniciada,
+    this.readOnly = false,
+    this.hasUnsavedChanges = false,
+    this.isSavingAnalise = false,
+    this.tagsDaNota = const [],
+    this.carregandoTags = false,
+    this.notasSelecionadas = const {},
+    this.tabController,
+    this.initialTab = 0,
+    required this.tabViews,
+    this.onNavegarAnterior,
+    this.onNavegarProxima,
+    this.onTentarFechar,
+    this.onSalvarAnalise,
+    this.onAlternarSelecaoNotaAtual,
+    this.onLimparSelecaoNotas,
+    this.onProgramar,
+    this.onAdicionarTag,
+    this.onRemoverTag,
+  }) : assert(tabViews.length == 7);
+
+  @override
+  State<NotaAnaliseWorkspacePresentation> createState() =>
+      _NotaAnaliseWorkspacePresentationState();
+}
+
+class _NotaAnaliseWorkspacePresentationState
+    extends State<NotaAnaliseWorkspacePresentation>
+    with SingleTickerProviderStateMixin {
+  TabController? _ownedTabController;
+
+  TabController get _effectiveTabController =>
+      widget.tabController ?? _ownedTabController!;
+
+  bool get _temNavegacao => widget.totalNotas > 1;
+  bool get _temAnterior => widget.indiceAtual > 0;
+  bool get _temProxima => widget.indiceAtual < widget.totalNotas - 1;
+  bool get _notaAtualEstaSelecionada =>
+      widget.notasSelecionadas.contains(widget.notaAtual.id);
+
+  void _onOwnedTabChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tabController == null) {
+      _ownedTabController = TabController(
+        length: _kWorkspaceTabs.length,
+        vsync: this,
+        initialIndex: widget.initialTab.clamp(0, _kWorkspaceTabs.length - 1),
+      );
+      _ownedTabController!.addListener(_onOwnedTabChanged);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant NotaAnaliseWorkspacePresentation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabController != widget.tabController) {
+      if (widget.tabController != null) {
+        _ownedTabController?.removeListener(_onOwnedTabChanged);
+        _ownedTabController?.dispose();
+        _ownedTabController = null;
+      } else if (_ownedTabController == null) {
+        _ownedTabController = TabController(
+          length: _kWorkspaceTabs.length,
+          vsync: this,
+          initialIndex: widget.initialTab.clamp(0, _kWorkspaceTabs.length - 1),
+        );
+        _ownedTabController!.addListener(_onOwnedTabChanged);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ownedTabController?.removeListener(_onOwnedTabChanged);
+    _ownedTabController?.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _tentarFechar() async {
+    if (widget.onTentarFechar != null) {
+      return widget.onTentarFechar!();
+    }
+    return widget.readOnly || !widget.hasUnsavedChanges;
+  }
+
+  Color _getStatusColor(NotaAnaliseStatus s) {
+    switch (s) {
+      case NotaAnaliseStatus.naoIniciada:
+        return Colors.grey.shade600;
+      case NotaAnaliseStatus.emAnalise:
+        return Colors.blue.shade600;
+      case NotaAnaliseStatus.concluida:
+        return Colors.green.shade600;
+      case NotaAnaliseStatus.aguardandoInformacao:
+        return Colors.orange.shade700;
+      case NotaAnaliseStatus.cancelada:
+        return Colors.red.shade600;
+    }
+  }
+
+  String _buildInfoDataCabecalho() {
+    final notaAtual = widget.notaAtual;
+    if (notaAtual.estaConcluida && notaAtual.dataConclusao != null) {
+      final dt = notaAtual.dataConclusao!;
+      final dia = dt.day.toString().padLeft(2, '0');
+      final mes = dt.month.toString().padLeft(2, '0');
+      return ' • Concluída em: $dia/$mes/${dt.year}';
+    } else if (notaAtual.criadoEm != null) {
+      final dt = notaAtual.criadoEm!;
+      final dia = dt.day.toString().padLeft(2, '0');
+      final mes = dt.month.toString().padLeft(2, '0');
+      return ' • Criada em: $dia/$mes/${dt.year}';
+    }
+    return '';
+  }
+
+  /// Monta o texto de Local e Sala que antecede a descrição da Nota SAP no cabeçalho
+  String _buildPrefixoLocalESala() {
+    final notaAtual = widget.notaAtual;
+    final partes = <String>[];
+    final local = (notaAtual.local ?? notaAtual.localInstalacao ?? '').trim();
+    final sala = (notaAtual.sala ?? '').trim();
+
+    if (local.isNotEmpty) partes.add(local);
+    if (sala.isNotEmpty) partes.add('Sala: $sala');
+
+    return partes.join(' • ');
+  }
+
+  /// Retorna o texto completo (Local, Sala e Descrição) para tooltip
+  String _buildTextoCompletoNota() {
+    final prefixo = _buildPrefixoLocalESala();
+    final desc = (widget.notaAtual.descricao ?? '').trim();
+    if (prefixo.isNotEmpty && desc.isNotEmpty) {
+      return '$prefixo — $desc';
+    } else if (prefixo.isNotEmpty) {
+      return prefixo;
+    }
+    return desc;
+  }
+
+  String _buildResumoMetadadosCabecalho() {
+    final notaAtual = widget.notaAtual;
+    return '${notaAtual.localInstalacao ?? notaAtual.local ?? 'Local não inf.'}${notaAtual.sala != null && notaAtual.sala!.trim().isNotEmpty ? ' • Sala: ${notaAtual.sala!.trim()}' : ''} • ${notaAtual.equipamento ?? 'Sem equip.'} • Prioridade: ${notaAtual.textPrioridade ?? 'Normal'}${notaAtual.statusSistema != null && notaAtual.statusSistema!.trim().isNotEmpty ? ' • Sis: ${notaAtual.statusSistema!.trim()}' : ''}${notaAtual.statusUsuario != null && notaAtual.statusUsuario!.trim().isNotEmpty ? ' • Usu: ${notaAtual.statusUsuario!.trim()}' : ''}${_buildInfoDataCabecalho()}';
+  }
+
+  void _copiarNumeroNota(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: widget.notaAtual.nota));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Nota copiada!'),
+        duration: Duration(seconds: 1),
+      ),
+    );
+  }
+
+  Widget _buildStatusBadge({
+    required Color backgroundColor,
+    required Color borderColor,
+    required Widget leading,
+    required double gap,
+    required String label,
+    required TextStyle textStyle,
+    bool allowWrap = false,
+  }) {
+    final textWidget = Text(
+      label,
+      style: textStyle,
+      softWrap: allowWrap,
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          leading,
+          SizedBox(width: gap),
+          if (allowWrap) Flexible(child: textWidget) else textWidget,
+        ],
+      ),
+    );
+  }
+
+  /// Constrói os botões de navegação para a Nota Anterior e Nota Seguinte
+  Widget _buildNavegacaoNotas(
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    bool? isNarrowOverride,
+    bool fullWidthCompact = false,
+  }) {
+    if (!_temNavegacao) return const SizedBox.shrink();
+
+    if (fullWidthCompact) {
+      return Container(
+        decoration: BoxDecoration(
+          color: colors.surfaceSecondary,
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: Row(
+          children: [
+            Tooltip(
+              message: _temAnterior
+                  ? 'Nota Anterior (Alt+←)'
+                  : 'Primeira nota da lista',
+              child: Semantics(
+                button: true,
+                enabled: _temAnterior,
+                label: _temAnterior
+                    ? 'Nota Anterior'
+                    : 'Primeira nota da lista',
+                child: InkWell(
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(TFRadius.r8),
+                  ),
+                  onTap: _temAnterior ? widget.onNavegarAnterior : null,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 40,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: spacing.sm,
+                        vertical: spacing.xs,
+                      ),
+                      child: Icon(
+                        Icons.chevron_left,
+                        size: 20,
+                        color: _temAnterior
+                            ? colors.primary
+                            : colors.textSecondary.withAlpha(90),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              height: 20,
+              width: 1,
+              color: colors.borderSubtle,
+            ),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: spacing.sm,
+                  vertical: spacing.xs,
+                ),
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${widget.indiceAtual + 1}',
+                          style: typography.caption.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colors.primary,
+                          ),
+                        ),
+                        Text(
+                          ' / ${widget.totalNotas}',
+                          style: typography.caption.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              height: 20,
+              width: 1,
+              color: colors.borderSubtle,
+            ),
+            Tooltip(
+              message: _temProxima
+                  ? 'Próxima Nota (Alt+→)'
+                  : 'Última nota da lista',
+              child: Semantics(
+                button: true,
+                enabled: _temProxima,
+                label: _temProxima
+                    ? 'Próxima Nota'
+                    : 'Última nota da lista',
+                child: InkWell(
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(TFRadius.r8),
+                  ),
+                  onTap: _temProxima ? widget.onNavegarProxima : null,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 40,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: spacing.sm,
+                        vertical: spacing.xs,
+                      ),
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 20,
+                        color: _temProxima
+                            ? colors.primary
+                            : colors.textSecondary.withAlpha(90),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final isNarrow = isNarrowOverride ?? MediaQuery.of(context).size.width < 640;
+
+    return Container(
+      margin: const EdgeInsets.only(right: 6),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: _temAnterior
+                ? 'Nota Anterior (Alt+←)'
+                : 'Primeira nota da lista',
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(TFRadius.r8),
+              ),
+              onTap: _temAnterior ? widget.onNavegarAnterior : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.chevron_left,
+                      size: 20,
+                      color: _temAnterior
+                          ? colors.primary
+                          : colors.textSecondary.withAlpha(90),
+                    ),
+                    if (!isNarrow) ...[
+                      const SizedBox(width: 2),
+                      Text(
+                        'Anterior',
+                        style: typography.caption.copyWith(
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.w600,
+                          color: _temAnterior
+                              ? colors.textPrimary
+                              : colors.textSecondary.withAlpha(90),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Container(
+            height: 18,
+            width: 1,
+            color: colors.borderSubtle,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${widget.indiceAtual + 1}',
+                  style: typography.caption.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colors.primary,
+                  ),
+                ),
+                Text(
+                  ' / ${widget.totalNotas}',
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            height: 18,
+            width: 1,
+            color: colors.borderSubtle,
+          ),
+          Tooltip(
+            message: _temProxima
+                ? 'Próxima Nota (Alt+→)'
+                : 'Última nota da lista',
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(TFRadius.r8),
+              ),
+              onTap: _temProxima ? widget.onNavegarProxima : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!isNarrow) ...[
+                      Text(
+                        'Próxima',
+                        style: typography.caption.copyWith(
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.w600,
+                          color: _temProxima
+                              ? colors.textPrimary
+                              : colors.textSecondary.withAlpha(90),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                    ],
+                    Icon(
+                      Icons.chevron_right,
+                      size: 20,
+                      color: _temProxima
+                          ? colors.primary
+                          : colors.textSecondary.withAlpha(90),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCabecalho(
+    BuildContext context,
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    required Color statusColor,
+    required String prefixoLocalSala,
+    required bool temDescricao,
+    required bool isLightTheme,
+    required bool isClaroEstreito,
+    required double localWidth,
+  }) {
+    final notaAtual = widget.notaAtual;
+
+    if (isClaroEstreito) {
+      return Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.md,
+          vertical: spacing.sm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: EdgeInsets.all(spacing.sm),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withAlpha(25),
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                  ),
+                  child: Icon(Icons.assignment,
+                      color: colors.primary, size: 22),
+                ),
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: spacing.xs,
+                    runSpacing: spacing.xs,
+                    children: [
+                      if (notaAtual.tipo != null &&
+                          notaAtual.tipo!.trim().isNotEmpty)
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.sm,
+                            vertical: spacing.xxs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E3A5F),
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                          ),
+                          child: Text(
+                            notaAtual.tipo!.trim(),
+                            style: typography.labelMedium.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: colors.textInverse,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      Text(
+                        'Nota SAP: ${notaAtual.nota}',
+                        style: typography.sectionTitle.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.copy,
+                            size: 16, color: colors.textSecondary),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Copiar número da nota',
+                        onPressed: () => _copiarNumeroNota(context),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: spacing.xs),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Fechar',
+                  color: colors.textSecondary,
+                  onPressed: () async {
+                    final podeFechar = await _tentarFechar();
+                    if (podeFechar && context.mounted) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                ),
+              ],
+            ),
+            SizedBox(height: spacing.xs),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: spacing.xs,
+              runSpacing: spacing.xs,
+              children: [
+                _buildStatusBadge(
+                  backgroundColor: statusColor.withAlpha(30),
+                  borderColor: statusColor.withAlpha(100),
+                  leading: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: statusColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  gap: spacing.xs,
+                  label: widget.currentStatus.label,
+                  textStyle: typography.labelSmall.copyWith(
+                    color: statusColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  allowWrap: true,
+                ),
+                if (notaAtual.statusSistema != null &&
+                    notaAtual.statusSistema!.trim().isNotEmpty)
+                  Builder(builder: (context) {
+                    final sis = notaAtual.statusSistema!.toUpperCase();
+                    final isConcluida = sis.contains('ENCE') ||
+                        sis.contains('ENTE') ||
+                        sis.contains('MSEN');
+                    final bg = isConcluida
+                        ? const Color(0xFFF0FDF4)
+                        : const Color(0xFFFFF7ED);
+                    final border = isConcluida
+                        ? const Color(0xFF86EFAC)
+                        : const Color(0xFFFDBA74);
+                    final textCol = isConcluida
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFFC2410C);
+                    return _buildStatusBadge(
+                      backgroundColor: bg,
+                      borderColor: border,
+                      leading: Icon(
+                        Icons.settings_suggest_outlined,
+                        size: 12,
+                        color: textCol,
+                      ),
+                      gap: spacing.xs,
+                      label: 'Sis: ${notaAtual.statusSistema!.trim()}',
+                      textStyle: typography.labelSmall.copyWith(
+                        color: textCol,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      allowWrap: true,
+                    );
+                  }),
+                if (notaAtual.statusUsuario != null &&
+                    notaAtual.statusUsuario!.trim().isNotEmpty)
+                  _buildStatusBadge(
+                    backgroundColor: const Color(0xFFF5F3FF),
+                    borderColor: const Color(0xFFDDD6FE),
+                    leading: const Icon(
+                      Icons.person_outline_rounded,
+                      size: 12,
+                      color: Color(0xFF6D28D9),
+                    ),
+                    gap: spacing.xs,
+                    label: 'Usu: ${notaAtual.statusUsuario!.trim()}',
+                    textStyle: typography.labelSmall.copyWith(
+                      color: const Color(0xFF6D28D9),
+                      fontWeight: FontWeight.bold,
+                    ),
+                    allowWrap: true,
+                  ),
+                if (widget.readOnly)
+                  _buildStatusBadge(
+                    backgroundColor: Colors.blueGrey.withAlpha(30),
+                    borderColor: Colors.blueGrey.withAlpha(100),
+                    leading: const Icon(
+                      Icons.visibility_outlined,
+                      size: 12,
+                      color: Colors.blueGrey,
+                    ),
+                    gap: spacing.xs,
+                    label: 'Modo Consulta',
+                    textStyle: typography.labelSmall.copyWith(
+                      color: Colors.blueGrey,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    allowWrap: true,
+                  ),
+              ],
+            ),
+            if (temDescricao) ...[
+              SizedBox(height: spacing.xs),
+              Tooltip(
+                message: _buildTextoCompletoNota(),
+                waitDuration: const Duration(milliseconds: 500),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      if (prefixoLocalSala.isNotEmpty) ...[
+                        TextSpan(
+                          text: prefixoLocalSala,
+                          style: typography.bodyMedium.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (notaAtual.descricao != null &&
+                            notaAtual.descricao!.trim().isNotEmpty)
+                          TextSpan(
+                            text: ' — ',
+                            style: typography.bodyMedium.copyWith(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.normal,
+                            ),
+                          ),
+                      ],
+                      if (notaAtual.descricao != null &&
+                          notaAtual.descricao!.trim().isNotEmpty)
+                        TextSpan(
+                          text: notaAtual.descricao!.trim(),
+                          style: typography.bodyMedium.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            SizedBox(height: spacing.xxs),
+            Text(
+              _buildResumoMetadadosCabecalho(),
+              style: typography.caption.copyWith(
+                color: colors.textSecondary,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (_temNavegacao) ...[
+              SizedBox(height: spacing.sm),
+              _buildNavegacaoNotas(
+                colors,
+                typography,
+                spacing,
+                isNarrowOverride: true,
+                fullWidthCompact: true,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.md,
+        vertical: spacing.sm,
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: colors.primary.withAlpha(25),
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+            ),
+            child: Icon(Icons.assignment, color: colors.primary, size: 22),
+          ),
+          SizedBox(width: spacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: spacing.xs,
+                  runSpacing: 2,
+                  children: [
+                    if (notaAtual.tipo != null &&
+                        notaAtual.tipo!.trim().isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E3A5F),
+                          borderRadius: BorderRadius.circular(TFRadius.r4),
+                        ),
+                        child: Text(
+                          notaAtual.tipo!.trim(),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: spacing.xs / 2.0),
+                    ],
+                    Text(
+                      'Nota SAP: ${notaAtual.nota}',
+                      style: typography.sectionTitle.copyWith(
+                        fontSize: 16.0,
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.copy,
+                          size: 15, color: colors.textSecondary),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      tooltip: 'Copiar número da nota',
+                      onPressed: () => _copiarNumeroNota(context),
+                    ),
+                    SizedBox(width: spacing.sm),
+                    _buildStatusBadge(
+                      backgroundColor: statusColor.withAlpha(30),
+                      borderColor: statusColor.withAlpha(100),
+                      leading: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      gap: spacing.xs,
+                      label: widget.currentStatus.label,
+                      textStyle: TextStyle(
+                        fontSize: 11,
+                        color: statusColor,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (notaAtual.statusSistema != null &&
+                        notaAtual.statusSistema!.trim().isNotEmpty) ...[
+                      SizedBox(width: spacing.xs),
+                      Builder(builder: (context) {
+                        final sis = notaAtual.statusSistema!.toUpperCase();
+                        final isConcluida = sis.contains('ENCE') ||
+                            sis.contains('ENTE') ||
+                            sis.contains('MSEN');
+                        final bg = isConcluida
+                            ? const Color(0xFFF0FDF4)
+                            : const Color(0xFFFFF7ED);
+                        final border = isConcluida
+                            ? const Color(0xFF86EFAC)
+                            : const Color(0xFFFDBA74);
+                        final textCol = isConcluida
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFC2410C);
+                        return _buildStatusBadge(
+                          backgroundColor: bg,
+                          borderColor: border,
+                          leading: Icon(
+                            Icons.settings_suggest_outlined,
+                            size: 12,
+                            color: textCol,
+                          ),
+                          gap: 4,
+                          label: 'Sis: ${notaAtual.statusSistema!.trim()}',
+                          textStyle: TextStyle(
+                            fontSize: 11,
+                            color: textCol,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        );
+                      }),
+                    ],
+                    if (notaAtual.statusUsuario != null &&
+                        notaAtual.statusUsuario!.trim().isNotEmpty) ...[
+                      SizedBox(width: spacing.xs),
+                      _buildStatusBadge(
+                        backgroundColor: const Color(0xFFF5F3FF),
+                        borderColor: const Color(0xFFDDD6FE),
+                        leading: const Icon(
+                          Icons.person_outline_rounded,
+                          size: 12,
+                          color: Color(0xFF6D28D9),
+                        ),
+                        gap: 4,
+                        label: 'Usu: ${notaAtual.statusUsuario!.trim()}',
+                        textStyle: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF6D28D9),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                    if (widget.readOnly) ...[
+                      SizedBox(width: spacing.xs),
+                      _buildStatusBadge(
+                        backgroundColor: Colors.blueGrey.withAlpha(30),
+                        borderColor: Colors.blueGrey.withAlpha(100),
+                        leading: const Icon(Icons.visibility_outlined,
+                            size: 12, color: Colors.blueGrey),
+                        gap: spacing.xs,
+                        label: 'Modo Consulta',
+                        textStyle: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.blueGrey,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                if (temDescricao) ...[
+                  Tooltip(
+                    message: _buildTextoCompletoNota(),
+                    waitDuration: const Duration(milliseconds: 500),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          if (prefixoLocalSala.isNotEmpty) ...[
+                            TextSpan(
+                              text: prefixoLocalSala,
+                              style: typography.bodyMedium.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            if (notaAtual.descricao != null &&
+                                notaAtual.descricao!.trim().isNotEmpty)
+                              TextSpan(
+                                text: ' — ',
+                                style: typography.bodyMedium.copyWith(
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.normal,
+                                ),
+                              ),
+                          ],
+                          if (notaAtual.descricao != null &&
+                              notaAtual.descricao!.trim().isNotEmpty)
+                            TextSpan(
+                              text: notaAtual.descricao!.trim(),
+                              style: typography.bodyMedium.copyWith(
+                                color: colors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                Text(
+                  _buildResumoMetadadosCabecalho(),
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (_temNavegacao) ...[
+            _buildNavegacaoNotas(
+              colors,
+              typography,
+              spacing,
+              isNarrowOverride: isLightTheme ? localWidth < 640 : null,
+            ),
+            const SizedBox(width: 4),
+          ],
+          IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'Fechar',
+            color: colors.textSecondary,
+            onPressed: () async {
+              final podeFechar = await _tentarFechar();
+              if (podeFechar && context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabBar(
+    BuildContext context,
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    required bool isClaroEstreito,
+    required double localWidth,
+  }) {
+    if (isClaroEstreito) {
+      final scaledTabFontSize = MediaQuery.textScalerOf(context).scale(13.0);
+      final compactTabHeight = math.max(72.0, 38.0 + scaledTabFontSize * 2.6);
+      final maxTabLabelWidth = math.max(
+        120.0,
+        math.min(260.0, localWidth - (spacing.md * 4.0)),
+      );
+
+      return TabBar(
+        controller: _effectiveTabController,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelPadding: EdgeInsets.symmetric(horizontal: spacing.md),
+        labelColor: colors.primary,
+        unselectedLabelColor: colors.textSecondary,
+        indicatorColor: colors.primary,
+        indicatorWeight: 3.0,
+        labelStyle: typography.bodyMedium.copyWith(
+          fontSize: 13.0,
+          fontWeight: FontWeight.w600,
+          height: 1.2,
+        ),
+        tabs: _kWorkspaceTabs
+            .map(
+              (tab) => Tab(
+                height: compactTabHeight,
+                iconMargin: EdgeInsets.only(bottom: spacing.xs),
+                icon: Icon(tab.icon, size: 18.0),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxTabLabelWidth),
+                  child: Text(
+                    tab.label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      );
+    }
+
+    return TabBar(
+      controller: _effectiveTabController,
+      isScrollable: true,
+      labelColor: colors.primary,
+      unselectedLabelColor: colors.textSecondary,
+      indicatorColor: colors.primary,
+      indicatorWeight: 3.0,
+      labelStyle: const TextStyle(fontSize: 13.0, fontWeight: FontWeight.w600),
+      tabs: _kWorkspaceTabs
+          .map(
+            (tab) => Tab(
+              icon: Icon(tab.icon, size: 18.0),
+              text: tab.label,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+
+    final statusColor = _getStatusColor(widget.currentStatus);
+    final prefixoLocalSala = _buildPrefixoLocalESala();
+    final temDescricao = prefixoLocalSala.isNotEmpty ||
+        (widget.notaAtual.descricao != null &&
+            widget.notaAtual.descricao!.trim().isNotEmpty);
+
+    return PopScope(
+      canPop: !widget.hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final podeFechar = await _tentarFechar();
+        if (podeFechar && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () {
+            if (_temAnterior) widget.onNavegarAnterior?.call();
+          },
+          const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true): () {
+            if (_temProxima) widget.onNavegarProxima?.call();
+          },
+          const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
+            if (widget.hasUnsavedChanges && !widget.isSavingAnalise) {
+              widget.onSalvarAnalise?.call();
+            }
+          },
+          const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () {
+            if (widget.hasUnsavedChanges && !widget.isSavingAnalise) {
+              widget.onSalvarAnalise?.call();
+            }
+          },
+          const SingleActivator(LogicalKeyboardKey.escape): () async {
+            if (widget.hasUnsavedChanges) {
+              final podeFechar = await _tentarFechar();
+              if (podeFechar && context.mounted) {
+                Navigator.of(context).pop();
+              }
+            }
+          },
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: colors.surface,
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final localWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                final isLightTheme =
+                    ThemeService.getCurrentTheme() == AppTheme.light;
+                final isClaroEstreito =
+                    isLightTheme && localWidth < TFBreakpoints.xs;
+
+                final headerContainer = Container(
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border(
+                      bottom: BorderSide(color: colors.borderSubtle),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildCabecalho(
+                        context,
+                        colors,
+                        typography,
+                        spacing,
+                        statusColor: statusColor,
+                        prefixoLocalSala: prefixoLocalSala,
+                        temDescricao: temDescricao,
+                        isLightTheme: isLightTheme,
+                        isClaroEstreito: isClaroEstreito,
+                        localWidth: localWidth,
+                      ),
+                      _buildTabBar(
+                        context,
+                        colors,
+                        typography,
+                        spacing,
+                        isClaroEstreito: isClaroEstreito,
+                        localWidth: localWidth,
+                      ),
+                    ],
+                  ),
+                );
+                final painelObservacoes = _buildPainelObservacoesPersistente(
+                  colors,
+                  typography,
+                  spacing,
+                  isClaroEstreito: isClaroEstreito,
+                );
+                final barraTags = _buildBarraDeTagsPersistente(
+                  colors,
+                  typography,
+                );
+                final tabBarView = TabBarView(
+                  controller: _effectiveTabController,
+                  children: widget.tabViews,
+                );
+
+                if (isClaroEstreito) {
+                  return NestedScrollView(
+                    headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                      SliverToBoxAdapter(child: headerContainer),
+                      SliverToBoxAdapter(child: painelObservacoes),
+                      SliverToBoxAdapter(child: barraTags),
+                    ],
+                    body: tabBarView,
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    headerContainer,
+                    painelObservacoes,
+                    barraTags,
+                    Expanded(child: tabBarView),
+                  ],
+                );
+              },
+            ),
+            bottomNavigationBar: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: spacing.md,
+                vertical: spacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border(top: BorderSide(color: colors.borderSubtle)),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isCompact = constraints.maxWidth < 850;
+                  final showStatusText = constraints.maxWidth >= 800;
+
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (showStatusText)
+                        Expanded(
+                          child: widget.hasUnsavedChanges
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.warning_amber_rounded,
+                                        size: 16, color: Colors.amber.shade800),
+                                    SizedBox(width: spacing.xs),
+                                    Flexible(
+                                      child: Text(
+                                        'Alterações não salvas na análise',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: typography.caption.copyWith(
+                                          color: Colors.amber.shade900,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  widget.readOnly
+                                      ? 'Consulta Técnica • Apenas visualização de dados'
+                                      : 'TaskFlow • Análise Prévia SAP',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: typography.caption.copyWith(
+                                    color: colors.textSecondary.withAlpha(180),
+                                  ),
+                                ),
+                        ),
+                      if (!widget.readOnly) ...[
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (widget.notasSelecionadas.isNotEmpty) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: colors.primary.withAlpha(20),
+                                      borderRadius:
+                                          BorderRadius.circular(TFRadius.r8),
+                                      border: Border.all(
+                                          color: colors.primary.withAlpha(80)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.check_circle,
+                                            size: 16, color: colors.primary),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '${widget.notasSelecionadas.length} selecionada${widget.notasSelecionadas.length > 1 ? 's' : ''}',
+                                          style: typography.caption.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                            color: colors.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                              TFRadius.rFull),
+                                          onTap: widget.onLimparSelecaoNotas,
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(2),
+                                            child: Icon(Icons.close,
+                                                size: 14,
+                                                color: colors.primary),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(width: spacing.xs),
+                                ],
+                                if (_effectiveTabController.index == 1 ||
+                                    widget.hasUnsavedChanges) ...[
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.primary,
+                                      side: BorderSide(
+                                        color: widget.hasUnsavedChanges
+                                            ? colors.primary
+                                            : colors.borderSubtle,
+                                      ),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal:
+                                            isCompact ? spacing.sm : spacing.md,
+                                        vertical: spacing.sm,
+                                      ),
+                                    ),
+                                    icon: widget.isSavingAnalise
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.save_outlined,
+                                            size: 16),
+                                    label: const Text('Salvar Análise'),
+                                    onPressed: widget.isSavingAnalise
+                                        ? null
+                                        : widget.onSalvarAnalise,
+                                  ),
+                                  SizedBox(width: spacing.sm),
+                                ],
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _notaAtualEstaSelecionada
+                                        ? colors.primary
+                                        : colors.textPrimary,
+                                    backgroundColor: _notaAtualEstaSelecionada
+                                        ? colors.primary.withAlpha(25)
+                                        : Colors.transparent,
+                                    side: BorderSide(
+                                      color: _notaAtualEstaSelecionada
+                                          ? colors.primary
+                                          : colors.borderSubtle,
+                                      width: _notaAtualEstaSelecionada
+                                          ? 1.5
+                                          : 1.0,
+                                    ),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal:
+                                          isCompact ? spacing.sm : spacing.md,
+                                      vertical: spacing.sm,
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    _notaAtualEstaSelecionada
+                                        ? Icons.check_box
+                                        : Icons.check_box_outline_blank,
+                                    size: 18,
+                                    color: _notaAtualEstaSelecionada
+                                        ? colors.primary
+                                        : colors.textSecondary,
+                                  ),
+                                  label: Text(
+                                    _notaAtualEstaSelecionada
+                                        ? 'Selecionada'
+                                        : 'Selecionar',
+                                    style: TextStyle(
+                                      fontWeight: _notaAtualEstaSelecionada
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                    ),
+                                  ),
+                                  onPressed: widget.onAlternarSelecaoNotaAtual,
+                                ),
+                                SizedBox(width: spacing.xs),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: colors.primary,
+                                    foregroundColor: colors.primaryForeground,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal:
+                                          isCompact ? spacing.md : spacing.lg,
+                                      vertical: spacing.sm,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.event_available,
+                                      size: 18),
+                                  label: Text(
+                                    widget.notasSelecionadas.length > 1
+                                        ? 'Programar Tarefas (${widget.notasSelecionadas.length})'
+                                        : 'Programar Tarefa',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  onPressed: widget.onProgramar,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ] else ...[
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.primaryForeground,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: spacing.md,
+                              vertical: spacing.sm,
+                            ),
+                          ),
+                          icon: const Icon(Icons.close, size: 16),
+                          label: const Text('Fechar'),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Color _corDaTag(String? hex) {
     if (hex == null || hex.isEmpty) return Colors.blueGrey;
@@ -1703,11 +2363,12 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
   }
 
   Widget _buildPainelObservacoesPersistente(
-    dynamic colors,
-    dynamic typography,
-    dynamic spacing,
-  ) {
-    final detalhes = _notaAtual.detalhes?.trim();
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    required bool isClaroEstreito,
+  }) {
+    final detalhes = widget.notaAtual.detalhes?.trim();
     final temDetalhes = detalhes != null && detalhes.isNotEmpty;
     final textoExibicao = temDetalhes
         ? detalhes
@@ -1733,15 +2394,16 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
             children: [
               Icon(Icons.notes_rounded, size: 16, color: colors.primary),
               const SizedBox(width: 6),
-              Text(
-                'Descrição Detalhada / Observações SAP',
-                style: typography.caption.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: colors.primary,
-                  fontSize: 12.0,
+              Expanded(
+                child: Text(
+                  'Descrição Detalhada / Observações SAP',
+                  style: typography.caption.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colors.primary,
+                    fontSize: 12.0,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (possuiTexto)
                 IconButton(
                   icon: Icon(Icons.copy, size: 14, color: colors.textSecondary),
@@ -1762,10 +2424,11 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
           ),
           const SizedBox(height: 4),
           ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxHeight: 110,
+            constraints: BoxConstraints(
+              maxHeight: isClaroEstreito ? 72.0 : 110.0,
             ),
             child: SingleChildScrollView(
+              primary: false,
               child: SelectableText(
                 textoExibicao,
                 style: typography.bodySmall.copyWith(
@@ -1783,7 +2446,10 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
     );
   }
 
-  Widget _buildBarraDeTagsPersistente(dynamic colors, dynamic typography) {
+  Widget _buildBarraDeTagsPersistente(
+    TFSemanticColors colors,
+    TFTypography typography,
+  ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
@@ -1814,7 +2480,7 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  if (_carregandoTags) ...[
+                  if (widget.carregandoTags) ...[
                     const SizedBox(
                       width: 14,
                       height: 14,
@@ -1822,7 +2488,7 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (!_carregandoTags && _tagsDaNota.isEmpty) ...[
+                  if (!widget.carregandoTags && widget.tagsDaNota.isEmpty) ...[
                     Text(
                       'Nenhuma tag vinculada a esta nota',
                       style: typography.caption.copyWith(
@@ -1832,11 +2498,12 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
                     ),
                     const SizedBox(width: 8),
                   ],
-                  ..._tagsDaNota.map((tag) {
+                  ...widget.tagsDaNota.map((tag) {
                     final cor = _corDaTag(tag.cor);
                     return Container(
                       margin: const EdgeInsets.only(right: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: cor.withAlpha(20),
                         borderRadius: BorderRadius.circular(12),
@@ -1883,7 +2550,7 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
                           if (!widget.readOnly) ...[
                             const SizedBox(width: 4),
                             InkWell(
-                              onTap: () => _removerTag(tag),
+                              onTap: () => widget.onRemoverTag?.call(tag),
                               borderRadius: BorderRadius.circular(10),
                               child: Padding(
                                 padding: const EdgeInsets.all(2),
@@ -1901,7 +2568,7 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
                   }),
                   if (!widget.readOnly)
                     InkWell(
-                      onTap: _adicionarTag,
+                      onTap: widget.onAdicionarTag,
                       borderRadius: BorderRadius.circular(12),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
