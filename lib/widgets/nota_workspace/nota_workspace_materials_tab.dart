@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../design_system/foundations/tf_radius.dart';
 import '../../models/nota_sap_analise.dart';
 import '../../services/nota_sap_analise_service.dart';
+import '../../services/theme_service.dart';
 
 class NotaWorkspaceMaterialsTab extends StatefulWidget {
   final String notaSapId;
@@ -397,52 +399,108 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
 
     final isWide = MediaQuery.of(context).size.width >= 800;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(spacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: spacing.md,
-              vertical: spacing.sm,
-            ),
-            decoration: BoxDecoration(
-              color: colors.surfaceSecondary,
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-              border: Border.all(color: colors.borderSubtle),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.inventory_2_outlined,
-                    color: colors.primary, size: 20),
-                SizedBox(width: spacing.sm),
-                Expanded(
-                  child: Text(
-                    'Materiais previstos ou reservados para a intervenção. Esta lista é puramente de apoio e NÃO bloqueia a programação da Nota SAP.',
-                    style: typography.caption.copyWith(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrowLight =
+            ThemeService.getCurrentTheme() == AppTheme.light &&
+            constraints.maxWidth < TFBreakpoints.xs;
+
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(spacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: spacing.md,
+                  vertical: spacing.sm,
                 ),
-                SizedBox(width: spacing.sm),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.primary,
-                    foregroundColor: colors.primaryForeground,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: spacing.md,
-                      vertical: spacing.sm,
-                    ),
-                  ),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Adicionar Material'),
-                  onPressed: () => _abrirDialogFormulario(),
+                decoration: BoxDecoration(
+                  color: colors.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(color: colors.borderSubtle),
                 ),
-              ],
-            ),
-          ),
+                child: isNarrowLight
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.only(top: spacing.xxs),
+                                child: Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: colors.primary,
+                                  size: 20,
+                                ),
+                              ),
+                              SizedBox(width: spacing.sm),
+                              Expanded(
+                                child: Text(
+                                  'Materiais previstos ou reservados para a intervenção. Esta lista é puramente de apoio e NÃO bloqueia a programação da Nota SAP.',
+                                  style: typography.caption.copyWith(
+                                    color: colors.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: spacing.sm),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: colors.primary,
+                                foregroundColor: colors.primaryForeground,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: spacing.md,
+                                  vertical: spacing.sm,
+                                ),
+                              ),
+                              icon: const Icon(Icons.add, size: 16),
+                              label: const Text(
+                                'Adicionar Material',
+                                softWrap: true,
+                                textAlign: TextAlign.center,
+                              ),
+                              onPressed: () => _abrirDialogFormulario(),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Icon(Icons.inventory_2_outlined,
+                              color: colors.primary, size: 20),
+                          SizedBox(width: spacing.sm),
+                          Expanded(
+                            child: Text(
+                              'Materiais previstos ou reservados para a intervenção. Esta lista é puramente de apoio e NÃO bloqueia a programação da Nota SAP.',
+                              style: typography.caption.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: spacing.sm),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: colors.primary,
+                              foregroundColor: colors.primaryForeground,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: spacing.md,
+                                vertical: spacing.sm,
+                              ),
+                            ),
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Adicionar Material'),
+                            onPressed: () => _abrirDialogFormulario(),
+                          ),
+                        ],
+                      ),
+              ),
 
           SizedBox(height: spacing.md),
 
@@ -503,12 +561,19 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                 ],
               ),
             )
-          else if (isWide)
-            _buildTabelaDesktop(colors, typography, spacing)
-          else
-            _buildCardsMobile(colors, typography, spacing),
-        ],
-      ),
+              else if (isWide)
+                _buildTabelaDesktop(colors, typography, spacing)
+              else
+                _buildCardsMobile(
+                  colors,
+                  typography,
+                  spacing,
+                  isNarrowLight: isNarrowLight,
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -628,8 +693,9 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
   Widget _buildCardsMobile(
     dynamic colors,
     dynamic typography,
-    dynamic spacing,
-  ) {
+    dynamic spacing, {
+    bool isNarrowLight = false,
+  }) {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -651,74 +717,149 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (mat.codigoSap != null &&
-                              mat.codigoSap!.isNotEmpty)
-                            Text(
-                              'SAP: ${mat.codigoSap}',
-                              style: typography.caption.copyWith(
-                                color: colors.textSecondary,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          Text(
-                            mat.descricao,
-                            style: typography.bodyMedium.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: statusColor.withAlpha(30),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: statusColor.withAlpha(100)),
-                      ),
-                      child: Text(
-                        mat.statusMaterial.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: statusColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: spacing.sm),
-                Row(
-                  children: [
+                if (isNarrowLight) ...[
+                  if (mat.codigoSap != null && mat.codigoSap!.isNotEmpty) ...[
                     Text(
-                      'Quantidade: ${mat.quantidade.toString().replaceAll('.0', '')} ${mat.unidade}',
+                      'SAP: ${mat.codigoSap}',
+                      style: typography.caption.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(height: spacing.xxs),
+                  ],
+                  Text(
+                    mat.descricao,
+                    style: typography.bodyMedium.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: spacing.xs),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: spacing.sm,
+                      vertical: spacing.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withAlpha(30),
+                      borderRadius: BorderRadius.circular(TFRadius.r4),
+                      border: Border.all(color: statusColor.withAlpha(100)),
+                    ),
+                    child: Text(
+                      mat.statusMaterial.label,
                       style: typography.caption.copyWith(
                         color: colors.textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      color: colors.primary,
-                      onPressed: () => _abrirDialogFormulario(mat),
+                  ),
+                  SizedBox(height: spacing.sm),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: spacing.sm,
+                      runSpacing: spacing.xs,
+                      children: [
+                        Text(
+                          'Quantidade: ${mat.quantidade.toString().replaceAll('.0', '')} ${mat.unidade}',
+                          style: typography.caption.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              color: colors.primary,
+                              tooltip: 'Editar',
+                              onPressed: () => _abrirDialogFormulario(mat),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              color: Colors.red.shade600,
+                              tooltip: 'Excluir',
+                              onPressed: () => _confirmarExclusao(mat),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      color: Colors.red.shade600,
-                      onPressed: () => _confirmarExclusao(mat),
-                    ),
-                  ],
-                ),
+                  ),
+                ] else ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (mat.codigoSap != null &&
+                                mat.codigoSap!.isNotEmpty)
+                              Text(
+                                'SAP: ${mat.codigoSap}',
+                                style: typography.caption.copyWith(
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            Text(
+                              mat.descricao,
+                              style: typography.bodyMedium.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: statusColor.withAlpha(30),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: statusColor.withAlpha(100)),
+                        ),
+                        child: Text(
+                          mat.statusMaterial.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: statusColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: spacing.sm),
+                  Row(
+                    children: [
+                      Text(
+                        'Quantidade: ${mat.quantidade.toString().replaceAll('.0', '')} ${mat.unidade}',
+                        style: typography.caption.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        color: colors.primary,
+                        onPressed: () => _abrirDialogFormulario(mat),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        color: Colors.red.shade600,
+                        onPressed: () => _confirmarExclusao(mat),
+                      ),
+                    ],
+                  ),
+                ],
                 if (mat.observacao != null && mat.observacao!.isNotEmpty) ...[
                   Divider(height: spacing.md, color: colors.borderSubtle),
                   Text(
