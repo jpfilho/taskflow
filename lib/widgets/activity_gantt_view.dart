@@ -65,7 +65,12 @@ import 'common/activity_split_layout.dart';
 import '../services/theme_service.dart';
 import '../providers/theme_provider.dart';
 import 'notas_sap_vinculadas_dialog.dart';
-import 'task_table.dart' show TaskTableHierarchyTitle, TaskTableRowKind;
+import 'task_table.dart'
+    show
+        TaskTableHierarchyTitle,
+        TaskTableResourceCounterCell,
+        TaskTableResourceTone,
+        TaskTableRowKind;
 
 /// Widget unificado: tabela de atividades + Gantt numa única rolagem vertical.
 class ActivityGanttView extends StatefulWidget {
@@ -3734,84 +3739,42 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   }
 
   Widget _buildNotaSAPCell(Task task, double width, bool isMobile, Color statusBg) {
-    final count = _notasSAPCount[task.id] ?? 0;
-    final naoEnc = _notasNaoEncerradas[task.id] ?? 0;
-    final isConc = task.status.toUpperCase().trim() == 'CONC';
-    final off = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
-    final color = !isConc ? (count > 0 ? Colors.black87 : off) : (count == 0 ? off : naoEnc > 0 ? Colors.red : Colors.green);
-    return SizedBox(
+    return ActivityGanttSapCounterCell(
+      task: task,
       width: width,
-      child: InkWell(
-        onTap: () => _mostrarNotasSAP(task),
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
-          decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            SapToleranciaIcon(
-              task: task,
-              icon: Icons.description,
-              size: isMobile ? 12 : 14,
-              color: color,
-              menorTolerancia: _notasMenorTolerancia[task.id],
-              hasVinculos: count > 0,
-              isMobile: isMobile,
-            ),
-            if (count > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$count', style: TextStyle(fontSize: isMobile ? 9 : 10))),
-          ]),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.description,
+      count: _notasSAPCount[task.id] ?? 0,
+      openCount: _notasNaoEncerradas[task.id] ?? 0,
+      onTap: () => _mostrarNotasSAP(task),
+      useTolerance: true,
+      menorTolerancia: _notasMenorTolerancia[task.id],
     );
   }
 
   Widget _buildOrdemCell(Task task, double width, bool isMobile, Color statusBg) {
-    final count = _ordensCount[task.id] ?? 0;
-    final naoEnc = _ordensNaoEncerradas[task.id] ?? 0;
-    final isConc = task.status.toUpperCase().trim() == 'CONC';
-    final off = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
-    final color = !isConc ? (count > 0 ? Colors.black87 : off) : (count == 0 ? off : naoEnc > 0 ? Colors.red : Colors.green);
-    return SizedBox(
+    return ActivityGanttSapCounterCell(
+      task: task,
       width: width,
-      child: InkWell(
-        onTap: () => _mostrarOrdens(task),
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
-          decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            SapToleranciaIcon(
-              task: task,
-              icon: Icons.list_alt,
-              size: isMobile ? 12 : 14,
-              color: color,
-              menorTolerancia: _ordensMenorTolerancia[task.id],
-              hasVinculos: count > 0,
-              isMobile: isMobile,
-            ),
-            if (count > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$count', style: TextStyle(fontSize: isMobile ? 9 : 10))),
-          ]),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.list_alt,
+      count: _ordensCount[task.id] ?? 0,
+      openCount: _ordensNaoEncerradas[task.id] ?? 0,
+      onTap: () => _mostrarOrdens(task),
+      useTolerance: true,
+      menorTolerancia: _ordensMenorTolerancia[task.id],
     );
   }
 
   Widget _buildATCell(Task task, double width, bool isMobile, Color statusBg) {
-    final count = _atsCount[task.id] ?? 0;
-    final naoEnc = _atsNaoEncerradas[task.id] ?? 0;
-    final isConc = task.status.toUpperCase().trim() == 'CONC';
-    final off = ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
-    final color = !isConc ? (count > 0 ? Colors.black87 : off) : (count == 0 ? off : naoEnc > 0 ? Colors.red : Colors.green);
-    return SizedBox(
+    return ActivityGanttSapCounterCell(
+      task: task,
       width: width,
-      child: InkWell(
-        onTap: () => _mostrarATs(task),
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: isMobile ? 3 : 6, vertical: isMobile ? 4 : 8),
-          decoration: BoxDecoration(border: Border(right: BorderSide(color: Colors.grey[300]!, width: 0.5))),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.assignment, size: isMobile ? 12 : 14, color: color),
-            if (count > 0) Padding(padding: EdgeInsets.only(left: isMobile ? 2 : 4), child: Text('$count', style: TextStyle(fontSize: isMobile ? 9 : 10))),
-          ]),
-        ),
-      ),
+      isMobile: isMobile,
+      icon: Icons.assignment,
+      count: _atsCount[task.id] ?? 0,
+      openCount: _atsNaoEncerradas[task.id] ?? 0,
+      onTap: () => _mostrarATs(task),
     );
   }
 
@@ -5785,6 +5748,90 @@ class ActivityGanttAlertasCell extends StatelessWidget {
         useThemeColors: true,
         onTap: onTap,
       ),
+    );
+  }
+}
+
+/// Célula real das colunas `NOTA`, `ORDEM` e `AT` do painel esquerdo de
+/// [ActivityGanttView].
+///
+/// Reaproveita [TaskTableResourceCounterCell], [TaskTableResourceTone] e
+/// [TaskTableResourceCounterCell.resolveIconColor] nos 3 temas TFDS,
+/// preservando [SapToleranciaIcon] (Nota SAP e Ordem), regras de status `CONC`,
+/// larguras, números dimensionados e cliques inclusive sem vínculo.
+class ActivityGanttSapCounterCell extends StatelessWidget {
+  final Task task;
+  final double width;
+  final bool isMobile;
+  final IconData icon;
+  final int count;
+  final int openCount;
+  final VoidCallback? onTap;
+  final bool useTolerance;
+  final DateTime? menorTolerancia;
+
+  const ActivityGanttSapCounterCell({
+    super.key,
+    required this.task,
+    required this.width,
+    this.isMobile = false,
+    required this.icon,
+    this.count = 0,
+    this.openCount = 0,
+    this.onTap,
+    this.useTolerance = false,
+    this.menorTolerancia,
+  });
+
+  static TaskTableResourceTone resolveTone({
+    required String status,
+    required int count,
+    required int openCount,
+  }) {
+    final hasLinks = count > 0;
+    final isConc = status.toUpperCase().trim() == 'CONC';
+    if (!isConc) {
+      return hasLinks
+          ? TaskTableResourceTone.neutralActive
+          : TaskTableResourceTone.inactive;
+    }
+    if (!hasLinks) return TaskTableResourceTone.inactive;
+    return openCount > 0
+        ? TaskTableResourceTone.danger
+        : TaskTableResourceTone.positive;
+  }
+
+  TaskTableResourceTone get resolvedTone => resolveTone(
+    status: task.status,
+    count: count,
+    openCount: openCount,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final hasLinks = count > 0;
+    final tone = resolvedTone;
+    final Widget? customIcon = useTolerance
+        ? SapToleranciaIcon(
+            task: task,
+            icon: icon,
+            size: isMobile ? 12 : 14,
+            color: TaskTableResourceCounterCell.resolveIconColor(context, tone),
+            menorTolerancia: menorTolerancia,
+            hasVinculos: hasLinks,
+            isMobile: isMobile,
+          )
+        : null;
+
+    return TaskTableResourceCounterCell(
+      width: width,
+      isMobile: isMobile,
+      icon: useTolerance ? null : icon,
+      customIcon: customIcon,
+      tone: tone,
+      count: count,
+      showCount: hasLinks,
+      onTap: onTap,
     );
   }
 }
