@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:math' as math;
 import 'dart:ui';
+import '../design_system/foundations/tf_colors.dart';
+import '../design_system/theme/taskflow_theme_extension.dart';
 import '../services/auth_service_simples.dart';
 import '../services/biometric_service.dart';
 import '../services/azure_auth_service.dart';
@@ -387,9 +390,74 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _selectEmailAuthMode() {
+    setState(() {
+      _isAdLogin = false;
+      _emailController.clear();
+      _passwordController.clear();
+    });
+  }
+
+  void _selectAdAuthMode() {
+    setState(() {
+      _isAdLogin = true;
+      _isLoginMode = true;
+      _emailController.clear();
+      _passwordController.clear();
+    });
+  }
+
+  void _toggleAuthRegistrationMode() {
+    setState(() {
+      _isLoginMode = !_isLoginMode;
+      _passwordController.clear();
+      _nomeController.clear();
+    });
+  }
+
+  bool _isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) {
+      return false;
+    }
+
+    final tfTheme = theme.extension<TaskFlowThemeExtension>();
+    if (tfTheme != null) {
+      final colors = tfTheme.colors;
+      final isAxia =
+          colors.primary == TFPrimitiveColors.axiaBlue ||
+          colors.background == TFPrimitiveColors.axiaOffWhite ||
+          colors.textPrimary == TFPrimitiveColors.axiaNavy;
+      return !isAxia;
+    }
+
+    final isAxiaFallback =
+        theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+        theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite ||
+        theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy;
+    return !isAxiaFallback;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width > 600;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isDesktop = screenWidth > 600;
+    final isClaro = _isClaroTheme(context);
+    final isCompact = isClaro && screenWidth < 480;
+    final isVeryCompact = isClaro && screenWidth < 360;
+    final outerPadding = isVeryCompact
+        ? const EdgeInsets.symmetric(horizontal: 12.0, vertical: 16.0)
+        : isCompact
+            ? const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0)
+            : const EdgeInsets.all(24.0);
+    final cardPadding = isVeryCompact
+        ? const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0)
+        : isCompact
+            ? const EdgeInsets.all(20.0)
+            : const EdgeInsets.all(32.0);
+    final cardBorderRadius = isCompact ? 24.0 : 32.0;
+    final logoSize = isCompact ? 64.0 : 80.0;
+    final headerSpacing = isCompact ? 24.0 : 48.0;
 
     return Scaffold(
       body: Stack(
@@ -422,7 +490,7 @@ class _LoginScreenState extends State<LoginScreen> {
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24.0),
+                padding: outerPadding,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: isDesktop ? 450 : double.infinity,
@@ -449,9 +517,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: Column(
                             children: [
                               // Logo/Ícone
-                              const Icon(
+                              Icon(
                                 Icons.task_alt,
-                                size: 80,
+                                size: logoSize,
                                 color: Colors.white,
                               ),
                               const SizedBox(height: 16),
@@ -480,18 +548,20 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 48),
+                        SizedBox(height: headerSpacing),
 
                         // Form Card with Glassmorphism
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(32),
+                          borderRadius: BorderRadius.circular(cardBorderRadius),
                           child: BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
                             child: Container(
-                              padding: const EdgeInsets.all(32.0),
+                              padding: cardPadding,
                               decoration: BoxDecoration(
                                 color: Colors.white.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(32),
+                                borderRadius: BorderRadius.circular(
+                                  cardBorderRadius,
+                                ),
                                 border: Border.all(
                                   color: Colors.white.withOpacity(0.2),
                                   width: 1.5,
@@ -510,99 +580,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                     padding: const EdgeInsets.all(4),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              setState(() {
-                                                _isAdLogin = false;
-                                                _emailController.clear();
-                                                _passwordController.clear();
-                                              });
-                                            },
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                vertical: 10,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: !_isAdLogin
-                                                    ? AxiaColors.primaryBlue
-                                                    : Colors.transparent,
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              child: const Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  Icon(
-                                                    Icons.mail_outline,
-                                                    size: 16,
-                                                    color: Colors.white,
-                                                  ),
-                                                  SizedBox(width: 6),
-                                                  Text(
-                                                    'Email Task Flow',
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      fontSize: 12,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              setState(() {
-                                                _isAdLogin = true;
-                                                _isLoginMode = true;
-                                                _emailController.clear();
-                                                _passwordController.clear();
-                                              });
-                                            },
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                vertical: 10,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: _isAdLogin
-                                                    ? const Color(0xFF0078D4)
-                                                    : Colors.transparent,
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              child: const Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  Icon(
-                                                    Icons.domain,
-                                                    size: 16,
-                                                    color: Colors.white,
-                                                  ),
-                                                  SizedBox(width: 6),
-                                                  Text(
-                                                    'Rede Chesf (AD)',
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      fontSize: 12,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                    child: isClaro
+                                        ? _buildClaroAuthModeSelector()
+                                        : _buildLegacyAuthModeSelector(),
                                   ),
                                   const SizedBox(height: 24),
 
@@ -624,6 +604,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     helperText: _isAdLogin
                                         ? 'Domínio: redechesf.local'
                                         : null,
+                                    isClaro: isClaro,
                                     validator: (value) {
                                       if (value == null || value.trim().isEmpty) {
                                         return _isAdLogin
@@ -644,6 +625,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       focusNode: _nomeFocusNode,
                                       label: 'Nome (opcional)',
                                       icon: Icons.person_outline,
+                                      isClaro: isClaro,
                                     ),
                                   ],
 
@@ -656,6 +638,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     label: 'Senha',
                                     icon: Icons.lock_outline,
                                     obscureText: _obscurePassword,
+                                    isClaro: isClaro,
                                     suffixIcon: IconButton(
                                       icon: Icon(
                                         _obscurePassword
@@ -663,6 +646,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                             : Icons.visibility_off_outlined,
                                         color: Colors.white70,
                                       ),
+                                      tooltip: isClaro
+                                          ? (_obscurePassword
+                                                ? 'Mostrar senha'
+                                                : 'Ocultar senha')
+                                          : null,
                                       onPressed: () => setState(
                                         () => _obscurePassword =
                                             !_obscurePassword,
@@ -692,9 +680,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                               ? const Color(0xFF0078D4)
                                               : AxiaColors.primaryBlue,
                                           foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 20,
-                                          ),
+                                          padding: isClaro
+                                              ? EdgeInsets.symmetric(
+                                                  horizontal: 16,
+                                                  vertical: isCompact ? 16 : 20,
+                                                )
+                                              : const EdgeInsets.symmetric(
+                                                  vertical: 20,
+                                                ),
                                           shape: RoundedRectangleBorder(
                                             borderRadius: BorderRadius.circular(
                                               16,
@@ -718,6 +711,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                             _isAdLogin
                                                 ? 'ENTRAR COM REDE CHESF'
                                                 : 'ENTRAR',
+                                            textAlign: isClaro
+                                                ? TextAlign.center
+                                                : null,
                                             style: const TextStyle(
                                               fontSize: 15,
                                               fontWeight: FontWeight.bold,
@@ -769,9 +765,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                         side: BorderSide(
                                           color: Colors.white.withOpacity(0.2),
                                         ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 18,
-                                        ),
+                                        padding: isClaro
+                                            ? EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: isCompact ? 14 : 18,
+                                              )
+                                            : const EdgeInsets.symmetric(
+                                                vertical: 18,
+                                              ),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(16),
                                         ),
@@ -820,14 +821,28 @@ class _LoginScreenState extends State<LoginScreen> {
                                             ),
                                           ),
                                           const SizedBox(width: 12),
-                                          const Text(
-                                            'Entrar com Microsoft (Entra ID)',
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                              letterSpacing: 0.5,
+                                          if (isClaro)
+                                            const Flexible(
+                                              child: Text(
+                                                'Entrar com Microsoft (Entra ID)',
+                                                textAlign: TextAlign.center,
+                                                softWrap: true,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  letterSpacing: 0.5,
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            const Text(
+                                              'Entrar com Microsoft (Entra ID)',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing: 0.5,
+                                              ),
                                             ),
-                                          ),
                                         ],
                                       ),
                                     ),
@@ -839,17 +854,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                     TextButton(
                                       onPressed: _isLoading
                                           ? null
-                                          : () {
-                                              setState(() {
-                                                _isLoginMode = !_isLoginMode;
-                                                _passwordController.clear();
-                                                _nomeController.clear();
-                                              });
-                                            },
+                                          : _toggleAuthRegistrationMode,
                                       child: Text(
                                         _isLoginMode
                                             ? 'CRIAR UMA CONTA'
                                             : 'JÁ TENHO UMA CONTA',
+                                        textAlign: isClaro
+                                            ? TextAlign.center
+                                            : null,
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 13,
@@ -866,6 +878,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                             : _handleResetPassword,
                                         child: Text(
                                           'ESQUECEU A SENHA?',
+                                          textAlign: isClaro
+                                              ? TextAlign.center
+                                              : null,
                                           style: TextStyle(
                                             color: Colors.white.withOpacity(0.5),
                                             fontSize: 11,
@@ -909,10 +924,204 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  Widget _buildLegacyAuthModeSelector() {
+    return Row(
+      children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: _selectEmailAuthMode,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: !_isAdLogin
+                    ? AxiaColors.primaryBlue
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.mail_outline, size: 16, color: Colors.white),
+                  SizedBox(width: 6),
+                  Text(
+                    'Email Task Flow',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: GestureDetector(
+            onTap: _selectAdAuthMode,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: _isAdLogin
+                    ? const Color(0xFF0078D4)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.domain, size: 16, color: Colors.white),
+                  SizedBox(width: 6),
+                  Text(
+                    'Rede Chesf (AD)',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClaroAuthModeSelector() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stackModes = _shouldStackAuthModes(context, constraints.maxWidth);
+        final emailOption = _buildClaroAuthModeOption(
+          icon: Icons.mail_outline,
+          label: 'Email Task Flow',
+          isSelected: !_isAdLogin,
+          activeColor: AxiaColors.primaryBlue,
+          isStacked: stackModes,
+          onTap: _selectEmailAuthMode,
+        );
+        final adOption = _buildClaroAuthModeOption(
+          icon: Icons.domain,
+          label: 'Rede Chesf (AD)',
+          isSelected: _isAdLogin,
+          activeColor: const Color(0xFF0078D4),
+          isStacked: stackModes,
+          onTap: _selectAdAuthMode,
+        );
+
+        if (stackModes) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [emailOption, const SizedBox(height: 4), adOption],
+          );
+        }
+
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: emailOption),
+              const SizedBox(width: 4),
+              Expanded(child: adOption),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  bool _shouldStackAuthModes(BuildContext context, double availableWidth) {
+    const labelStyle = TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.w600,
+      fontSize: 12,
+    );
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+
+    double measureWidth(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: labelStyle),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    // Icon (16) + gap (6) + horizontal padding (8 * 2) + safety buffer (4)
+    const horizontalChrome = 42.0;
+    final requiredTabWidth =
+        math.max(
+          measureWidth('Email Task Flow'),
+          measureWidth('Rede Chesf (AD)'),
+        ) +
+        horizontalChrome;
+
+    return (requiredTabWidth * 2 + 4) > availableWidth;
+  }
+
+  Widget _buildClaroAuthModeOption({
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required Color activeColor,
+    required VoidCallback onTap,
+    required bool isStacked,
+  }) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: Material(
+        color: isSelected ? activeColor : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          focusColor: Colors.white.withValues(alpha: 0.16),
+          hoverColor: Colors.white.withValues(alpha: 0.08),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isStacked ? 12 : 8,
+                vertical: 10,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 16, color: Colors.white),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      softWrap: true,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTextField({
     required TextEditingController controller,
     required String label,
     required IconData icon,
+    required bool isClaro,
     FocusNode? focusNode,
     bool obscureText = false,
     Widget? suffixIcon,
@@ -931,6 +1140,8 @@ class _LoginScreenState extends State<LoginScreen> {
         labelText: label,
         hintText: hintText,
         helperText: helperText,
+        helperMaxLines: isClaro ? 2 : null,
+        errorMaxLines: isClaro ? 3 : null,
         hintStyle: TextStyle(color: Colors.white.withOpacity(0.3)),
         helperStyle: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
         labelStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
