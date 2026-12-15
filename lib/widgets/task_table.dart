@@ -25,6 +25,7 @@ import '../utils/clipboard_helper.dart';
 import '../models/task_table_column.dart';
 import 'common/task_table_column_picker_dialog.dart';
 import 'common/activity_table_style.dart';
+import 'common/sap_table_style.dart';
 import 'notas_sap_vinculadas_dialog.dart';
 import 'sap_tolerancia_icon.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
@@ -61,6 +62,11 @@ class TaskTable extends StatefulWidget {
   final TaskApoioUiController? apoioController;
   final String? currentUserId;
   final String? currentUserName;
+  final Future<Map<String, int>> Function(List<String> taskIds)? notasCountLoader;
+  final Future<Map<String, int>> Function(List<String> taskIds)? ordensCountLoader;
+  final Future<List<NotaSAP>> Function(String taskId)? notasByTaskLoader;
+  final Future<List<Ordem>> Function(String taskId)? ordensByTaskLoader;
+  final Future<List<SI>> Function(String taskId)? sisByTaskLoader;
 
   const TaskTable({
     super.key,
@@ -85,6 +91,11 @@ class TaskTable extends StatefulWidget {
     this.apoioController,
     this.currentUserId,
     this.currentUserName,
+    this.notasCountLoader,
+    this.ordensCountLoader,
+    this.notasByTaskLoader,
+    this.ordensByTaskLoader,
+    this.sisByTaskLoader,
   });
 
   @override
@@ -136,6 +147,11 @@ class _TaskTableState extends State<TaskTable> {
       widget.allSubtasksExpanded ?? false; // Estado compartilhado ou local
 
   StreamSubscription<String>? _statusChangeSubscription;
+
+  int _countsLoadSeq = 0;
+  int _subtasksLoadSeq = 0;
+  final Set<String> _loadingSubtasksIds = <String>{};
+  bool _openingDetailModal = false;
 
   // Controladores separados: corpo (rolagem principal) e cabeçalho (seguidor)
   late ScrollController _bodyHorizontalController;
@@ -219,6 +235,7 @@ class _TaskTableState extends State<TaskTable> {
     final bool expandAll = widget.allSubtasksExpanded ?? false;
     if (!expandAll && _expandedTasks.isEmpty) return;
 
+    final mySeq = _subtasksLoadSeq;
     try {
       final tasksToLoad = widget.tasks
           .where((t) => t.parentId == null && (expandAll || _expandedTasks.contains(t.id)))
@@ -233,6 +250,7 @@ class _TaskTableState extends State<TaskTable> {
       for (var mainTask in tasksToLoad) {
         try {
           final subtasks = await widget.taskService!.getSubtasks(mainTask.id);
+          if (!mounted || mySeq != _subtasksLoadSeq) return;
           if (subtasks.isNotEmpty) {
             newSubtasks[mainTask.id] = subtasks;
             if (expandAll) {
@@ -244,7 +262,7 @@ class _TaskTableState extends State<TaskTable> {
         }
       }
 
-      if (mounted && newSubtasks.isNotEmpty) {
+      if (mounted && mySeq == _subtasksLoadSeq && newSubtasks.isNotEmpty) {
         setState(() {
           _loadedSubtasks.addAll(newSubtasks);
           _expandedTasks.addAll(newExpanded);
@@ -258,6 +276,17 @@ class _TaskTableState extends State<TaskTable> {
   @override
   void didUpdateWidget(TaskTable oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.horizontalController != widget.horizontalController) {
+      _bodyHorizontalController.removeListener(_syncHeaderHorizontalScroll);
+      if (_ownsBodyController) {
+        _bodyHorizontalController.dispose();
+      }
+      _bodyHorizontalController =
+          widget.horizontalController ?? ScrollController();
+      _ownsBodyController = widget.horizontalController == null;
+      _bodyHorizontalController.addListener(_syncHeaderHorizontalScroll);
+    }
 
     // Sincronizar estado de expansão quando allSubtasksExpanded mudar
     if (oldWidget.allSubtasksExpanded != widget.allSubtasksExpanded) {
@@ -329,7 +358,9 @@ class _TaskTableState extends State<TaskTable> {
           }
           _loadCounts();
           // Limpar cache de subtarefas para forçar recarregamento
+          ++_subtasksLoadSeq;
           _loadedSubtasks.clear();
+          _loadingSubtasksIds.clear();
           _loadAllSubtasks();
 
           // Se todas as subtarefas devem estar colapsadas por padrão, garantir isso
@@ -368,8 +399,40 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Future<void> _loadCounts() async {
-    if (widget.tasks.isEmpty || !mounted) {
-      if (mounted) widget.onCountsLoaded?.call();
+    if (!mounted) return;
+    final mySeq = ++_countsLoadSeq;
+    if (widget.tasks.isEmpty) {
+      final hadCounts = _mensagensCount.isNotEmpty ||
+          _anexosCount.isNotEmpty ||
+          _notasSAPCount.isNotEmpty ||
+          _ordensCount.isNotEmpty ||
+          _atsCount.isNotEmpty ||
+          _sisCount.isNotEmpty ||
+          _frotasCount.isNotEmpty ||
+          _frotasNomes.isNotEmpty ||
+          _notasNaoEncerradas.isNotEmpty ||
+          _ordensNaoEncerradas.isNotEmpty ||
+          _atsNaoEncerradas.isNotEmpty ||
+          _notasMenorTolerancia.isNotEmpty ||
+          _ordensMenorTolerancia.isNotEmpty;
+      if (hadCounts) {
+        setState(() {
+          _mensagensCount = {};
+          _anexosCount = {};
+          _notasSAPCount = {};
+          _ordensCount = {};
+          _atsCount = {};
+          _sisCount = {};
+          _frotasCount = {};
+          _frotasNomes = {};
+          _notasNaoEncerradas = {};
+          _ordensNaoEncerradas = {};
+          _atsNaoEncerradas = {};
+          _notasMenorTolerancia = {};
+          _ordensMenorTolerancia = {};
+        });
+      }
+      widget.onCountsLoaded?.call();
       return;
     }
 
@@ -392,11 +455,13 @@ class _TaskTableState extends State<TaskTable> {
       final anexosFuture = _anexoService
           .contarAnexosPorTarefas(taskIds)
           .catchError((_) => <String, int>{});
-      final notasSAPFuture = _notaSAPService
-          .contarNotasPorTarefas(taskIds)
+      final notasLoader =
+          widget.notasCountLoader ?? _notaSAPService.contarNotasPorTarefas;
+      final notasSAPFuture = notasLoader(taskIds)
           .catchError((_) => <String, int>{});
-      final ordensFuture = _ordemService
-          .contarOrdensPorTarefas(taskIds)
+      final ordensLoader =
+          widget.ordensCountLoader ?? _ordemService.contarOrdensPorTarefas;
+      final ordensFuture = ordensLoader(taskIds)
           .catchError((_) => <String, int>{});
       final atsFuture = _atService
           .contarATsPorTarefas(taskIds)
@@ -443,6 +508,8 @@ class _TaskTableState extends State<TaskTable> {
         ordensToleranciaFuture,
       ]);
 
+      if (!mounted || mySeq != _countsLoadSeq) return;
+
       // Carregar nomes das frotas (nome - placa - modelo): preferir task.frota das tasks já carregadas (inclui marca)
       final frotasCountMap = results[6] as Map<String, int>;
       final frotasNomesMap = <String, String>{};
@@ -465,28 +532,27 @@ class _TaskTableState extends State<TaskTable> {
           ? Map<String, int>.from((enc as dynamic).atsNaoEncerradas as Map)
           : <String, int>{};
 
-      if (mounted) {
-        setState(() {
-          _mensagensCount = results[0] as Map<String, int>;
-          _anexosCount = results[1] as Map<String, int>;
-          _notasSAPCount = results[2] as Map<String, int>;
-          _ordensCount = results[3] as Map<String, int>;
-          _atsCount = results[4] as Map<String, int>;
-          _sisCount = results[5] as Map<String, int>;
-          _frotasCount = frotasCountMap;
-          _frotasNomes = frotasNomesMap;
-          _notasNaoEncerradas = notasNaoEnc;
-          _ordensNaoEncerradas = ordensNaoEnc;
-          _atsNaoEncerradas = atsNaoEnc;
-          _notasMenorTolerancia = results[8] as Map<String, DateTime>;
-          _ordensMenorTolerancia = results[9] as Map<String, DateTime>;
-        });
-        widget.onCountsLoaded?.call();
-
-      }
+      setState(() {
+        _mensagensCount = results[0] as Map<String, int>;
+        _anexosCount = results[1] as Map<String, int>;
+        _notasSAPCount = results[2] as Map<String, int>;
+        _ordensCount = results[3] as Map<String, int>;
+        _atsCount = results[4] as Map<String, int>;
+        _sisCount = results[5] as Map<String, int>;
+        _frotasCount = frotasCountMap;
+        _frotasNomes = frotasNomesMap;
+        _notasNaoEncerradas = notasNaoEnc;
+        _ordensNaoEncerradas = ordensNaoEnc;
+        _atsNaoEncerradas = atsNaoEnc;
+        _notasMenorTolerancia = results[8] as Map<String, DateTime>;
+        _ordensMenorTolerancia = results[9] as Map<String, DateTime>;
+      });
+      widget.onCountsLoaded?.call();
     } catch (e) {
       print('Erro ao carregar contagens: $e');
-      if (mounted) widget.onCountsLoaded?.call();
+      if (mounted && mySeq == _countsLoadSeq) {
+        widget.onCountsLoaded?.call();
+      }
     }
   }
 
@@ -892,15 +958,34 @@ class _TaskTableState extends State<TaskTable> {
     if (newExpandedState &&
         widget.taskService != null &&
         !_loadedSubtasks.containsKey(taskId)) {
+      if (_loadingSubtasksIds.contains(taskId)) return;
+      _loadingSubtasksIds.add(taskId);
+      final mySeq = _subtasksLoadSeq;
       try {
         final subtasks = await widget.taskService!.getSubtasks(taskId);
-        if (mounted) {
-          setState(() {
-            _loadedSubtasks[taskId] = subtasks;
-          });
-        }
+        if (!mounted || mySeq != _subtasksLoadSeq) return;
+        setState(() {
+          _loadedSubtasks[taskId] = subtasks;
+        });
       } catch (e) {
         print('Erro ao carregar subtarefas: $e');
+        if (mounted && mySeq == _subtasksLoadSeq) {
+          if (widget.onTaskExpanded == null) {
+            setState(() {
+              _localExpandedTasks.remove(taskId);
+            });
+          }
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Não foi possível carregar as subtarefas. Tente novamente.',
+              ),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      } finally {
+        _loadingSubtasksIds.remove(taskId);
       }
     } else if (mounted) {
       setState(() {});
@@ -2100,7 +2185,7 @@ class _TaskTableState extends State<TaskTable> {
       tone: siTone,
       count: sisCount,
       showCount: hasSIs,
-      onTap: hasSIs ? () => _mostrarSIs(task) : null,
+      onTap: hasAnySi ? () => _mostrarSIs(task) : null,
     );
   }
 
@@ -2127,8 +2212,10 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Future<void> _mostrarNotasSAP(Task task) async {
+    if (_openingDetailModal) return;
+    _openingDetailModal = true;
     print('🟢 [DEBUG] _mostrarNotasSAP START taskId=${task.id}');
-    
+
     // Feedback visual SÍNCRONO antes de qualquer async
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2138,9 +2225,11 @@ class _TaskTableState extends State<TaskTable> {
         ),
       );
     }
-    
+
     try {
-      final notas = await _notaSAPService.getNotasPorTarefa(task.id);
+      final loader =
+          widget.notasByTaskLoader ?? _notaSAPService.getNotasPorTarefa;
+      final notas = await loader(task.id);
       print('🟢 [DEBUG] _mostrarNotasSAP AFTER AWAIT notas=${notas.length} mounted=$mounted');
       if (!mounted) {
         print('🔴 [DEBUG] _mostrarNotasSAP ABORTED - widget not mounted!');
@@ -2178,8 +2267,10 @@ class _TaskTableState extends State<TaskTable> {
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Erro Interno'),
-            content: SingleChildScrollView(child: Text(e.toString())),
+            title: const Text('Erro ao carregar notas'),
+            content: const Text(
+              'Não foi possível carregar as notas SAP vinculadas. Tente novamente.',
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -2189,12 +2280,18 @@ class _TaskTableState extends State<TaskTable> {
           ),
         );
       }
+    } finally {
+      _openingDetailModal = false;
     }
   }
 
   Future<void> _mostrarOrdens(Task task) async {
+    if (_openingDetailModal) return;
+    _openingDetailModal = true;
     try {
-      final ordens = await _ordemService.getOrdensPorTarefa(task.id);
+      final loader =
+          widget.ordensByTaskLoader ?? _ordemService.getOrdensPorTarefa;
+      final ordens = await loader(task.id);
       if (!mounted) return;
 
       // Atualizar contagem on-demand se necessário
@@ -2223,12 +2320,15 @@ class _TaskTableState extends State<TaskTable> {
 
       _mostrarDialogOrdens(ordens, task);
     } catch (e) {
+      print('🔴 [DEBUG] _mostrarOrdens ERROR: $e');
       if (mounted) {
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Erro Interno'),
-            content: SingleChildScrollView(child: Text(e.toString())),
+            title: const Text('Erro ao carregar ordens'),
+            content: const Text(
+              'Não foi possível carregar as ordens vinculadas. Tente novamente.',
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -2238,10 +2338,14 @@ class _TaskTableState extends State<TaskTable> {
           ),
         );
       }
+    } finally {
+      _openingDetailModal = false;
     }
   }
 
   Future<void> _mostrarATs(Task task) async {
+    if (_openingDetailModal) return;
+    _openingDetailModal = true;
     try {
       final ats = await _atService.getATsPorTarefa(task.id);
       if (!mounted) return;
@@ -2267,12 +2371,17 @@ class _TaskTableState extends State<TaskTable> {
           context,
         ).showSnackBar(SnackBar(content: Text('Erro ao carregar ATs: $e')));
       }
+    } finally {
+      _openingDetailModal = false;
     }
   }
 
   Future<void> _mostrarSIs(Task task) async {
+    if (_openingDetailModal) return;
+    _openingDetailModal = true;
     try {
-      final sis = await _siService.getSIsPorTarefa(task.id);
+      final loader = widget.sisByTaskLoader ?? _siService.getSIsPorTarefa;
+      final sis = await loader(task.id);
       if (!mounted) return;
 
       // Atualizar contagem on-demand se necessário
@@ -2301,68 +2410,92 @@ class _TaskTableState extends State<TaskTable> {
           context,
         ).showSnackBar(SnackBar(content: Text('Erro ao carregar SIs: $e')));
       }
+    } finally {
+      _openingDetailModal = false;
     }
   }
 
   void _mostrarDialogSiTexto(String si, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.6,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.6,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.teal,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.description, color: Colors.white),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'SI da Tarefa',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
+      builder: (context) {
+        final colors = context.tfColors;
+        final size = MediaQuery.of(context).size;
+        final isMobile = Responsive.isMobile(context);
+        final width = isMobile
+            ? size.width * 0.92
+            : (size.width * 0.6).clamp(360.0, 560.0);
+        return Dialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: SizedBox(
+            width: width,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: size.height * 0.72,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: SapTableStyle.headerNavy(context),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(16),
+                        topRight: Radius.circular(16),
                       ),
                     ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close, color: Colors.white),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.description, color: Colors.white),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'SI da Tarefa',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Fechar',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close, color: Colors.white),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'SI: ',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'SI: ',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              si,
+                              style: TextStyle(color: colors.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    Expanded(child: Text(si)),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -3766,6 +3899,8 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Future<void> _abrirChatTarefa(Task task) async {
+    if (_openingDetailModal) return;
+    _openingDetailModal = true;
     try {
       // Buscar ou criar grupo de chat para a tarefa
       GrupoChat? grupoChat;
@@ -3838,6 +3973,8 @@ class _TaskTableState extends State<TaskTable> {
           ),
         );
       }
+    } finally {
+      _openingDetailModal = false;
     }
   }
 
