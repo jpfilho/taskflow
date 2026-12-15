@@ -486,7 +486,8 @@ class _TaskApoioViewSectionState extends State<TaskApoioViewSection> {
       final ehDestino = (user.regionalIds.isEmpty ||
               user.regionalIds.contains(sol.regionalDestinoId)) &&
           user.divisaoIds.contains(sol.divisaoDestinoId) &&
-          (sol.segmentoDestinoId == null ||
+          (user.segmentoIds.isEmpty ||
+              sol.segmentoDestinoId == null ||
               sol.segmentoDestinoId!.isEmpty ||
               user.segmentoIds.contains(sol.segmentoDestinoId));
 
@@ -496,7 +497,8 @@ class _TaskApoioViewSectionState extends State<TaskApoioViewSection> {
           ((user.regionalIds.isEmpty ||
                   user.regionalIds.contains(sol.regionalSolicitanteId)) &&
               user.divisaoIds.contains(sol.divisaoSolicitanteId) &&
-              (sol.segmentoSolicitanteId == null ||
+              (user.segmentoIds.isEmpty ||
+                  sol.segmentoSolicitanteId == null ||
                   sol.segmentoSolicitanteId!.isEmpty ||
                   user.segmentoIds.contains(sol.segmentoSolicitanteId)));
 

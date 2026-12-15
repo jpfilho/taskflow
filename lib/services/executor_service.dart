@@ -873,6 +873,25 @@ class ExecutorService {
     }
   }
 
+  @visibleForTesting
+  static bool avaliarFuncaoEditorEmRegistros(List<dynamic> registros) {
+    for (final row in registros) {
+      if (row is! Map) continue;
+      final funcoesMap = row['funcoes'];
+      String? funcao;
+      if (funcoesMap is Map) {
+        funcao = funcoesMap['funcao']?.toString();
+      }
+      if (funcao == null || funcao.trim().isEmpty) continue;
+      final funcaoUpper = funcao.toUpperCase();
+      if (funcaoUpper.contains('COORDENADOR') ||
+          funcaoUpper.contains('GERENTE')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Verificar se o executor do login é COORDENADOR ou GERENTE
   Future<bool> isCoordenadorOuGerentePorLogin(String login) async {
     try {
@@ -890,34 +909,20 @@ class ExecutorService {
           .select('login, funcoes!left(funcao)')
           .eq('ativo', true)
           .ilike('login', loginLower)
-          .maybeSingle()
+          .limit(10)
           .timeout(
             const Duration(seconds: 5),
             onTimeout: () {
-              return null;
+              return <Map<String, dynamic>>[];
             },
           );
 
-      if (response == null) {
+      if (response.isEmpty) {
         print('⚠️ Executor não encontrado para login: $loginLower');
         return false;
       }
 
-      String? funcao;
-      final funcoesMap = response['funcoes'];
-      if (funcoesMap is Map<String, dynamic>) {
-        funcao = funcoesMap['funcao'] as String?;
-      }
-
-      if (funcao == null || funcao.isEmpty) {
-        print('⚠️ Executor sem função definida para login: $loginLower');
-        return false;
-      }
-
-      final funcaoUpper = funcao.toUpperCase();
-      final permitido = funcaoUpper.contains('COORDENADOR') || funcaoUpper.contains('GERENTE');
-      // debug silenciado
-      return permitido;
+      return avaliarFuncaoEditorEmRegistros(response);
     } catch (e, stackTrace) {
       print('❌ Erro ao validar função do executor por login: $e');
       print('   Stack trace: $stackTrace');

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:uuid/uuid.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'common/activity_table_style.dart';
 import 'common/sap_table_style.dart';
@@ -24,9 +25,13 @@ import '../models/grupo_chat.dart';
 import '../utils/clipboard_helper.dart';
 import 'chat_screen.dart';
 import 'task/task_sap_notes_section.dart';
+import '../features/apoios_operacionais/domain/enums/task_apoio_enums.dart';
+import '../features/apoios_operacionais/domain/models/task_apoio_solicitacao.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
+import '../features/apoios_operacionais/presentation/utils/task_apoio_formatters.dart';
 import '../features/apoios_operacionais/presentation/widgets/gantt_integrado_apoios_widget.dart';
 import '../features/apoios_operacionais/presentation/widgets/task_apoio_view_section.dart';
+import '../features/apoios_operacionais/presentation/widgets/task_apoio_vincular_dialog.dart';
 import 'notas_sap_vinculadas_dialog.dart';
 
 class TaskViewDialog extends StatefulWidget {
@@ -150,6 +155,9 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     if (oldWidget.task.id != widget.task.id) {
       _loadSAPData();
       _loadChatGrupo();
+    }
+    if (oldWidget.editPermissionChecker != widget.editPermissionChecker) {
+      _checkEditPermission();
     }
   }
 
@@ -760,7 +768,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                         usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
                         usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
                         showHeader: false,
-                        podeEditar: widget.onEdit != null,
+                        podeEditar: _canEdit || widget.onEdit != null,
+                        onAbrirCriarAtividadeApoio:
+                            (_canEdit || widget.onEdit != null)
+                                ? _criarAtividadeApoioPeloModal
+                                : null,
+                        onVincularExistente:
+                            (_canEdit || widget.onEdit != null)
+                                ? _vincularAtividadeExistentePeloModal
+                                : null,
                         onAbrirAtividade: (linked) {
                           showDialog(
                             context: context,
@@ -2353,6 +2369,171 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       ],
       icon: Icons.history_outlined,
     );
+  }
+
+  Future<TaskApoioSolicitacao> _garantirAceiteApoioParaVinculo(
+    TaskApoioSolicitacao sol,
+  ) async {
+    final usuario = _authService.currentUser;
+    final usuarioId = usuario?.id ?? '';
+    final usuarioNome = usuario?.nome;
+    var atual = sol;
+    if (atual.status == TaskApoioStatus.pendente) {
+      atual = await _apoioController.service.encaminharParaAnalise(
+        solicitacaoId: atual.id,
+        versaoEsperada: atual.versao,
+        responsavelId: usuarioId,
+        responsavelNome: usuarioNome,
+      );
+    }
+    if (atual.status == TaskApoioStatus.emAnalise) {
+      atual = await _apoioController.service.aceitar(
+        solicitacaoId: atual.id,
+        versaoEsperada: atual.versao,
+        atorUsuarioId: usuarioId,
+        atorNome: usuarioNome,
+        observacoes: 'Aceite automático ao programar/vincular atividade de apoio.',
+      );
+    }
+    return atual;
+  }
+
+  Future<void> _criarAtividadeApoioPeloModal(
+    Map<String, dynamic> rascunho,
+  ) async {
+    if (!_canEdit || !mounted) return;
+    final solId = rascunho['solicitacao_apoio_id']?.toString();
+    if (solId == null || solId.isEmpty) return;
+
+    try {
+      final sol = await _apoioController.service.buscarSolicitacaoPorId(solId);
+      if (sol == null || !mounted) return;
+
+      final inicio = TaskApoioFormatters.inicioVigente(sol);
+      final fim = TaskApoioFormatters.fimVigente(sol);
+
+      final novaTask = await showDialog<Task>(
+        context: context,
+        builder: (_) => TaskFormDialog(
+          startDate: inicio,
+          endDate: fim,
+          apoioSolicitacao: sol,
+        ),
+      );
+      if (novaTask == null || !mounted) return;
+
+      final created = await _taskService.createTask(novaTask);
+      final solAceita = await _garantirAceiteApoioParaVinculo(sol);
+      final usuario = _authService.currentUser;
+      await _apoioController.service.vincularAtividadeExistente(
+        id: const Uuid().v4(),
+        solicitacaoId: solAceita.id,
+        taskPrincipal: widget.task,
+        taskApoio: created,
+        tipoApoioId: solAceita.tipoApoioId,
+        autorizadoDireto: true,
+        observacao: 'Atividade de apoio criada pelo detalhamento da tarefa.',
+        createdBy: usuario?.id ?? '',
+        atorNome: usuario?.nome,
+      );
+      _apoioController.invalidarCacheTask(widget.task.id);
+      widget.onUpdated?.call(widget.task);
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Atividade de apoio criada e vinculada com sucesso.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Erro ao criar atividade de apoio pelo modal: $e');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível criar e vincular a atividade de apoio.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _vincularAtividadeExistentePeloModal(
+    TaskApoioSolicitacao sol,
+  ) async {
+    if (!_canEdit || !mounted) return;
+    try {
+      var tasksLista = _apoioController.tasksConhecidas.values.toList();
+      if (tasksLista.length <= 1) {
+        try {
+          tasksLista = await _taskService.getTasksForSelection();
+          _apoioController.registrarTasksConhecidas(tasksLista);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+
+      final res = await showDialog<TaskApoioVincularResultado>(
+        context: context,
+        builder: (_) => TaskApoioVincularDialog(
+          taskPrincipalId: sol.taskSolicitanteId ?? widget.task.id,
+          divisaoPrincipalId: sol.divisaoSolicitanteId,
+          onBuscarAtividades: ({
+            String? termo,
+            String? regional,
+            String? divisao,
+            String? status,
+            int limit = 20,
+            int offset = 0,
+          }) async {
+            final q = (termo ?? '').trim().toLowerCase();
+            return tasksLista.where((t) {
+              if (t.id == sol.taskSolicitanteId) return false;
+              if (q.isEmpty) return true;
+              return t.tarefa.toLowerCase().contains(q) ||
+                  t.divisao.toLowerCase().contains(q);
+            }).toList();
+          },
+        ),
+      );
+      if (res == null || !mounted) return;
+
+      final solAceita = await _garantirAceiteApoioParaVinculo(sol);
+      final usuario = _authService.currentUser;
+      await _apoioController.service.vincularAtividadeExistente(
+        id: const Uuid().v4(),
+        solicitacaoId: solAceita.id,
+        taskPrincipal: widget.task,
+        taskApoio: res.taskSelecionada,
+        tipoApoioId: solAceita.tipoApoioId,
+        autorizadoDireto: res.autorizadoDireto,
+        observacao: res.observacao,
+        createdBy: usuario?.id ?? '',
+        atorNome: usuario?.nome,
+      );
+      _apoioController.invalidarCacheTask(widget.task.id);
+      widget.onUpdated?.call(widget.task);
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Tarefa vinculada ao apoio com sucesso.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Erro ao vincular atividade existente ao apoio: $e');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível vincular a atividade ao apoio.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildSAPSectionWrapper(BuildContext context) {

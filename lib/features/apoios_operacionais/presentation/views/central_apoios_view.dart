@@ -242,8 +242,11 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         _selecionarSolicitacaoInicial(widget.solicitacaoInicialId!);
       }
     } catch (e) {
+      debugPrint('⚠️ Erro ao carregar apoios operacionais: $e');
       if (!mounted) return;
-      setState(() => _erro = e.toString());
+      setState(
+        () => _erro = 'Não foi possível carregar os apoios operacionais.',
+      );
     } finally {
       if (mounted) setState(() => _carregando = false);
     }
@@ -798,31 +801,70 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     }
   }
 
+  (TaskApoioAcaoUi?, List<TaskApoioAcaoUi>) _envolverAcoesParaBottomSheet(
+    BuildContext sheetContext,
+    TaskApoioAcaoUi? principal,
+    List<TaskApoioAcaoUi> secundarias,
+  ) {
+    TaskApoioAcaoUi? envolver(TaskApoioAcaoUi? a) {
+      if (a == null) return null;
+      final mantemAberto = a.label == 'Consultar' ||
+          a.label == 'Esclarecimentos' ||
+          a.label == 'Abrir atividade relacionada' ||
+          a.label == 'Visualizar atividade relacionada';
+      if (mantemAberto) return a;
+      return TaskApoioAcaoUi(
+        label: a.label,
+        icon: a.icon,
+        isDestructive: a.isDestructive,
+        onPressed: () {
+          if (sheetContext.mounted && Navigator.of(sheetContext).canPop()) {
+            Navigator.of(sheetContext).pop();
+          }
+          a.onPressed();
+        },
+      );
+    }
+
+    return (
+      envolver(principal),
+      secundarias.map((a) => envolver(a)!).toList(),
+    );
+  }
+
   void _abrirDetalhes(TaskApoioSolicitacao sol) {
     final isMobile = MediaQuery.of(context).size.width < 1024;
     if (!isMobile) {
       setState(() => _solicitacaoSelecionadaId = sol.id);
       return;
     }
-    final (principal, secundarias) = _construirAcoesContextuais(sol);
+    final (principalRaw, secundariasRaw) = _construirAcoesContextuais(sol);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => SizedBox(
-        height: MediaQuery.of(ctx).size.height * 0.9,
-        child: TaskApoioDetailPanel(
-          controller: widget.controller,
-          solicitacao: sol,
-          situacao: _situacoes[sol.id],
-          usuarioAtualId: widget.usuarioAtualId,
-          usuarioAtualNome: widget.usuarioAtualNome,
-          acaoPrincipal: principal,
-          acoesSecundarias: secundarias,
-          onFechar: () => Navigator.of(ctx).pop(),
-          onAbrirAtividade: widget.onAbrirAtividade,
-        ),
-      ),
+      builder: (ctx) {
+        final (principal, secundarias) = _envolverAcoesParaBottomSheet(
+          ctx,
+          principalRaw,
+          secundariasRaw,
+        );
+        return SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.9,
+          child: TaskApoioDetailPanel(
+            controller: widget.controller,
+            solicitacao: sol,
+            situacao: _situacoes[sol.id],
+            usuarioAtualId: widget.usuarioAtualId,
+            usuarioAtualNome: widget.usuarioAtualNome,
+            acaoPrincipal: principal,
+            acoesSecundarias: secundarias,
+            onFechar: () => Navigator.of(ctx).pop(),
+            onAbrirAtividade: widget.onAbrirAtividade,
+            modoSomenteLeitura: !widget.podeEditar,
+          ),
+        );
+      },
     );
   }
 
@@ -904,10 +946,11 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         );
       }
     } catch (e) {
+      debugPrint('⚠️ Erro ao salvar solicitação de apoio: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao salvar solicitação de apoio: $e'),
+          const SnackBar(
+            content: Text('Não foi possível salvar a solicitação de apoio.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -985,10 +1028,11 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         );
       }
     } catch (e) {
+      debugPrint('⚠️ Erro ao vincular tarefa ao apoio: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao vincular tarefa: $e'),
+          const SnackBar(
+            content: Text('Não foi possível vincular a tarefa ao apoio.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -1085,10 +1129,11 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
           );
         }
       } catch (e) {
+        debugPrint('⚠️ Erro ao criar e vincular tarefa de apoio: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao criar e vincular tarefa de apoio: $e'),
+            const SnackBar(
+              content: Text('Não foi possível criar e vincular a tarefa de apoio.'),
               backgroundColor: Colors.red,
             ),
           );
@@ -1174,9 +1219,12 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
       await _carregar();
       widget.onAtualizarNotificacoes?.call();
     } catch (e) {
+      debugPrint('⚠️ Erro ao criar atividade de apoio (demo): $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao criar atividade de apoio: $e')),
+          const SnackBar(
+            content: Text('Não foi possível criar a atividade de apoio.'),
+          ),
         );
       }
     }
@@ -2432,6 +2480,7 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                   onFechar: () =>
                       setState(() => _solicitacaoSelecionadaId = null),
                   onAbrirAtividade: widget.onAbrirAtividade,
+                  modoSomenteLeitura: !widget.podeEditar,
                 );
               },
             ),

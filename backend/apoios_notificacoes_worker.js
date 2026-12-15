@@ -215,10 +215,21 @@ async function resolveDestinatarios(supabase, sol, eventoTipo, payload) {
       if (alvo.segmentoId && candidatos.length > 0) {
         const { data: uSegs } = await supabase
           .from('usuarios_segmentos')
-          .select('usuario_id')
-          .eq('segmento_id', alvo.segmentoId)
+          .select('usuario_id, segmento_id')
           .in('usuario_id', candidatos);
-        candidatos = (uSegs || []).map((s) => s.usuario_id).filter(Boolean);
+        const segsPorUsuario = new Map();
+        for (const s of uSegs || []) {
+          if (!s?.usuario_id) continue;
+          const set = segsPorUsuario.get(s.usuario_id) || new Set();
+          if (s.segmento_id) set.add(s.segmento_id);
+          segsPorUsuario.set(s.usuario_id, set);
+        }
+        candidatos = candidatos.filter((uid) => {
+          const set = segsPorUsuario.get(uid);
+          // Sem segmentos vinculados = acesso amplo à divisão inteira
+          if (!set || set.size === 0) return true;
+          return set.has(alvo.segmentoId);
+        });
       }
 
       for (const uid of candidatos) {

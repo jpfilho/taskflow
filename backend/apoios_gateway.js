@@ -208,6 +208,49 @@ async function verifyEntraJwtToken(accessToken, { tenantId, expectedAudience }) 
   return payload;
 }
 
+function avaliarPodeEditarExecutores(usuario, executoresRows) {
+  if (usuario && Boolean(usuario.is_root)) return true;
+  if (!Array.isArray(executoresRows) || executoresRows.length === 0) return false;
+  return executoresRows.some((row) => {
+    const funcao = row?.funcoes?.funcao
+      ? String(row.funcoes.funcao).toUpperCase()
+      : '';
+    return funcao.includes('COORDENADOR') || funcao.includes('GERENTE');
+  });
+}
+
+function podeExecutarTransicaoStatus({
+  isRoot,
+  statusAtual,
+  novoStatus,
+  ehSolicitante,
+  ehDestino,
+}) {
+  if (isRoot || !novoStatus) return { permitido: true };
+  if (
+    statusAtual === 'CONTRAPROPOSTA' &&
+    ['ACEITA', 'RECUSADA'].includes(novoStatus)
+  ) {
+    if (!ehSolicitante) {
+      return {
+        permitido: false,
+        error: 'Apenas a unidade solicitante pode responder à contraproposta.',
+      };
+    }
+    return { permitido: true };
+  }
+  if (
+    ['ACEITA', 'RECUSADA', 'CONTRAPROPOSTA', 'EM_ANALISE'].includes(novoStatus) &&
+    !ehDestino
+  ) {
+    return {
+      permitido: false,
+      error: 'Apenas a unidade prestadora de destino pode responder à solicitação.',
+    };
+  }
+  return { permitido: true };
+}
+
 async function loadUsuarioComPerfil(supabase, usuarioId) {
   const { data: usuario, error } = await supabase
     .from('usuarios')
@@ -229,17 +272,11 @@ async function loadUsuarioComPerfil(supabase, usuarioId) {
           .select('login, funcoes!left(funcao)')
           .eq('ativo', true)
           .ilike('login', String(usuario.email).toLowerCase().trim())
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+          .limit(10)
+      : Promise.resolve({ data: [] }),
   ]);
 
-  const funcao = execRes?.data?.funcoes?.funcao
-    ? String(execRes.data.funcoes.funcao).toUpperCase()
-    : '';
-  const podeEditar =
-    Boolean(usuario.is_root) ||
-    funcao.includes('COORDENADOR') ||
-    funcao.includes('GERENTE');
+  const podeEditar = avaliarPodeEditarExecutores(usuario, execRes?.data || []);
 
   return {
     id: usuario.id,
@@ -262,7 +299,7 @@ function usuarioPertenceUnidade(perfil, { regionalId, divisaoId, segmentoId }) {
   }
   if (divisaoId) {
     if (!perfil.divisaoIds.includes(divisaoId)) return false;
-    if (segmentoId && !perfil.segmentoIds.includes(segmentoId)) {
+    if (segmentoId && perfil.segmentoIds.length > 0 && !perfil.segmentoIds.includes(segmentoId)) {
       return false;
     }
     return true;
@@ -1046,15 +1083,17 @@ function registerApoiosGateway(app, supabase, options = {}) {
       }
 
       const novoStatus = solicitacaoPatch.status;
-      if (
-        !req.apoiosUser.isRoot &&
-        novoStatus &&
-        ['ACEITA', 'RECUSADA', 'CONTRAPROPOSTA', 'EM_ANALISE'].includes(novoStatus) &&
-        !ehDestino
-      ) {
+      const transicao = podeExecutarTransicaoStatus({
+        isRoot: req.apoiosUser.isRoot,
+        statusAtual: atual.status,
+        novoStatus,
+        ehSolicitante,
+        ehDestino,
+      });
+      if (!transicao.permitido) {
         return res.status(403).json({
           ok: false,
-          error: 'Apenas a unidade prestadora de destino pode responder à solicitação.',
+          error: transicao.error,
         });
       }
 
@@ -1242,6 +1281,32 @@ function registerApoiosGateway(app, supabase, options = {}) {
 
       if (!atual) {
         return res.status(404).json({ ok: false, error: 'Vínculo não encontrado.' });
+      }
+
+      if (!req.apoiosUser.isRoot && atual.solicitacao_id) {
+        const { data: sol } = await supabase
+          .from('tasks_apoios_solicitacoes')
+          .select('*')
+          .eq('id', atual.solicitacao_id)
+          .maybeSingle();
+        if (sol) {
+          const ehSolicitante = usuarioPertenceUnidade(req.apoiosUser, {
+            regionalId: sol.regional_solicitante_id,
+            divisaoId: sol.divisao_solicitante_id,
+            segmentoId: sol.segmento_solicitante_id,
+          });
+          const ehDestino = usuarioPertenceUnidade(req.apoiosUser, {
+            regionalId: sol.regional_destino_id,
+            divisaoId: sol.divisao_destino_id,
+            segmentoId: sol.segmento_destino_id,
+          });
+          if (!ehSolicitante && !ehDestino) {
+            return res.status(403).json({
+              ok: false,
+              error: 'Sem permissão organizacional para alterar este vínculo.',
+            });
+          }
+        }
       }
 
       const updateFields = { ...patch };
@@ -1559,15 +1624,24 @@ function registerApoiosGateway(app, supabase, options = {}) {
   async function sincronizarNotificacoesUnidadeUsuario(supabase, perfil) {
     try {
       if (!perfil || perfil.isRoot) return;
-      if (!perfil.segmentoIds || perfil.segmentoIds.length === 0) return;
+      const temSegmentos = Array.isArray(perfil.segmentoIds) && perfil.segmentoIds.length > 0;
+      const temDivisoes = Array.isArray(perfil.divisaoIds) && perfil.divisaoIds.length > 0;
+      if (!temSegmentos && !temDivisoes) return;
 
-      const { data: sols } = await supabase
+      let querySols = supabase
         .from('tasks_apoios_solicitacoes')
         .select(
           'id, solicitante_usuario_id, regional_solicitante_id, divisao_solicitante_id, segmento_solicitante_id, regional_destino_id, divisao_destino_id, segmento_destino_id, status'
         )
-        .in('segmento_destino_id', perfil.segmentoIds)
         .in('status', ['PENDENTE', 'EM_ANALISE', 'CONTRAPROPOSTA']);
+
+      if (temSegmentos) {
+        querySols = querySols.in('segmento_destino_id', perfil.segmentoIds);
+      } else {
+        querySols = querySols.in('divisao_destino_id', perfil.divisaoIds);
+      }
+
+      const { data: sols } = await querySols;
 
       const solsDestino = (sols || []).filter((s) => {
         const ehDestino = usuarioPertenceUnidade(perfil, {
@@ -2185,4 +2259,7 @@ module.exports = {
   registerApoiosGateway,
   signApoiosToken,
   verifyApoiosToken,
+  avaliarPodeEditarExecutores,
+  usuarioPertenceUnidade,
+  podeExecutarTransicaoStatus,
 };

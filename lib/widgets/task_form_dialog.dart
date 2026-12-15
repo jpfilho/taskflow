@@ -1621,8 +1621,6 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 _selectedDivisao = _divisoesList.firstWhere(
                   (d) => d.id == _divisaoId,
                 );
-                // Carregar segmentos da divisão herdada
-                _loadSegmentosPorDivisao();
               } catch (e) {
                 _selectedDivisao = null;
               }
@@ -1684,14 +1682,17 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       if (_selectedDivisao != null) {
         await _loadSegmentosPorDivisao();
 
-        // Após carregar segmentos, selecionar o segmento da tarefa (se houver)
-        if (widget.task != null &&
-            widget.task!.segmentoId != null &&
-            widget.task!.segmentoId!.isNotEmpty) {
+        // Após carregar segmentos, selecionar o segmento herdado (edição, subtarefa ou apoio)
+        final segmentoAlvoId =
+            (widget.task?.segmentoId != null &&
+                widget.task!.segmentoId!.isNotEmpty)
+            ? widget.task!.segmentoId
+            : _segmentoId;
+        if (segmentoAlvoId != null && segmentoAlvoId.isNotEmpty) {
           setState(() {
             try {
               _selectedSegmento = _segmentosList.firstWhere(
-                (s) => s.id == widget.task!.segmentoId,
+                (s) => s.id == segmentoAlvoId,
               );
               _segmentoId = _selectedSegmento!.id;
               print(
@@ -1699,7 +1700,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
               );
             } catch (e) {
               print(
-                '⚠️ Segmento ${widget.task!.segmentoId} não encontrado na lista de segmentos da divisão',
+                '⚠️ Segmento $segmentoAlvoId não encontrado na lista de segmentos da divisão',
               );
               _selectedSegmento = null;
             }

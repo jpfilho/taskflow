@@ -57,6 +57,7 @@ class TaskApoioDetailPanel extends StatefulWidget {
   final List<TaskApoioAcaoUi> acoesSecundarias;
   final VoidCallback onFechar;
   final void Function(Task task)? onAbrirAtividade;
+  final bool modoSomenteLeitura;
 
   const TaskApoioDetailPanel({
     super.key,
@@ -69,6 +70,7 @@ class TaskApoioDetailPanel extends StatefulWidget {
     this.acoesSecundarias = const [],
     required this.onFechar,
     this.onAbrirAtividade,
+    this.modoSomenteLeitura = false,
   });
 
   @override
@@ -349,6 +351,37 @@ class _TaskApoioDetailPanelState extends State<TaskApoioDetailPanel> {
                         ],
                       ),
                   const SizedBox(height: 16),
+
+                  if (widget.modoSomenteLeitura) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.lock_outline,
+                            size: 16,
+                            color: colors.textSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Modo somente leitura: ações de apoio disponíveis para perfis Coordenador ou Gerente.',
+                              style: typo.bodySmall.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   // 8. Próxima providência & 9. Responsável
                   Container(
