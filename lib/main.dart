@@ -1353,6 +1353,14 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
+  Future<void> _recarregarAposDeslocamentoEmLote() async {
+    await _loadTasks();
+    if (_currentFilters.isNotEmpty) {
+      await _applyFilters(_currentFilters);
+    }
+    await _loadWarnings();
+  }
+
   /// Recarrega tarefas na tela de Atividades (botão Atualizar). Reaplica filtros se houver.
   Future<void> _refreshAtividades() async {
     if (_isAtividadesRefreshing) return;
@@ -2282,6 +2290,8 @@ class _MainScreenState extends State<MainScreen> {
           onTasksUpdated: () async {
             await _updateTaskInList('');
           },
+          canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+          onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
         );
       }
       return _getViewBySidebarIndex();
@@ -2332,6 +2342,8 @@ class _MainScreenState extends State<MainScreen> {
             onTaskExpanded: _onTaskExpanded,
             sortColumn: _sortColumn,
             getSortValue: _getSortValue,
+            canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+            onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
             onTaskSelected: (task) {
               setState(() {
                 _selectedTask = task;
@@ -2357,6 +2369,8 @@ class _MainScreenState extends State<MainScreen> {
             onTaskExpanded: _onTaskExpanded,
             sortColumn: _sortColumn,
             getSortValue: _getSortValue,
+            canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+            onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
             onTaskSelected: (task) {
               setState(() {
                 _selectedTask = task;
@@ -2509,6 +2523,8 @@ class _MainScreenState extends State<MainScreen> {
               onTaskExpanded: _onTaskExpanded,
               sortColumn: _sortColumn,
               getSortValue: _getSortValue,
+              canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+              onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
               onTaskSelected: (task) {
                 setState(() {
                   _selectedTask = task;
@@ -2534,6 +2550,8 @@ class _MainScreenState extends State<MainScreen> {
               onTaskExpanded: _onTaskExpanded,
               sortColumn: _sortColumn,
               getSortValue: _getSortValue,
+              canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+              onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
               onTaskSelected: (task) {
                 setState(() {
                   _selectedTask = task;
@@ -2685,6 +2703,8 @@ class _MainScreenState extends State<MainScreen> {
             onTaskExpanded: _onTaskExpanded,
             sortColumn: _sortColumn,
             getSortValue: _getSortValue,
+            canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+            onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
             onTaskSelected: (task) {
               _showTaskDetails(task);
             },
@@ -2716,6 +2736,8 @@ class _MainScreenState extends State<MainScreen> {
                 onTaskExpanded: _onTaskExpanded,
                 sortColumn: _sortColumn,
                 getSortValue: _getSortValue,
+                canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
+                onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
                 onTaskSelected: (task) {
                   _showTaskDetails(task);
                 },

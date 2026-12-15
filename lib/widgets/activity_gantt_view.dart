@@ -65,6 +65,8 @@ import 'common/activity_split_layout.dart';
 import '../services/theme_service.dart';
 import '../providers/theme_provider.dart';
 import 'notas_sap_vinculadas_dialog.dart';
+import 'task_batch_date_shift_dialog.dart';
+import '../utils/task_date_shift.dart';
 import 'task_table.dart'
     show
         TaskTableHierarchyTitle,
@@ -103,6 +105,21 @@ class ActivityGanttView extends StatefulWidget {
   final TaskApoioUiController? apoioController;
   final String? currentUserId;
   final String? currentUserName;
+  final bool canBatchShiftDates;
+  final Future<void> Function()? onBatchDatesShifted;
+  final Future<TaskBatchShiftOutcome> Function(
+    List<Task> tarefas,
+    int deltaDias,
+    bool ajustarFimDeSemana,
+    void Function(int processadas, int total) onProgress,
+  )?
+  batchShiftExecutor;
+  final Future<({int restauradas, List<({String taskId, String tarefa})> falhas})>
+  Function(
+    List<TaskDateSnapshot> snapshots,
+    void Function(int processadas, int total) onProgress,
+  )?
+  batchUndoExecutor;
 
   const ActivityGanttView({
     super.key,
@@ -135,6 +152,10 @@ class ActivityGanttView extends StatefulWidget {
     this.apoioController,
     this.currentUserId,
     this.currentUserName,
+    this.canBatchShiftDates = false,
+    this.onBatchDatesShifted,
+    this.batchShiftExecutor,
+    this.batchUndoExecutor,
   });
 
   @override
@@ -253,6 +274,10 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   Timer? _emptyTimer;
   bool _showEmptyMessage = false;
   bool _abrindoModalVinculos = false;
+  bool _selectionMode = false;
+  final Set<String> _selectedTaskIds = <String>{};
+  List<TaskDateSnapshot> _lastShiftSnapshots = const [];
+  bool _isUndoingShift = false;
   StreamSubscription<String>? _statusChangeSubscription;
 
   static final RegExp _uuidRegex = RegExp(
@@ -2084,11 +2109,26 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   // Builders de cabeçalho
   // =========================================================================
 
-  Widget _buildTableHeader(bool isMobile, {int? visibleCount, int? totalCount}) {
+  Widget _buildTableHeader(
+    bool isMobile, {
+    int? visibleCount,
+    int? totalCount,
+    List<Task> selectableTasks = const [],
+  }) {
     final colService = TaskTableColumnService.instance;
     final visibleCols = colService.visibleColumns;
     final w = _tableColWidths(isMobile);
     final tf = context.tfColors;
+    final bool? masterCheckState = !_selectionMode || selectableTasks.isEmpty
+        ? false
+        : () {
+            final count = selectableTasks
+                .where((t) => _selectedTaskIds.contains(t.id))
+                .length;
+            if (count == 0) return false;
+            if (count >= selectableTasks.length) return true;
+            return null;
+          }();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2175,6 +2215,20 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                     ),
                   ),
                 ),
+              if (widget.canBatchShiftDates)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: TaskBatchSelectHeaderButton(
+                    isMobile: isMobile,
+                    selectionMode: _selectionMode,
+                    onTap: () {
+                      setState(() {
+                        _selectionMode = !_selectionMode;
+                        if (!_selectionMode) _selectedTaskIds.clear();
+                      });
+                    },
+                  ),
+                ),
               Tooltip(
                 message: 'Personalizar colunas (expandir área do Gantt)',
                 child: InkWell(
@@ -2214,6 +2268,11 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
               width: _calcTableWidth(isMobile),
               child: Row(
                 children: [
+                  if (_selectionMode)
+                    TaskBatchCheckboxHeaderCell(
+                      tristateValue: masterCheckState,
+                      onChanged: (_) => _toggleSelectAllTasks(selectableTasks),
+                    ),
                   if (visibleCols.contains(TaskTableColumn.acoes))
                     _buildTableHeaderCell('AÇÕES', w.acoes, isMobile),
                   if (visibleCols.contains(TaskTableColumn.status))
@@ -2629,7 +2688,110 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   }
 
   _TableColWidths _tableColWidths(bool isMobile) => _TableColWidths(isMobile);
-  double _calcTableWidth(bool isMobile) => TaskTableColumnService.instance.calculateTotalWidth(isMobile);
+  double _calcTableWidth(bool isMobile) =>
+      TaskTableColumnService.instance.calculateTotalWidth(isMobile) +
+      (_selectionMode ? kTaskBatchSelectionColumnWidth : 0.0);
+
+  void _toggleSelectAllTasks(List<Task> selectableTasks) {
+    setState(() {
+      final allSelected =
+          selectableTasks.isNotEmpty &&
+          selectableTasks.every((t) => _selectedTaskIds.contains(t.id));
+      if (allSelected) {
+        _selectedTaskIds.clear();
+      } else {
+        _selectedTaskIds
+          ..clear()
+          ..addAll(selectableTasks.map((t) => t.id));
+      }
+    });
+  }
+
+  void _toggleTaskSelection(Task task) {
+    if (task.id.contains('_executor_') || task.id.contains('_frota_')) return;
+    setState(() {
+      if (_selectedTaskIds.contains(task.id)) {
+        _selectedTaskIds.remove(task.id);
+      } else {
+        _selectedTaskIds.add(task.id);
+      }
+    });
+  }
+
+  Future<void> _abrirModalDeslocamento(List<Task> selectableTasks) async {
+    final selecionadas = selectableTasks
+        .where((t) => _selectedTaskIds.contains(t.id))
+        .toList();
+    if (selecionadas.isEmpty) return;
+
+    final service = widget.taskService ?? TaskService();
+    final tolerancias = combinarMenoresToleranciasPorTarefa(
+      _notasMenorTolerancia,
+      _ordensMenorTolerancia,
+    );
+
+    final snapshots = await executarFluxoDeslocamentoEmLote(
+      context,
+      tarefasSelecionadas: selecionadas,
+      menorToleranciaPorTarefa: tolerancias,
+      onApply:
+          widget.batchShiftExecutor ??
+          (tarefas, deltaDias, ajustarFimDeSemana, onProgress) =>
+              service.deslocarDatasEmLote(
+                tarefas,
+                deltaDias: deltaDias,
+                ajustarFimDeSemana: ajustarFimDeSemana,
+                onProgress: onProgress,
+              ),
+      onAfterApply: () async {
+        if (widget.onBatchDatesShifted != null) {
+          await widget.onBatchDatesShifted!();
+        } else {
+          widget.onTasksUpdated?.call();
+        }
+      },
+    );
+    if (!mounted || snapshots == null) return;
+    setState(() {
+      if (snapshots.isNotEmpty) {
+        _lastShiftSnapshots = snapshots;
+      }
+      _selectionMode = false;
+      _selectedTaskIds.clear();
+    });
+  }
+
+  Future<void> _desfazerUltimoDeslocamento() async {
+    if (_lastShiftSnapshots.isEmpty || _isUndoingShift) return;
+    setState(() => _isUndoingShift = true);
+    final service = widget.taskService ?? TaskService();
+    try {
+      final ok = await executarDesfazerDeslocamentoLote(
+        context,
+        snapshots: _lastShiftSnapshots,
+        onUndo:
+            widget.batchUndoExecutor ??
+            (snaps, onProgress) => service.restaurarDatasEmLote(
+              snaps,
+              onProgress: onProgress,
+            ),
+        onAfterUndo: () async {
+          if (widget.onBatchDatesShifted != null) {
+            await widget.onBatchDatesShifted!();
+          } else {
+            widget.onTasksUpdated?.call();
+          }
+        },
+      );
+      if (mounted && ok) {
+        setState(() => _lastShiftSnapshots = const []);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUndoingShift = false);
+      }
+    }
+  }
 
   Widget _buildTaskTitleCell(
     Task task,
@@ -2675,7 +2837,13 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final rowBox = Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () => widget.onTaskSelected?.call(task),
+          onTap: () {
+            if (_selectionMode) {
+              _toggleTaskSelection(task);
+            } else {
+              widget.onTaskSelected?.call(task);
+            }
+          },
           hoverColor: Colors.transparent,
           child: ValueListenableBuilder<String?>(
             valueListenable: _hoveredTaskId,
@@ -2706,6 +2874,13 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                 width: _calcTableWidth(isMobile),
                 child: Row(
                   children: [
+                    if (_selectionMode)
+                      TaskBatchCheckboxRowCell(
+                        taskId: task.id,
+                        visible: !isExecutorRow && !isFrotaRow,
+                        selected: _selectedTaskIds.contains(task.id),
+                        onChanged: (_) => _toggleTaskSelection(task),
+                      ),
                     if (visibleCols.contains(TaskTableColumn.acoes))
                       _buildActionsCell(task, w.acoes, isMobile),
                     if (visibleCols.contains(TaskTableColumn.status))
@@ -4513,6 +4688,11 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     final effectiveTotalWidth = periods.length * effectivePeriodWidth;
     final effectiveTodayOffset = _getTodayOffset(periods, effectivePeriodWidth);
 
+    final selectableTasks = filtrarTarefasSelecionaveisLote(hierarchicalTasks);
+    final selectedSelectableCount = selectableTasks
+        .where((t) => _selectedTaskIds.contains(t.id))
+        .length;
+
     return Stack(
       children: [
     Column(
@@ -4533,6 +4713,24 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                 )
               : const SizedBox(key: ValueKey('idle'), height: 3),
         ),
+        // ── Barra de seleção e deslocamento em lote ──────────────────────────
+        if (widget.canBatchShiftDates &&
+            (_selectionMode || _lastShiftSnapshots.isNotEmpty))
+          TaskBatchSelectionBar(
+            selectionMode: _selectionMode,
+            selectedCount: selectedSelectableCount,
+            totalSelectableCount: selectableTasks.length,
+            undoCount: _lastShiftSnapshots.length,
+            isUndoing: _isUndoingShift,
+            onSelectAllToggle: () => _toggleSelectAllTasks(selectableTasks),
+            onOpenShiftDialog: () => _abrirModalDeslocamento(selectableTasks),
+            onExitSelectionMode: () => setState(() {
+              _selectionMode = false;
+              _selectedTaskIds.clear();
+            }),
+            onUndoLastShift: _desfazerUltimoDeslocamento,
+            onDismissUndo: () => setState(() => _lastShiftSnapshots = const []),
+          ),
         // ── Banner de filtro de conflito ativo ───────────────────────────────
         if (widget.conflictFilterTaskIds != null)
           _buildConflictFilterBanner(hierarchicalTasks.length),
@@ -4546,6 +4744,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                 isMobile,
                 visibleCount: hierarchicalTasks.where((t) => t.parentId == null && !t.id.contains('_executor_') && !t.id.contains('_frota_')).length,
                 totalCount: widget.tasks.where((t) => t.parentId == null).length,
+                selectableTasks: selectableTasks,
               ),
             ),
             Container(width: 1, color: Colors.grey[300]),

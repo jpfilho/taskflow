@@ -14,6 +14,7 @@ import 'sync_service.dart';
 import 'tab_sync_service.dart';
 import 'package:sqflite/sqflite.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
+import '../utils/task_date_shift.dart';
 
 class TaskService {
   /// Resolve o fuso horário forçando que a data vinda do Supabase seja
@@ -2984,6 +2985,280 @@ class TaskService {
       _tasks[index] = task;
       return task;
     }
+  }
+
+  /// Atualiza somente datas e segmentos no cache SQLite local sem apagar vínculos.
+  Future<void> _atualizarDatasSomenteLocal(Task task) async {
+    try {
+      final db = await _localDb.database;
+      final agoraMs = DateTime.now().millisecondsSinceEpoch;
+      await db.update(
+        'tasks_local',
+        {
+          'data_inicio': task.dataInicio.millisecondsSinceEpoch,
+          'data_fim': task.dataFim.millisecondsSinceEpoch,
+          'data_atualizacao': agoraMs,
+          'sync_status': 'synced',
+          'last_synced': agoraMs,
+        },
+        where: 'id = ?',
+        whereArgs: [task.id],
+      );
+
+      if (task.ganttSegments.isNotEmpty) {
+        await db.delete(
+          'gantt_segments_local',
+          where: 'task_id = ?',
+          whereArgs: [task.id],
+        );
+        for (var i = 0; i < task.ganttSegments.length; i++) {
+          final segment = task.ganttSegments[i];
+          await db.insert('gantt_segments_local', {
+            'id': '${agoraMs}_$i',
+            'task_id': task.id,
+            'data_inicio': segment.dataInicio.millisecondsSinceEpoch,
+            'data_fim': segment.dataFim.millisecondsSinceEpoch,
+            'label': segment.label,
+            'tipo': segment.tipo,
+            'tipo_periodo': segment.tipoPeriodo,
+            'sync_status': 'synced',
+            'last_synced': agoraMs,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+    } catch (_) {
+      // Cache SQLite opcional (ex.: Web ou testes sem banco local).
+    }
+  }
+
+  Future<void> _persistirSomenteDatasNoSupabase(
+    Task targetTask, {
+    required bool atualizarSegmentos,
+    required bool atualizarExecutores,
+    required bool atualizarFrotas,
+  }) async {
+    final taskId = targetTask.id;
+    await _supabase
+        .from('tasks')
+        .update({
+          'data_inicio': targetTask.dataInicio.toIso8601String(),
+          'data_fim': targetTask.dataFim.toIso8601String(),
+          'data_atualizacao': DateTime.now().toIso8601String(),
+        })
+        .eq('id', taskId);
+
+    if (atualizarSegmentos && targetTask.ganttSegments.isNotEmpty) {
+      await _supabase.from('gantt_segments').delete().eq('task_id', taskId);
+      final segments = targetTask.ganttSegments
+          .map((s) => _segmentToMap(s, taskId))
+          .toList();
+      await _supabase.from('gantt_segments').insert(segments);
+    }
+
+    if (atualizarExecutores && targetTask.executorPeriods.isNotEmpty) {
+      await _saveExecutorPeriods(taskId, targetTask.executorPeriods);
+    }
+
+    if (atualizarFrotas && targetTask.frotaPeriods.isNotEmpty) {
+      await _saveFrotaPeriods(taskId, targetTask.frotaPeriods);
+    }
+
+    await _atualizarDatasSomenteLocal(targetTask);
+    if (kIsWeb) {
+      try {
+        TabSyncService().notifyTaskUpdated(taskId);
+      } catch (_) {}
+    }
+  }
+
+  /// Desloca somente datas (`data_inicio`, `data_fim`, `gantt_segments`,
+  /// `executor_periods` e `frota_periods`) preservando todos os vínculos da tarefa.
+  Future<TaskDateSnapshot?> deslocarDatasTarefaSeguro(
+    Task taskOriginal, {
+    required int deltaDias,
+    bool ajustarFimDeSemana = false,
+  }) async {
+    if (deltaDias == 0) return null;
+    _clearCache();
+
+    if (!_useSupabase) {
+      final idx = _tasks.indexWhere((t) => t.id == taskOriginal.id);
+      final base = idx != -1 ? _tasks[idx] : taskOriginal;
+      final snapshot = TaskDateSnapshot.fromTask(base);
+      final planned = TaskDateShiftPlanner.planejarDeslocamentoTarefa(
+        base,
+        deltaDias,
+        ajustarFimDeSemana: ajustarFimDeSemana,
+      );
+      if (idx != -1) {
+        _tasks[idx] = planned.shifted;
+      }
+      return snapshot;
+    }
+
+    final taskRow = await _supabase
+        .from('tasks')
+        .select('id, data_inicio, data_fim')
+        .eq('id', taskOriginal.id)
+        .maybeSingle();
+
+    final segRows = await _supabase
+        .from('gantt_segments')
+        .select()
+        .eq('task_id', taskOriginal.id)
+        .order('data_inicio', ascending: true)
+        .limit(200);
+
+    final loadedSegments = (segRows as List)
+        .map((m) => _segmentFromMap(m as Map<String, dynamic>))
+        .toList();
+    final loadedExec = await _loadExecutorPeriods(taskOriginal.id);
+    final loadedFrota = await _loadFrotaPeriods(taskOriginal.id);
+
+    final baseTask = taskOriginal.copyWith(
+      dataInicio: taskRow != null && taskRow['data_inicio'] != null
+          ? _parseDateInvariant(taskRow['data_inicio'].toString())
+          : taskOriginal.dataInicio,
+      dataFim: taskRow != null && taskRow['data_fim'] != null
+          ? _parseDateInvariant(taskRow['data_fim'].toString())
+          : taskOriginal.dataFim,
+      ganttSegments: loadedSegments.isNotEmpty
+          ? loadedSegments
+          : taskOriginal.ganttSegments,
+      executorPeriods: loadedExec.isNotEmpty
+          ? loadedExec
+          : taskOriginal.executorPeriods,
+      frotaPeriods: loadedFrota.isNotEmpty
+          ? loadedFrota
+          : taskOriginal.frotaPeriods,
+    );
+
+    final snapshot = TaskDateSnapshot.fromTask(baseTask);
+    final planned = TaskDateShiftPlanner.planejarDeslocamentoTarefa(
+      baseTask,
+      deltaDias,
+      ajustarFimDeSemana: ajustarFimDeSemana,
+    );
+
+    await _persistirSomenteDatasNoSupabase(
+      planned.shifted,
+      atualizarSegmentos: snapshot.ganttSegments.isNotEmpty,
+      atualizarExecutores: snapshot.executorPeriods.isNotEmpty,
+      atualizarFrotas: snapshot.frotaPeriods.isNotEmpty,
+    );
+    _clearCache();
+    return snapshot;
+  }
+
+  /// Restaura exatamente as datas gravadas em [snapshot] sem tocar em vínculos.
+  Future<void> restaurarDatasTarefaSeguro(TaskDateSnapshot snapshot) async {
+    _clearCache();
+    if (!_useSupabase) {
+      final idx = _tasks.indexWhere((t) => t.id == snapshot.taskId);
+      if (idx != -1) {
+        _tasks[idx] = _tasks[idx].copyWith(
+          dataInicio: snapshot.dataInicio,
+          dataFim: snapshot.dataFim,
+          ganttSegments: snapshot.ganttSegments,
+          executorPeriods: snapshot.executorPeriods,
+          frotaPeriods: snapshot.frotaPeriods,
+        );
+      }
+      return;
+    }
+
+    final targetTask = Task(
+      id: snapshot.taskId,
+      status: '',
+      regional: '',
+      divisao: '',
+      tipo: '',
+      tarefa: snapshot.tarefa,
+      coordenador: '',
+      dataInicio: snapshot.dataInicio,
+      dataFim: snapshot.dataFim,
+      ganttSegments: snapshot.ganttSegments,
+      executorPeriods: snapshot.executorPeriods,
+      frotaPeriods: snapshot.frotaPeriods,
+    );
+
+    await _persistirSomenteDatasNoSupabase(
+      targetTask,
+      atualizarSegmentos: snapshot.ganttSegments.isNotEmpty,
+      atualizarExecutores: snapshot.executorPeriods.isNotEmpty,
+      atualizarFrotas: snapshot.frotaPeriods.isNotEmpty,
+    );
+    _clearCache();
+  }
+
+  /// Executa deslocamento sequencial de datas para [tarefas], acumulando snapshots e falhas.
+  Future<TaskBatchShiftOutcome> deslocarDatasEmLote(
+    List<Task> tarefas, {
+    required int deltaDias,
+    bool ajustarFimDeSemana = false,
+    void Function(int processadas, int total)? onProgress,
+  }) async {
+    final snapshots = <TaskDateSnapshot>[];
+    final falhas = <({String taskId, String tarefa})>[];
+    final total = tarefas.length;
+
+    for (var i = 0; i < total; i++) {
+      final t = tarefas[i];
+      try {
+        final snap = await deslocarDatasTarefaSeguro(
+          t,
+          deltaDias: deltaDias,
+          ajustarFimDeSemana: ajustarFimDeSemana,
+        );
+        if (snap != null) {
+          snapshots.add(snap);
+        }
+      } catch (_) {
+        falhas.add((taskId: t.id, tarefa: t.tarefa));
+      }
+      onProgress?.call(i + 1, total);
+    }
+
+    if (snapshots.isNotEmpty && _useSupabase) {
+      try {
+        await refreshMvExecucoesDia();
+      } catch (_) {}
+    }
+
+    return TaskBatchShiftOutcome(
+      snapshotsAplicados: snapshots,
+      falhas: falhas,
+    );
+  }
+
+  /// Reverte um deslocamento em lote a partir dos snapshots salvos anteriormente.
+  Future<({int restauradas, List<({String taskId, String tarefa})> falhas})>
+      restaurarDatasEmLote(
+    List<TaskDateSnapshot> snapshots, {
+    void Function(int processadas, int total)? onProgress,
+  }) async {
+    var restauradas = 0;
+    final falhas = <({String taskId, String tarefa})>[];
+    final total = snapshots.length;
+
+    for (var i = 0; i < total; i++) {
+      final snap = snapshots[i];
+      try {
+        await restaurarDatasTarefaSeguro(snap);
+        restauradas++;
+      } catch (_) {
+        falhas.add((taskId: snap.taskId, tarefa: snap.tarefa));
+      }
+      onProgress?.call(i + 1, total);
+    }
+
+    if (restauradas > 0 && _useSupabase) {
+      try {
+        await refreshMvExecucoesDia();
+      } catch (_) {}
+    }
+
+    return (restauradas: restauradas, falhas: falhas);
   }
 
   Future<bool> deleteTask(String id) async {

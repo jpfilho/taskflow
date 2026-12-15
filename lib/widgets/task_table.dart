@@ -30,6 +30,8 @@ import 'notas_sap_vinculadas_dialog.dart';
 import 'sap_tolerancia_icon.dart';
 import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.dart';
 import '../features/apoios_operacionais/presentation/widgets/task_apoio_table_badge.dart';
+import 'task_batch_date_shift_dialog.dart';
+import '../utils/task_date_shift.dart';
 
 class TaskTable extends StatefulWidget {
   final List<Task> tasks;
@@ -67,6 +69,21 @@ class TaskTable extends StatefulWidget {
   final Future<List<NotaSAP>> Function(String taskId)? notasByTaskLoader;
   final Future<List<Ordem>> Function(String taskId)? ordensByTaskLoader;
   final Future<List<SI>> Function(String taskId)? sisByTaskLoader;
+  final bool canBatchShiftDates;
+  final Future<void> Function()? onBatchDatesShifted;
+  final Future<TaskBatchShiftOutcome> Function(
+    List<Task> tarefas,
+    int deltaDias,
+    bool ajustarFimDeSemana,
+    void Function(int processadas, int total) onProgress,
+  )?
+  batchShiftExecutor;
+  final Future<({int restauradas, List<({String taskId, String tarefa})> falhas})>
+  Function(
+    List<TaskDateSnapshot> snapshots,
+    void Function(int processadas, int total) onProgress,
+  )?
+  batchUndoExecutor;
 
   const TaskTable({
     super.key,
@@ -96,6 +113,10 @@ class TaskTable extends StatefulWidget {
     this.notasByTaskLoader,
     this.ordensByTaskLoader,
     this.sisByTaskLoader,
+    this.canBatchShiftDates = false,
+    this.onBatchDatesShifted,
+    this.batchShiftExecutor,
+    this.batchUndoExecutor,
   });
 
   @override
@@ -105,6 +126,10 @@ class TaskTable extends StatefulWidget {
 class _TaskTableState extends State<TaskTable> {
   Timer? _emptyTimer;
   bool _showEmptyMessage = false;
+  bool _selectionMode = false;
+  final Set<String> _selectedTaskIds = <String>{};
+  List<TaskDateSnapshot> _lastShiftSnapshots = const [];
+  bool _isUndoingShift = false;
 
   Set<String> get _expandedTasks {
     if (widget.expandedTasks != null) {
@@ -1025,16 +1050,48 @@ class _TaskTableState extends State<TaskTable> {
       }
     }
 
+    final selectableTasks = filtrarTarefasSelecionaveisLote(hierarchicalTasks);
+    final selectedSelectableCount = selectableTasks
+        .where((t) => _selectedTaskIds.contains(t.id))
+        .length;
+
     // Em qualquer dispositivo: faixa superior fixa (mesma altura da linha de mês do Gantt)
     // para o cabeçalho da tabela e o cabeçalho dos dias do Gantt iniciarem e terminarem na mesma altura.
     return Container(
       decoration: BoxDecoration(border: Border.all(color: colors.borderSubtle)),
       child: Column(
         children: [
+          if (widget.canBatchShiftDates &&
+              (_selectionMode || _lastShiftSnapshots.isNotEmpty))
+            TaskBatchSelectionBar(
+              selectionMode: _selectionMode,
+              selectedCount: selectedSelectableCount,
+              totalSelectableCount: selectableTasks.length,
+              undoCount: _lastShiftSnapshots.length,
+              isUndoing: _isUndoingShift,
+              onSelectAllToggle: () => _toggleSelectAllTasks(selectableTasks),
+              onOpenShiftDialog: () =>
+                  _abrirModalDeslocamento(selectableTasks),
+              onExitSelectionMode: () => setState(() {
+                _selectionMode = false;
+                _selectedTaskIds.clear();
+              }),
+              onUndoLastShift: _desfazerUltimoDeslocamento,
+              onDismissUndo: () =>
+                  setState(() => _lastShiftSnapshots = const []),
+            ),
           TaskTableHeaderBar(
             isMobile: isMobile,
             onConfigureColumns: () =>
                 TaskTableColumnPickerDialog.show(context, isMobile: isMobile),
+            canBatchSelect: widget.canBatchShiftDates,
+            isSelectionMode: _selectionMode,
+            onToggleSelectionMode: () {
+              setState(() {
+                _selectionMode = !_selectionMode;
+                if (!_selectionMode) _selectedTaskIds.clear();
+              });
+            },
           ),
           // Cabeçalho da tabela: mesma altura que a linha de dias do Gantt (kActivitiesHeaderRowHeight)
           ActivityTableStyle.columnHeaderContainer(
@@ -1045,7 +1102,10 @@ class _TaskTableState extends State<TaskTable> {
               controller: _headerHorizontalController,
               child: SizedBox(
                 width: _calculateTotalTableWidth(isMobile),
-                child: _buildHeaderRow(isMobile),
+                child: _buildHeaderRow(
+                  isMobile,
+                  selectableTasks: selectableTasks,
+                ),
               ),
             ),
           ),
@@ -1147,7 +1207,11 @@ class _TaskTableState extends State<TaskTable> {
                           kind: rowKind,
                           showGroupDivider: mudouGrupo,
                           onTap: () {
-                            widget.onTaskSelected?.call(task);
+                            if (_selectionMode) {
+                              _toggleTaskSelection(task);
+                            } else {
+                              widget.onTaskSelected?.call(task);
+                            }
                           },
                           child: _buildDataRow(
                             task,
@@ -1187,24 +1251,133 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   double _calculateTotalTableWidth(bool isMobile) {
+    final selectionExtra =
+        _selectionMode ? kTaskBatchSelectionColumnWidth : 0.0;
     final baseWidth = TaskTableColumnService.instance.calculateTotalWidth(
       isMobile,
     );
     final visibleCols = TaskTableColumnService.instance.visibleColumns;
     if (!visibleCols.contains(TaskTableColumn.tarefa)) {
-      return baseWidth;
+      return baseWidth + selectionExtra;
     }
     final extraTarefaWidth =
         _resolveColumnWidth(TaskTableColumn.tarefa, isMobile) -
         TaskTableColumn.tarefa.width(isMobile);
-    return baseWidth + extraTarefaWidth;
+    return baseWidth + extraTarefaWidth + selectionExtra;
   }
 
-  Widget _buildHeaderRow(bool isMobile) {
+  void _toggleSelectAllTasks(List<Task> selectableTasks) {
+    setState(() {
+      final allSelected =
+          selectableTasks.isNotEmpty &&
+          selectableTasks.every((t) => _selectedTaskIds.contains(t.id));
+      if (allSelected) {
+        _selectedTaskIds.clear();
+      } else {
+        _selectedTaskIds
+          ..clear()
+          ..addAll(selectableTasks.map((t) => t.id));
+      }
+    });
+  }
+
+  void _toggleTaskSelection(Task task) {
+    if (task.id.contains('_executor_') || task.id.contains('_frota_')) return;
+    setState(() {
+      if (_selectedTaskIds.contains(task.id)) {
+        _selectedTaskIds.remove(task.id);
+      } else {
+        _selectedTaskIds.add(task.id);
+      }
+    });
+  }
+
+  Future<void> _abrirModalDeslocamento(List<Task> selectableTasks) async {
+    final selecionadas = selectableTasks
+        .where((t) => _selectedTaskIds.contains(t.id))
+        .toList();
+    if (selecionadas.isEmpty) return;
+
+    final service = widget.taskService ?? TaskService();
+    final tolerancias = combinarMenoresToleranciasPorTarefa(
+      _notasMenorTolerancia,
+      _ordensMenorTolerancia,
+    );
+
+    final snapshots = await executarFluxoDeslocamentoEmLote(
+      context,
+      tarefasSelecionadas: selecionadas,
+      menorToleranciaPorTarefa: tolerancias,
+      onApply:
+          widget.batchShiftExecutor ??
+          (tarefas, deltaDias, ajustarFimDeSemana, onProgress) =>
+              service.deslocarDatasEmLote(
+                tarefas,
+                deltaDias: deltaDias,
+                ajustarFimDeSemana: ajustarFimDeSemana,
+                onProgress: onProgress,
+              ),
+      onAfterApply: widget.onBatchDatesShifted,
+    );
+    if (!mounted || snapshots == null) return;
+    setState(() {
+      if (snapshots.isNotEmpty) {
+        _lastShiftSnapshots = snapshots;
+      }
+      _selectionMode = false;
+      _selectedTaskIds.clear();
+    });
+  }
+
+  Future<void> _desfazerUltimoDeslocamento() async {
+    if (_lastShiftSnapshots.isEmpty || _isUndoingShift) return;
+    setState(() => _isUndoingShift = true);
+    final service = widget.taskService ?? TaskService();
+    try {
+      final ok = await executarDesfazerDeslocamentoLote(
+        context,
+        snapshots: _lastShiftSnapshots,
+        onUndo:
+            widget.batchUndoExecutor ??
+            (snaps, onProgress) => service.restaurarDatasEmLote(
+              snaps,
+              onProgress: onProgress,
+            ),
+        onAfterUndo: widget.onBatchDatesShifted,
+      );
+      if (mounted && ok) {
+        setState(() => _lastShiftSnapshots = const []);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUndoingShift = false);
+      }
+    }
+  }
+
+  Widget _buildHeaderRow(
+    bool isMobile, {
+    List<Task> selectableTasks = const [],
+  }) {
     final visibleCols = TaskTableColumnService.instance.visibleColumns;
+    final bool? masterCheckState = !_selectionMode || selectableTasks.isEmpty
+        ? false
+        : () {
+            final count = selectableTasks
+                .where((t) => _selectedTaskIds.contains(t.id))
+                .length;
+            if (count == 0) return false;
+            if (count >= selectableTasks.length) return true;
+            return null;
+          }();
 
     return Row(
       children: [
+        if (_selectionMode)
+          TaskBatchCheckboxHeaderCell(
+            tristateValue: masterCheckState,
+            onChanged: (_) => _toggleSelectAllTasks(selectableTasks),
+          ),
         if (visibleCols.contains(TaskTableColumn.acoes))
           _buildHeaderCell('AÇÕES', TaskTableColumn.acoes.width(isMobile), isMobile),
         if (visibleCols.contains(TaskTableColumn.status))
@@ -1337,6 +1510,13 @@ class _TaskTableState extends State<TaskTable> {
       child: ClipRect(
         child: Row(
           children: [
+            if (_selectionMode)
+              TaskBatchCheckboxRowCell(
+                taskId: task.id,
+                visible: !isExecutorRow && !isFrotaRow,
+                selected: _selectedTaskIds.contains(task.id),
+                onChanged: (_) => _toggleTaskSelection(task),
+              ),
             // Coluna de AÇÕES (primeira coluna)
             if (visibleCols.contains(TaskTableColumn.acoes))
               _buildActionsCell(task, acoesWidth, isMobile),
@@ -4112,12 +4292,18 @@ class TaskTableHeaderBar extends StatefulWidget {
   final bool isMobile;
   final VoidCallback? onConfigureColumns;
   final FocusNode? columnsFocusNode;
+  final bool canBatchSelect;
+  final bool isSelectionMode;
+  final VoidCallback? onToggleSelectionMode;
 
   const TaskTableHeaderBar({
     super.key,
     required this.isMobile,
     required this.onConfigureColumns,
     this.columnsFocusNode,
+    this.canBatchSelect = false,
+    this.isSelectionMode = false,
+    this.onToggleSelectionMode,
   });
 
   @override
@@ -4276,6 +4462,14 @@ class _TaskTableHeaderBarState extends State<TaskTableHeaderBar> {
               ),
             ),
           ),
+          if (widget.canBatchSelect && widget.onToggleSelectionMode != null) ...[
+            SizedBox(width: spacing.xs),
+            TaskBatchSelectHeaderButton(
+              isMobile: widget.isMobile,
+              selectionMode: widget.isSelectionMode,
+              onTap: widget.onToggleSelectionMode!,
+            ),
+          ],
         ],
       ),
     );
