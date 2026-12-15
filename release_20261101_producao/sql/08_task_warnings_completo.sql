@@ -91,6 +91,71 @@ GRANT SELECT ON public.tasks_conc_encerramento_sap TO anon;
 
 
 -- ------------------------------------------------------------------------------
+-- 1B. GARANTIR TABELA DE ACEITE DE CONFLITOS (conflict_acceptances) IDEMPOTENTE
+-- ------------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.conflict_acceptances (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  resource_type text NOT NULL CHECK (resource_type IN ('EXECUTOR', 'FROTA')),
+  resource_id text NOT NULL,
+  resource_nome text,
+  task_id_a text NOT NULL,
+  task_id_b text NOT NULL,
+  reason text,
+  accepted_by uuid,
+  accepted_by_name text,
+  accepted_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz,
+  revoked_by uuid,
+  CONSTRAINT conflict_acceptances_pair_order CHECK (task_id_a < task_id_b)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conflict_acceptances_active_pair
+  ON public.conflict_acceptances (resource_type, lower(resource_id), task_id_a, task_id_b)
+  WHERE revoked_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_conflict_acceptances_active_tasks
+  ON public.conflict_acceptances (task_id_a, task_id_b)
+  WHERE revoked_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_conflict_acceptances_active_resource
+  ON public.conflict_acceptances (resource_type, lower(resource_id))
+  WHERE revoked_at IS NULL;
+
+ALTER TABLE public.conflict_acceptances ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "conflict_acceptances_select_authenticated" ON public.conflict_acceptances;
+CREATE POLICY "conflict_acceptances_select_authenticated"
+  ON public.conflict_acceptances
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "conflict_acceptances_insert_authenticated" ON public.conflict_acceptances;
+CREATE POLICY "conflict_acceptances_insert_authenticated"
+  ON public.conflict_acceptances
+  FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (
+    NULLIF(TRIM(resource_id), '') IS NOT NULL
+    AND NULLIF(TRIM(task_id_a), '') IS NOT NULL
+    AND NULLIF(TRIM(task_id_b), '') IS NOT NULL
+    AND task_id_a < task_id_b
+  );
+
+DROP POLICY IF EXISTS "conflict_acceptances_update_authenticated" ON public.conflict_acceptances;
+CREATE POLICY "conflict_acceptances_update_authenticated"
+  ON public.conflict_acceptances
+  FOR UPDATE
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE ON public.conflict_acceptances TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.conflict_acceptances TO anon;
+
+
+-- ------------------------------------------------------------------------------
 -- 2. VIEWS DE CONFLITO DE EXECUTORES (NECESSÁRIO PARA W3)
 -- ------------------------------------------------------------------------------
 
@@ -218,15 +283,66 @@ GRANT SELECT ON public.v_conflict_execution_events TO authenticated;
 GRANT SELECT ON public.v_conflict_execution_events TO anon;
 
 CREATE OR REPLACE VIEW public.v_conflict_por_dia_executor AS
+WITH ev AS (
+  SELECT executor_id, executor_nome, day, location_key, task_id, description
+  FROM public.v_conflict_execution_events
+),
+unaccepted_pairs AS (
+  SELECT DISTINCT
+    e1.executor_id,
+    e1.day,
+    e1.task_id AS task_1,
+    e2.task_id AS task_2
+  FROM ev e1
+  JOIN ev e2
+    ON e1.executor_id = e2.executor_id
+   AND e1.day = e2.day
+   AND e1.task_id < e2.task_id
+   AND NULLIF(TRIM(e1.location_key), '') IS NOT NULL
+   AND NULLIF(TRIM(e2.location_key), '') IS NOT NULL
+   AND LOWER(TRIM(e1.location_key)) <> LOWER(TRIM(e2.location_key))
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.conflict_acceptances ca
+    WHERE ca.revoked_at IS NULL
+      AND ca.resource_type = 'EXECUTOR'
+      AND lower(ca.resource_id) = lower(e1.executor_id::text)
+      AND ca.task_id_a = LEAST(e1.task_id::text, e2.task_id::text)
+      AND ca.task_id_b = GREATEST(e1.task_id::text, e2.task_id::text)
+  )
+),
+unaccepted_tasks AS (
+  SELECT executor_id, day, task_1 AS task_id FROM unaccepted_pairs
+  UNION
+  SELECT executor_id, day, task_2 AS task_id FROM unaccepted_pairs
+),
+has_conf AS (
+  SELECT DISTINCT executor_id, day
+  FROM unaccepted_pairs
+)
 SELECT
-  executor_id,
-  executor_nome,
-  day,
-  COUNT(DISTINCT task_id) > 1 AS has_conflict,
-  COUNT(DISTINCT task_id) AS total_tasks,
-  string_agg(DISTINCT description, ' | ') AS descriptions
-FROM public.v_conflict_execution_events
-GROUP BY executor_id, executor_nome, day;
+  ev.executor_id,
+  ev.executor_nome,
+  ev.day,
+  (hc.executor_id IS NOT NULL) AS has_conflict,
+  COALESCE(
+    array_agg(DISTINCT ev.description ORDER BY ev.description)
+      FILTER (
+        WHERE ut.task_id IS NOT NULL
+          AND ev.description IS NOT NULL
+          AND ev.description != ''
+      ),
+    ARRAY[]::text[]
+  ) AS descriptions
+FROM ev
+LEFT JOIN has_conf hc
+  ON hc.executor_id = ev.executor_id
+ AND hc.day = ev.day
+LEFT JOIN unaccepted_tasks ut
+  ON ut.executor_id = ev.executor_id
+ AND ut.day = ev.day
+ AND ut.task_id = ev.task_id
+GROUP BY ev.executor_id, ev.executor_nome, ev.day, hc.executor_id;
 
 GRANT SELECT ON public.v_conflict_por_dia_executor TO authenticated;
 GRANT SELECT ON public.v_conflict_por_dia_executor TO anon;
@@ -324,15 +440,66 @@ GRANT SELECT ON public.v_conflict_execution_events_frota TO authenticated;
 GRANT SELECT ON public.v_conflict_execution_events_frota TO anon;
 
 CREATE VIEW public.v_conflict_por_dia_frota AS
+WITH ev AS (
+  SELECT frota_id, frota_nome, day, location_key, task_id, description
+  FROM public.v_conflict_execution_events_frota
+),
+unaccepted_pairs AS (
+  SELECT DISTINCT
+    e1.frota_id,
+    e1.day,
+    e1.task_id AS task_1,
+    e2.task_id AS task_2
+  FROM ev e1
+  JOIN ev e2
+    ON e1.frota_id = e2.frota_id
+   AND e1.day = e2.day
+   AND e1.task_id < e2.task_id
+   AND NULLIF(TRIM(e1.location_key), '') IS NOT NULL
+   AND NULLIF(TRIM(e2.location_key), '') IS NOT NULL
+   AND LOWER(TRIM(e1.location_key)) <> LOWER(TRIM(e2.location_key))
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.conflict_acceptances ca
+    WHERE ca.revoked_at IS NULL
+      AND ca.resource_type = 'FROTA'
+      AND lower(ca.resource_id) = lower(e1.frota_id::text)
+      AND ca.task_id_a = LEAST(e1.task_id::text, e2.task_id::text)
+      AND ca.task_id_b = GREATEST(e1.task_id::text, e2.task_id::text)
+  )
+),
+unaccepted_tasks AS (
+  SELECT frota_id, day, task_1 AS task_id FROM unaccepted_pairs
+  UNION
+  SELECT frota_id, day, task_2 AS task_id FROM unaccepted_pairs
+),
+has_conf AS (
+  SELECT DISTINCT frota_id, day
+  FROM unaccepted_pairs
+)
 SELECT
-  frota_id,
-  frota_nome,
-  day,
-  COUNT(DISTINCT task_id) > 1 AS has_conflict,
-  COUNT(DISTINCT task_id) AS total_tasks,
-  string_agg(DISTINCT description, ' | ') AS descriptions
-FROM public.v_conflict_execution_events_frota
-GROUP BY frota_id, frota_nome, day;
+  ev.frota_id,
+  ev.frota_nome,
+  ev.day,
+  (hc.frota_id IS NOT NULL) AS has_conflict,
+  COALESCE(
+    array_agg(DISTINCT ev.description ORDER BY ev.description)
+      FILTER (
+        WHERE ut.task_id IS NOT NULL
+          AND ev.description IS NOT NULL
+          AND ev.description != ''
+      ),
+    ARRAY[]::text[]
+  ) AS descriptions
+FROM ev
+LEFT JOIN has_conf hc
+  ON hc.frota_id = ev.frota_id
+ AND hc.day = ev.day
+LEFT JOIN unaccepted_tasks ut
+  ON ut.frota_id = ev.frota_id
+ AND ut.day = ev.day
+ AND ut.task_id = ev.task_id
+GROUP BY ev.frota_id, ev.frota_nome, ev.day, hc.frota_id;
 
 GRANT SELECT ON public.v_conflict_por_dia_frota TO authenticated;
 GRANT SELECT ON public.v_conflict_por_dia_frota TO anon;
@@ -412,7 +579,36 @@ w2_candidates AS (
   FROM task_scope ts
   INNER JOIN w2_source w2 ON w2.task_id = ts.task_id
 ),
--- W3: Conflito de Executor
+-- W3: Conflito de Executor (somente locais distintos e pares não aceitos)
+w3_pairs AS (
+  SELECT DISTINCT
+    e1.executor_id,
+    e1.day,
+    e1.task_id AS task_1,
+    e2.task_id AS task_2
+  FROM public.v_conflict_execution_events e1
+  INNER JOIN public.v_conflict_execution_events e2
+    ON e1.executor_id = e2.executor_id
+   AND e1.day = e2.day
+   AND e1.task_id < e2.task_id
+   AND NULLIF(TRIM(e1.location_key), '') IS NOT NULL
+   AND NULLIF(TRIM(e2.location_key), '') IS NOT NULL
+   AND LOWER(TRIM(e1.location_key)) <> LOWER(TRIM(e2.location_key))
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.conflict_acceptances ca
+    WHERE ca.revoked_at IS NULL
+      AND ca.resource_type = 'EXECUTOR'
+      AND lower(ca.resource_id) = lower(e1.executor_id::text)
+      AND ca.task_id_a = LEAST(e1.task_id::text, e2.task_id::text)
+      AND ca.task_id_b = GREATEST(e1.task_id::text, e2.task_id::text)
+  )
+),
+w3_task_ids AS (
+  SELECT executor_id, day, task_1 AS task_id FROM w3_pairs
+  UNION
+  SELECT executor_id, day, task_2 AS task_id FROM w3_pairs
+),
 w3_grp AS (
   SELECT
     e.executor_id,
@@ -420,7 +616,10 @@ w3_grp AS (
     e.day,
     jsonb_agg(jsonb_build_object('titulo', COALESCE(e.tarefa, '')) ORDER BY e.task_id) AS tasks_conflitantes
   FROM public.v_conflict_execution_events e
-  INNER JOIN public.v_conflict_por_dia_executor c ON c.executor_id = e.executor_id AND c.day = e.day AND c.has_conflict
+  INNER JOIN w3_task_ids wt
+    ON wt.executor_id = e.executor_id
+   AND wt.day = e.day
+   AND wt.task_id = e.task_id
   GROUP BY e.executor_id, e.executor_nome, e.day
 ),
 w3_one_per_task AS (
@@ -430,7 +629,10 @@ w3_one_per_task AS (
     e.day,
     g.tasks_conflitantes
   FROM public.v_conflict_execution_events e
-  INNER JOIN public.v_conflict_por_dia_executor c ON c.executor_id = e.executor_id AND c.day = e.day AND c.has_conflict
+  INNER JOIN w3_task_ids wt
+    ON wt.executor_id = e.executor_id
+   AND wt.day = e.day
+   AND wt.task_id = e.task_id
   INNER JOIN w3_grp g ON g.executor_id = e.executor_id AND g.day = e.day
   ORDER BY e.task_id, e.day
 ),
@@ -454,7 +656,36 @@ w3_candidates AS (
   FROM w3_one_per_task w
   INNER JOIN public.tasks t ON t.id = w.task_id
 ),
--- W4: Conflito de Frota
+-- W4: Conflito de Frota (somente locais distintos e pares não aceitos)
+w4_pairs AS (
+  SELECT DISTINCT
+    e1.frota_id,
+    e1.day,
+    e1.task_id AS task_1,
+    e2.task_id AS task_2
+  FROM public.v_conflict_execution_events_frota e1
+  INNER JOIN public.v_conflict_execution_events_frota e2
+    ON e1.frota_id = e2.frota_id
+   AND e1.day = e2.day
+   AND e1.task_id < e2.task_id
+   AND NULLIF(TRIM(e1.location_key), '') IS NOT NULL
+   AND NULLIF(TRIM(e2.location_key), '') IS NOT NULL
+   AND LOWER(TRIM(e1.location_key)) <> LOWER(TRIM(e2.location_key))
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.conflict_acceptances ca
+    WHERE ca.revoked_at IS NULL
+      AND ca.resource_type = 'FROTA'
+      AND lower(ca.resource_id) = lower(e1.frota_id::text)
+      AND ca.task_id_a = LEAST(e1.task_id::text, e2.task_id::text)
+      AND ca.task_id_b = GREATEST(e1.task_id::text, e2.task_id::text)
+  )
+),
+w4_task_ids AS (
+  SELECT frota_id, day, task_1 AS task_id FROM w4_pairs
+  UNION
+  SELECT frota_id, day, task_2 AS task_id FROM w4_pairs
+),
 w4_grp AS (
   SELECT
     e.frota_id,
@@ -462,7 +693,10 @@ w4_grp AS (
     e.day,
     jsonb_agg(jsonb_build_object('titulo', COALESCE(e.tarefa, '')) ORDER BY e.task_id) AS tasks_conflitantes
   FROM public.v_conflict_execution_events_frota e
-  INNER JOIN public.v_conflict_por_dia_frota c ON c.frota_id = e.frota_id AND c.day = e.day AND c.has_conflict
+  INNER JOIN w4_task_ids wt
+    ON wt.frota_id = e.frota_id
+   AND wt.day = e.day
+   AND wt.task_id = e.task_id
   GROUP BY e.frota_id, e.frota_nome, e.day
 ),
 w4_one_per_task AS (
@@ -472,7 +706,10 @@ w4_one_per_task AS (
     e.day,
     g.tasks_conflitantes
   FROM public.v_conflict_execution_events_frota e
-  INNER JOIN public.v_conflict_por_dia_frota c ON c.frota_id = e.frota_id AND c.day = e.day AND c.has_conflict
+  INNER JOIN w4_task_ids wt
+    ON wt.frota_id = e.frota_id
+   AND wt.day = e.day
+   AND wt.task_id = e.task_id
   INNER JOIN w4_grp g ON g.frota_id = e.frota_id AND g.day = e.day
   ORDER BY e.task_id, e.day
 ),

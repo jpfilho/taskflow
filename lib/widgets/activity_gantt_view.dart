@@ -972,16 +972,67 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             }
           }
 
-          for (var entry in _conflictMapFromBackend!.entries) {
-            if (entry.value.hasConflict) {
-              final lastUnderscore = entry.key.lastIndexOf('_');
-              if (lastUnderscore != -1) {
-                final execId = entry.key.substring(0, lastUnderscore).toLowerCase();
-                final dateKey = entry.key.substring(lastUnderscore + 1);
-                
-                // Só adiciona se o executor tem uma tarefa VISÍVEL neste dia
-                if (visibleDaysByExecutor[execId]?.contains(dateKey) ?? false) {
-                  _daysWithConflicts.add(dateKey);
+          if (_eventsByDayFromBackend != null) {
+            final visibleExecDays = <String, Set<String>>{};
+            for (final entry in visibleDaysByExecutor.entries) {
+              for (final dk in entry.value) {
+                visibleExecDays.putIfAbsent(dk, () => <String>{}).add(entry.key);
+              }
+            }
+            for (final dayEntry in visibleExecDays.entries) {
+              final dateKey = dayEntry.key;
+              final execsVisibleNoDia = dayEntry.value;
+              final dayEvents = _eventsByDayFromBackend![dateKey] ?? const [];
+              if (dayEvents.length < 2) continue;
+
+              final byExec = <String, List<ExecutionEventFromBackend>>{};
+              for (final ev in dayEvents) {
+                final ek = ev.executorId.trim().toLowerCase();
+                if (ek.isEmpty || !execsVisibleNoDia.contains(ek)) continue;
+                byExec.putIfAbsent(ek, () => []).add(ev);
+              }
+
+              bool dayHasUnacceptedConflict = false;
+              for (final group in byExec.values) {
+                if (group.length < 2) continue;
+                for (int i = 0; i < group.length && !dayHasUnacceptedConflict; i++) {
+                  for (int j = i + 1; j < group.length; j++) {
+                    final ev1 = group[i];
+                    final ev2 = group[j];
+                    if (ev1.taskId == ev2.taskId) continue;
+                    if (ev1.locationKey.trim().isEmpty || ev2.locationKey.trim().isEmpty) continue;
+                    if (ConflictDetection.sameLocation(ev1.locationKey, ev2.locationKey)) continue;
+                    if (ConflictService.isPairAccepted(
+                      _acceptedConflicts,
+                      resourceType: 'EXECUTOR',
+                      resourceId: ev1.executorId,
+                      taskA: ev1.taskId,
+                      taskB: ev2.taskId,
+                    )) {
+                      continue;
+                    }
+                    dayHasUnacceptedConflict = true;
+                    break;
+                  }
+                }
+                if (dayHasUnacceptedConflict) break;
+              }
+              if (dayHasUnacceptedConflict) {
+                _daysWithConflicts.add(dateKey);
+              }
+            }
+          } else {
+            for (var entry in _conflictMapFromBackend!.entries) {
+              if (entry.value.hasConflict) {
+                final lastUnderscore = entry.key.lastIndexOf('_');
+                if (lastUnderscore != -1) {
+                  final execId = entry.key.substring(0, lastUnderscore).toLowerCase();
+                  final dateKey = entry.key.substring(lastUnderscore + 1);
+                  
+                  // Só adiciona se o executor tem uma tarefa VISÍVEL neste dia
+                  if (visibleDaysByExecutor[execId]?.contains(dateKey) ?? false) {
+                    _daysWithConflicts.add(dateKey);
+                  }
                 }
               }
             }
@@ -1605,7 +1656,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           break;
         }
       }
-      if (hasDayConflict && _acceptedConflicts.isNotEmpty && _eventsByDayFromBackend != null) {
+      if (hasDayConflict && _eventsByDayFromBackend != null) {
         hasDayConflict = _getDayConflictDetails(task, cur) != null;
       }
       if (hasDayConflict) {
@@ -1617,7 +1668,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   }
 
   bool _hasUnacceptedFleetConflictOnDay(Task task, DateTime day, List<String> frotaIds) {
-    if (_acceptedConflicts.isEmpty || _fleetEventsByDayFromBackend == null) return true;
+    if (_fleetEventsByDayFromBackend == null) return true;
     final key = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     final allEvents = _fleetEventsByDayFromBackend![key] ?? [];
     if (allEvents.isEmpty) return true;
@@ -1634,7 +1685,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         for (int j = i + 1; j < group.length; j++) {
           final e1 = group[i];
           final e2 = group[j];
-          if (e1.locationKey == e2.locationKey || e1.taskId == e2.taskId) continue;
+          if (e1.taskId == e2.taskId || ConflictDetection.sameLocation(e1.locationKey, e2.locationKey)) continue;
           if (e1.taskId != realTaskId && e2.taskId != realTaskId) continue;
           if (!ConflictService.isPairAccepted(
             _acceptedConflicts,
@@ -1674,74 +1725,12 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     return days;
   }
 
-  /// Tooltip de conflito apenas para um dia (para mostrar só o dia sob o cursor).
-  /// Agrupa por nome do executor para evitar linhas duplicadas (mesmo executor com ID e nome).
+  /// Tooltip de conflito apenas para um dia (respeitando mesmo local e aceites).
   String? _getConflictDetailsMessageForSingleDay(Task task, DateTime day) {
-    if (widget.conflictService != null && _useBackendConflicts && _eventsByDayFromBackend != null) {
-      final key = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
-      final allEvents = _eventsByDayFromBackend![key] ?? [];
-      if (allEvents.isEmpty) return null;
-
-      final targetIds = <String>{};
-      for (final id in task.executorIds) {
-        if (id.trim().isNotEmpty) targetIds.add(id.trim().toLowerCase());
-      }
-      for (final ep in task.executorPeriods) {
-        if (ep.executorId.trim().isNotEmpty) targetIds.add(ep.executorId.trim().toLowerCase());
-      }
-      if (task.executor.trim().isNotEmpty && !task.executor.contains(',')) {
-        targetIds.add(task.executor.trim().toLowerCase());
-      }
-
-      final targetNames = <String>{};
-      for (final n in task.executores) {
-        final k = ConflictService.normalizeExecutorKey(n);
-        if (k.isNotEmpty) targetNames.add(k);
-      }
-      for (final ep in task.executorPeriods) {
-        final k = ConflictService.normalizeExecutorKey(ep.executorNome);
-        if (k.isNotEmpty) targetNames.add(k);
-      }
-      if (task.executor.trim().isNotEmpty) {
-        for (final part in task.executor.split(',')) {
-          final k = ConflictService.normalizeExecutorKey(part);
-          if (k.isNotEmpty) targetNames.add(k);
-        }
-      }
-
-      final useIdOnly = targetIds.isNotEmpty;
-      final relevantEvents = allEvents.where((e) {
-        if (useIdOnly) {
-          return targetIds.contains(e.executorId.trim().toLowerCase());
-        } else {
-          return targetNames.contains(ConflictService.normalizeExecutorKey(e.executorNome));
-        }
-      }).toList();
-
-      if (relevantEvents.isEmpty) return null;
-
-      final idToName = _executorIdToNameMap();
-      final nameToDescriptions = <String, Set<String>>{};
-      for (final e in relevantEvents) {
-        if (e.taskId == task.id) continue;
-        final nome = (e.executorNome.trim().isNotEmpty)
-            ? e.executorNome.trim()
-            : (idToName[e.executorId] ?? e.executorId);
-        nameToDescriptions.putIfAbsent(nome, () => {}).add(e.description);
-      }
-      if (nameToDescriptions.isEmpty) return null;
-
-      final dayStr = '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}';
-      final lines = <String>['Conflito em $dayStr (Backend):', ''];
-      final names = nameToDescriptions.keys.toList()..sort();
-      for (final nome in names) {
-        final descs = nameToDescriptions[nome]!.toList()..sort();
-        lines.add('• $nome: ${descs.join(' ; ')}');
-      }
-      return lines.join('\n');
-    }
-
-    return null;
+    final details = _getDayConflictDetails(task, day);
+    if (details == null || details.descriptions.isEmpty) return null;
+    final dayStr = '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}';
+    return 'Conflito em $dayStr:\n\n${details.descriptions.map((d) => '• $d').join('\n')}';
   }
 
   Set<String> _getConflictTaskIdsForSingleDay(Task task, DateTime day) {
@@ -1831,11 +1820,10 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             for (int j = i + 1; j < group.length; j++) {
               final ev1 = group[i];
               final ev2 = group[j];
-              final loc1 = ev1.locationKey.trim().toLowerCase();
-              final loc2 = ev2.locationKey.trim().toLowerCase();
-              if (loc1.isEmpty || loc2.isEmpty || loc1 == loc2 || ev1.taskId == ev2.taskId) {
-                continue;
-              }
+              if (ev1.taskId == ev2.taskId) continue;
+              if (ev1.locationKey.trim().isEmpty || ev2.locationKey.trim().isEmpty) continue;
+              if (ConflictDetection.sameLocation(ev1.locationKey, ev2.locationKey)) continue;
+              if (ev1.taskId != realTaskId && ev2.taskId != realTaskId) continue;
               if (ConflictService.isPairAccepted(
                 _acceptedConflicts,
                 resourceType: 'EXECUTOR',
@@ -1883,6 +1871,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                 'Em $dayStr, ${namesSorted.length > 1 ? 'os executores abaixo estão alocados' : 'este executor está alocado'} em mais de um local simultaneamente.',
           );
         }
+        // Quando há eventos do backend no dia e nenhum par distinto não aceito envolve esta tarefa,
+        // encerra aqui sem cair no fallback resumido/local (impede falsos positivos para aceites ou mesmo local).
+        return null;
       }
     }
 
@@ -1957,7 +1948,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           for (int j = i + 1; j < group.length; j++) {
             final ev1 = group[i];
             final ev2 = group[j];
-            if (ev1.locationKey == ev2.locationKey || ev1.taskId == ev2.taskId) continue;
+            if (ev1.taskId == ev2.taskId || ConflictDetection.sameLocation(ev1.locationKey, ev2.locationKey)) continue;
+            if (ev1.taskId != realTaskId && ev2.taskId != realTaskId) continue;
             if (ConflictService.isPairAccepted(
               _acceptedConflicts,
               resourceType: 'EXECUTOR',
@@ -3048,7 +3040,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           acceptance.id,
           revokedBy: widget.currentUserId,
         );
+        TaskWarningsService.invalidateCache();
         await _loadBackendConflicts(forceRefresh: true);
+        widget.onConflictsLoaded?.call();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -3274,7 +3268,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         acceptedBy: widget.currentUserId,
         acceptedByName: widget.currentUserName,
       );
+      TaskWarningsService.invalidateCache();
       await _loadBackendConflicts(forceRefresh: true);
+      widget.onConflictsLoaded?.call();
       if (!mounted) return;
 
       // Se estava no filtro de conflitos ativo, atualiza o banner/filtro imediatamente
@@ -3551,7 +3547,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         }
 
         for (final cur in execDays) {
-          if (_acceptedConflicts.isNotEmpty && _eventsByDayFromBackend != null) {
+          if (_eventsByDayFromBackend != null) {
             final details = _getDayConflictDetails(task, cur);
             if (details != null) {
               for (final eid in details.executorIds) {

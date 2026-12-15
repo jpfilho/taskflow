@@ -4,9 +4,60 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:task2026/config/supabase_config.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/models/task.dart';
+import 'package:task2026/services/conflict_service.dart';
+import 'package:task2026/widgets/activity_gantt_view.dart';
 import 'package:task2026/widgets/common/taskflow_tooltip.dart';
 import 'package:task2026/widgets/gantt_chart.dart';
 import 'package:task2026/widgets/gantt_segment_widget.dart';
+
+class _FakeConflictService extends ConflictService {
+  final Map<String, ConflictInfo> conflictSummary;
+  final Map<String, List<ExecutionEventFromBackend>> eventsByDay;
+  final List<ConflictAcceptance> acceptances;
+
+  _FakeConflictService({
+    required this.conflictSummary,
+    required this.eventsByDay,
+    this.acceptances = const [],
+  });
+
+  @override
+  Future<bool> isBackendAvailable() async => true;
+
+  @override
+  Future<bool> isFleetConflictBackendAvailable() async => true;
+
+  @override
+  Future<Map<String, ConflictInfo>> getConflictsForRange(
+    DateTime startDate,
+    DateTime endDate, {
+    List<String>? executorIds,
+  }) async => conflictSummary;
+
+  @override
+  Future<Map<String, List<ExecutionEventFromBackend>>> getExecutionEventsForRange(
+    DateTime startDate,
+    DateTime endDate, {
+    List<String>? executorIds,
+  }) async => eventsByDay;
+
+  @override
+  Future<Map<String, ConflictInfo>> getFleetConflictsForRange(
+    DateTime startDate,
+    DateTime endDate, {
+    List<String>? frotaIds,
+  }) async => {};
+
+  @override
+  Future<Map<String, List<FleetExecutionEventFromBackend>>> getFleetExecutionEventsForRange(
+    DateTime startDate,
+    DateTime endDate, {
+    List<String>? frotaIds,
+  }) async => {};
+
+  @override
+  Future<List<ConflictAcceptance>> getActiveAcceptances({bool forceRefresh = false}) async => acceptances;
+}
 
 Widget _buildTestApp(Widget child) {
   return MaterialApp(
@@ -295,5 +346,232 @@ void main() {
     expect(acceptedDay, equals(day10));
     expect(acceptedExec, isTrue);
     expect(acceptedFrota, isTrue);
+  });
+
+  group('ActivityGanttView — conflitos aceitos e mesmo local no Gantt e executores', () {
+    bool hasRedExecutorSpan(WidgetTester tester) {
+      final redColor = Colors.red[700];
+      for (final rich in tester.widgetList<RichText>(find.byType(RichText))) {
+        final span = rich.text;
+        if (span is TextSpan && span.children != null) {
+          for (final child in span.children!) {
+            if (child is TextSpan &&
+                child.style?.color == redColor &&
+                (child.text ?? '').contains('João Silva')) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    }
+
+    Task makeTask(String id, String locId, String locName) {
+      return Task(
+        id: id,
+        tarefa: 'Inspeção $id',
+        status: 'PROG',
+        regional: 'R1',
+        divisao: 'D1',
+        tipo: 'MANUTENCAO',
+        coordenador: 'Coord',
+        executor: 'João Silva',
+        executores: const ['João Silva'],
+        executorIds: const ['exec-1'],
+        locais: [locName],
+        localIds: [locId],
+        dataInicio: day10,
+        dataFim: day10,
+        ganttSegments: [
+          GanttSegment(
+            tipo: 'BEA',
+            tipoPeriodo: 'EXECUCAO',
+            label: 'Execução',
+            dataInicio: day10,
+            dataFim: day10,
+          ),
+        ],
+      );
+    }
+
+    testWidgets('conflito aceito limpa barras vermelhas do Gantt e nome vermelho do executor mesmo se resumo vier com hasConflict=true', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final t1 = makeTask('t1', 'loc-1', 'SE A');
+      final t2 = makeTask('t2', 'loc-2', 'SE B');
+      const dayKey = '2026-03-10';
+      final fakeService = _FakeConflictService(
+        conflictSummary: {
+          'exec-1_$dayKey': const ConflictInfo(hasConflict: true, descriptions: ['SE A', 'SE B']),
+        },
+        eventsByDay: {
+          dayKey: [
+            ExecutionEventFromBackend(
+              executorId: 'exec-1',
+              executorNome: 'João Silva',
+              day: day10,
+              locationKey: 'loc-1',
+              taskId: 't1',
+              description: 'SE A — Inspeção t1',
+            ),
+            ExecutionEventFromBackend(
+              executorId: 'exec-1',
+              executorNome: 'João Silva',
+              day: day10,
+              locationKey: 'loc-2',
+              taskId: 't2',
+              description: 'SE B — Inspeção t2',
+            ),
+          ],
+        },
+        acceptances: [
+          ConflictAcceptance(
+            id: 'acc-1',
+            resourceType: 'EXECUTOR',
+            resourceId: 'exec-1',
+            resourceNome: 'João Silva',
+            taskIdA: 't1',
+            taskIdB: 't2',
+            acceptedAt: day10,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          ActivityGanttView(
+            key: const ValueKey('gantt_accepted'),
+            tasks: [t1, t2],
+            tasksForConflictDetection: [t1, t2],
+            startDate: day10.subtract(const Duration(days: 1)),
+            endDate: day10.add(const Duration(days: 1)),
+            conflictService: fakeService,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+
+      final segments = tester.widgetList<GanttSegmentWidget>(find.byType(GanttSegmentWidget)).toList();
+      expect(segments, isNotEmpty);
+      for (final seg in segments) {
+        expect(seg.conflictDays, isEmpty);
+      }
+      expect(hasRedExecutorSpan(tester), isFalse);
+    });
+
+    testWidgets('atividades no mesmo local não ficam vermelhas no Gantt nem no nome do executor', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final t1 = makeTask('t1', 'loc-1', 'SE A');
+      final t2 = makeTask('t2', 'LOC-1', 'SE A');
+      const dayKey = '2026-03-10';
+      final fakeService = _FakeConflictService(
+        conflictSummary: {
+          'exec-1_$dayKey': const ConflictInfo(hasConflict: true, descriptions: ['SE A']),
+        },
+        eventsByDay: {
+          dayKey: [
+            ExecutionEventFromBackend(
+              executorId: 'exec-1',
+              executorNome: 'João Silva',
+              day: day10,
+              locationKey: 'loc-1',
+              taskId: 't1',
+              description: 'SE A — Inspeção t1',
+            ),
+            ExecutionEventFromBackend(
+              executorId: 'exec-1',
+              executorNome: 'João Silva',
+              day: day10,
+              locationKey: 'LOC-1',
+              taskId: 't2',
+              description: 'SE A — Inspeção t2',
+            ),
+          ],
+        },
+      );
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          ActivityGanttView(
+            key: const ValueKey('gantt_same_loc'),
+            tasks: [t1, t2],
+            tasksForConflictDetection: [t1, t2],
+            startDate: day10.subtract(const Duration(days: 1)),
+            endDate: day10.add(const Duration(days: 1)),
+            conflictService: fakeService,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+
+      final segments = tester.widgetList<GanttSegmentWidget>(find.byType(GanttSegmentWidget)).toList();
+      expect(segments, isNotEmpty);
+      for (final seg in segments) {
+        expect(seg.conflictDays, isEmpty);
+      }
+      expect(hasRedExecutorSpan(tester), isFalse);
+    });
+
+    testWidgets('conflito real em locais distintos sem aceite continua marcando Gantt e executor em vermelho', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final t1 = makeTask('t1', 'loc-1', 'SE A');
+      final t2 = makeTask('t2', 'loc-2', 'SE B');
+      const dayKey = '2026-03-10';
+      final fakeService = _FakeConflictService(
+        conflictSummary: {
+          'exec-1_$dayKey': const ConflictInfo(hasConflict: true, descriptions: ['SE A', 'SE B']),
+        },
+        eventsByDay: {
+          dayKey: [
+            ExecutionEventFromBackend(
+              executorId: 'exec-1',
+              executorNome: 'João Silva',
+              day: day10,
+              locationKey: 'loc-1',
+              taskId: 't1',
+              description: 'SE A — Inspeção t1',
+            ),
+            ExecutionEventFromBackend(
+              executorId: 'exec-1',
+              executorNome: 'João Silva',
+              day: day10,
+              locationKey: 'loc-2',
+              taskId: 't2',
+              description: 'SE B — Inspeção t2',
+            ),
+          ],
+        },
+      );
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          ActivityGanttView(
+            key: const ValueKey('gantt_unaccepted'),
+            tasks: [t1, t2],
+            tasksForConflictDetection: [t1, t2],
+            startDate: day10.subtract(const Duration(days: 1)),
+            endDate: day10.add(const Duration(days: 1)),
+            conflictService: fakeService,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+
+      final segments = tester.widgetList<GanttSegmentWidget>(find.byType(GanttSegmentWidget)).toList();
+      expect(segments, isNotEmpty);
+      expect(segments.any((seg) => seg.conflictDays?.contains(day10) ?? false), isTrue);
+      expect(hasRedExecutorSpan(tester), isTrue);
+    });
   });
 }

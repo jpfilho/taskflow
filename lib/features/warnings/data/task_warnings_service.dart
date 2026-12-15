@@ -11,6 +11,13 @@ class TaskWarningsService {
   static DateTime? _cacheTime;
   static const Duration _cacheTtl = Duration(minutes: 2);
 
+  /// Invalida o cache local de alertas (ex.: após aceitar ou revogar um conflito).
+  static void invalidateCache() {
+    _cache = null;
+    _cacheUserId = null;
+    _cacheTime = null;
+  }
+
   /// Retorna mapa taskId -> lista de warnings visíveis ao usuário logado.
   /// Usuário = AuthServiceSimples.currentUser (tabela usuarios). Em caso de erro retorna mapa vazio.
   static Future<Map<String, List<TaskWarning>>> getWarningsByTaskId() async {

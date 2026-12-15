@@ -66,10 +66,40 @@ class ConflictDetection {
   }
 
   static String taskLocationKey(Task task) {
-    if (task.localIds.isNotEmpty) return task.localIds.join('|');
-    if (task.localId != null && task.localId!.isNotEmpty) return task.localId!;
-    if (task.locais.isNotEmpty) return task.locais.join('|');
+    if (task.localIds.isNotEmpty) {
+      final parts = task.localIds
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
+      if (parts.isNotEmpty) return parts.join('|');
+    }
+    if (task.localId != null && task.localId!.trim().isNotEmpty) {
+      return task.localId!.trim();
+    }
+    if (task.locais.isNotEmpty) {
+      final parts = task.locais
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
+      if (parts.isNotEmpty) return parts.join('|');
+    }
     return '';
+  }
+
+  /// Compara duas chaves de localização ignorando caixa, espaços e ordem de múltiplos IDs separados por `|`.
+  static bool sameLocation(String locA, String locB) {
+    final a = locA.trim().toLowerCase();
+    final b = locB.trim().toLowerCase();
+    if (a.isEmpty || b.isEmpty) return false;
+    if (a == b) return true;
+    final partsA = a.split('|').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+    final partsB = b.split('|').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+    if (partsA.isEmpty || partsB.isEmpty) return false;
+    return partsA.length == partsB.length && partsA.containsAll(partsB);
   }
 
   static final _uuidRegex = RegExp(
@@ -428,10 +458,14 @@ class ConflictDetection {
         )
         .toList();
 
-    final locations = execEvents
-        .map((e) => e.locationKey)
-        .where((k) => k.isNotEmpty)
-        .toSet();
+    final locations = <String>[];
+    for (final ev in execEvents) {
+      final k = ev.locationKey.trim();
+      if (k.isEmpty) continue;
+      if (!locations.any((existing) => sameLocation(existing, k))) {
+        locations.add(k);
+      }
+    }
     if (locations.length <= 1) return false;
 
     // Verificar se existe sobreposição de horário entre eventos de locais distintos
@@ -439,7 +473,7 @@ class ConflictDetection {
       for (int j = i + 1; j < execEvents.length; j++) {
         final ev1 = execEvents[i];
         final ev2 = execEvents[j];
-        if (ev1.locationKey == ev2.locationKey) continue;
+        if (sameLocation(ev1.locationKey, ev2.locationKey)) continue;
         if (ev1.taskId == ev2.taskId) continue;
 
         final start1 = ev1.startTime ?? DateTime(day.year, day.month, day.day, 0, 0);
@@ -479,7 +513,7 @@ class ConflictDetection {
       for (int j = i + 1; j < execEvents.length; j++) {
         final ev1 = execEvents[i];
         final ev2 = execEvents[j];
-        if (ev1.locationKey == ev2.locationKey) continue;
+        if (sameLocation(ev1.locationKey, ev2.locationKey)) continue;
         if (ev1.taskId == ev2.taskId) continue;
 
         final start1 = ev1.startTime ?? DateTime(day.year, day.month, day.day, 0, 0);
@@ -592,8 +626,9 @@ class ConflictDetection {
           final ev1 = matchedEvents[i];
           final ev2 = matchedEvents[j];
           if (ev1.executorId.trim().toLowerCase() != ev2.executorId.trim().toLowerCase()) continue;
-          if (ev1.locationKey == ev2.locationKey) continue;
+          if (sameLocation(ev1.locationKey, ev2.locationKey)) continue;
           if (ev1.taskId == ev2.taskId) continue;
+          if (ev1.taskId != realTaskId && ev2.taskId != realTaskId) continue;
           if (ConflictService.isPairAccepted(
             acc,
             resourceType: 'EXECUTOR',
@@ -611,6 +646,9 @@ class ConflictDetection {
       if (conflictingIdsBackend.isNotEmpty) {
         conflictingIdsBackend.add(realTaskId);
         return conflictingIdsBackend;
+      }
+      if (matchedEvents.isNotEmpty) {
+        return <String>{};
       }
     }
 
@@ -635,8 +673,9 @@ class ConflictDetection {
       for (int j = i + 1; j < matchedLocalEvents.length; j++) {
         final ev1 = matchedLocalEvents[i];
         final ev2 = matchedLocalEvents[j];
-        if (ev1.locationKey == ev2.locationKey) continue;
+        if (sameLocation(ev1.locationKey, ev2.locationKey)) continue;
         if (ev1.taskId == ev2.taskId) continue;
+        if (ev1.taskId != realTaskId && ev2.taskId != realTaskId) continue;
         if (ConflictService.isPairAccepted(
           accLocal,
           resourceType: 'EXECUTOR',

@@ -2290,6 +2290,7 @@ class _MainScreenState extends State<MainScreen> {
           onTasksUpdated: () async {
             await _updateTaskInList('');
           },
+          onConflictsLoaded: () => _loadWarnings(),
           canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
           onBatchDatesShifted: _recarregarAposDeslocamentoEmLote,
         );
