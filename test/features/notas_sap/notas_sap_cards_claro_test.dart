@@ -657,7 +657,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Nota: 90000105'), findsOneWidget);
 
-        // Valida filtro "Concluídas" preservado e semântica neutra de nota encerrada (MSEN)
+        // Valida filtro "Concluídas" preservado e semântica verde de nota encerrada (MSEN)
         final concluidasSegment = find.descendant(
           of: find.byType(SegmentedButton<String?>).first,
           matching: find.byIcon(Icons.check_circle),
@@ -675,7 +675,7 @@ void main() {
             matching: find.byType(TFStatusBadge),
           ),
         );
-        expect(encerradaBadge.severity, TFStatusSeverity.neutral);
+        expect(encerradaBadge.severity, TFStatusSeverity.success);
       },
     );
 

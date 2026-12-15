@@ -6425,13 +6425,13 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final dataVencimento = nota.dataVencimento!;
     final dataFmt = _formatDate(dataVencimento);
 
-    // Registro encerrado no SAP: exibir data histórica em tom neutro (nunca alerta de atraso ativo)
+    // Registro encerrado no SAP: exibir data histórica em verde (concluída, sem alerta de atraso ativo)
     if (nota.estaConcluida) {
       return Tooltip(
         message: 'Nota encerrada no SAP • Prazo histórico: $dataFmt',
         child: TFStatusBadge(
           label: '$dataFmt (Encerrada)',
-          severity: TFStatusSeverity.neutral,
+          severity: TFStatusSeverity.success,
           icon: Icons.event_available_outlined,
           compact: true,
         ),

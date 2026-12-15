@@ -418,6 +418,106 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'R37 — OrdemView e NotasSAPView exibem badge (Encerrada) em verde (success) nos três temas',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final ordensEnc = [
+          Ordem(
+            id: 'ord-enc-1',
+            ordem: '41009999',
+            tipo: 'PREV',
+            textoBreve: 'Ordem encerrada R37',
+            local: 'SE ALFA',
+            statusSistema: 'ENCE',
+            tolerancia: DateTime(2023, 7, 8),
+          ),
+        ];
+        final notasEnc = [
+          NotaSAP(
+            id: 'nota-enc-1',
+            nota: '20009999',
+            tipo: 'NM',
+            descricao: 'Nota encerrada R37',
+            local: 'SE ALFA',
+            statusSistema: 'MSEN',
+            dataVencimento: DateTime(2023, 7, 8),
+            diasRestantes: -1200,
+          ),
+        ];
+
+        for (final entry in <(AppTheme, ThemeData)>[
+          (AppTheme.light, TaskFlowTheme.light()),
+          (AppTheme.axia, TaskFlowTheme.axia()),
+          (AppTheme.dark, TaskFlowTheme.dark()),
+        ]) {
+          await ThemeService.saveTheme(entry.$1);
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: entry.$2.copyWith(
+                textTheme: entry.$2.textTheme.apply(fontFamily: 'Roboto'),
+              ),
+              home: Scaffold(
+                body: OrdemView(
+                  modoVisualizacao: 'tabela',
+                  ordensIniciais: ordensEnc,
+                  ordensProgramadasIniciais: const {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Concluídas').first);
+          await tester.pumpAndSettle();
+
+          final ordBadge = tester.widget<TFStatusBadge>(
+            find.ancestor(
+              of: find.text('08/07/2023 (Encerrada)'),
+              matching: find.byType(TFStatusBadge),
+            ),
+          );
+          expect(ordBadge.severity, TFStatusSeverity.success);
+          expect(ordBadge.customColor, isNull);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: entry.$2.copyWith(
+                textTheme: entry.$2.textTheme.apply(fontFamily: 'Roboto'),
+              ),
+              home: Scaffold(
+                body: NotasSAPView(
+                  modoVisualizacao: 'tabela',
+                  notasIniciais: notasEnc,
+                  notasProgramadasIniciais: const {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Concluídas').first);
+          await tester.pumpAndSettle();
+
+          final notaBadge = tester.widget<TFStatusBadge>(
+            find.ancestor(
+              of: find.text('08/07/2023 (Encerrada)'),
+              matching: find.byType(TFStatusBadge),
+            ),
+          );
+          expect(notaBadge.severity, TFStatusSeverity.success);
+          expect(notaBadge.customColor, isNull);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 
   group('R33 — Duplicar no TaskViewDialog', () {

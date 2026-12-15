@@ -3813,13 +3813,13 @@ class _OrdemViewState extends State<OrdemView> {
     final prazoSemHora = DateTime(prazo.year, prazo.month, prazo.day);
     final dataFmt = _formatDate(prazoSemHora);
 
-    // Registro encerrado no SAP (ENCE/ENTE): data histórica em tom neutro (sem alerta de atraso ativo)
+    // Registro encerrado no SAP (ENCE/ENTE): data histórica em verde (concluída, sem alerta de atraso ativo)
     if (ordem.estaConcluida) {
       return Tooltip(
         message: 'Ordem encerrada no SAP • Tolerância histórica: $dataFmt',
         child: TFStatusBadge(
           label: '$dataFmt (Encerrada)',
-          severity: TFStatusSeverity.neutral,
+          severity: TFStatusSeverity.success,
           icon: Icons.event_available_outlined,
           compact: true,
         ),
