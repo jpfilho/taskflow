@@ -23,6 +23,8 @@ import 'common/sap_table_style.dart';
 import '../utils/clipboard_helper.dart';
 import '../utils/file_export_helper.dart';
 import '../services/screen_filter_cache_service.dart';
+import '../services/sap_robo_sync_service.dart';
+import 'common/sap_robo_sync_badge.dart';
 
 class ATView extends StatefulWidget {
   static const Key paginationBarKey = Key('at_pagination_bar');
@@ -133,6 +135,7 @@ class _ATViewState extends State<ATView> {
   int _itensPorPagina = SapTableStyle.defaultRowsPerPage;
   int _loadATsRequestId = 0;
   int _loadTodasATsRequestId = 0;
+  int _roboSyncRefreshSeq = 0;
   int? _lastLoadedLimit;
   int? _lastLoadedOffset;
   List<String> _statusDisponiveis = [];
@@ -1128,6 +1131,7 @@ class _ATViewState extends State<ATView> {
                     onPressed: () {
                       setState(() {
                         _paginaAtual = 0;
+                        _roboSyncRefreshSeq++;
                       });
                       _loadATs();
                       _loadTodasATsParaEstatisticas();
@@ -1364,6 +1368,7 @@ class _ATViewState extends State<ATView> {
                 onPressed: () {
                   setState(() {
                     _paginaAtual = 0;
+                    _roboSyncRefreshSeq++;
                   });
                   _loadATs();
                   _loadTodasATsParaEstatisticas();
@@ -2174,6 +2179,12 @@ class _ATViewState extends State<ATView> {
                     pageCount: paginatedList.length,
                     currentPage: safePage + 1,
                     totalPages: totalPages,
+                    extraLeading: [
+                      SapRoboSyncBadge(
+                        tabela: SapRoboTabela.ats,
+                        refreshTrigger: _roboSyncRefreshSeq,
+                      ),
+                    ],
                     onPreviousPage: canPrevPage
                         ? () {
                             setState(() {
@@ -2204,32 +2215,48 @@ class _ATViewState extends State<ATView> {
                   ),
                 ),
               ),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                      border: Border.all(
+                        color: accent.withValues(alpha: isDark ? 0.45 : 0.25),
                       ),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                        border: Border.all(
-                          color: accent.withValues(alpha: isDark ? 0.45 : 0.25),
-                        ),
-                      ),
-                      child: Text(
-                        '${allAtsList.length} ATs no calendário',
-                        style: typography.labelMedium.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: isDark ? Colors.white : accent,
-                        ),
+                    ),
+                    child: Text(
+                      '${allAtsList.length} ATs no calendário',
+                      style: typography.labelMedium.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : accent,
                       ),
                     ),
                   ),
+                  SapRoboSyncBadge(
+                    tabela: SapRoboTabela.ats,
+                    refreshTrigger: _roboSyncRefreshSeq,
+                  ),
                 ],
+              ),
+            )
+          else if (_modoVisualizacao == 'dashboard' &&
+              !_isLoading &&
+              !_falhaAoCarregarATs)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.ats,
+                refreshTrigger: _roboSyncRefreshSeq,
+                outerPadding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
               ),
             ),
 
@@ -2485,42 +2512,53 @@ class _ATViewState extends State<ATView> {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: TFPrimitiveColors.navy50,
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-              border: Border.all(
-                color: navy.withValues(alpha: 0.28),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: TFPrimitiveColors.navy50,
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(
+                    color: navy.withValues(alpha: 0.28),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      SapTableStyle.formatTotalCountLabel(
+                        totalCount: totalCount,
+                        entityLabel: 'ATs',
+                        singularEntityLabel: 'AT',
+                      ),
+                      style: typography.labelMedium.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: navy,
+                      ),
+                    ),
+                    Text(
+                      '• $pageCount nesta página',
+                      style: typography.caption.copyWith(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  SapTableStyle.formatTotalCountLabel(
-                    totalCount: totalCount,
-                    entityLabel: 'ATs',
-                    singularEntityLabel: 'AT',
-                  ),
-                  style: typography.labelMedium.copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: navy,
-                  ),
-                ),
-                Text(
-                  '• $pageCount nesta página',
-                  style: typography.caption.copyWith(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
+              SapRoboSyncBadge(
+                tabela: SapRoboTabela.ats,
+                refreshTrigger: _roboSyncRefreshSeq,
+              ),
+            ],
           ),
           Row(
             mainAxisSize: MainAxisSize.min,

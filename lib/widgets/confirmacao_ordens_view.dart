@@ -9,7 +9,9 @@ import '../models/confirmacao.dart';
 import '../models/confirmacao_sap.dart';
 import '../services/confirmacao_sap_service.dart';
 import '../services/confirmacao_service.dart';
+import '../services/sap_robo_sync_service.dart';
 import '../utils/responsive.dart';
+import 'common/sap_robo_sync_badge.dart';
 import 'common/sap_table_style.dart';
 import 'confirmacao_form_dialog.dart';
 import 'confirmacao_sap_view.dart';
@@ -45,6 +47,7 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
   int _currentPage = 0;
   final int _pageSize = 50;
   ConfirmacaoSap? _selectedSapRow;
+  int _roboSyncRefreshSeq = 0;
 
   @override
   void initState() {
@@ -314,6 +317,14 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
           children: [
             if (isClaro) _buildClaroHeader() else _buildLegacyHeader(isMobile),
             if (isClaro) _buildClaroTabBar() else _buildLegacyTabBar(),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.confirmacoes,
+                refreshTrigger: _roboSyncRefreshSeq,
+                outerPadding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+              ),
+            ),
             Expanded(
               child: TabBarView(
                 children: [
@@ -344,6 +355,7 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
                   // Tab 2: SAP (Tabela)
                   ConfirmacaoSapView(
                     service: widget.sapService,
+                    showRoboSyncBadge: false,
                     onSelect: (row) {
                       _selectedSapRow = row;
                     },
@@ -540,7 +552,10 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.refresh, color: Colors.white),
-                    onPressed: _loadData,
+                    onPressed: () {
+                      setState(() => _roboSyncRefreshSeq++);
+                      _loadData();
+                    },
                     tooltip: 'Atualizar',
                     visualDensity: isCompact
                         ? VisualDensity.compact
@@ -621,7 +636,10 @@ class _ConfirmacaoOrdensViewState extends State<ConfirmacaoOrdensView> {
               ),
               IconButton(
                 icon: Icon(Icons.refresh, color: colors.textSecondary),
-                onPressed: _loadData,
+                onPressed: () {
+                  setState(() => _roboSyncRefreshSeq++);
+                  _loadData();
+                },
                 tooltip: 'Atualizar',
               ),
             ],

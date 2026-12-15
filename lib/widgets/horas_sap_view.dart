@@ -4,8 +4,10 @@ import 'dart:async';
 import '../models/hora_sap.dart';
 import '../services/hora_sap_service.dart';
 import '../design_system/taskflow_design_system.dart';
+import '../services/sap_robo_sync_service.dart';
 import 'horas_metas_view.dart';
 import 'confirmacao_form_dialog.dart';
+import 'common/sap_robo_sync_badge.dart';
 import 'common/sap_table_style.dart';
 
 String _formatHoraDate(DateTime? date) {
@@ -58,6 +60,7 @@ class HorasSAPViewState extends State<HorasSAPView> {
   String _modoVisualizacao = 'metas'; // 'tabela' ou 'metas'
   int _metasViewKey = 0; // Key para forçar rebuild do HorasMetasView
   int _loadRequestId = 0;
+  int _roboSyncRefreshSeq = 0;
 
   @override
   void initState() {
@@ -111,6 +114,7 @@ class HorasSAPViewState extends State<HorasSAPView> {
   void refresh() {
     setState(() {
       _paginaAtual = 0;
+      _roboSyncRefreshSeq++;
     });
     _loadHoras();
     widget.onRefresh?.call();
@@ -392,6 +396,15 @@ class HorasSAPViewState extends State<HorasSAPView> {
       backgroundColor: colors.background,
       body: Column(
         children: [
+          if (_modoVisualizacao == 'metas' || _isLoading || _totalHoras == 0)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.horasSap,
+                refreshTrigger: _roboSyncRefreshSeq,
+                outerPadding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+              ),
+            ),
           // Atualizar está no HeaderBar (desktop/tablet). Conteúdo:
           Expanded(
             child: _modoVisualizacao == 'metas'
@@ -400,6 +413,7 @@ class HorasSAPViewState extends State<HorasSAPView> {
                     onRefresh: () {
                       setState(() {
                         _paginaAtual = 0;
+                        _roboSyncRefreshSeq++;
                       });
                       _loadHoras();
                       widget.onRefresh?.call();
@@ -528,6 +542,10 @@ class HorasSAPViewState extends State<HorasSAPView> {
                 ? () => _irParaPagina(_paginaAtual + 1)
                 : null,
             extraLeading: [
+              SapRoboSyncBadge(
+                tabela: SapRoboTabela.horasSap,
+                refreshTrigger: _roboSyncRefreshSeq,
+              ),
               const SizedBox(width: 12),
               Icon(
                 _searchQuery.isNotEmpty ? Icons.search : Icons.date_range,

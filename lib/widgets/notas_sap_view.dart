@@ -39,6 +39,8 @@ import '../services/screen_filter_cache_service.dart';
 import '../models/equipe.dart';
 import '../services/equipe_service.dart';
 import '../services/theme_service.dart';
+import '../services/sap_robo_sync_service.dart';
+import 'common/sap_robo_sync_badge.dart';
 import 'sap_tolerancia_icon.dart';
 
 class NotasSAPView extends StatefulWidget {
@@ -108,6 +110,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   bool _isLoading = false;
   bool _falhaConsultaNotas = false;
   int _consultaNotas = 0;
+  int _roboSyncRefreshSeq = 0;
 
   bool _consultaNotasValida(int consulta) => mounted && consulta == _consultaNotas;
   final Set<String> _notasVinculando = {}; // IDs das notas que estão sendo vinculadas
@@ -3242,6 +3245,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _service.invalidarCacheCentrosTrabalho();
                       setState(() {
                         _paginaAtual = 0;
+                        _roboSyncRefreshSeq++;
                       });
                       await _loadNotasProgramadas(forceRefresh: true);
                       await _loadNotas(forceRefreshResumos: true);
@@ -3452,6 +3456,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                   ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
               extraLeading: [
+                SapRoboSyncBadge(
+                  tabela: SapRoboTabela.notasSap,
+                  refreshTrigger: _roboSyncRefreshSeq,
+                ),
                 if (!_filtrosExpandidos && _filtroPeriodoVencimento != null)
                   _buildPeriodoVencimentoAtivoBadge(),
                 if (_tipoFiltro != null &&
@@ -3530,6 +3538,16 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                   ],
                 ],
               ],
+            )
+          else if (_modoVisualizacao == 'dashboard' ||
+              (_modoVisualizacao == 'calendario' && Responsive.isMobile(context)))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.notasSap,
+                refreshTrigger: _roboSyncRefreshSeq,
+                outerPadding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+              ),
             ),
 
           // Lista de notas (Cards ou Tabela)

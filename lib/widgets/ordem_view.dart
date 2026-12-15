@@ -33,6 +33,8 @@ import '../design_system/components/inputs/tf_periodo_picker.dart';
 import '../utils/clipboard_helper.dart';
 import '../services/screen_filter_cache_service.dart';
 import '../services/theme_service.dart';
+import '../services/sap_robo_sync_service.dart';
+import 'common/sap_robo_sync_badge.dart';
 import 'sap_tolerancia_icon.dart';
 
 /// Info de álbum (imagens) para uma ordem: contagem e filtros para abrir a galeria.
@@ -123,6 +125,7 @@ class _OrdemViewState extends State<OrdemView> {
   int _totalOrdens = 0;
   int _paginaAtual = 0;
   int _itensPorPagina = SapTableStyle.defaultRowsPerPage;
+  int _roboSyncRefreshSeq = 0;
   // Campos legados (mantidos para compatibilidade com carregamentos antigos)
   // ignore: unused_field
   List<String> _statusDisponiveis = [];
@@ -1113,6 +1116,10 @@ class _OrdemViewState extends State<OrdemView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               countBadge,
+              SapRoboSyncBadge(
+                tabela: SapRoboTabela.ordens,
+                refreshTrigger: _roboSyncRefreshSeq,
+              ),
               if (!_filtrosExpandidos && _filtroPeriodoTolerancia != null)
                 _buildPeriodoToleranciaAtivoBadge(),
             ],
@@ -1949,6 +1956,7 @@ class _OrdemViewState extends State<OrdemView> {
                   onPressed: () {
                     setState(() {
                       _paginaAtual = 0;
+                      _roboSyncRefreshSeq++;
                     });
                     _loadOrdens();
                     _loadTodasOrdensParaEstatisticas();
@@ -2184,9 +2192,22 @@ class _OrdemViewState extends State<OrdemView> {
                   ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
               extraLeading: [
+                SapRoboSyncBadge(
+                  tabela: SapRoboTabela.ordens,
+                  refreshTrigger: _roboSyncRefreshSeq,
+                ),
                 if (!_filtrosExpandidos && _filtroPeriodoTolerancia != null)
                   _buildPeriodoToleranciaAtivoBadge(),
               ],
+            )
+          else if (_modoVisualizacao == 'dashboard')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.ordens,
+                refreshTrigger: _roboSyncRefreshSeq,
+                outerPadding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+              ),
             ),
 
           // Lista de ordens (Cards, Tabela, Calendário ou Dashboard)

@@ -27,6 +27,8 @@ import 'si_dashboard_view.dart';
 import 'si_calendar_view.dart';
 import '../services/screen_filter_cache_service.dart';
 import '../services/theme_service.dart';
+import '../services/sap_robo_sync_service.dart';
+import 'common/sap_robo_sync_badge.dart';
 import 'common/sap_table_style.dart';
 
 class SIView extends StatefulWidget {
@@ -192,6 +194,7 @@ class _SIViewState extends State<SIView> {
   bool _isLoading = true;
   bool _falhaAoCarregarSIs = false;
   bool _importandoSIs = false;
+  int _roboSyncRefreshSeq = 0;
   Set<String> _filtroStatus = {};
   Set<String> _filtroLocal = {};
   Set<String> _filtroStatusUsuario = {};
@@ -1453,6 +1456,7 @@ class _SIViewState extends State<SIView> {
       void handleRefresh() {
         setState(() {
           _paginaAtual = 0;
+          _roboSyncRefreshSeq++;
         });
         _loadSIs();
         _loadTodasSIsParaEstatisticas();
@@ -2018,6 +2022,12 @@ class _SIViewState extends State<SIView> {
                 singularEntityLabel: 'SI',
                 currentPage: safePage + 1,
                 totalPages: totalPages,
+                extraLeading: [
+                  SapRoboSyncBadge(
+                    tabela: SapRoboTabela.sis,
+                    refreshTrigger: _roboSyncRefreshSeq,
+                  ),
+                ],
               )
           else if (_modoVisualizacao == 'calendario')
             Container(
@@ -2027,12 +2037,32 @@ class _SIViewState extends State<SIView> {
                 color: colors.surface,
                 border: Border(bottom: BorderSide(color: colors.borderSubtle)),
               ),
-              child: Text(
-                '${_todasSIs.length} SIs no calendário (todas as páginas filtradas)',
-                style: typography.bodySmall.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: colors.textSecondary,
-                ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${_todasSIs.length} SIs no calendário (todas as páginas filtradas)',
+                    style: typography.bodySmall.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  SapRoboSyncBadge(
+                    tabela: SapRoboTabela.sis,
+                    refreshTrigger: _roboSyncRefreshSeq,
+                  ),
+                ],
+              ),
+            )
+          else if (_modoVisualizacao == 'dashboard')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.sis,
+                refreshTrigger: _roboSyncRefreshSeq,
+                outerPadding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
               ),
             ),
 
@@ -2169,43 +2199,54 @@ class _SIViewState extends State<SIView> {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: spacing.sm,
-              vertical: spacing.xxs + 1,
-            ),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-              border: Border.all(color: accent.withValues(alpha: 0.25)),
-            ),
-            child: Wrap(
-              spacing: spacing.xs,
-              runSpacing: spacing.xxs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  SapTableStyle.formatTotalCountLabel(
-                    totalCount: _totalSIs,
-                    entityLabel: 'SIs',
-                    singularEntityLabel: 'SI',
-                  ),
-                  style: typography.labelMedium.copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
-                  ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: spacing.sm,
+                  vertical: spacing.xxs + 1,
                 ),
-                Text(
-                  '• ${_sis.length} nesta página',
-                  style: typography.caption.copyWith(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textSecondary,
-                  ),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(color: accent.withValues(alpha: 0.25)),
                 ),
-              ],
-            ),
+                child: Wrap(
+                  spacing: spacing.xs,
+                  runSpacing: spacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      SapTableStyle.formatTotalCountLabel(
+                        totalCount: _totalSIs,
+                        entityLabel: 'SIs',
+                        singularEntityLabel: 'SI',
+                      ),
+                      style: typography.labelMedium.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
+                      ),
+                    ),
+                    Text(
+                      '• ${_sis.length} nesta página',
+                      style: typography.caption.copyWith(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SapRoboSyncBadge(
+                tabela: SapRoboTabela.sis,
+                refreshTrigger: _roboSyncRefreshSeq,
+              ),
+            ],
           ),
           Text(
             'Página $currentPage de $totalPages',

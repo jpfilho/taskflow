@@ -5,18 +5,22 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import '../models/confirmacao_sap.dart';
 import '../services/confirmacao_sap_service.dart';
+import '../services/sap_robo_sync_service.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'package:intl/intl.dart';
+import 'common/sap_robo_sync_badge.dart';
 import 'multi_select_filter_dialog.dart';
 
 class ConfirmacaoSapView extends StatefulWidget {
   final Function(ConfirmacaoSap?)? onSelect;
   final ConfirmacaoSapService? service;
+  final bool showRoboSyncBadge;
 
   const ConfirmacaoSapView({
     super.key,
     this.onSelect,
     this.service,
+    this.showRoboSyncBadge = true,
   });
 
   @override
@@ -405,6 +409,18 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
         children: [
           _buildFilterBar(isClaro: isClaro),
           _buildSearchBar(isClaro: isClaro),
+          if (widget.showRoboSyncBadge)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SapRoboSyncBadge(
+                tabela: SapRoboTabela.confirmacoes,
+                refreshTrigger: _loadRequestId,
+                outerPadding: EdgeInsets.symmetric(
+                  horizontal: isClaro ? 16 : 16,
+                  vertical: 2,
+                ),
+              ),
+            ),
           Expanded(
             child: _isLoading
                 ? const Center(child: TFLoading(message: 'Carregando dados SAP...'))
