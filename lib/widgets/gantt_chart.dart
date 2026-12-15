@@ -320,6 +320,9 @@ class _GanttChartState extends State<GanttChart> {
   StreamSubscription<bool>? _syncStreamSub;
   bool _wasSyncing = false;
   int _conflictsVersion = 0; // incrementado quando mapas de conflito carregam
+  int _conflictsLoadSeq = 0;
+  int _subtasksLoadSeq = 0;
+  int _feriadosLoadSeq = 0;
 
   /// ValueNotifier para notificar segments quando conflitos mudam
   late ValueNotifier<int> _conflictsVersionNotifier;
@@ -1050,6 +1053,7 @@ class _GanttChartState extends State<GanttChart> {
   }
 
   Future<void> _loadBackendConflicts() async {
+    final seq = ++_conflictsLoadSeq;
     final cs = widget.conflictService;
     if (cs == null) {
       if (_useBackendConflicts || _useFleetConflictBackend) {
@@ -1065,50 +1069,64 @@ class _GanttChartState extends State<GanttChart> {
       widget.onConflictsLoaded?.call();
       return;
     }
+
     final start = _displayStartDate;
     final end = _displayEndDate;
-    final ok = await cs.isBackendAvailable();
-    Map<String, ConflictInfo>? map;
-    Map<String, List<ExecutionEventFromBackend>>? events;
-    if (ok) {
-      map = await cs.getConflictsForRange(start, end);
-      events = await cs.getExecutionEventsForRange(start, end);
-    }
-    final fleetOk = await cs.isFleetConflictBackendAvailable();
-    Map<String, ConflictInfo>? fleetMap;
-    Map<String, List<FleetExecutionEventFromBackend>>? fleetEvents;
-    if (fleetOk) {
-      fleetMap = await cs.getFleetConflictsForRange(start, end);
-      fleetEvents = await cs.getFleetExecutionEventsForRange(start, end);
-    }
-    if (!mounted) return;
-    // Guardar o offset vertical atual para preservar o scroll após o rebuild
-    final double? prevVerticalOffset = widget.scrollController.hasClients
-        ? widget.scrollController.offset
-        : null;
-    setState(() {
-      _conflictMapFromBackend = map;
-      _eventsByDayFromBackend = events;
-      _useBackendConflicts = ok;
-      _conflictMapFrotaFromBackend = fleetMap;
-      _fleetEventsByDayFromBackend = fleetEvents;
-      _useFleetConflictBackend = fleetOk;
-      _conflictsVersion++;
-    });
-    // Notificar segments que conflitos foram atualizados
-    _conflictsVersionNotifier.value = _conflictsVersion;
-    // Restaurar o offset vertical após o frame, evitando pulo para o topo
-    if (prevVerticalOffset != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        if (widget.scrollController.hasClients) {
-          try {
-            widget.scrollController.jumpTo(prevVerticalOffset);
-          } catch (_) {}
-        }
+    try {
+      final ok = await cs.isBackendAvailable();
+      if (!mounted || seq != _conflictsLoadSeq) return;
+      Map<String, ConflictInfo>? map;
+      Map<String, List<ExecutionEventFromBackend>>? events;
+      if (ok) {
+        map = await cs.getConflictsForRange(start, end);
+        if (!mounted || seq != _conflictsLoadSeq) return;
+        events = await cs.getExecutionEventsForRange(start, end);
+        if (!mounted || seq != _conflictsLoadSeq) return;
+      }
+      final fleetOk = await cs.isFleetConflictBackendAvailable();
+      if (!mounted || seq != _conflictsLoadSeq) return;
+      Map<String, ConflictInfo>? fleetMap;
+      Map<String, List<FleetExecutionEventFromBackend>>? fleetEvents;
+      if (fleetOk) {
+        fleetMap = await cs.getFleetConflictsForRange(start, end);
+        if (!mounted || seq != _conflictsLoadSeq) return;
+        fleetEvents = await cs.getFleetExecutionEventsForRange(start, end);
+        if (!mounted || seq != _conflictsLoadSeq) return;
+      }
+
+      // Guardar o offset vertical atual para preservar o scroll após o rebuild
+      final double? prevVerticalOffset = widget.scrollController.hasClients
+          ? widget.scrollController.offset
+          : null;
+      setState(() {
+        _conflictMapFromBackend = map;
+        _eventsByDayFromBackend = events;
+        _useBackendConflicts = ok;
+        _conflictMapFrotaFromBackend = fleetMap;
+        _fleetEventsByDayFromBackend = fleetEvents;
+        _useFleetConflictBackend = fleetOk;
+        _conflictsVersion++;
       });
+      // Notificar segments que conflitos foram atualizados
+      _conflictsVersionNotifier.value = _conflictsVersion;
+      // Restaurar o offset vertical após o frame, evitando pulo para o topo
+      if (prevVerticalOffset != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (widget.scrollController.hasClients) {
+            try {
+              widget.scrollController.jumpTo(prevVerticalOffset);
+            } catch (_) {}
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('Erro ao carregar conflitos do backend no Gantt: $e');
+    } finally {
+      if (mounted && seq == _conflictsLoadSeq) {
+        widget.onConflictsLoaded?.call();
+      }
     }
-    widget.onConflictsLoaded?.call();
   }
 
   @override
@@ -1180,6 +1198,7 @@ class _GanttChartState extends State<GanttChart> {
   // Carregar todas as subtarefas automaticamente
   Future<void> _loadAllSubtasks({bool forceReload = false}) async {
     if (widget.taskService == null) return;
+    final seq = ++_subtasksLoadSeq;
 
     try {
       // Identificar tarefas principais que podem ter subtarefas
@@ -1187,11 +1206,12 @@ class _GanttChartState extends State<GanttChart> {
 
       // Carregar subtarefas para cada tarefa principal
       for (var mainTask in mainTasks) {
+        if (!mounted || seq != _subtasksLoadSeq) return;
         // Se forceReload for true ou se ainda não foi carregado, recarregar
         if (forceReload || !_loadedSubtasks.containsKey(mainTask.id)) {
           try {
             final subtasks = await widget.taskService!.getSubtasks(mainTask.id);
-            if (!mounted) return;
+            if (!mounted || seq != _subtasksLoadSeq) return;
             setState(() {
               _loadedSubtasks[mainTask.id] = subtasks;
               // Por padrão, subtarefas começam colapsadas
@@ -1200,21 +1220,15 @@ class _GanttChartState extends State<GanttChart> {
                 _expandedTasks.add(mainTask.id);
               }
             });
-            // Forçar rebuild após um frame para garantir renderização
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) {
-                setState(() {});
-              }
-            });
           } catch (e) {
-            if (mounted) {
+            if (mounted && seq == _subtasksLoadSeq) {
               debugPrint('Erro ao carregar subtarefas de ${mainTask.id}: $e');
             }
           }
         }
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && seq == _subtasksLoadSeq) {
         debugPrint('Erro ao carregar subtarefas: $e');
       }
     }
@@ -1245,13 +1259,14 @@ class _GanttChartState extends State<GanttChart> {
   }
 
   Future<void> _loadFeriados() async {
+    final seq = ++_feriadosLoadSeq;
     try {
       // Carregar feriados para o período expandido (para permitir scroll)
       final feriadosMap = await _feriadoService.getFeriadosMapByDateRange(
         _displayStartDate,
         _displayEndDate,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _feriadosLoadSeq) return;
       setState(() {
         _feriadosMap = feriadosMap;
       });
@@ -1415,6 +1430,42 @@ class _GanttChartState extends State<GanttChart> {
   @override
   void didUpdateWidget(GanttChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.horizontalController != oldWidget.horizontalController) {
+      _horizontalScrollController.removeListener(_syncScroll);
+      _horizontalScrollController.removeListener(_onScrollChanged);
+      if (_ownsHorizontalController) {
+        _horizontalScrollController.dispose();
+      }
+      _horizontalScrollController =
+          widget.horizontalController ?? ScrollController();
+      _ownsHorizontalController = widget.horizontalController == null;
+      _horizontalScrollController.addListener(_syncScroll);
+      _horizontalScrollController.addListener(_onScrollChanged);
+    }
+    if (widget.showHourlyView != oldWidget.showHourlyView) {
+      _showHourlyViewLocal = widget.showHourlyView;
+    }
+    if (widget.hourStart != oldWidget.hourStart ||
+        widget.hourEnd != oldWidget.hourEnd) {
+      _hourStart = widget.hourStart.clamp(0, 23);
+      _hourEnd = widget.hourEnd.clamp(1, 24);
+      if (_hourEnd <= _hourStart) {
+        _hourEnd = (_hourStart + 1).clamp(1, 24);
+      }
+    }
+    if (widget.conflictService != oldWidget.conflictService) {
+      if (widget.conflictService != null && _syncStreamSub == null) {
+        _syncStreamSub = SyncService().syncingStream.listen((syncing) {
+          if (_wasSyncing && !syncing && mounted) {
+            _loadBackendConflicts();
+          }
+          _wasSyncing = syncing;
+        });
+      } else if (widget.conflictService == null) {
+        _syncStreamSub?.cancel();
+        _syncStreamSub = null;
+      }
+    }
     if (widget.conflictService != oldWidget.conflictService ||
         widget.startDate != oldWidget.startDate ||
         widget.endDate != oldWidget.endDate) {
@@ -3364,6 +3415,8 @@ class _GanttChartState extends State<GanttChart> {
                                                       widget.taskService,
                                                   onTasksUpdated:
                                                       widget.onTasksUpdated,
+                                                  onTaskUpdated:
+                                                      widget.onTaskUpdated,
                                                   onDragStart:
                                                       _onSegmentDragStart,
                                                   onDragEnd: _onSegmentDragEnd,
@@ -4038,6 +4091,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   DateTime? _currentStartDate; // Data temporária durante o arrasto
   DateTime? _currentEndDate; // Data temporária durante o arrasto
   bool _isDragging = false;
+  bool _isMutatingPeriod = false;
   _DragMode? _dragMode;
   static const double _resizeHandleWidth =
       8.0; // Largura da área de redimensionamento
@@ -4481,6 +4535,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
           ),
           onTap: () {
             Future.delayed(const Duration(milliseconds: 100), () {
+              if (!mounted) return;
               _duplicatePeriod();
             });
           },
@@ -4495,7 +4550,8 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
           ),
           onTap: () {
             Future.delayed(const Duration(milliseconds: 100), () {
-              _showEditPeriodDialog(context);
+              if (!mounted) return;
+              _showEditPeriodDialog(this.context);
             });
           },
         ),
@@ -4509,7 +4565,8 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
           ),
           onTap: () {
             Future.delayed(const Duration(milliseconds: 100), () {
-              _showSegmentDetails(context);
+              if (!mounted) return;
+              _showSegmentDetails(this.context);
             });
           },
         ),
@@ -4529,7 +4586,8 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
           ),
           onTap: () {
             Future.delayed(const Duration(milliseconds: 100), () {
-              _deletePeriod(context);
+              if (!mounted) return;
+              _deletePeriod(this.context);
             });
           },
         ),
@@ -4538,116 +4596,113 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _duplicatePeriod() async {
-    if (widget.taskService == null) {
-      print('⚠️ TaskService é null, não é possível duplicar o segmento');
+    if (widget.taskService == null || _isMutatingPeriod) {
+      if (widget.taskService == null) {
+        debugPrint('⚠️ TaskService é null, não é possível duplicar o segmento');
+      }
       return;
     }
 
-    print('🔄 Duplicando segmento da tarefa ${widget.task.id}');
-    print(
-      '   Segmento original: ${widget.segment.dataInicio} até ${widget.segment.dataFim}',
-    );
-    print('   Segmentos atuais: ${widget.task.ganttSegments.length}');
+    _isMutatingPeriod = true;
+    try {
+      // Adicionar um novo segmento duplicado na mesma tarefa
+      // Calcular a duração em dias (inclusive, contando o último dia)
+      final duration =
+          widget.segment.dataFim.difference(widget.segment.dataInicio).inDays +
+          1; // +1 para incluir o último dia
 
-    // Adicionar um novo segmento duplicado na mesma tarefa
-    // Calcular a duração em dias (inclusive, contando o último dia)
-    final duration =
-        widget.segment.dataFim.difference(widget.segment.dataInicio).inDays +
-        1; // +1 para incluir o último dia
+      // Normalizar a data de fim do segmento original para garantir consistência
+      final normalizedEnd = DateTime(
+        widget.segment.dataFim.year,
+        widget.segment.dataFim.month,
+        widget.segment.dataFim.day,
+      );
 
-    print('   Duração calculada: $duration dias');
+      // O novo segmento começa 3 dias após o final do segmento original
+      final newStart = normalizedEnd.add(const Duration(days: 3));
+      final normalizedNewStart = DateTime(
+        newStart.year,
+        newStart.month,
+        newStart.day,
+      );
 
-    // Normalizar a data de fim do segmento original para garantir consistência
-    final normalizedEnd = DateTime(
-      widget.segment.dataFim.year,
-      widget.segment.dataFim.month,
-      widget.segment.dataFim.day,
-    );
+      final newEnd = normalizedNewStart.add(Duration(days: duration - 1));
+      final normalizedNewEnd = DateTime(newEnd.year, newEnd.month, newEnd.day);
 
-    // O novo segmento começa 3 dias após o final do segmento original
-    final newStart = normalizedEnd.add(const Duration(days: 3));
-    // Normalizar a nova data de início (remover hora/minuto/segundo)
-    final normalizedNewStart = DateTime(
-      newStart.year,
-      newStart.month,
-      newStart.day,
-    );
+      final newSegment = GanttSegment(
+        label: widget.segment.label,
+        tipo: widget.segment.tipo,
+        tipoPeriodo: widget.segment.tipoPeriodo, // Herdar tipo de período
+        dataInicio: normalizedNewStart,
+        dataFim: normalizedNewEnd,
+      );
 
-    // O novo segmento termina após a mesma quantidade de dias (duração - 1 porque já incluímos o dia inicial)
-    final newEnd = normalizedNewStart.add(Duration(days: duration - 1));
-    // Normalizar a nova data de fim
-    final normalizedNewEnd = DateTime(newEnd.year, newEnd.month, newEnd.day);
+      final updatedSegments = List<GanttSegment>.from(widget.task.ganttSegments);
+      updatedSegments.add(newSegment);
 
-    // Criar novo segmento duplicado
-    final newSegment = GanttSegment(
-      label: widget.segment.label,
-      tipo: widget.segment.tipo,
-      tipoPeriodo: widget.segment.tipoPeriodo, // Herdar tipo de período
-      dataInicio: normalizedNewStart,
-      dataFim: normalizedNewEnd,
-    );
+      final updatedTask = widget.task.copyWith(
+        ganttSegments: updatedSegments,
+        dataInicio: updatedSegments
+            .map((s) => s.dataInicio)
+            .reduce((a, b) => a.isBefore(b) ? a : b),
+        dataFim: updatedSegments
+            .map((s) => s.dataFim)
+            .reduce((a, b) => a.isAfter(b) ? a : b),
+        dataAtualizacao: DateTime.now(),
+      );
 
-    print(
-      '   Novo segmento criado: $normalizedNewStart até $normalizedNewEnd',
-    );
+      final savedTask = await widget.taskService!.updateTask(
+        widget.task.id,
+        updatedTask,
+      );
 
-    // Adicionar o novo segmento à lista de segmentos da tarefa
-    final updatedSegments = List<GanttSegment>.from(widget.task.ganttSegments);
-    updatedSegments.add(newSegment);
-
-    print('   Total de segmentos após adicionar: ${updatedSegments.length}');
-
-    // Atualizar a tarefa com o novo segmento
-    final updatedTask = widget.task.copyWith(
-      ganttSegments: updatedSegments,
-      // Ajustar dataInicio e dataFim da tarefa baseado em todos os segmentos
-      dataInicio: updatedSegments
-          .map((s) => s.dataInicio)
-          .reduce((a, b) => a.isBefore(b) ? a : b),
-      dataFim: updatedSegments
-          .map((s) => s.dataFim)
-          .reduce((a, b) => a.isAfter(b) ? a : b),
-      dataAtualizacao: DateTime.now(),
-    );
-
-    // Aguardar a atualização no banco
-    print('💾 Salvando tarefa atualizada no banco...');
-    final savedTask = await widget.taskService!.updateTask(
-      widget.task.id,
-      updatedTask,
-    );
-
-    if (savedTask != null) {
-      // debug silenciado
-    } else {
-      print('⚠️ Erro ao salvar tarefa no banco');
-    }
-
-    // Atualizar apenas a tarefa específica sem recarregar tudo
-    if (savedTask != null) {
-      widget.onTaskUpdated?.call(savedTask);
-    } else {
-      // Fallback: recarregar tudo se não conseguir atualizar a tarefa específica
-      final onTasksUpdated = widget.onTasksUpdated;
-      if (onTasksUpdated != null) {
-        print('🔄 Fallback: Recarregando todas as tarefas...');
-        final result = onTasksUpdated();
-        if (result is Future) {
-          await result;
+      if (savedTask != null) {
+        widget.onTaskUpdated?.call(savedTask);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Período duplicado adicionado à tarefa "${widget.task.tarefa}"!',
+                ),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+        }
+      } else {
+        debugPrint('⚠️ Erro ao salvar período duplicado no banco (retorno null)');
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: const Text(
+                  'Não foi possível duplicar o período. Tente novamente.',
+                ),
+                backgroundColor: context.tfColors.danger,
+                duration: const Duration(seconds: 3),
+              ),
+            );
         }
       }
-    }
-
-    // Mostrar mensagem de sucesso
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Período duplicado adicionado à tarefa "${widget.task.tarefa}"!',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    } catch (e) {
+      debugPrint('❌ Exceção ao duplicar período: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Não foi possível duplicar o período. Tente novamente.',
+              ),
+              backgroundColor: context.tfColors.danger,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+      }
+    } finally {
+      _isMutatingPeriod = false;
     }
   }
 
@@ -4708,320 +4763,340 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
     );
     print('   Data fim: ${widget.segment.dataFim.toString().substring(0, 10)}');
 
+    bool isSaving = false;
+    String? errorMessage;
+
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Editar Período'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Segmento: ${widget.segment.label}'),
-                const SizedBox(height: 16),
-                // Dropdown para selecionar o tipo
-                DropdownButtonFormField<String>(
-                  initialValue: selectedTipo,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo do Segmento',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                  items: tiposSegmento.map((tipo) {
-                    return DropdownMenuItem<String>(
-                      value: tipo['codigo'] as String,
-                      child: Text('${tipo['codigo']} - ${tipo['descricao']}'),
-                    );
-                  }).toList(),
-                  onChanged: (String? value) {
-                    if (value != null) {
-                      setDialogState(() {
-                        selectedTipo = value;
-                        print('📋 Tipo selecionado no dropdown: $selectedTipo');
-                      });
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                // Dropdown para selecionar o tipo de período
-                DropdownButtonFormField<String>(
-                  initialValue: selectedTipoPeriodo,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo de Período',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                  items: tiposPeriodo.map((tipo) {
-                    return DropdownMenuItem<String>(
-                      value: tipo['codigo'] as String,
-                      child: Text('${tipo['codigo']} - ${tipo['descricao']}'),
-                    );
-                  }).toList(),
-                  onChanged: (String? value) {
-                    if (value != null) {
-                      setDialogState(() {
-                        selectedTipoPeriodo = value;
-                        // Se mudou para DESLOCAMENTO, garantir apenas que data fim não seja anterior à início
-                        if (value == 'DESLOCAMENTO' && newEnd.isBefore(newStart)) {
-                          newEnd = newStart;
-                        }
-                        print(
-                          '📋 Tipo de período selecionado: $selectedTipoPeriodo',
-                        );
-                      });
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                // Para EXECUCAO e PLANEJAMENTO: usar DateRangePicker
-                // Para DESLOCAMENTO: usar dois DatePickers separados (ida e volta)
-                if (selectedTipoPeriodo == 'EXECUCAO' ||
-                    selectedTipoPeriodo == 'PLANEJAMENTO')
-                  ListTile(
-                    title: const Text('Período'),
-                    subtitle: Text(
-                      '${newStart.day}/${newStart.month}/${newStart.year} - ${newEnd.day}/${newEnd.month}/${newEnd.year}',
-                    ),
-                    trailing: const Icon(Icons.date_range),
-                    onTap: () async {
-                      final dateRange = await showTFDateRangePicker(
-                        context: context,
-                        initialDateRange: DateTimeRange(
-                          start: newStart,
-                          end: newEnd,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final tfColors = dialogContext.tfColors;
+          return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            title: const Text('Editar Período'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Segmento: ${widget.segment.label}'),
+                  if (errorMessage != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: tfColors.dangerBackground,
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                        border: Border.all(color: tfColors.danger),
+                      ),
+                      child: Text(
+                        errorMessage!,
+                        style: dialogContext.tfTypography.bodySmall.copyWith(
+                          color: tfColors.danger,
+                          fontWeight: FontWeight.w600,
                         ),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2030),
-                        helpText: 'Selecione o período',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  // Dropdown para selecionar o tipo
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedTipo,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo do Segmento',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    items: tiposSegmento.map((tipo) {
+                      return DropdownMenuItem<String>(
+                        value: tipo['codigo'] as String,
+                        child: Text(
+                          '${tipo['codigo']} - ${tipo['descricao']}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       );
-                      if (dateRange != null) {
-                        setDialogState(() {
-                          newStart = dateRange.start;
-                          newEnd = dateRange.end;
-                        });
-                      }
-                    },
-                  )
-                else
-                  // Para DESLOCAMENTO: dois campos separados (ida e volta)
-                  Column(
-                    children: [
-                      ListTile(
-                        title: const Text('Data de Ida'),
-                        subtitle: Text(
-                          '${newStart.day}/${newStart.month}/${newStart.year}',
-                        ),
-                        trailing: const Icon(Icons.calendar_today),
-                        onTap: () async {
-                          final date = await showDatePicker(
-                            context: context,
-                            initialDate: newStart,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime(2030),
-                          );
-                          if (date != null) {
-                            setDialogState(() {
-                              newStart = date;
-                            });
-                          }
-                        },
-                      ),
-                      ListTile(
-                        title: const Text('Data de Volta'),
-                        subtitle: Text(
-                          '${newEnd.day}/${newEnd.month}/${newEnd.year}',
-                        ),
-                        trailing: const Icon(Icons.calendar_today),
-                        onTap: () async {
-                          final date = await showDatePicker(
-                            context: context,
-                            initialDate: newEnd,
-                            firstDate: newStart,
-                            lastDate: DateTime(2030),
-                          );
-                          if (date != null) {
-                            setDialogState(() {
-                              newEnd = date;
-                              if (newEnd.isBefore(newStart)) {
-                                newStart = newEnd.subtract(
-                                  const Duration(days: 1),
-                                );
-                              }
-                            });
-                          }
-                        },
-                      ),
-                    ],
+                    }).toList(),
+                    onChanged: isSaving
+                        ? null
+                        : (String? value) {
+                            if (value != null) {
+                              setDialogState(() {
+                                selectedTipo = value;
+                                errorMessage = null;
+                              });
+                            }
+                          },
                   ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (widget.taskService == null) return;
-
-                // debug silenciado
-                print('   Tarefa ID: ${widget.task.id}');
-                print('   Índice do segmento: ${widget.segmentIndex}');
-                print('   Tipo selecionado no dropdown: $selectedTipo');
-                print('   Tipo de período selecionado: $selectedTipoPeriodo');
-                print('   Tipo original do segmento: ${widget.segment.tipo}');
-                print(
-                  '   Tipo de período original: ${widget.segment.tipoPeriodo}',
-                );
-                print('   Data início: $newStart');
-                print('   Data fim: $newEnd');
-                print('   Label: ${widget.segment.label}');
-
-                // Validar o tipo selecionado
-                const validSegmentTypes = [
-                  'BEA',
-                  'FER',
-                  'COMP',
-                  'TRN',
-                  'BSL',
-                  'APO',
-                  'OUT',
-                  'ADM',
-                ];
-                final tipoFinal =
-                    validSegmentTypes.contains(
-                      selectedTipo.toUpperCase().trim(),
-                    )
-                    ? selectedTipo.toUpperCase().trim()
-                    : 'OUT';
-
-                // Validar o tipo de período
-                const validPeriodTypes = [
-                  'EXECUCAO',
-                  'PLANEJAMENTO',
-                  'DESLOCAMENTO',
-                ];
-                final tipoPeriodoFinal =
-                    validPeriodTypes.contains(
-                      selectedTipoPeriodo.toUpperCase().trim(),
-                    )
-                    ? selectedTipoPeriodo.toUpperCase().trim()
-                    : 'EXECUCAO';
-
-                if (tipoFinal != selectedTipo.toUpperCase().trim()) {
-                  print(
-                    '⚠️ Tipo inválido "$selectedTipo" -> usando "$tipoFinal"',
-                  );
-                }
-
-                if (tipoPeriodoFinal !=
-                    selectedTipoPeriodo.toUpperCase().trim()) {
-                  print(
-                    '⚠️ Tipo de período inválido "$selectedTipoPeriodo" -> usando "$tipoPeriodoFinal"',
-                  );
-                }
-
-                // Se for deslocamento, garantir que data fim não seja anterior à data início
-                final finalDataFim = (tipoPeriodoFinal == 'DESLOCAMENTO' && newEnd.isBefore(newStart))
-                    ? newStart
-                    : newEnd;
-
-                // Atualizar o segmento com o tipo selecionado
-                final updatedSegments = List<GanttSegment>.from(
-                  widget.task.ganttSegments,
-                );
-                updatedSegments[widget.segmentIndex] = GanttSegment(
-                  label: widget.segment.label,
-                  tipo: tipoFinal, // Usar o tipo validado
-                  tipoPeriodo:
-                      tipoPeriodoFinal, // Usar o tipo de período validado
-                  dataInicio: newStart,
-                  dataFim:
-                      finalDataFim, // Para deslocamento, será igual à data início
-                );
-
-                print('   ✅ Segmento atualizado na lista:');
-                print(
-                  '      tipo=${updatedSegments[widget.segmentIndex].tipo}',
-                );
-                print(
-                  '      tipoPeriodo=${updatedSegments[widget.segmentIndex].tipoPeriodo}',
-                );
-                print(
-                  '      dataInicio=${updatedSegments[widget.segmentIndex].dataInicio.toString().substring(0, 10)}',
-                );
-                print(
-                  '      dataFim=${updatedSegments[widget.segmentIndex].dataFim.toString().substring(0, 10)}',
-                );
-                print(
-                  '      label=${updatedSegments[widget.segmentIndex].label}',
-                );
-
-                // Atualizar a tarefa
-                final updatedTask = widget.task.copyWith(
-                  ganttSegments: updatedSegments,
-                  dataInicio: updatedSegments
-                      .map((s) => s.dataInicio)
-                      .reduce((a, b) => a.isBefore(b) ? a : b),
-                  dataFim: updatedSegments
-                      .map((s) => s.dataFim)
-                      .reduce((a, b) => a.isAfter(b) ? a : b),
-                  dataAtualizacao: DateTime.now(),
-                );
-
-                print('   📤 Enviando tarefa atualizada para TaskService:');
-                print('      Tarefa ID: ${updatedTask.id}');
-                // debug silenciado
-                for (var seg in updatedTask.ganttSegments) {
-                  print(
-                    '        - tipo: ${seg.tipo}, início: ${seg.dataInicio.toString().substring(0, 10)}, fim: ${seg.dataFim.toString().substring(0, 10)}',
-                  );
-                }
-
-                // Aguardar a atualização no banco
-                final savedTask = await widget.taskService!.updateTask(
-                  widget.task.id,
-                  updatedTask,
-                );
-
-                if (savedTask != null) {
-                  print('   ✅ Tarefa salva com sucesso!');
-                  print(
-                    '      Segmentos salvos: ${savedTask.ganttSegments.length}',
-                  );
-                  for (var seg in savedTask.ganttSegments) {
-                    print(
-                      '        - tipo: ${seg.tipo}, início: ${seg.dataInicio.toString().substring(0, 10)}, fim: ${seg.dataFim.toString().substring(0, 10)}',
-                    );
-                  }
-                  // Atualizar apenas a tarefa específica sem recarregar tudo
-                  widget.onTaskUpdated?.call(savedTask);
-                } else {
-                  print('   ❌ Erro ao salvar tarefa');
-                  // Fallback: recarregar tudo se não conseguir atualizar
-                  widget.onTasksUpdated?.call();
-                }
-
-                Navigator.pop(context);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Período atualizado com sucesso!'),
+                  const SizedBox(height: 16),
+                  // Dropdown para selecionar o tipo de período
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedTipoPeriodo,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo de Período',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                     ),
-                  );
-                }
-              },
-              child: const Text('Salvar'),
+                    items: tiposPeriodo.map((tipo) {
+                      return DropdownMenuItem<String>(
+                        value: tipo['codigo'] as String,
+                        child: Text(
+                          '${tipo['codigo']} - ${tipo['descricao']}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: isSaving
+                        ? null
+                        : (String? value) {
+                            if (value != null) {
+                              setDialogState(() {
+                                selectedTipoPeriodo = value;
+                                errorMessage = null;
+                                if (value == 'DESLOCAMENTO' &&
+                                    newEnd.isBefore(newStart)) {
+                                  newEnd = newStart;
+                                }
+                              });
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 16),
+                  // Para EXECUCAO e PLANEJAMENTO: usar DateRangePicker
+                  // Para DESLOCAMENTO: usar dois DatePickers separados (ida e volta)
+                  if (selectedTipoPeriodo == 'EXECUCAO' ||
+                      selectedTipoPeriodo == 'PLANEJAMENTO')
+                    ListTile(
+                      title: const Text('Período'),
+                      subtitle: Text(
+                        '${newStart.day}/${newStart.month}/${newStart.year} - ${newEnd.day}/${newEnd.month}/${newEnd.year}',
+                      ),
+                      trailing: const Icon(Icons.date_range),
+                      onTap: isSaving
+                          ? null
+                          : () async {
+                              final dateRange = await showTFDateRangePicker(
+                                context: dialogContext,
+                                initialDateRange: DateTimeRange(
+                                  start: newStart,
+                                  end: newEnd,
+                                ),
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2030),
+                                helpText: 'Selecione o período',
+                              );
+                              if (!dialogContext.mounted) return;
+                              if (dateRange != null) {
+                                setDialogState(() {
+                                  newStart = dateRange.start;
+                                  newEnd = dateRange.end;
+                                  errorMessage = null;
+                                });
+                              }
+                            },
+                    )
+                  else
+                    // Para DESLOCAMENTO: dois campos separados (ida e volta)
+                    Column(
+                      children: [
+                        ListTile(
+                          title: const Text('Data de Ida'),
+                          subtitle: Text(
+                            '${newStart.day}/${newStart.month}/${newStart.year}',
+                          ),
+                          trailing: const Icon(Icons.calendar_today),
+                          onTap: isSaving
+                              ? null
+                              : () async {
+                                  final date = await showDatePicker(
+                                    context: dialogContext,
+                                    initialDate: newStart,
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2030),
+                                  );
+                                  if (!dialogContext.mounted) return;
+                                  if (date != null) {
+                                    setDialogState(() {
+                                      newStart = date;
+                                      if (newEnd.isBefore(newStart)) {
+                                        newEnd = newStart;
+                                      }
+                                      errorMessage = null;
+                                    });
+                                  }
+                                },
+                        ),
+                        ListTile(
+                          title: const Text('Data de Volta'),
+                          subtitle: Text(
+                            '${newEnd.day}/${newEnd.month}/${newEnd.year}',
+                          ),
+                          trailing: const Icon(Icons.calendar_today),
+                          onTap: isSaving
+                              ? null
+                              : () async {
+                                  final date = await showDatePicker(
+                                    context: dialogContext,
+                                    initialDate: newEnd,
+                                    firstDate: newStart,
+                                    lastDate: DateTime(2030),
+                                  );
+                                  if (!dialogContext.mounted) return;
+                                  if (date != null) {
+                                    setDialogState(() {
+                                      newEnd = date;
+                                      if (newEnd.isBefore(newStart)) {
+                                        newStart = newEnd.subtract(
+                                          const Duration(days: 1),
+                                        );
+                                      }
+                                      errorMessage = null;
+                                    });
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        if (widget.taskService == null || _isMutatingPeriod) {
+                          return;
+                        }
+
+                        const validSegmentTypes = [
+                          'BEA',
+                          'FER',
+                          'COMP',
+                          'TRN',
+                          'BSL',
+                          'APO',
+                          'OUT',
+                          'ADM',
+                        ];
+                        final tipoFinal =
+                            validSegmentTypes.contains(
+                              selectedTipo.toUpperCase().trim(),
+                            )
+                            ? selectedTipo.toUpperCase().trim()
+                            : 'OUT';
+
+                        const validPeriodTypes = [
+                          'EXECUCAO',
+                          'PLANEJAMENTO',
+                          'DESLOCAMENTO',
+                        ];
+                        final tipoPeriodoFinal =
+                            validPeriodTypes.contains(
+                              selectedTipoPeriodo.toUpperCase().trim(),
+                            )
+                            ? selectedTipoPeriodo.toUpperCase().trim()
+                            : 'EXECUCAO';
+
+                        final finalDataFim =
+                            (tipoPeriodoFinal == 'DESLOCAMENTO' &&
+                                newEnd.isBefore(newStart))
+                            ? newStart
+                            : newEnd;
+
+                        final updatedSegments = List<GanttSegment>.from(
+                          widget.task.ganttSegments,
+                        );
+                        updatedSegments[widget.segmentIndex] = GanttSegment(
+                          label: widget.segment.label,
+                          tipo: tipoFinal,
+                          tipoPeriodo: tipoPeriodoFinal,
+                          dataInicio: newStart,
+                          dataFim: finalDataFim,
+                        );
+
+                        final updatedTask = widget.task.copyWith(
+                          ganttSegments: updatedSegments,
+                          dataInicio: updatedSegments
+                              .map((s) => s.dataInicio)
+                              .reduce((a, b) => a.isBefore(b) ? a : b),
+                          dataFim: updatedSegments
+                              .map((s) => s.dataFim)
+                              .reduce((a, b) => a.isAfter(b) ? a : b),
+                          dataAtualizacao: DateTime.now(),
+                        );
+
+                        _isMutatingPeriod = true;
+                        setDialogState(() {
+                          isSaving = true;
+                          errorMessage = null;
+                        });
+
+                        try {
+                          final savedTask = await widget.taskService!
+                              .updateTask(
+                                widget.task.id,
+                                updatedTask,
+                              );
+                          if (savedTask != null) {
+                            widget.onTaskUpdated?.call(savedTask);
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(this.context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Período atualizado com sucesso!',
+                                    ),
+                                  ),
+                                );
+                            }
+                          } else {
+                            if (dialogContext.mounted) {
+                              setDialogState(() {
+                                isSaving = false;
+                                errorMessage =
+                                    'Não foi possível salvar o período. Tente novamente.';
+                              });
+                            }
+                          }
+                        } catch (e) {
+                          debugPrint('❌ Erro ao salvar período: $e');
+                          if (dialogContext.mounted) {
+                            setDialogState(() {
+                              isSaving = false;
+                              errorMessage =
+                                  'Não foi possível salvar o período. Tente novamente.';
+                            });
+                          }
+                        } finally {
+                          _isMutatingPeriod = false;
+                        }
+                      },
+                child: Text(isSaving ? 'Salvando...' : 'Salvar'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -5159,79 +5234,83 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _confirmDeletePeriod() async {
-    if (widget.taskService == null) {
-      print('⚠️ TaskService é null, não é possível excluir o segmento');
+    if (widget.taskService == null || _isMutatingPeriod) {
+      if (widget.taskService == null) {
+        debugPrint('⚠️ TaskService é null, não é possível excluir o segmento');
+      }
       return;
     }
 
-    print(
-      '🗑️ Excluindo segmento ${widget.segmentIndex} da tarefa ${widget.task.id}',
-    );
-    print(
-      '   Segmento a excluir: ${widget.segment.dataInicio} até ${widget.segment.dataFim}',
-    );
-    print('   Segmentos atuais: ${widget.task.ganttSegments.length}');
+    _isMutatingPeriod = true;
+    try {
+      // Remover apenas o segmento específico da lista (exclusão independente)
+      final updatedSegments = List<GanttSegment>.from(widget.task.ganttSegments);
+      updatedSegments.removeAt(widget.segmentIndex);
 
-    // Remover apenas o segmento específico da lista (exclusão independente)
-    final updatedSegments = List<GanttSegment>.from(widget.task.ganttSegments);
-    updatedSegments.removeAt(widget.segmentIndex);
+      if (updatedSegments.isEmpty) {
+        debugPrint('⚠️ Não há mais segmentos após exclusão');
+        return;
+      }
 
-    print('   Segmentos após exclusão: ${updatedSegments.length}');
+      // Atualizar a tarefa apenas removendo o segmento, sem recalcular datas
+      final updatedTask = widget.task.copyWith(
+        ganttSegments: updatedSegments,
+        dataAtualizacao: DateTime.now(),
+      );
 
-    // Se não houver mais segmentos, não fazer nada (já foi validado antes)
-    if (updatedSegments.isEmpty) {
-      print('⚠️ Não há mais segmentos após exclusão');
-      return;
-    }
+      final savedTask = await widget.taskService!.updateTask(
+        widget.task.id,
+        updatedTask,
+      );
 
-    // Atualizar a tarefa apenas removendo o segmento, sem recalcular datas
-    // A exclusão é independente - não afeta outros segmentos ou as datas da tarefa
-    final updatedTask = widget.task.copyWith(
-      ganttSegments: updatedSegments,
-      // Manter as datas originais da tarefa - não recalcular baseado nos segmentos
-      // Isso garante que a exclusão seja independente
-      dataAtualizacao: DateTime.now(),
-    );
-
-    print('💾 Salvando tarefa atualizada no banco...');
-    // Aguardar a atualização no banco
-    final savedTask = await widget.taskService!.updateTask(
-      widget.task.id,
-      updatedTask,
-    );
-
-    if (savedTask != null) {
-      // debug silenciado
-    } else {
-      print('⚠️ Erro ao salvar tarefa no banco');
-    }
-
-    // Atualizar apenas a tarefa específica sem recarregar tudo
-    if (savedTask != null) {
-      widget.onTaskUpdated?.call(savedTask);
-    } else {
-      // Fallback: recarregar tudo se não conseguir atualizar a tarefa específica
-      final onTasksUpdated = widget.onTasksUpdated;
-      if (onTasksUpdated != null) {
-        print('🔄 Fallback: Recarregando todas as tarefas...');
-        final result = onTasksUpdated();
-        if (result is Future) {
-          await result;
+      if (savedTask != null) {
+        widget.onTaskUpdated?.call(savedTask);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Período "${widget.segment.label}" excluído com sucesso!',
+                ),
+                backgroundColor: Colors.green,
+                duration: const Duration(seconds: 2),
+              ),
+            );
+        }
+      } else {
+        debugPrint('⚠️ Erro ao excluir período no banco (retorno null)');
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: const Text(
+                  'Não foi possível excluir o período. Tente novamente.',
+                ),
+                backgroundColor: context.tfColors.danger,
+                duration: const Duration(seconds: 3),
+              ),
+            );
         }
       }
-    }
-
-    // Mostrar mensagem de sucesso
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Período "${widget.segment.label}" excluído com sucesso!',
-          ),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    } catch (e) {
+      debugPrint('❌ Exceção ao excluir período: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Não foi possível excluir o período. Tente novamente.',
+              ),
+              backgroundColor: context.tfColors.danger,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+      }
+    } finally {
+      _isMutatingPeriod = false;
     }
   }
 
