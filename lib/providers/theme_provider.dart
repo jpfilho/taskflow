@@ -8,6 +8,10 @@ class ThemeProvider extends ChangeNotifier {
   AppTheme _currentTheme = AppTheme.light;
   TFDensityMode _currentDensity = TFDensityMode.comfortable;
   bool _isLoading = true;
+  bool _isSavingTheme = false;
+  String? _themeError;
+  int _themeSaveSeq = 0;
+  Future<void> _themeSaveChain = Future<void>.value();
   bool _isSavingDensity = false;
   String? _densityError;
   int _densitySaveSeq = 0;
@@ -16,12 +20,21 @@ class ThemeProvider extends ChangeNotifier {
   AppTheme get currentTheme => _currentTheme;
   TFDensityMode get currentDensity => _currentDensity;
   bool get isLoading => _isLoading;
+  bool get isSavingTheme => _isSavingTheme;
+  String? get themeError => _themeError;
   bool get isSavingDensity => _isSavingDensity;
   String? get densityError => _densityError;
   ThemeData get themeData => ThemeService.getThemeData(_currentTheme, densityMode: _currentDensity);
 
   ThemeProvider() {
     _loadTheme();
+  }
+
+  void clearThemeError() {
+    if (_themeError != null) {
+      _themeError = null;
+      notifyListeners();
+    }
   }
 
   void clearDensityError() {
@@ -37,8 +50,10 @@ class ThemeProvider extends ChangeNotifier {
 
     final loadedTheme = await ThemeService.loadTheme();
     final loadedDensity = await ThemeService.loadDensity();
-    _currentTheme = loadedTheme;
     // Evita que uma carga inicial tardia sobrescreva escolha mais recente do usuário.
+    if (_themeSaveSeq == 0) {
+      _currentTheme = loadedTheme;
+    }
     if (_densitySaveSeq == 0) {
       _currentDensity = loadedDensity;
     }
@@ -46,12 +61,42 @@ class ThemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setTheme(AppTheme theme) async {
-    if (_currentTheme != theme) {
-      _currentTheme = theme;
-      await ThemeService.saveTheme(theme);
-      notifyListeners();
+  Future<bool> setTheme(AppTheme theme) {
+    if (_currentTheme == theme && !_isSavingTheme && _themeError == null) {
+      return Future<bool>.value(true);
     }
+
+    final mySeq = ++_themeSaveSeq;
+    _themeError = null;
+    _isSavingTheme = true;
+    notifyListeners();
+
+    final resultCompleter = Completer<bool>();
+    _themeSaveChain = _themeSaveChain.then((_) async {
+      if (mySeq != _themeSaveSeq) {
+        resultCompleter.complete(false);
+        return;
+      }
+
+      final ok = await ThemeService.saveTheme(theme);
+
+      if (mySeq != _themeSaveSeq) {
+        resultCompleter.complete(false);
+        return;
+      }
+
+      if (ok) {
+        _currentTheme = theme;
+        _themeError = null;
+      } else {
+        _themeError = 'Não foi possível salvar o tema. Tente novamente.';
+      }
+      _isSavingTheme = false;
+      notifyListeners();
+      resultCompleter.complete(ok);
+    });
+
+    return resultCompleter.future;
   }
 
   Future<bool> setDensity(TFDensityMode density) {

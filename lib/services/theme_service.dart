@@ -31,6 +31,10 @@ class ThemeService {
   static AppTheme _currentTheme = AppTheme.light;
   static TFDensityMode _currentDensity = TFDensityMode.comfortable;
 
+  /// Hook exclusivo para testes simularem falha ou latência na gravação de tema.
+  @visibleForTesting
+  static Future<bool> Function(AppTheme theme)? themeWriterOverride;
+
   /// Hook exclusivo para testes simularem falha ou latência na gravação de densidade.
   @visibleForTesting
   static Future<bool> Function(TFDensityMode mode)? densityWriterOverride;
@@ -47,6 +51,10 @@ class ThemeService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final themeIndex = prefs.getInt(_themeKey) ?? 0;
+      if (themeIndex < 0 || themeIndex >= AppTheme.values.length) {
+        _currentTheme = AppTheme.light;
+        return _currentTheme;
+      }
       _currentTheme = AppTheme.values[themeIndex];
       return _currentTheme;
     } catch (e) {
@@ -55,14 +63,22 @@ class ThemeService {
     }
   }
 
-  // Salvar tema
-  static Future<void> saveTheme(AppTheme theme) async {
+  // Salvar tema e só atualizar o cache em memória quando persistir de fato.
+  static Future<bool> saveTheme(AppTheme theme) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_themeKey, theme.index);
+      final bool saved;
+      if (themeWriterOverride != null) {
+        saved = await themeWriterOverride!(theme);
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        saved = await prefs.setInt(_themeKey, theme.index);
+      }
+      if (!saved) return false;
       _currentTheme = theme;
+      return true;
     } catch (e) {
       print('Erro ao salvar tema: $e');
+      return false;
     }
   }
 

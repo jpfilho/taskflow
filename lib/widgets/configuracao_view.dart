@@ -72,7 +72,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     final isMobile = Responsive.isMobile(context);
     final isTablet = Responsive.isTablet(context);
     final isDesktop = Responsive.isDesktop(context);
-    final cadastroMainAxisExtent = isClaro && textScale > 1.0
+    final cadastroMainAxisExtent = textScale > 1.0
         ? (isMobile ? 132.0 : 148.0) + (textScale - 1.0) * 72.0
         : (isMobile ? 132.0 : 148.0);
     
@@ -531,6 +531,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
         color: Colors.transparent,
         child: InkWell(
           onTap: () {
+            themeProvider.clearThemeError();
             // Abrir o dialog de seleção de tema
             showDialog(
               context: context,
@@ -546,26 +547,30 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                   ),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 460),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Tema do Aplicativo',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: dColors.textPrimary,
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Tema do Aplicativo',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: dColors.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 20),
-                          ListenableBuilder(
-                            listenable: themeProvider,
-                            builder: (ctx, child) {
-                              return Column(
-                                children: AppTheme.values.map((theme) {
+                            const SizedBox(height: 20),
+                            ListenableBuilder(
+                              listenable: themeProvider,
+                              builder: (ctx, child) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    _buildThemeStatusBanner(ctx, themeProvider),
+                                    ...AppTheme.values.map((theme) {
                                   final isSelected = themeProvider.currentTheme == theme;
                                   final themeName = themeProvider.getThemeName(theme);
 
@@ -630,34 +635,37 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                                                 Icons.radio_button_unchecked,
                                                 color: dColors.textMuted,
                                               ),
-                                        onTap: () {
-                                          themeProvider.setTheme(theme);
-                                          Navigator.pop(dialogContext);
-                                        },
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                          onTap: () => _aplicarTemaEDescartarDialogo(
+                                            dialogContext,
+                                            themeProvider,
+                                            theme,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                }).toList(),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: dColors.textSecondary,
+                                    );
+                                  }),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: dColors.textSecondary,
+                                  ),
+                                  onPressed: () => Navigator.pop(dialogContext),
+                                  child: const Text('Fechar'),
                                 ),
-                                onPressed: () => Navigator.pop(dialogContext),
-                                child: const Text('Fechar'),
-                              ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -987,6 +995,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     BuildContext context,
     ThemeProvider themeProvider,
   ) {
+    themeProvider.clearThemeError();
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -1003,7 +1012,9 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
             builder: (ctx, child) {
               return Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _buildThemeStatusBanner(ctx, themeProvider),
                   for (int i = 0; i < AppTheme.values.length; i++) ...[
                     if (i > 0) SizedBox(height: dSpacing.md),
                     Builder(
@@ -1048,10 +1059,11 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                           iconBackground: iconBackground,
                           isSelected: isSelected,
                           autofocus: isSelected,
-                          onTap: () {
-                            themeProvider.setTheme(theme);
-                            Navigator.pop(dialogContext);
-                          },
+                          onTap: () => _aplicarTemaEDescartarDialogo(
+                            dialogContext,
+                            themeProvider,
+                            theme,
+                          ),
                         );
                       },
                     ),
@@ -1089,6 +1101,55 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
         );
       },
       onTap: () => _showClaroDensityDialog(context, themeProvider),
+    );
+  }
+
+  Future<void> _aplicarTemaEDescartarDialogo(
+    BuildContext dialogContext,
+    ThemeProvider themeProvider,
+    AppTheme theme,
+  ) async {
+    final saved = await themeProvider.setTheme(theme);
+    if (saved && dialogContext.mounted) {
+      Navigator.pop(dialogContext);
+    }
+  }
+
+  Widget _buildThemeStatusBanner(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) {
+    final erro = themeProvider.themeError;
+    if (!themeProvider.isSavingTheme && erro == null) {
+      return const SizedBox.shrink();
+    }
+    final dColors = _resolveColors(context);
+    final dSpacing = context.tfTheme.spacing;
+    return Padding(
+      padding: EdgeInsets.only(bottom: dSpacing.md),
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(
+            horizontal: dSpacing.md,
+            vertical: dSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: erro != null ? dColors.dangerBackground : dColors.surfaceSecondary,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: erro != null ? dColors.danger : dColors.borderDefault,
+            ),
+          ),
+          child: Text(
+            erro ?? 'Salvando tema…',
+            style: context.tfTheme.typography.bodySmall.copyWith(
+              color: dColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
