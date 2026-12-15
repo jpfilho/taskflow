@@ -184,8 +184,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('2'), findsOneWidget);
-        expect(find.text('Em aberto: 1'), findsOneWidget);
-        expect(find.text('Concluídas: 1'), findsOneWidget);
+        expect(find.text('Em aberto: 1 (50%)'), findsOneWidget);
+        expect(find.text('Concluídas: 1 (50%)'), findsOneWidget);
         expect(find.text('Nota: 100045678'), findsOneWidget);
         expect(find.text('Nota: 100045679'), findsOneWidget);
         expect(find.text('Sala: SALA RELÉS 02'), findsOneWidget);
@@ -228,8 +228,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('2'), findsOneWidget);
-        expect(find.text('Em aberto: 1'), findsOneWidget);
-        expect(find.text('Concluídas: 1'), findsOneWidget);
+        expect(find.text('Em aberto: 1 (50%)'), findsOneWidget);
+        expect(find.text('Concluídas: 1 (50%)'), findsOneWidget);
         expect(find.text('Ordem: 400098765'), findsOneWidget);
         expect(find.text('Ordem: 400098766'), findsOneWidget);
         expect(find.text('DISJUNTOR 230KV BAY 02'), findsOneWidget);

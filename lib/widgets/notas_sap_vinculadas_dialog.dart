@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../models/nota_sap.dart';
 import '../models/nota_sap_analise.dart';
 import '../models/task.dart';
@@ -167,8 +168,28 @@ class VinculadasStatusBadges extends StatelessWidget {
     this.darkBackground = true,
   });
 
+  /// Formata o percentual de [parte] sobre [total] de forma legível (`0%`,
+  /// `75%`, `33,3%`, `<0,1%`, `99,9%`, `100%`).
+  static String formatPercentual(int parte, int total) {
+    if (total <= 0 || parte <= 0) return '0%';
+    if (parte >= total) return '100%';
+    final pct = (parte * 100.0) / total;
+    final arredondado = pct.round();
+    if ((pct - arredondado).abs() < 0.05 &&
+        arredondado > 0 &&
+        arredondado < 100) {
+      return '$arredondado%';
+    }
+    final formatado = pct.toStringAsFixed(1);
+    if (formatado == '0.0') return '<0,1%';
+    if (formatado == '100.0') return '99,9%';
+    return '${formatado.replaceAll('.', ',')}%';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final pctAberto = formatPercentual(emAberto, total);
+    final pctConcluidas = formatPercentual(concluidas, total);
     return Wrap(
       spacing: 6,
       runSpacing: 4,
@@ -182,14 +203,14 @@ class VinculadasStatusBadges extends StatelessWidget {
           fg: darkBackground ? Colors.white : Colors.blueGrey.shade800,
         ),
         _buildPill(
-          label: 'Em aberto: $emAberto',
+          label: 'Em aberto: $emAberto ($pctAberto)',
           bg: darkBackground
               ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
               : const Color(0xFFF59E0B).withValues(alpha: 0.16),
           fg: darkBackground ? const Color(0xFFFEF3C7) : const Color(0xFFB45309),
         ),
         _buildPill(
-          label: 'Concluídas: $concluidas',
+          label: 'Concluídas: $concluidas ($pctConcluidas)',
           bg: darkBackground
               ? const Color(0xFF10B981).withValues(alpha: 0.28)
               : const Color(0xFF10B981).withValues(alpha: 0.16),
@@ -220,6 +241,130 @@ class VinculadasStatusBadges extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Monta título contextual de carregamento respeitando singular/plural.
+String formatarTituloCarregamentoVinculos({
+  required String singular,
+  required String plural,
+  int quantidade = 0,
+}) {
+  if (quantidade > 0) {
+    return 'Carregando $quantidade ${quantidade == 1 ? singular : plural}...';
+  }
+  return 'Carregando $plural...';
+}
+
+/// Exibe imediatamente um diálogo de carregamento modal ao clicar em um
+/// contador de vínculos SAP/AT/SI e retorna um callback idempotente para fechá-lo.
+VoidCallback mostrarCarregamentoVinculosSap(
+  BuildContext context, {
+  required String titulo,
+  String? subtitulo,
+}) {
+  final navigator = Navigator.of(context);
+  final theme = Theme.of(context);
+  final colors = theme.extension<TaskFlowThemeExtension>()?.colors;
+  final surface = colors?.surface ?? theme.colorScheme.surface;
+  final border =
+      colors?.borderSubtle ??
+      theme.colorScheme.outlineVariant.withValues(alpha: 0.45);
+  final primary = colors?.primary ?? theme.colorScheme.primary;
+  final textPrimary = colors?.textPrimary ?? theme.colorScheme.onSurface;
+  final textSecondary =
+      colors?.textSecondary ?? theme.colorScheme.onSurfaceVariant;
+
+  late final DialogRoute<void> route;
+  route = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.black54,
+    builder: (dialogContext) => PopScope(
+      canPop: false,
+      child: Dialog(
+        key: const ValueKey('sap-vinculos-loading-dialog'),
+        backgroundColor: surface,
+        elevation: 8,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: border),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+            child: Semantics(
+              liveRegion: true,
+              label: titulo,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.8,
+                      color: primary,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          titulo,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: textPrimary,
+                          ),
+                        ),
+                        if (subtitulo != null &&
+                            subtitulo.trim().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            subtitulo.trim(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: textSecondary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        Text(
+                          'Aguarde enquanto buscamos os registros...',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  navigator.push(route);
+
+  var closed = false;
+  return () {
+    if (closed) return;
+    closed = true;
+    if (navigator.mounted && route.isActive) {
+      navigator.removeRoute(route);
+    }
+  };
 }
 
 /// Lista reutilizável de cards de Notas SAP vinculadas (com anexos/evidências,

@@ -23,6 +23,7 @@ import '../models/ordem.dart';
 import '../models/at.dart';
 import '../models/si.dart';
 import 'chat_view.dart';
+import 'notas_sap_vinculadas_dialog.dart';
 import '../services/tipo_atividade_service.dart';
 import '../models/tipo_atividade.dart';
 import '../utils/responsive.dart';
@@ -163,6 +164,7 @@ class _TaskCardsViewState extends State<TaskCardsView> {
   Map<String, int> _ordensCount = {}; // Mapa de taskId -> quantidade de ordens
   Map<String, int> _atsCount = {}; // Mapa de taskId -> quantidade de ATs
   Map<String, int> _sisCount = {}; // Mapa de taskId -> quantidade de SIs
+  bool _abrindoModalVinculos = false;
   // Mapa para armazenar anexos de cada tarefa (taskId -> List<Anexo>)
   final Map<String, List<Anexo>> _anexosPorTarefa = {};
   // Mapa para armazenar URLs públicas das imagens (taskId -> List<String> de URLs)
@@ -1720,8 +1722,20 @@ class _TaskCardsViewState extends State<TaskCardsView> {
   }
 
   Future<void> _mostrarNotasSAP(Task task) async {
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'nota SAP vinculada',
+        plural: 'notas SAP vinculadas',
+        quantidade: _notasSAPCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final notas = await _notaSAPService.getNotasPorTarefa(task.id);
+      fecharCarregamento();
       if (!mounted) return;
 
       if (notas.isEmpty) {
@@ -1731,19 +1745,43 @@ class _TaskCardsViewState extends State<TaskCardsView> {
         return;
       }
 
+      setState(() => _notasSAPCount[task.id] = notas.length);
       _mostrarDialogNotasSAP(notas, task);
-    } catch (e) {
+    } catch (_) {
+      fecharCarregamento();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar notas: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar as notas SAP vinculadas. Tente novamente.',
+            ),
+          ),
+        );
       }
+    } finally {
+      fecharCarregamento();
+      _abrindoModalVinculos = false;
     }
   }
 
   Future<void> _mostrarOrdens(Task task) async {
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'ordem vinculada',
+        plural: 'ordens vinculadas',
+        quantidade: _ordensCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
-      final ordens = await _ordemService.getOrdensPorTarefa(task.id);
+      final ordens = await _ordemService.getOrdensPorTarefa(
+        task.id,
+        propagarErro: true,
+      );
+      fecharCarregamento();
       if (!mounted) return;
 
       if (ordens.isEmpty) {
@@ -1753,19 +1791,40 @@ class _TaskCardsViewState extends State<TaskCardsView> {
         return;
       }
 
+      setState(() => _ordensCount[task.id] = ordens.length);
       _mostrarDialogOrdens(ordens, task);
-    } catch (e) {
+    } catch (_) {
+      fecharCarregamento();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar ordens: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar as ordens vinculadas. Tente novamente.',
+            ),
+          ),
+        );
       }
+    } finally {
+      fecharCarregamento();
+      _abrindoModalVinculos = false;
     }
   }
 
   Future<void> _mostrarATs(Task task) async {
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'AT vinculada',
+        plural: 'ATs vinculadas',
+        quantidade: _atsCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final ats = await _atService.getATsPorTarefa(task.id);
+      fecharCarregamento();
       if (!mounted) return;
 
       if (ats.isEmpty) {
@@ -1775,19 +1834,40 @@ class _TaskCardsViewState extends State<TaskCardsView> {
         return;
       }
 
+      setState(() => _atsCount[task.id] = ats.length);
       _mostrarDialogATs(ats, task);
-    } catch (e) {
+    } catch (_) {
+      fecharCarregamento();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar ATs: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar as ATs vinculadas. Tente novamente.',
+            ),
+          ),
+        );
       }
+    } finally {
+      fecharCarregamento();
+      _abrindoModalVinculos = false;
     }
   }
 
   Future<void> _mostrarSIs(Task task) async {
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'SI vinculada',
+        plural: 'SIs vinculadas',
+        quantidade: _sisCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final sis = await _siService.getSIsPorTarefa(task.id);
+      fecharCarregamento();
       if (!mounted) return;
 
       if (sis.isEmpty) {
@@ -1797,13 +1877,22 @@ class _TaskCardsViewState extends State<TaskCardsView> {
         return;
       }
 
+      setState(() => _sisCount[task.id] = sis.length);
       _mostrarDialogSIs(sis, task);
-    } catch (e) {
+    } catch (_) {
+      fecharCarregamento();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar SIs: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar as SIs vinculadas. Tente novamente.',
+            ),
+          ),
+        );
       }
+    } finally {
+      fecharCarregamento();
+      _abrindoModalVinculos = false;
     }
   }
 
@@ -5059,12 +5148,14 @@ class TaskFeedSapLinksDialog extends StatelessWidget {
         ),
         buildPill(
           key: const ValueKey('sap-dialog-badge-open'),
-          label: 'Em aberto: $emAberto',
+          label:
+              'Em aberto: $emAberto (${VinculadasStatusBadges.formatPercentual(emAberto, total)})',
           style: palette.emAberto,
         ),
         buildPill(
           key: const ValueKey('sap-dialog-badge-done'),
-          label: 'Concluídas: $concluidas',
+          label:
+              'Concluídas: $concluidas (${VinculadasStatusBadges.formatPercentual(concluidas, total)})',
           style: palette.concluidas,
         ),
       ],

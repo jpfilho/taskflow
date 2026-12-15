@@ -4253,8 +4253,18 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   Future<void> _mostrarNotasSAP(Task task) async {
     if (_abrindoModalVinculos) return;
     _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'nota SAP vinculada',
+        plural: 'notas SAP vinculadas',
+        quantidade: _notasSAPCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final notas = await _notaSAPService.getNotasPorTarefa(task.id);
+      fecharCarregamento();
       if (!mounted) return;
       if (notas.isNotEmpty) {
         setState(() => _notasSAPCount[task.id] = notas.length);
@@ -4265,6 +4275,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         );
       }
     } catch (_) {
+      fecharCarregamento();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -4274,6 +4285,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         ),
       );
     } finally {
+      fecharCarregamento();
       _abrindoModalVinculos = false;
     }
   }
@@ -4281,11 +4293,21 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   Future<void> _mostrarOrdens(Task task) async {
     if (_abrindoModalVinculos) return;
     _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'ordem vinculada',
+        plural: 'ordens vinculadas',
+        quantidade: _ordensCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final ordens = await _ordemService.getOrdensPorTarefa(
         task.id,
         propagarErro: true,
       );
+      fecharCarregamento();
       if (!mounted) return;
       if (ordens.isNotEmpty) {
         setState(() => _ordensCount[task.id] = ordens.length);
@@ -4296,6 +4318,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         );
       }
     } catch (_) {
+      fecharCarregamento();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -4305,29 +4328,88 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         ),
       );
     } finally {
+      fecharCarregamento();
       _abrindoModalVinculos = false;
     }
   }
 
   Future<void> _mostrarATs(Task task) async {
-    final ats = await _atService.getATsPorTarefa(task.id);
-    if (!mounted) return;
-    if (ats.isNotEmpty) {
-      setState(() => _atsCount[task.id] = ats.length);
-      _mostrarDialogATs(ats, task);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nenhuma AT vinculada')));
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'AT vinculada',
+        plural: 'ATs vinculadas',
+        quantidade: _atsCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
+    try {
+      final ats = await _atService.getATsPorTarefa(task.id);
+      fecharCarregamento();
+      if (!mounted) return;
+      if (ats.isNotEmpty) {
+        setState(() => _atsCount[task.id] = ats.length);
+        _mostrarDialogATs(ats, task);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma AT vinculada')),
+        );
+      }
+    } catch (_) {
+      fecharCarregamento();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível carregar as ATs vinculadas. Tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      fecharCarregamento();
+      _abrindoModalVinculos = false;
     }
   }
 
   Future<void> _mostrarSIs(Task task) async {
-    final sis = await _siService.getSIsPorTarefa(task.id);
-    if (!mounted) return;
-    if (sis.isNotEmpty) {
-      setState(() => _sisCount[task.id] = sis.length);
-      _mostrarDialogSIs(sis, task);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nenhuma SI vinculada')));
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'SI vinculada',
+        plural: 'SIs vinculadas',
+        quantidade: _sisCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
+    try {
+      final sis = await _siService.getSIsPorTarefa(task.id);
+      fecharCarregamento();
+      if (!mounted) return;
+      if (sis.isNotEmpty) {
+        setState(() => _sisCount[task.id] = sis.length);
+        _mostrarDialogSIs(sis, task);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma SI vinculada')),
+        );
+      }
+    } catch (_) {
+      fecharCarregamento();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível carregar as SIs vinculadas. Tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      fecharCarregamento();
+      _abrindoModalVinculos = false;
     }
   }
 

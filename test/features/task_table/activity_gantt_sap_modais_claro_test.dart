@@ -349,8 +349,8 @@ void main() {
             ),
             findsOneWidget,
           );
-          expect(find.text('Em aberto: 3'), findsOneWidget);
-          expect(find.text('Concluídas: 1'), findsOneWidget);
+          expect(find.text('Em aberto: 3 (75%)'), findsOneWidget);
+          expect(find.text('Concluídas: 1 (25%)'), findsOneWidget);
 
           // Preserva identidade navy no cabeçalho Claro.
           final navyHeader = find.ancestor(

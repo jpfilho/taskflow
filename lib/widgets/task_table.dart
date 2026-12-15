@@ -2216,20 +2216,21 @@ class _TaskTableState extends State<TaskTable> {
     _openingDetailModal = true;
     print('🟢 [DEBUG] _mostrarNotasSAP START taskId=${task.id}');
 
-    // Feedback visual SÍNCRONO antes de qualquer async
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Buscando notas SAP da tarefa ${task.tarefa}...'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'nota SAP vinculada',
+        plural: 'notas SAP vinculadas',
+        quantidade: _notasSAPCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
 
     try {
       final loader =
           widget.notasByTaskLoader ?? _notaSAPService.getNotasPorTarefa;
       final notas = await loader(task.id);
+      fecharCarregamento();
       print('🟢 [DEBUG] _mostrarNotasSAP AFTER AWAIT notas=${notas.length} mounted=$mounted');
       if (!mounted) {
         print('🔴 [DEBUG] _mostrarNotasSAP ABORTED - widget not mounted!');
@@ -2262,6 +2263,7 @@ class _TaskTableState extends State<TaskTable> {
 
       _mostrarDialogNotasSAP(notas, task);
     } catch (e) {
+      fecharCarregamento();
       print('🔴 [DEBUG] _mostrarNotasSAP ERROR: $e');
       if (mounted) {
         showDialog(
@@ -2281,6 +2283,7 @@ class _TaskTableState extends State<TaskTable> {
         );
       }
     } finally {
+      fecharCarregamento();
       _openingDetailModal = false;
     }
   }
@@ -2288,6 +2291,15 @@ class _TaskTableState extends State<TaskTable> {
   Future<void> _mostrarOrdens(Task task) async {
     if (_openingDetailModal) return;
     _openingDetailModal = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'ordem vinculada',
+        plural: 'ordens vinculadas',
+        quantidade: _ordensCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final loader =
           widget.ordensByTaskLoader ??
@@ -2296,6 +2308,7 @@ class _TaskTableState extends State<TaskTable> {
             propagarErro: true,
           );
       final ordens = await loader(task.id);
+      fecharCarregamento();
       if (!mounted) return;
 
       // Atualizar contagem on-demand se necessário
@@ -2324,6 +2337,7 @@ class _TaskTableState extends State<TaskTable> {
 
       _mostrarDialogOrdens(ordens, task);
     } catch (e) {
+      fecharCarregamento();
       print('🔴 [DEBUG] _mostrarOrdens ERROR: $e');
       if (mounted) {
         showDialog(
@@ -2343,6 +2357,7 @@ class _TaskTableState extends State<TaskTable> {
         );
       }
     } finally {
+      fecharCarregamento();
       _openingDetailModal = false;
     }
   }
@@ -2350,8 +2365,18 @@ class _TaskTableState extends State<TaskTable> {
   Future<void> _mostrarATs(Task task) async {
     if (_openingDetailModal) return;
     _openingDetailModal = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'AT vinculada',
+        plural: 'ATs vinculadas',
+        quantidade: _atsCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final ats = await _atService.getATsPorTarefa(task.id);
+      fecharCarregamento();
       if (!mounted) return;
 
       // Atualizar contagem on-demand se necessário
@@ -2369,13 +2394,19 @@ class _TaskTableState extends State<TaskTable> {
       }
 
       _mostrarDialogATs(ats, task);
-    } catch (e) {
+    } catch (_) {
+      fecharCarregamento();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar ATs: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar as ATs vinculadas. Tente novamente.',
+            ),
+          ),
+        );
       }
     } finally {
+      fecharCarregamento();
       _openingDetailModal = false;
     }
   }
@@ -2383,9 +2414,19 @@ class _TaskTableState extends State<TaskTable> {
   Future<void> _mostrarSIs(Task task) async {
     if (_openingDetailModal) return;
     _openingDetailModal = true;
+    final fecharCarregamento = mostrarCarregamentoVinculosSap(
+      context,
+      titulo: formatarTituloCarregamentoVinculos(
+        singular: 'SI vinculada',
+        plural: 'SIs vinculadas',
+        quantidade: _sisCount[task.id] ?? 0,
+      ),
+      subtitulo: task.tarefa,
+    );
     try {
       final loader = widget.sisByTaskLoader ?? _siService.getSIsPorTarefa;
       final sis = await loader(task.id);
+      fecharCarregamento();
       if (!mounted) return;
 
       // Atualizar contagem on-demand se necessário
@@ -2408,13 +2449,19 @@ class _TaskTableState extends State<TaskTable> {
       }
 
       _mostrarDialogSIs(sis, task);
-    } catch (e) {
+    } catch (_) {
+      fecharCarregamento();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar SIs: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar as SIs vinculadas. Tente novamente.',
+            ),
+          ),
+        );
       }
     } finally {
+      fecharCarregamento();
       _openingDetailModal = false;
     }
   }
