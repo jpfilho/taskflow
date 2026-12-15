@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../design_system/taskflow_design_system.dart';
 import '../../../../models/task.dart';
 import '../../../../services/theme_service.dart';
+import '../../../../utils/file_export_helper.dart';
 import '../../domain/models/task_apoio_gerencial.dart';
 import '../../domain/models/task_apoio_historico.dart';
 import '../../domain/models/task_apoio_situacao.dart';
@@ -24,6 +27,11 @@ class ApoiosGerencialDashboardView extends StatefulWidget {
   final String? divisaoAtualId;
   final void Function(String filtroChave)? onSelecionarIndicador;
   final void Function(Task task)? onAbrirAtividade;
+  final Future<ExportResult> Function({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  })? onExportBytes;
 
   const ApoiosGerencialDashboardView({
     super.key,
@@ -35,6 +43,7 @@ class ApoiosGerencialDashboardView extends StatefulWidget {
     this.divisaoAtualId,
     this.onSelecionarIndicador,
     this.onAbrirAtividade,
+    this.onExportBytes,
   });
 
   @override
@@ -48,26 +57,78 @@ class _ApoiosGerencialDashboardViewState
   TaskApoioGerencialPerspectiva _perspectiva =
       TaskApoioGerencialPerspectiva.consolidada;
   final Map<String, List<TaskApoioHistorico>> _historicos = {};
+  bool _exportandoExcel = false;
 
-  void _exportarExcel(TaskApoioGerencialIndicadores ind) {
-    final tiposMap = {
-      for (final t in widget.controller.tiposAtivos) t.id: t.nome,
-    };
-    final bytes = TaskApoioExportService.gerarRelatorioExcelBytes(
-      solicitacoesAutorizadas: widget.solicitacoes,
-      situacoesPorSolicitacao: widget.situacoes,
-      indicadores: ind,
-      nomesUnidades: widget.controller.nomesUnidades,
-      nomesTipos: tiposMap,
-      filtrosAplicados: _perspectiva.label,
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Relatório Excel (.xlsx) gerado com sucesso (${(bytes.length / 1024).toStringAsFixed(1)} KB, 3 planilhas).',
+  Future<void> _exportarExcel(TaskApoioGerencialIndicadores ind) async {
+    if (_exportandoExcel) return;
+    setState(() => _exportandoExcel = true);
+
+    try {
+      final tiposMap = {
+        for (final t in widget.controller.tiposAtivos) t.id: t.nome,
+      };
+      final bytes = TaskApoioExportService.gerarRelatorioExcelBytes(
+        solicitacoesAutorizadas: widget.solicitacoes,
+        situacoesPorSolicitacao: widget.situacoes,
+        indicadores: ind,
+        nomesUnidades: widget.controller.nomesUnidades,
+        nomesTipos: tiposMap,
+        filtrosAplicados: _perspectiva.label,
+      );
+      final filename = 'relatorio_apoios_gerencial_${_perspectiva.name}.xlsx';
+      const mimeType =
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      final exporter = widget.onExportBytes;
+      final result = exporter != null
+          ? await exporter(
+              bytes: Uint8List.fromList(bytes),
+              filename: filename,
+              mimeType: mimeType,
+            )
+          : await FileExportHelper.exportBytes(
+              bytes: Uint8List.fromList(bytes),
+              filename: filename,
+              mimeType: mimeType,
+            );
+      if (!mounted) return;
+
+      if (!result.success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Não foi possível exportar o relatório Excel (.xlsx). Tente novamente.',
+            ),
+            backgroundColor: context.tfColors.danger,
+          ),
+        );
+        return;
+      }
+
+      final sufixo = result.browserDownloadRequested
+          ? ' Download iniciado no navegador.'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Relatório Excel (.xlsx) gerado com sucesso (${(bytes.length / 1024).toStringAsFixed(1)} KB, 3 planilhas).$sufixo',
+          ),
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Não foi possível exportar o relatório Excel (.xlsx). Tente novamente.',
+          ),
+          backgroundColor: context.tfColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exportandoExcel = false);
+      }
+    }
   }
 
   @override
@@ -156,7 +217,7 @@ class _ApoiosGerencialDashboardViewState
                     size: TFButtonSize.small,
                     variant: TFButtonVariant.secondary,
                     leadingIcon: Icons.download_outlined,
-                    onPressed: () => _exportarExcel(ind),
+                    onPressed: _exportandoExcel ? null : () => _exportarExcel(ind),
                   ),
                 ],
               ),
@@ -539,7 +600,7 @@ class _ApoiosGerencialDashboardViewState
           variant: TFButtonVariant.secondary,
           leadingIcon: Icons.download_outlined,
           fullWidth: true,
-          onPressed: () => _exportarExcel(ind),
+          onPressed: _exportandoExcel ? null : () => _exportarExcel(ind),
         ),
       ],
     );

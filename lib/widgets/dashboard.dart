@@ -10,26 +10,83 @@ import '../services/status_service.dart';
 import '../models/status.dart';
 import '../features/warnings/warnings.dart';
 
-class Dashboard extends StatelessWidget {
+class Dashboard extends StatefulWidget {
   final TaskService taskService;
   final List<Task>? filteredTasks; // Tarefas já filtradas (opcional)
   /// Mapa taskId -> alertas (opcional). Se null, usa mock para contadores.
   final Map<String, List<TaskWarning>>? warningsByTaskId;
   final AppTheme? activeTheme;
-  final StatusService _statusService = StatusService();
+  final StatusService? statusService;
+  final TipoAtividadeService? tipoAtividadeService;
 
-  Dashboard({
+  const Dashboard({
     super.key,
     required this.taskService,
     this.filteredTasks,
     this.warningsByTaskId,
     this.activeTheme,
+    this.statusService,
+    this.tipoAtividadeService,
   });
 
+  @override
+  State<Dashboard> createState() => _DashboardState();
+}
+
+class _DashboardState extends State<Dashboard> {
+  Map<String, Color> _statusColors = const {};
+  Map<String, String> _tipoDescricoes = const {};
+
+  StatusService get _statusService => widget.statusService ?? StatusService();
+  TipoAtividadeService get _tipoAtividadeService =>
+      widget.tipoAtividadeService ?? TipoAtividadeService();
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarMetadados();
+  }
+
+  @override
+  void didUpdateWidget(covariant Dashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.statusService != widget.statusService ||
+        oldWidget.tipoAtividadeService != widget.tipoAtividadeService) {
+      _carregarMetadados();
+    }
+  }
+
+  Future<void> _carregarMetadados() async {
+    final statusFuture = _statusService.getAllStatus().catchError((_) => <Status>[]);
+    final tiposFuture =
+        _tipoAtividadeService.getTiposAtividadeAtivos().catchError((_) => <TipoAtividade>[]);
+
+    final results = await Future.wait([statusFuture, tiposFuture]);
+    if (!mounted) return;
+
+    final statusList = results[0] as List<Status>;
+    final tiposList = results[1] as List<TipoAtividade>;
+
+    final nextStatusColors = <String, Color>{};
+    for (final s in statusList) {
+      nextStatusColors[s.codigo.toUpperCase()] = _hexToColor(s.cor);
+    }
+
+    final nextTipoDescricoes = <String, String>{};
+    for (final t in tiposList) {
+      nextTipoDescricoes[t.codigo.toUpperCase()] = t.descricao;
+    }
+
+    setState(() {
+      _statusColors = nextStatusColors;
+      _tipoDescricoes = nextTipoDescricoes;
+    });
+  }
+
   bool _isLightTheme(BuildContext context) {
-    final effectiveTheme = activeTheme ?? ThemeService.getCurrentTheme();
+    final effectiveTheme = widget.activeTheme ?? ThemeService.getCurrentTheme();
     if (effectiveTheme != AppTheme.light) return false;
-    return activeTheme == AppTheme.light ||
+    return widget.activeTheme == AppTheme.light ||
         Theme.of(context).brightness == Brightness.light;
   }
 
@@ -37,7 +94,7 @@ class Dashboard extends StatelessWidget {
   /// Preserva uma entrada por tarefa distinta presente em [tasks] com ao menos
   /// um alerta ativo, evitando contagem ou listagem de itens fora do filtro.
   Map<String, List<TaskWarning>> _scopedWarningsForTasks(List<Task> tasks) {
-    final source = warningsByTaskId;
+    final source = widget.warningsByTaskId;
     if (source == null || source.isEmpty || tasks.isEmpty) {
       return const <String, List<TaskWarning>>{};
     }
@@ -210,40 +267,11 @@ class Dashboard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMobile = Responsive.isMobile(context);
 
-    Future<Map<String, Color>> loadStatusColors() async {
-      final list = await _statusService.getAllStatus();
-      final map = <String, Color>{};
-      for (final s in list) {
-        map[s.codigo.toUpperCase()] = _hexToColor(s.cor);
-      }
-      return map;
-    }
-
-    Widget buildWithColors(Map<String, dynamic> stats) {
-      return FutureBuilder<Map<String, Color>>(
-        future: loadStatusColors(),
-        builder: (context, colorSnap) {
-          final statusColors = colorSnap.data ?? {};
-          return SingleChildScrollView(
-            padding: EdgeInsets.all(isMobile ? TFSpacing.s8 : TFSpacing.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildSummaryCards(context, stats, isMobile, statusColors),
-                const SizedBox(height: TFSpacing.s16),
-                _buildDetailedStats(context, stats, isMobile),
-              ],
-            ),
-          );
-        },
-      );
-    }
-
     // IMPORTANTE: Sempre usar filteredTasks quando disponível para evitar crash
     // Se filteredTasks não foi fornecido, usar lista vazia em vez de buscar todas as tarefas
-    final tasksToUse = filteredTasks ?? [];
-    
-    if (tasksToUse.isEmpty && filteredTasks == null) {
+    final tasksToUse = widget.filteredTasks ?? [];
+
+    if (tasksToUse.isEmpty && widget.filteredTasks == null) {
       return const Center(
         child: TFEmptyState(
           icon: Icons.info_outline,
@@ -252,10 +280,20 @@ class Dashboard extends StatelessWidget {
         ),
       );
     }
-    
+
     // Calcular estatísticas a partir das tarefas filtradas
     final stats = _calculateStatsFromTasks(tasksToUse);
-    return buildWithColors(stats);
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(isMobile ? TFSpacing.s8 : TFSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildSummaryCards(context, stats, isMobile, _statusColors),
+          const SizedBox(height: TFSpacing.s16),
+          _buildDetailedStats(context, stats, isMobile),
+        ],
+      ),
+    );
   }
 
   Widget _buildSummaryCards(BuildContext context, Map<String, dynamic> stats, bool isMobile, Map<String, Color> statusColors) {
@@ -726,30 +764,22 @@ class Dashboard extends StatelessWidget {
     final tasksToShow = tasks.length > maxTasks ? tasks.take(maxTasks).toList() : tasks;
     final hasMore = tasks.length > maxTasks;
     
+    final statusColors = Map<String, Color>.from(_statusColors);
+
     showDialog(
       context: context,
       builder: (context) {
-        return FutureBuilder<List<Status>>(
-          future: _statusService.getAllStatus(),
-          builder: (context, snapshot) {
-            final mapCorStatus = <String, Color>{};
-            if (snapshot.hasData) {
-              for (final s in snapshot.data!) {
-                mapCorStatus[s.codigo.toUpperCase()] = _hexToColor(s.cor);
-              }
-            }
+        Color resolveStatusColor(String status) {
+          final key = status.toUpperCase();
+          if (statusColors.containsKey(key)) return statusColors[key]!;
+          if (key.contains('CONC') || key.contains('RPAR')) return colors.success;
+          if (key.contains('ANDA')) return colors.warning;
+          if (key.contains('PROG')) return colors.info;
+          if (key.contains('CANC')) return colors.danger;
+          return colors.textSecondary;
+        }
 
-            Color resolveStatusColor(String status) {
-              final key = status.toUpperCase();
-              if (mapCorStatus.containsKey(key)) return mapCorStatus[key]!;
-              if (key.contains('CONC') || key.contains('RPAR')) return colors.success;
-              if (key.contains('ANDA')) return colors.warning;
-              if (key.contains('PROG')) return colors.info;
-              if (key.contains('CANC')) return colors.danger;
-              return colors.textSecondary;
-            }
-
-            return AlertDialog(
+        return AlertDialog(
               backgroundColor: colors.surface,
               insetPadding: isCompactDialog
                   ? const EdgeInsets.symmetric(
@@ -867,8 +897,6 @@ class Dashboard extends StatelessWidget {
                 ),
               ],
             );
-          },
-        );
       },
     );
   }
@@ -1354,7 +1382,7 @@ class Dashboard extends StatelessWidget {
     return DashboardTopRankingList(
       data: data,
       isMobile: isMobile,
-      activeTheme: activeTheme ?? ThemeService.getCurrentTheme(),
+      activeTheme: widget.activeTheme ?? ThemeService.getCurrentTheme(),
       maxItems: maxItems,
     );
   }
@@ -1559,48 +1587,37 @@ class Dashboard extends StatelessWidget {
     final typography = context.tfTypography;
     final isLight = _isLightTheme(context);
 
-    return FutureBuilder<List<TipoAtividade>>(
-      future: TipoAtividadeService().getTiposAtividadeAtivos(),
-      builder: (context, snapshot) {
-        final mapDescricao = <String, String>{};
-        if (snapshot.hasData) {
-          for (final t in snapshot.data!) {
-            mapDescricao[t.codigo.toUpperCase()] = t.descricao;
-          }
-        }
-        String tipoDescricao(String sigla) {
-          final key = sigla.trim().toUpperCase();
-          return mapDescricao[key] ?? sigla;
-        }
+    String tipoDescricao(String sigla) {
+      final key = sigla.trim().toUpperCase();
+      return _tipoDescricoes[key] ?? sigla;
+    }
 
-        return Column(
-          children: distribution.entries.map((entry) {
-            final label = tipoDescricao(entry.key);
-            if (isLight) {
-              return _buildKeyValueDistributionRow(context, label, entry.value);
-            }
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: typography.bodySmall,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Text(
-                    entry.value.toString(),
-                    style: typography.bodySmall.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                ],
+    return Column(
+      children: distribution.entries.map((entry) {
+        final label = tipoDescricao(entry.key);
+        if (isLight) {
+          return _buildKeyValueDistributionRow(context, label, entry.value);
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: typography.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            );
-          }).toList(),
+              Text(
+                entry.value.toString(),
+                style: typography.bodySmall.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
         );
-      },
+      }).toList(),
     );
   }
 

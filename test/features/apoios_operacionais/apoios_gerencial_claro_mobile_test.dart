@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
+import 'package:task2026/utils/export_result.dart';
 import 'package:task2026/features/apoios_operacionais/data/repositories/in_memory_task_apoio_repository.dart';
 import 'package:task2026/features/apoios_operacionais/data/repositories/task_apoio_offline_store.dart';
 import 'package:task2026/features/apoios_operacionais/domain/models/task_apoio_gerencial.dart';
@@ -46,6 +49,11 @@ Future<void> _pumpDashboard(
   double textScale = 1.6,
   String? divisaoAtualId = 'demo-div-frota',
   void Function(String filtroChave)? onSelecionarIndicador,
+  Future<ExportResult> Function({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  })? onExportBytes,
 }) async {
   await ThemeService.saveTheme(theme);
   tester.view.physicalSize = viewport;
@@ -70,6 +78,7 @@ Future<void> _pumpDashboard(
             usuarioAtualNome: 'Usuário Demo',
             divisaoAtualId: divisaoAtualId,
             onSelecionarIndicador: onSelecionarIndicador,
+            onExportBytes: onExportBytes,
           ),
         ),
       ),
@@ -94,6 +103,7 @@ void main() {
       final fixtures = await _criarFixturesDemoOffline();
       addTearDown(fixtures.controller.dispose);
       final filtrosSelecionados = <String>[];
+      final exportacoes = <({String filename, int bytesLen})>[];
 
       await _pumpDashboard(
         tester,
@@ -104,6 +114,19 @@ void main() {
         theme: AppTheme.light,
         textScale: 1.6,
         onSelecionarIndicador: filtrosSelecionados.add,
+        onExportBytes: ({
+          required bytes,
+          required filename,
+          required mimeType,
+        }) async {
+          exportacoes.add((filename: filename, bytesLen: bytes.length));
+          return ExportResult(
+            success: true,
+            filename: filename,
+            pathOrLocation: 'browser',
+            browserDownloadRequested: true,
+          );
+        },
       );
 
       final scrollable = find.byType(Scrollable).first;
@@ -133,6 +156,9 @@ void main() {
       expect(exportRect.height, greaterThanOrEqualTo(44.0));
       await tester.tap(exportBtn);
       await tester.pumpAndSettle();
+      expect(exportacoes, hasLength(1));
+      expect(exportacoes.first.filename, endsWith('.xlsx'));
+      expect(exportacoes.first.bytesLen, greaterThan(0));
       expect(
         find.textContaining('Relatório Excel (.xlsx) gerado com sucesso'),
         findsOneWidget,

@@ -145,7 +145,8 @@ class NotasSAPDashboardView extends StatelessWidget {
       final status = nota.statusSistema?.toUpperCase() ?? 'SEM STATUS';
       porStatus[status] = (porStatus[status] ?? 0) + 1;
 
-      if (status.contains('MSEN')) {
+      final isConcluida = nota.estaConcluida;
+      if (isConcluida) {
         concluidas++;
       } else {
         abertas++;
@@ -164,9 +165,7 @@ class NotasSAPDashboardView extends StatelessWidget {
       porGPM[gpm] = (porGPM[gpm] ?? 0) + 1;
 
       final diasRestantes = nota.diasRestantes;
-      // Excluir notas concluídas (MSEN) do cálculo de vencidas e em risco
-      final isConcluida = status.contains('MSEN');
-      
+      // Excluir notas concluídas do cálculo de vencidas e em risco
       if (diasRestantes == null) {
         semPrazo++;
       } else if (diasRestantes <= 0 && !isConcluida) {
@@ -432,6 +431,7 @@ class NotasSAPDashboardView extends StatelessWidget {
     
     final textScale = _effectiveTextScale(context);
     final expandHeight = isMobile || textScale > 1.15;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return _buildChartCard(
       context,
@@ -444,7 +444,7 @@ class NotasSAPDashboardView extends StatelessWidget {
         valores,
         nomesMeses,
         maxValue,
-        _getColorForMonth,
+        (mes) => _getColorForMonth(mes, isDark: isDark),
         isMobile,
         expandHeight: expandHeight,
       ),
@@ -453,22 +453,21 @@ class NotasSAPDashboardView extends StatelessWidget {
       expandHeight: expandHeight,
     );
   }
-  
-  Color _getColorForMonth(int mes) {
-    final colors = [
-      Colors.blue[400]!,
-      Colors.blue[500]!,
-      Colors.blue[600]!,
-      Colors.blue[700]!,
-      Colors.blue[800]!,
-      Colors.blue[900]!,
-      Colors.indigo[400]!,
-      Colors.indigo[500]!,
-      Colors.indigo[600]!,
-      Colors.indigo[700]!,
-      Colors.indigo[800]!,
-      Colors.indigo[900]!,
-    ];
+
+  Color _getColorForMonth(int mes, {required bool isDark}) {
+    final colors = isDark
+        ? const [
+            TFPrimitiveColors.blue300,
+            TFPrimitiveColors.blue400,
+            TFPrimitiveColors.blue500,
+            TFPrimitiveColors.blue600,
+          ]
+        : const [
+            TFPrimitiveColors.blue600,
+            TFPrimitiveColors.blue700,
+            TFPrimitiveColors.blue800,
+            TFPrimitiveColors.navy800,
+          ];
     return colors[(mes - 1) % colors.length];
   }
 
@@ -540,7 +539,9 @@ class NotasSAPDashboardView extends StatelessWidget {
                               ? Text(
                                   valor.toInt().toString(),
                                   style: typography.caption.copyWith(
-                                    color: Colors.white,
+                                    color: getColor(mes).computeLuminance() > 0.45
+                                        ? TFPrimitiveColors.slate900
+                                        : TFPrimitiveColors.slate50,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 )

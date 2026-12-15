@@ -247,7 +247,9 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
         value: '${indicadores.notasComMateriais}',
         subtitle: '${indicadores.percentualComMateriais.toStringAsFixed(1)}% do total',
         icon: Icons.inventory_2_outlined,
-        color: Colors.purple,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.blue300
+            : TFPrimitiveColors.blue700,
         isMobile: isMobile,
         onTap: () => onDrillDown?.call(comMateriais: true),
       ),
@@ -258,7 +260,9 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
         subtitle:
             '${indicadores.percentualTarefasComAnalisePrevia.toStringAsFixed(1)}% das tarefas',
         icon: Icons.event_available,
-        color: Colors.teal,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? TFPrimitiveColors.green500
+            : TFPrimitiveColors.green700,
         isMobile: isMobile,
         onTap: () => onDrillDown?.call(statusAnalise: 'concluida'),
       ),
@@ -457,10 +461,12 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                   title: val > 0 ? '${val.toInt()}' : '',
                   color: cor,
                   radius: isMobile ? 40 : 50,
-                  titleStyle: const TextStyle(
+                  titleStyle: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                    color: cor.computeLuminance() > 0.45
+                        ? TFPrimitiveColors.slate900
+                        : TFPrimitiveColors.slate50,
                   ),
                 );
               }).toList(),

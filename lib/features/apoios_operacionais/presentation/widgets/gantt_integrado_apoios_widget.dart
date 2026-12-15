@@ -160,6 +160,8 @@ class _GanttIntegradoApoiosWidgetState
   final ScrollController _timelineHorizontalCtrl = ScrollController();
   bool _usarCalendarioOficial = false;
   bool _carregando = true;
+  int _loadSeq = 0;
+  String? _erroCarregamento;
   bool _somenteEmRisco = false;
   bool _somenteEssenciais = false;
   bool _somenteCompartilhados = false;
@@ -180,6 +182,27 @@ class _GanttIntegradoApoiosWidgetState
   }
 
   @override
+  void didUpdateWidget(covariant GanttIntegradoApoiosWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        !_mesmosIdsTasks(
+          oldWidget.atividadesPrincipais,
+          widget.atividadesPrincipais,
+        )) {
+      widget.controller.registrarTasksConhecidas(widget.atividadesPrincipais);
+      _carregar();
+    }
+  }
+
+  bool _mesmosIdsTasks(List<Task> a, List<Task> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
+  }
+
+  @override
   void dispose() {
     _ganttScrollCtrl.dispose();
     _mobileScrollCtrl.dispose();
@@ -189,7 +212,11 @@ class _GanttIntegradoApoiosWidgetState
   }
 
   Future<void> _carregar() async {
-    setState(() => _carregando = true);
+    final seq = ++_loadSeq;
+    setState(() {
+      _carregando = true;
+      _erroCarregamento = null;
+    });
     try {
       await widget.controller.carregarTiposAtivos();
       final ids = widget.atividadesPrincipais.map((t) => t.id).toList();
@@ -210,15 +237,23 @@ class _GanttIntegradoApoiosWidgetState
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _solicitacoes = sols;
         _situacoes = sits;
         _vinculosPorSolicitacao = vincMap;
         _contagemCompartilhadaPorTaskApoio = shareCount;
       });
+    } catch (_) {
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _erroCarregamento =
+            'Não foi possível carregar o cronograma integrado de apoios. Verifique a conexão e tente novamente.';
+      });
     } finally {
-      if (mounted) setState(() => _carregando = false);
+      if (mounted && seq == _loadSeq) {
+        setState(() => _carregando = false);
+      }
     }
   }
 
@@ -323,11 +358,13 @@ class _GanttIntegradoApoiosWidgetState
     TFSemanticColors colors,
     bool isClaro,
   ) {
-    if (!isClaro) return Colors.white;
     if (fundo == colors.warning) return colors.warningForeground;
-    if (fundo == colors.success) return colors.textPrimary;
     if (fundo == colors.danger) return colors.dangerForeground;
-    return colors.primaryForeground;
+    if (isClaro && fundo == colors.success) return colors.textPrimary;
+    if (isClaro && fundo == colors.primary) return colors.primaryForeground;
+    return fundo.computeLuminance() > 0.45
+        ? TFPrimitiveColors.slate900
+        : TFPrimitiveColors.slate50;
   }
 
   Widget _buildBarraFiltros(
@@ -398,7 +435,11 @@ class _GanttIntegradoApoiosWidgetState
                     style: (isClaro ? typo.labelMedium : const TextStyle())
                         .copyWith(
                       color: _escala == entry.$1
-                          ? (isClaro ? colors.primaryForeground : Colors.white)
+                          ? (isClaro
+                              ? colors.primaryForeground
+                              : (colors.primary.computeLuminance() > 0.45
+                                  ? TFPrimitiveColors.slate900
+                                  : TFPrimitiveColors.slate50))
                           : colors.textPrimary,
                       fontWeight: _escala == entry.$1
                           ? FontWeight.w600
@@ -479,6 +520,7 @@ class _GanttIntegradoApoiosWidgetState
         if (isClaro &&
             isMobile &&
             !_carregando &&
+            _erroCarregamento == null &&
             !widget.controller.isBackendProtegido &&
             !_usarCalendarioOficial) {
           return Scrollbar(
@@ -533,36 +575,67 @@ class _GanttIntegradoApoiosWidgetState
             Expanded(
               child: _carregando
                   ? const Center(child: CircularProgressIndicator())
-                  : widget.controller.isBackendProtegido
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              'Gantt Integrado protegido: autentique-se ou ative o Modo Demonstração (DEV) para visualizar os apoios.',
-                              style: typo.bodyMedium
-                                  .copyWith(color: colors.textSecondary),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        )
-                      : _usarCalendarioOficial
-                          ? _buildCalendarioOficialGantt(
-                              sols, inicioJanela, fimJanela)
-                          : isMobile
-                              ? _buildListaMobile(sols, colors, typo)
-                              : _buildTimelineDesktop(
-                                  sols,
-                                  inicioJanela,
-                                  fimJanela,
-                                  colors,
-                                  typo,
-                                  isClaro: isClaro,
-                                  larguraLocal: larguraLocal,
+                  : _erroCarregamento != null
+                      ? _buildErroCarregamento(colors, typo)
+                      : widget.controller.isBackendProtegido
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  'Gantt Integrado protegido: autentique-se ou ative o Modo Demonstração (DEV) para visualizar os apoios.',
+                                  style: typo.bodyMedium
+                                      .copyWith(color: colors.textSecondary),
+                                  textAlign: TextAlign.center,
                                 ),
+                              ),
+                            )
+                          : _usarCalendarioOficial
+                              ? _buildCalendarioOficialGantt(
+                                  sols, inicioJanela, fimJanela)
+                              : isMobile
+                                  ? _buildListaMobile(sols, colors, typo)
+                                  : _buildTimelineDesktop(
+                                      sols,
+                                      inicioJanela,
+                                      fimJanela,
+                                      colors,
+                                      typo,
+                                      isClaro: isClaro,
+                                      larguraLocal: larguraLocal,
+                                    ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildErroCarregamento(TFSemanticColors colors, TFTypography typo) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 40, color: colors.danger),
+            const SizedBox(height: 12),
+            Text(
+              _erroCarregamento!,
+              style: typo.bodyMedium.copyWith(color: colors.textPrimary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            TFButton(
+              key: const ValueKey('gantt_apoios_retry_btn'),
+              label: 'Tentar novamente',
+              size: TFButtonSize.small,
+              variant: TFButtonVariant.secondary,
+              leadingIcon: Icons.refresh,
+              onPressed: _carregar,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1004,7 +1077,11 @@ class _GanttIntegradoApoiosWidgetState
                 child: Text(
                   task.tarefa,
                   style: typo.labelSmall.copyWith(
-                    color: isClaro ? colors.primaryForeground : Colors.white,
+                    color: isClaro
+                        ? colors.primaryForeground
+                        : (colors.primary.computeLuminance() > 0.45
+                            ? TFPrimitiveColors.slate900
+                            : TFPrimitiveColors.slate50),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1535,6 +1612,7 @@ class _GanttIntegradoApoiosWidgetState
                     usuarioAtualId: widget.usuarioAtualId,
                     usuarioAtualNome: widget.usuarioAtualNome,
                   );
+                  if (!mounted) return;
                   await _carregar();
                 },
                 child: const Text('Solicitar reconfirmação'),

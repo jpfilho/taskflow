@@ -60,11 +60,6 @@ class OrdemDashboardView extends StatelessWidget {
     this.appTheme,
   });
 
-  bool _isOrdemConcluida(Ordem ordem) {
-    final status = ordem.statusSistema?.toUpperCase() ?? '';
-    return status.contains('ENCE') || status.contains('ENTE');
-  }
-
   double _effectiveTextScale(BuildContext context) {
     return MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
   }
@@ -107,12 +102,13 @@ class OrdemDashboardView extends StatelessWidget {
     final ordensEmRisco = <Ordem>[];
 
     final now = DateTime.now();
+    final hojeCivil = DateTime(now.year, now.month, now.day);
 
     for (var ordem in ordens) {
       final status = ordem.statusSistema?.toUpperCase() ?? 'SEM STATUS';
       porStatus[status] = (porStatus[status] ?? 0) + 1;
 
-      final isConcluida = _isOrdemConcluida(ordem);
+      final isConcluida = ordem.estaConcluida;
       if (isConcluida) {
         concluidas++;
       } else {
@@ -139,7 +135,8 @@ class OrdemDashboardView extends StatelessWidget {
       if (prazoRef == null) {
         semPrazo++;
       } else {
-        final diffDias = prazoRef.difference(now).inDays;
+        final prazoCivil = DateTime(prazoRef.year, prazoRef.month, prazoRef.day);
+        final diffDias = prazoCivil.difference(hojeCivil).inDays;
         if (diffDias < 0 && !isConcluida) {
           vencidas++;
           ordensVencidas.add(ordem);
@@ -432,7 +429,7 @@ class OrdemDashboardView extends StatelessWidget {
 
     final abertasPorLocal = <String, int>{};
     for (var ordem in ordens) {
-      if (!_isOrdemConcluida(ordem)) {
+      if (!ordem.estaConcluida) {
         final local = ordem.local ?? 'Sem Local';
         abertasPorLocal[local] = (abertasPorLocal[local] ?? 0) + 1;
       }
@@ -507,6 +504,8 @@ class OrdemDashboardView extends StatelessWidget {
       'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
     ];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return _buildChartCard(
       context,
       'Tolerância de Ordens em $anoAtual',
@@ -518,7 +517,7 @@ class OrdemDashboardView extends StatelessWidget {
         valores,
         nomesMeses,
         maxValue,
-        _getColorForMonth,
+        (mes) => _getColorForMonth(mes, isDark: isDark),
         isMobile,
       ),
       null,
@@ -526,21 +525,20 @@ class OrdemDashboardView extends StatelessWidget {
     );
   }
 
-  Color _getColorForMonth(int mes) {
-    final colors = [
-      Colors.blue[400]!,
-      Colors.blue[500]!,
-      Colors.blue[600]!,
-      Colors.blue[700]!,
-      Colors.blue[800]!,
-      Colors.blue[900]!,
-      Colors.indigo[400]!,
-      Colors.indigo[500]!,
-      Colors.indigo[600]!,
-      Colors.indigo[700]!,
-      Colors.indigo[800]!,
-      Colors.indigo[900]!,
-    ];
+  Color _getColorForMonth(int mes, {required bool isDark}) {
+    final colors = isDark
+        ? const [
+            TFPrimitiveColors.blue300,
+            TFPrimitiveColors.blue400,
+            TFPrimitiveColors.blue500,
+            TFPrimitiveColors.blue600,
+          ]
+        : const [
+            TFPrimitiveColors.blue600,
+            TFPrimitiveColors.blue700,
+            TFPrimitiveColors.blue800,
+            TFPrimitiveColors.navy800,
+          ];
     return colors[(mes - 1) % colors.length];
   }
 
