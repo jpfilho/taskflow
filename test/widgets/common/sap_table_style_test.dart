@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
+import 'package:task2026/widgets/common/activity_table_style.dart';
 import 'package:task2026/widgets/common/sap_table_style.dart';
 
 void main() {
@@ -38,10 +39,37 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(lightBorder.horizontalInside.width, 1.2);
-      expect(lightBorder.horizontalInside.color, const Color(0xFF9CA3AF));
-      expect(darkBorder.horizontalInside.color, const Color(0xFF64748B));
+      expect(lightBorder.horizontalInside.color, const Color(0xFFCBD5E1));
+      expect(darkBorder.horizontalInside.color, const Color(0xFF475569));
       expect(darkLink, const Color(0xFF60A5FA));
       expect(lightLink != darkLink, isTrue);
+    });
+
+    testWidgets('suaviza groupDivider em Light e Dark preservando espessura de 2px', (tester) async {
+      late Container lightDivider;
+      late Container darkDivider;
+
+      await tester.pumpWidget(wrapTheme(
+        TaskFlowTheme.light(),
+        Builder(builder: (ctx) {
+          lightDivider = ActivityTableStyle.groupDivider(ctx) as Container;
+          return lightDivider;
+        }),
+      ));
+      await tester.pumpWidget(wrapTheme(
+        TaskFlowTheme.dark(),
+        Builder(builder: (ctx) {
+          darkDivider = ActivityTableStyle.groupDivider(ctx) as Container;
+          return darkDivider;
+        }),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(
+        lightDivider.color,
+        const Color(0xFF1E3A5F).withValues(alpha: 0.36),
+      );
+      expect(darkDivider.color, const Color(0xFF64748B));
     });
 
     testWidgets('respeita densidades do TFDS em dataRowMinHeight e dataRowMaxHeight', (tester) async {

@@ -154,7 +154,7 @@ class ActivityTableStyle {
   static BorderSide taskRowHorizontalBorder(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return BorderSide(
-      color: isDark ? const Color(0xFF64748B) : const Color(0xFF9CA3AF),
+      color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
       width: 1.2,
     );
   }
@@ -163,8 +163,8 @@ class ActivityTableStyle {
   static Widget groupDivider(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final color = isDark
-        ? const Color(0xFF94A3B8)
-        : const Color(0xFF1E3A5F).withValues(alpha: 0.68);
+        ? const Color(0xFF64748B)
+        : const Color(0xFF1E3A5F).withValues(alpha: 0.36);
     return Container(height: 2.0, width: double.infinity, color: color);
   }
 
