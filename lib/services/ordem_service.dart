@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert' show latin1, utf8;
 import 'dart:async';
@@ -1147,25 +1148,26 @@ class OrdemService {
       }
 
       // Usar VIEW otimizada do Supabase para buscar todas as contagens de uma vez
-      // Usar .or() para múltiplos valores (já funciona no código)
       dynamic query = _supabase
           .from('contagens_ordens_tarefas')
           .select('task_id, quantidade');
-      
+
       if (taskIds.length == 1) {
         query = query.eq('task_id', taskIds[0]);
       } else {
-        final orConditions = taskIds.map((id) => 'task_id.eq.$id').join(',');
-        query = query.or(orConditions);
+        query = query.inFilter('task_id', taskIds);
       }
-      
+
       final response = await query;
 
       final contagens = <String, int>{};
       for (var item in response) {
-        final taskId = item['task_id'] as String;
-        final quantidade = item['quantidade'] as int;
-        if (quantidade > 0) {
+        final taskId = item['task_id']?.toString();
+        final rawQtd = item['quantidade'];
+        final quantidade = rawQtd is int
+            ? rawQtd
+            : (rawQtd != null ? int.tryParse(rawQtd.toString()) : null);
+        if (taskId != null && quantidade != null && quantidade > 0) {
           contagens[taskId] = quantidade;
         }
       }
@@ -1206,41 +1208,51 @@ class OrdemService {
         return merged;
       }
 
-      dynamic query = _supabase
-          .from('tasks_ordens')
-          .select('task_id, ordens(tolerancia, status_sistema)');
-      if (taskIds.length == 1) {
-        query = query.eq('task_id', taskIds[0]);
-      } else {
-        query = query.inFilter('task_id', taskIds);
-      }
-
-      final response = await query as List;
       final menores = <String, DateTime>{};
-      for (final raw in response) {
-        if (raw is! Map) continue;
-        final taskId = raw['task_id']?.toString();
-        if (taskId == null || taskId.isEmpty) continue;
-        final ordemMap = raw['ordens'];
-        if (ordemMap is! Map) continue;
-        final statusSist =
-            (ordemMap['status_sistema']?.toString() ?? '').toUpperCase();
-        if (statusSist.contains('ENCE') ||
-            statusSist.contains('ENTE') ||
-            statusSist.contains('MSEN') ||
-            statusSist.contains('CONC') ||
-            statusSist.contains('CANC')) {
-          continue;
+      const pageSize = 1000;
+      var offset = 0;
+      while (offset <= 20000) {
+        dynamic query = _supabase
+            .from('tasks_ordens')
+            .select('task_id, ordens(tolerancia, status_sistema)');
+        if (taskIds.length == 1) {
+          query = query.eq('task_id', taskIds[0]);
+        } else {
+          query = query.inFilter('task_id', taskIds);
         }
-        final rawData = ordemMap['tolerancia'];
-        if (rawData == null) continue;
-        final parsed = DateTime.tryParse(rawData.toString());
-        if (parsed == null) continue;
-        final dt = DateTime(parsed.year, parsed.month, parsed.day);
-        final atual = menores[taskId];
-        if (atual == null || dt.isBefore(atual)) {
-          menores[taskId] = dt;
+
+        final response = await query
+            .order('task_id', ascending: true)
+            .order('ordem_id', ascending: true)
+            .range(offset, offset + pageSize - 1) as List;
+
+        for (final raw in response) {
+          if (raw is! Map) continue;
+          final taskId = raw['task_id']?.toString();
+          if (taskId == null || taskId.isEmpty) continue;
+          final ordemMap = raw['ordens'];
+          if (ordemMap is! Map) continue;
+          final statusSist =
+              (ordemMap['status_sistema']?.toString() ?? '').toUpperCase();
+          if (statusSist.contains('ENCE') ||
+              statusSist.contains('ENTE') ||
+              statusSist.contains('MSEN') ||
+              statusSist.contains('CONC') ||
+              statusSist.contains('CANC')) {
+            continue;
+          }
+          final rawData = ordemMap['tolerancia'];
+          if (rawData == null) continue;
+          final parsed = DateTime.tryParse(rawData.toString());
+          if (parsed == null) continue;
+          final dt = DateTime(parsed.year, parsed.month, parsed.day);
+          final atual = menores[taskId];
+          if (atual == null || dt.isBefore(atual)) {
+            menores[taskId] = dt;
+          }
         }
+        if (response.length < pageSize) break;
+        offset += pageSize;
       }
       return menores;
     } catch (e) {
@@ -1249,69 +1261,160 @@ class OrdemService {
     }
   }
 
-  // Buscar ordens vinculadas a uma tarefa
-  Future<List<Ordem>> getOrdensPorTarefa(String taskId) async {
-    try {
-      // Buscar IDs das ordens vinculadas à tarefa
-      final tasksOrdensResponse = await _supabase
-          .from('tasks_ordens')
-          .select('ordem_id')
-          .eq('task_id', taskId);
+  static const int chunkSize = 100;
 
-      if (tasksOrdensResponse.isEmpty) {
-        return [];
+  static List<Map<String, dynamic>> _normalizarLinhasMapa(dynamic response) {
+    if (response is! List) return const [];
+    return response
+        .whereType<Map>()
+        .map((item) => item.map((k, v) => MapEntry(k.toString(), v)))
+        .toList();
+  }
+
+  @visibleForTesting
+  static Future<List<Ordem>> carregarOrdensPorIdsEmLotes({
+    required List<String> ordemIds,
+    required Future<List<Map<String, dynamic>>> Function(List<String> chunk)
+    buscarNaView,
+    required Future<List<Map<String, dynamic>>> Function(List<String> chunk)
+    buscarNaTabelaBase,
+    int chunkSize = 100,
+    int maxConcurrency = 4,
+  }) async {
+    final idsUnicos = <String>[];
+    final vistos = <String>{};
+    for (final raw in ordemIds) {
+      final id = raw.trim();
+      if (id.isNotEmpty && vistos.add(id)) {
+        idsUnicos.add(id);
+      }
+    }
+    if (idsUnicos.isEmpty) return [];
+
+    final tamanhoLote = chunkSize > 0 ? chunkSize : 100;
+    final concorrencia = maxConcurrency > 0 ? maxConcurrency : 4;
+    final chunks = <List<String>>[];
+    for (var i = 0; i < idsUnicos.length; i += tamanhoLote) {
+      final end = (i + tamanhoLote > idsUnicos.length)
+          ? idsUnicos.length
+          : i + tamanhoLote;
+      chunks.add(idsUnicos.sublist(i, end));
+    }
+
+    var usarTabelaBase = false;
+    Future<List<Map<String, dynamic>>> buscarLote(List<String> chunk) async {
+      if (usarTabelaBase) {
+        return await buscarNaTabelaBase(chunk);
+      }
+      try {
+        return await buscarNaView(chunk);
+      } catch (e) {
+        print(
+          '⚠️ VIEW ordens_com_local indisponível neste lote (${chunk.length} IDs), usando tabela ordens: $e',
+        );
+        usarTabelaBase = true;
+        return await buscarNaTabelaBase(chunk);
+      }
+    }
+
+    final resultadosPorLote = List<List<Map<String, dynamic>>>.filled(
+      chunks.length,
+      const [],
+    );
+
+    // Primeiro lote valida a fonte (view ou fallback antes de paralelizar)
+    resultadosPorLote[0] = await buscarLote(chunks[0]);
+
+    for (var i = 1; i < chunks.length; i += concorrencia) {
+      final fimJanela = (i + concorrencia > chunks.length)
+          ? chunks.length
+          : i + concorrencia;
+      final futures = <Future<void>>[];
+      for (var j = i; j < fimJanela; j++) {
+        final idx = j;
+        futures.add(
+          buscarLote(chunks[idx]).then((linhas) {
+            resultadosPorLote[idx] = linhas;
+          }),
+        );
+      }
+      await Future.wait(futures);
+    }
+
+    final ordens = <Ordem>[];
+    final ordensVistas = <String>{};
+    for (final lote in resultadosPorLote) {
+      for (final item in lote) {
+        final ordem = Ordem.fromMap(item);
+        if (ordensVistas.add(ordem.id)) {
+          ordens.add(ordem);
+        }
+      }
+    }
+    return ordens;
+  }
+
+  // Buscar ordens vinculadas a uma tarefa
+  Future<List<Ordem>> getOrdensPorTarefa(
+    String taskId, {
+    bool propagarErro = false,
+  }) async {
+    try {
+      const pageSize = 1000;
+      var offset = 0;
+      final ordemIds = <String>[];
+      final vistos = <String>{};
+
+      while (offset <= 20000) {
+        final page = await _supabase
+            .from('tasks_ordens')
+            .select('ordem_id')
+            .eq('task_id', taskId)
+            .order('ordem_id', ascending: true)
+            .range(offset, offset + pageSize - 1) as List;
+
+        for (final item in page) {
+          if (item is! Map) continue;
+          final id = item['ordem_id']?.toString().trim() ?? '';
+          if (id.isNotEmpty && vistos.add(id)) {
+            ordemIds.add(id);
+          }
+        }
+        if (page.length < pageSize) break;
+        offset += pageSize;
       }
 
-      final ordemIds = (tasksOrdensResponse as List)
-          .map((item) => item['ordem_id'] as String)
-          .toList();
-
-      // Buscar as ordens usando a VIEW ordens_com_local
       if (ordemIds.isEmpty) {
         return [];
       }
 
-      try {
-        // Tentar usar a VIEW ordens_com_local primeiro
-        dynamic query = _supabase.from('ordens_com_local').select();
-        
-        if (ordemIds.length == 1) {
-          query = query.eq('id', ordemIds[0]);
-        } else {
-          final orConditions = ordemIds.map((id) => 'id.eq.$id').join(',');
-          query = query.or(orConditions);
-        }
-        
-        final response = await query;
-
-        return (response as List)
-            .map((item) => Ordem.fromMap(item as Map<String, dynamic>))
-            .toList();
-      } catch (e) {
-        // Se a VIEW não existir, usar a tabela ordens diretamente como fallback
-        print('⚠️ VIEW ordens_com_local não encontrada, usando tabela ordens diretamente: $e');
-        try {
-          dynamic query = _supabase.from('ordens').select();
-          
-          if (ordemIds.length == 1) {
-            query = query.eq('id', ordemIds[0]);
+      return await carregarOrdensPorIdsEmLotes(
+        ordemIds: ordemIds,
+        chunkSize: chunkSize,
+        buscarNaView: (chunk) async {
+          dynamic query = _supabase.from('ordens_com_local').select();
+          if (chunk.length == 1) {
+            query = query.eq('id', chunk[0]);
           } else {
-            final orConditions = ordemIds.map((id) => 'id.eq.$id').join(',');
-            query = query.or(orConditions);
+            query = query.inFilter('id', chunk);
           }
-          
           final response = await query;
-
-          return (response as List)
-              .map((item) => Ordem.fromMap(item as Map<String, dynamic>))
-              .toList();
-        } catch (e2) {
-          print('❌ Erro ao buscar ordens da tarefa (fallback): $e2');
-          return [];
-        }
-      }
+          return _normalizarLinhasMapa(response);
+        },
+        buscarNaTabelaBase: (chunk) async {
+          dynamic query = _supabase.from('ordens').select();
+          if (chunk.length == 1) {
+            query = query.eq('id', chunk[0]);
+          } else {
+            query = query.inFilter('id', chunk);
+          }
+          final response = await query;
+          return _normalizarLinhasMapa(response);
+        },
+      );
     } catch (e) {
       print('❌ Erro ao buscar ordens da tarefa: $e');
+      if (propagarErro) rethrow;
       return [];
     }
   }

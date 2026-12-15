@@ -2290,7 +2290,11 @@ class _TaskTableState extends State<TaskTable> {
     _openingDetailModal = true;
     try {
       final loader =
-          widget.ordensByTaskLoader ?? _ordemService.getOrdensPorTarefa;
+          widget.ordensByTaskLoader ??
+          (String id) => _ordemService.getOrdensPorTarefa(
+            id,
+            propagarErro: true,
+          );
       final ordens = await loader(task.id);
       if (!mounted) return;
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert' show latin1, utf8;
 import '../models/nota_sap.dart';
@@ -1972,66 +1973,151 @@ class NotaSAPService {
     }
   }
 
+  @visibleForTesting
+  static Future<List<NotaSAP>> carregarNotasPorIdsEmLotes({
+    required List<String> notaIds,
+    required Future<List<Map<String, dynamic>>> Function(List<String> chunk)
+    buscarNaTabelaBase,
+    int chunkSize = 100,
+    int maxConcurrency = 4,
+  }) async {
+    final idsUnicos = <String>[];
+    final vistos = <String>{};
+    for (final raw in notaIds) {
+      final id = raw.trim();
+      if (id.isNotEmpty && vistos.add(id)) {
+        idsUnicos.add(id);
+      }
+    }
+    if (idsUnicos.isEmpty) return [];
+
+    final tamanhoLote = chunkSize > 0 ? chunkSize : 100;
+    final concorrencia = maxConcurrency > 0 ? maxConcurrency : 4;
+    final chunks = <List<String>>[];
+    for (var i = 0; i < idsUnicos.length; i += tamanhoLote) {
+      final end = (i + tamanhoLote > idsUnicos.length)
+          ? idsUnicos.length
+          : i + tamanhoLote;
+      chunks.add(idsUnicos.sublist(i, end));
+    }
+
+    final resultadosPorLote = List<List<Map<String, dynamic>>>.filled(
+      chunks.length,
+      const [],
+    );
+
+    for (var i = 0; i < chunks.length; i += concorrencia) {
+      final fimJanela = (i + concorrencia > chunks.length)
+          ? chunks.length
+          : i + concorrencia;
+      final futures = <Future<void>>[];
+      for (var j = i; j < fimJanela; j++) {
+        final idx = j;
+        futures.add(
+          buscarNaTabelaBase(chunks[idx]).then((linhas) {
+            resultadosPorLote[idx] = linhas;
+          }),
+        );
+      }
+      await Future.wait(futures);
+    }
+
+    final notas = <NotaSAP>[];
+    final notasVistas = <String>{};
+    for (final lote in resultadosPorLote) {
+      for (final item in lote) {
+        final nota = NotaSAP.fromMap(item);
+        if (notasVistas.add(nota.id)) {
+          notas.add(nota);
+        }
+      }
+    }
+    return notas;
+  }
+
   // Buscar notas vinculadas a uma tarefa
   Future<List<NotaSAP>> getNotasPorTarefa(String taskId) async {
+    const pageSize = 1000;
     try {
-      final response = await _supabase
-          .from('tasks_notas_sap')
-          .select('notas_sap_com_prazo(*)')
-          .eq('task_id', taskId);
+      final notas = <NotaSAP>[];
+      final notasVistas = <String>{};
+      var offset = 0;
 
-      final list = response as List;
-      if (list.isEmpty) return [];
-
-      return list.map((item) {
-        // Supabase pode retornar LinkedMap — converter para Map<String, dynamic>
-        final raw = item is Map
-            ? item.map((key, value) => MapEntry(key.toString(), value))
-            : item as Map<String, dynamic>;
-        final notaData = raw['notas_sap_com_prazo'];
-        if (notaData == null) return null;
-        final notaMap = notaData is Map
-            ? notaData.map((key, value) => MapEntry(key.toString(), value))
-            : notaData as Map<String, dynamic>;
-        return NotaSAP.fromMap(notaMap);
-      }).where((n) => n != null).cast<NotaSAP>().toList();
-    } catch (e, stackTrace) {
-      print('⚠️ Erro ao buscar notas da tarefa (VIEW): $e');
-      print('⚠️ Tentando fallback pela tabela base...');
-      // Fallback: buscar IDs das notas na junction e depois os dados na tabela base
-      try {
-        final junctionResponse = await _supabase
+      while (offset <= 20000) {
+        final list = await _supabase
             .from('tasks_notas_sap')
-            .select('nota_sap_id')
-            .eq('task_id', taskId);
+            .select('notas_sap_com_prazo(*)')
+            .eq('task_id', taskId)
+            .order('nota_sap_id', ascending: true)
+            .range(offset, offset + pageSize - 1) as List;
 
-        final junctionList = junctionResponse as List;
-        if (junctionList.isEmpty) return [];
-
-        final notaIds = junctionList.map((item) {
+        for (final item in list) {
           final raw = item is Map
               ? item.map((key, value) => MapEntry(key.toString(), value))
               : item as Map<String, dynamic>;
-          return raw['nota_sap_id']?.toString();
-        }).where((id) => id != null).cast<String>().toList();
+          final notaData = raw['notas_sap_com_prazo'];
+          if (notaData == null) continue;
+          final notaMap = notaData is Map
+              ? notaData.map((key, value) => MapEntry(key.toString(), value))
+              : notaData as Map<String, dynamic>;
+          final nota = NotaSAP.fromMap(notaMap);
+          if (notasVistas.add(nota.id)) {
+            notas.add(nota);
+          }
+        }
+        if (list.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return notas;
+    } catch (e, stackTrace) {
+      print('⚠️ Erro ao buscar notas da tarefa (VIEW): $e');
+      print('⚠️ Tentando fallback pela tabela base...');
+      // Fallback: buscar IDs das notas na junction paginada e depois os dados em lotes de 100
+      try {
+        final notaIds = <String>[];
+        final idsVistos = <String>{};
+        var offset = 0;
+
+        while (offset <= 20000) {
+          final junctionList = await _supabase
+              .from('tasks_notas_sap')
+              .select('nota_sap_id')
+              .eq('task_id', taskId)
+              .order('nota_sap_id', ascending: true)
+              .range(offset, offset + pageSize - 1) as List;
+
+          for (final item in junctionList) {
+            final raw = item is Map
+                ? item.map((key, value) => MapEntry(key.toString(), value))
+                : item as Map<String, dynamic>;
+            final id = raw['nota_sap_id']?.toString().trim() ?? '';
+            if (id.isNotEmpty && idsVistos.add(id)) {
+              notaIds.add(id);
+            }
+          }
+          if (junctionList.length < pageSize) break;
+          offset += pageSize;
+        }
 
         if (notaIds.isEmpty) return [];
 
-        // Buscar dados das notas na tabela base
-        dynamic notasQuery = _supabase.from('notas_sap').select();
-        if (notaIds.length == 1) {
-          notasQuery = notasQuery.eq('id', notaIds[0]);
-        } else {
-          notasQuery = notasQuery.inFilter('id', notaIds);
-        }
-        final notasResponse = await notasQuery;
-
-        return (notasResponse as List).map((item) {
-          final notaMap = item is Map
-              ? item.map((key, value) => MapEntry(key.toString(), value))
-              : item as Map<String, dynamic>;
-          return NotaSAP.fromMap(notaMap);
-        }).toList();
+        return await carregarNotasPorIdsEmLotes(
+          notaIds: notaIds,
+          buscarNaTabelaBase: (chunk) async {
+            dynamic notasQuery = _supabase.from('notas_sap').select();
+            if (chunk.length == 1) {
+              notasQuery = notasQuery.eq('id', chunk[0]);
+            } else {
+              notasQuery = notasQuery.inFilter('id', chunk);
+            }
+            final notasResponse = await notasQuery;
+            return (notasResponse as List)
+                .whereType<Map>()
+                .map((item) => item.map((k, v) => MapEntry(k.toString(), v)))
+                .toList();
+          },
+        );
       } catch (e2, stackTrace2) {
         print('❌ Erro no fallback ao buscar notas da tarefa: $e2');
         print('❌ Stack original: $stackTrace');
@@ -2081,18 +2167,16 @@ class NotaSAPService {
       }
 
       // Usar VIEW otimizada do Supabase para buscar todas as contagens de uma vez
-      // Usar .or() para múltiplos valores (já funciona no código)
       dynamic query = _supabase
           .from('contagens_notas_sap_tarefas')
           .select('task_id, quantidade');
-      
+
       if (taskIds.length == 1) {
         query = query.eq('task_id', taskIds[0]);
       } else {
-        final orConditions = taskIds.map((id) => 'task_id.eq.$id').join(',');
-        query = query.or(orConditions);
+        query = query.inFilter('task_id', taskIds);
       }
-      
+
       final response = await query;
 
       final contagens = <String, int>{};
@@ -2149,41 +2233,51 @@ class NotaSAPService {
         return merged;
       }
 
-      dynamic query = _supabase
-          .from('tasks_notas_sap')
-          .select('task_id, notas_sap_com_prazo(data_vencimento, conclusao_desejada, status_sistema)');
-      if (taskIds.length == 1) {
-        query = query.eq('task_id', taskIds[0]);
-      } else {
-        query = query.inFilter('task_id', taskIds);
-      }
-
-      final response = await query as List;
       final menores = <String, DateTime>{};
-      for (final raw in response) {
-        if (raw is! Map) continue;
-        final taskId = raw['task_id']?.toString();
-        if (taskId == null || taskId.isEmpty) continue;
-        final notaMap = raw['notas_sap_com_prazo'];
-        if (notaMap is! Map) continue;
-        final statusSist =
-            (notaMap['status_sistema']?.toString() ?? '').toUpperCase();
-        if (statusSist.contains('MSEN') ||
-            statusSist.contains('ENCE') ||
-            statusSist.contains('ENTE') ||
-            statusSist.contains('CONC') ||
-            statusSist.contains('CANC')) {
-          continue;
+      const pageSize = 1000;
+      var offset = 0;
+      while (offset <= 20000) {
+        dynamic query = _supabase
+            .from('tasks_notas_sap')
+            .select('task_id, notas_sap_com_prazo(data_vencimento, conclusao_desejada, status_sistema)');
+        if (taskIds.length == 1) {
+          query = query.eq('task_id', taskIds[0]);
+        } else {
+          query = query.inFilter('task_id', taskIds);
         }
-        final rawData = notaMap['data_vencimento'] ?? notaMap['conclusao_desejada'];
-        if (rawData == null) continue;
-        final parsed = DateTime.tryParse(rawData.toString());
-        if (parsed == null) continue;
-        final dt = DateTime(parsed.year, parsed.month, parsed.day);
-        final atual = menores[taskId];
-        if (atual == null || dt.isBefore(atual)) {
-          menores[taskId] = dt;
+
+        final response = await query
+            .order('task_id', ascending: true)
+            .order('nota_sap_id', ascending: true)
+            .range(offset, offset + pageSize - 1) as List;
+
+        for (final raw in response) {
+          if (raw is! Map) continue;
+          final taskId = raw['task_id']?.toString();
+          if (taskId == null || taskId.isEmpty) continue;
+          final notaMap = raw['notas_sap_com_prazo'];
+          if (notaMap is! Map) continue;
+          final statusSist =
+              (notaMap['status_sistema']?.toString() ?? '').toUpperCase();
+          if (statusSist.contains('MSEN') ||
+              statusSist.contains('ENCE') ||
+              statusSist.contains('ENTE') ||
+              statusSist.contains('CONC') ||
+              statusSist.contains('CANC')) {
+            continue;
+          }
+          final rawData = notaMap['data_vencimento'] ?? notaMap['conclusao_desejada'];
+          if (rawData == null) continue;
+          final parsed = DateTime.tryParse(rawData.toString());
+          if (parsed == null) continue;
+          final dt = DateTime(parsed.year, parsed.month, parsed.day);
+          final atual = menores[taskId];
+          if (atual == null || dt.isBefore(atual)) {
+            menores[taskId] = dt;
+          }
         }
+        if (response.length < pageSize) break;
+        offset += pageSize;
       }
       return menores;
     } catch (e) {

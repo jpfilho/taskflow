@@ -32,6 +32,7 @@ import 'notas_sap_vinculadas_dialog.dart';
 class TaskViewDialog extends StatefulWidget {
   final Task task;
   final Function(Task)? onEdit;
+  final Function(Task)? onDuplicate;
   final Function(Task)? onUpdated;
   final TaskApoioUiController? apoioController;
   final Future<List<NotaSAP>> Function(String taskId)? notasLoader;
@@ -41,11 +42,13 @@ class TaskViewDialog extends StatefulWidget {
   final Future<GrupoChat?> Function(String taskId)? chatGrupoLoader;
   final Future<bool> Function(String email)? editPermissionChecker;
   final Future<Task?> Function(String taskId)? taskFetcher;
+  final Future<Task> Function(Task task)? taskDuplicator;
 
   const TaskViewDialog({
     super.key,
     required this.task,
     this.onEdit,
+    this.onDuplicate,
     this.onUpdated,
     this.apoioController,
     this.notasLoader,
@@ -55,7 +58,45 @@ class TaskViewDialog extends StatefulWidget {
     this.chatGrupoLoader,
     this.editPermissionChecker,
     this.taskFetcher,
+    this.taskDuplicator,
   });
+
+  /// Gera uma cópia normalizada pronta para criação de tarefa duplicada.
+  static Task prepararTarefaDuplicada(Task task) {
+    final normalizedSegments = task.ganttSegments.map((segment) {
+      return segment.copyWith(
+        dataInicio: DateTime(
+          segment.dataInicio.year,
+          segment.dataInicio.month,
+          segment.dataInicio.day,
+        ),
+        dataFim: DateTime(
+          segment.dataFim.year,
+          segment.dataFim.month,
+          segment.dataFim.day,
+        ),
+      );
+    }).toList();
+
+    final agora = DateTime.now();
+    return task.copyWith(
+      id: agora.millisecondsSinceEpoch.toString(),
+      tarefa: task.tarefa,
+      dataCriacao: agora,
+      dataAtualizacao: agora,
+      ganttSegments: normalizedSegments,
+      dataInicio: DateTime(
+        task.dataInicio.year,
+        task.dataInicio.month,
+        task.dataInicio.day,
+      ),
+      dataFim: DateTime(
+        task.dataFim.year,
+        task.dataFim.month,
+        task.dataFim.day,
+      ),
+    );
+  }
 
   @override
   State<TaskViewDialog> createState() => _TaskViewDialogState();
@@ -85,6 +126,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   bool _loadingSAP = true;
   bool _canEdit = false;
   bool _openingEdit = false;
+  bool _duplicating = false;
 
   GrupoChat? _grupoChat;
   String? _chatLoadError;
@@ -197,18 +239,27 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   Future<void> _checkEditPermission() async {
     try {
       final usuario = _authService.currentUser;
-      if (usuario == null) {
+      if (usuario != null && usuario.isRoot) {
         if (!mounted) return;
         setState(() {
-          _canEdit = false;
+          _canEdit = true;
         });
         return;
       }
 
-      if (usuario.isRoot) {
+      if (widget.editPermissionChecker != null) {
+        final permitido = await widget.editPermissionChecker!(usuario?.email ?? '');
         if (!mounted) return;
         setState(() {
-          _canEdit = true;
+          _canEdit = permitido;
+        });
+        return;
+      }
+
+      if (usuario == null) {
+        if (!mounted) return;
+        setState(() {
+          _canEdit = false;
         });
         return;
       }
@@ -222,9 +273,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         return;
       }
 
-      final checker = widget.editPermissionChecker ??
-          _executorService.isCoordenadorOuGerentePorLogin;
-      final permitido = await checker(email);
+      final permitido = await _executorService.isCoordenadorOuGerentePorLogin(email);
       if (!mounted) return;
       setState(() {
         _canEdit = permitido;
@@ -235,6 +284,70 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       setState(() {
         _canEdit = false;
       });
+    }
+  }
+
+  Future<void> _duplicarTarefa() async {
+    if (_duplicating || _openingEdit) return;
+    if (!_canEdit) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Você não tem permissão para duplicar tarefas'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (widget.onDuplicate != null) {
+      _duplicating = true;
+      Navigator.of(context).pop();
+      widget.onDuplicate!(widget.task);
+      return;
+    }
+
+    final messenger =
+        ScaffoldMessenger.maybeOf(Navigator.of(context, rootNavigator: true).context) ??
+        ScaffoldMessenger.maybeOf(context);
+
+    setState(() => _duplicating = true);
+    try {
+      final fetcher = widget.taskFetcher ?? _taskService.getTaskById;
+      final taskAtualizada = await fetcher(widget.task.id);
+      final taskBase = taskAtualizada ?? widget.task;
+      final duplicatedTask = TaskViewDialog.prepararTarefaDuplicada(taskBase);
+      final duplicator = widget.taskDuplicator ?? _taskService.createTask;
+      final createdTask = await duplicator(duplicatedTask);
+
+      widget.onUpdated?.call(createdTask);
+
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('Tarefa duplicada com sucesso!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      debugPrint('⚠️ Erro ao duplicar tarefa no modal de detalhes: $e');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível duplicar a tarefa. Tente novamente.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _duplicating = false);
+      } else {
+        _duplicating = false;
+      }
     }
   }
 
@@ -2529,13 +2642,23 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       style: closeButtonStyle,
     );
 
+    final Widget? duplicateActionButton = _canEdit
+        ? TFButton(
+            label: 'Duplicar',
+            leadingIcon: Icons.copy_outlined,
+            variant: TFButtonVariant.secondary,
+            loading: _duplicating,
+            onPressed: (_duplicating || _openingEdit) ? null : _duplicarTarefa,
+          )
+        : null;
+
     final Widget? editActionButton = _canEdit
         ? TFButton(
             label: 'Editar Tarefa',
             leadingIcon: Icons.edit_outlined,
             variant: TFButtonVariant.primary,
             loading: _openingEdit,
-            onPressed: _openingEdit ? null : _editarTarefa,
+            onPressed: (_openingEdit || _duplicating) ? null : _editarTarefa,
           )
         : null;
 
@@ -2556,30 +2679,20 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           top: BorderSide(color: colors.borderDefault, width: 1),
         ),
       ),
-      child: isLightTheme
-          ? SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  if (editActionButton != null) editActionButton,
-                  closeActionButton,
-                ],
-              ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (editActionButton != null) ...[
-                  editActionButton,
-                  const SizedBox(width: 10),
-                ],
-                closeActionButton,
-              ],
-            ),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            if (duplicateActionButton != null) duplicateActionButton,
+            if (editActionButton != null) editActionButton,
+            closeActionButton,
+          ],
+        ),
+      ),
     );
   }
 

@@ -252,6 +252,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   // ── UI misc ───────────────────────────────────────────────────────────────
   Timer? _emptyTimer;
   bool _showEmptyMessage = false;
+  bool _abrindoModalVinculos = false;
   StreamSubscription<String>? _statusChangeSubscription;
 
   static final RegExp _uuidRegex = RegExp(
@@ -4250,24 +4251,61 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   }
 
   Future<void> _mostrarNotasSAP(Task task) async {
-    final notas = await _notaSAPService.getNotasPorTarefa(task.id);
-    if (!mounted) return;
-    if (notas.isNotEmpty) {
-      setState(() => _notasSAPCount[task.id] = notas.length);
-      _mostrarDialogNotasSAP(notas, task);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nenhuma nota SAP vinculada')));
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    try {
+      final notas = await _notaSAPService.getNotasPorTarefa(task.id);
+      if (!mounted) return;
+      if (notas.isNotEmpty) {
+        setState(() => _notasSAPCount[task.id] = notas.length);
+        _mostrarDialogNotasSAP(notas, task);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma nota SAP vinculada')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível carregar as notas SAP vinculadas. Tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      _abrindoModalVinculos = false;
     }
   }
 
   Future<void> _mostrarOrdens(Task task) async {
-    final ordens = await _ordemService.getOrdensPorTarefa(task.id);
-    if (!mounted) return;
-    if (ordens.isNotEmpty) {
-      setState(() => _ordensCount[task.id] = ordens.length);
-      _mostrarDialogOrdens(ordens, task);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nenhuma ordem vinculada')));
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    try {
+      final ordens = await _ordemService.getOrdensPorTarefa(
+        task.id,
+        propagarErro: true,
+      );
+      if (!mounted) return;
+      if (ordens.isNotEmpty) {
+        setState(() => _ordensCount[task.id] = ordens.length);
+        _mostrarDialogOrdens(ordens, task);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma ordem vinculada')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível carregar as ordens vinculadas. Tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      _abrindoModalVinculos = false;
     }
   }
 

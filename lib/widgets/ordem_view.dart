@@ -3828,6 +3828,11 @@ class _OrdemViewState extends State<OrdemView> {
 
     final diasRestantes = prazoSemHora.difference(hojeSemHora).inDays;
     final severity = _getPrazoSeverity(prazo);
+    final Color? customColor = diasRestantes < 0
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? Colors.grey.shade200
+            : Colors.black)
+        : null;
 
     String diasLabel;
     IconData icon;
@@ -3854,6 +3859,7 @@ class _OrdemViewState extends State<OrdemView> {
       child: TFStatusBadge(
         label: '$dataFmt ($diasLabel)',
         severity: severity,
+        customColor: customColor,
         icon: icon,
         compact: true,
       ),

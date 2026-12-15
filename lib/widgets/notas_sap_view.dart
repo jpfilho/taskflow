@@ -6461,6 +6461,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             ? '$dataFmt (Hoje)'
             : '$dataFmt ($diasRestantes d)';
 
+    final Color? customColor = diasRestantes < 0
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? Colors.grey.shade200
+            : Colors.black)
+        : null;
+
     return Tooltip(
       message: diasRestantes < 0
           ? 'Prazo ultrapassado há ${diasRestantes.abs()} dia(s)'
@@ -6470,6 +6476,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       child: TFStatusBadge(
         label: label,
         severity: severity,
+        customColor: customColor,
         icon: icon,
         compact: true,
       ),

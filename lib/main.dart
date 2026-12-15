@@ -4062,6 +4062,7 @@ class _MainScreenState extends State<MainScreen> {
         task: task,
         apoioController: _apoioController,
         onEdit: _isViewingOutraDivisao ? null : (t) => _editTaskById(t.id),
+        onDuplicate: _isViewingOutraDivisao ? null : (t) => _duplicateTask(t),
       ),
     );
   }
