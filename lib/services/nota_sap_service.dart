@@ -406,14 +406,24 @@ class NotaSAPService {
   DateTime? _centrosTrabalhoCacheTime;
   static const _centrosTrabalhoCacheTimeout = Duration(minutes: 5);
 
+  /// Invalida o cache local dos centros de trabalho do usuário para forçar nova leitura.
+  void invalidarCacheCentrosTrabalho() {
+    _centrosTrabalhoCache = null;
+    _centrosTrabalhoCacheUserId = null;
+    _centrosTrabalhoCacheTime = null;
+  }
+
   // Obter centros de trabalho do usuário baseado no perfil
   // Retornar lista de pares (centro, gpm) para o usuário
-  Future<List<Map<String, String>>> _obterCentrosTrabalhoComGPMUsuario() async {
+  Future<List<Map<String, String>>> _obterCentrosTrabalhoComGPMUsuario({
+    bool propagarErro = false,
+  }) async {
     final usuario = _authService.currentUser;
     final userId = usuario?.id;
     
-    // Verificar cache
-    if (_centrosTrabalhoCache != null && 
+    // Verificar cache apenas se houver centros válidos salvos
+    if (_centrosTrabalhoCache != null &&
+        _centrosTrabalhoCache!.isNotEmpty &&
         _centrosTrabalhoCacheUserId == userId &&
         _centrosTrabalhoCacheTime != null &&
         DateTime.now().difference(_centrosTrabalhoCacheTime!) < _centrosTrabalhoCacheTimeout) {
@@ -433,7 +443,9 @@ class NotaSAPService {
       }
 
       // Buscar todos os centros de trabalho
-      final todosCentros = await _centroTrabalhoService.getAllCentrosTrabalho();
+      final todosCentros = await _centroTrabalhoService.getAllCentrosTrabalho(
+        propagarErro: propagarErro,
+      );
       
       // Filtrar centros de trabalho baseado no perfil do usuário
       final centrosPermitidos = todosCentros.where((centro) {
@@ -467,21 +479,28 @@ class NotaSAPService {
         print('     - ${item['centro']} (GPM: ${item['gpm']})');
       }
 
-      // Atualizar cache
-      _centrosTrabalhoCache = centrosComGPM;
-      _centrosTrabalhoCacheUserId = userId;
-      _centrosTrabalhoCacheTime = DateTime.now();
+      // Só grava em cache quando a consulta ao catálogo retornou centros reais (evita envenenar cache por falha/timeout).
+      if (todosCentros.isNotEmpty) {
+        _centrosTrabalhoCache = centrosComGPM;
+        _centrosTrabalhoCacheUserId = userId;
+        _centrosTrabalhoCacheTime = DateTime.now();
+      }
 
       return centrosComGPM;
     } catch (e) {
       print('⚠️ Erro ao obter centros de trabalho do usuário: $e');
+      if (propagarErro) rethrow;
       return [];
     }
   }
 
   // Manter método antigo para compatibilidade (retorna apenas nomes)
-  Future<List<String>> _obterCentrosTrabalhoUsuario() async {
-    final centrosComGPM = await _obterCentrosTrabalhoComGPMUsuario();
+  Future<List<String>> _obterCentrosTrabalhoUsuario({
+    bool propagarErro = false,
+  }) async {
+    final centrosComGPM = await _obterCentrosTrabalhoComGPMUsuario(
+      propagarErro: propagarErro,
+    );
     return centrosComGPM.map((item) => item['centro']!).toList();
   }
 
@@ -948,6 +967,7 @@ class NotaSAPService {
     String? filtroStatusUsuarioUnico,
     String? filtroGpmUnico,
     String colunasSelect = kColunasEssenciaisNotaSap,
+    bool propagarErro = false,
   }) async {
     await garantirCacheEnriquecimento();
 
@@ -1017,7 +1037,10 @@ class NotaSAPService {
       ('2019-01-01', '2024-01-01'),
     ];
 
-    Future<List> consultarHistoricoAntes2025(int limite) async {
+    Future<List> consultarHistoricoAntes2025(
+      int limite, {
+      bool rethrowOnError = false,
+    }) async {
       try {
         dynamic q = construirQueryBase().lt('criado_em', '2025-01-01');
         if (filtroTipoNota == 'abertas') {
@@ -1029,6 +1052,7 @@ class NotaSAPService {
         return res as List;
       } catch (e) {
         print('⚠️ [buscarMapasNotasSapRapido] Consulta histórica (< 2025-01-01) falhou: $e');
+        if (rethrowOnError) rethrow;
         return const [];
       }
     }
@@ -1056,7 +1080,10 @@ class NotaSAPService {
       return const [];
     }
 
-    Future<List> consultarNull(int limite) async {
+    Future<List> consultarNull(
+      int limite, {
+      bool rethrowOnError = false,
+    }) async {
       try {
         final res = await construirQueryBase()
             .isFilter('criado_em', null)
@@ -1064,6 +1091,7 @@ class NotaSAPService {
         return res as List;
       } catch (e) {
         print('⚠️ [buscarMapasNotasSapRapido] Consulta complementar criado_em IS NULL falhou: $e');
+        if (rethrowOnError) rethrow;
         return const [];
       }
     }
@@ -1076,16 +1104,42 @@ class NotaSAPService {
         ('2025-07-01', '2026-01-01'),
         ('2025-01-01', '2025-07-01'),
       ];
+      Object? primeiroErro;
+      int falhasParalelas = 0;
+
+      Future<List> executarComContagem(Future<List> Function() fn, String rotulo) async {
+        try {
+          return await fn();
+        } catch (e) {
+          falhasParalelas++;
+          primeiroErro ??= e;
+          print('⚠️ [buscarMapasNotasSapRapido] Consulta paralela [$rotulo] falhou: $e');
+          return const [];
+        }
+      }
+
       final resultadosParalelos = await Future.wait<List>([
         for (final (inicioJanela, fimJanela) in janelasRecentes)
-          consultarJanelaComRetry(inicioJanela, fimJanela, targetLimit)
-              .catchError((e) {
-            print('⚠️ [buscarMapasNotasSapRapido] Janela paralela [$inicioJanela - ${fimJanela ?? 'hoje'}] falhou: $e');
-            return const [];
-          }),
-        consultarHistoricoAntes2025(targetLimit),
-        consultarNull(100),
+          executarComContagem(
+            () => consultarJanelaComRetry(inicioJanela, fimJanela, targetLimit),
+            '$inicioJanela - ${fimJanela ?? 'hoje'}',
+          ),
+        executarComContagem(
+          () => consultarHistoricoAntes2025(targetLimit, rethrowOnError: true),
+          '< 2025-01-01',
+        ),
+        executarComContagem(
+          () => consultarNull(100, rethrowOnError: true),
+          'criado_em IS NULL',
+        ),
       ]);
+
+      final totalConsultasParalelas = janelasRecentes.length + 2;
+      if (propagarErro &&
+          falhasParalelas == totalConsultasParalelas &&
+          primeiroErro != null) {
+        throw primeiroErro!;
+      }
 
       final idsVistos = <String>{};
       for (final res in resultadosParalelos) {
@@ -1185,7 +1239,9 @@ class NotaSAPService {
       if (usuario != null && usuario.isRoot) {
         print('🔓 Usuário root - sem filtros de perfil aplicados');
       } else {
-        final centrosTrabalhoUsuario = await _obterCentrosTrabalhoUsuario();
+        final centrosTrabalhoUsuario = await _obterCentrosTrabalhoUsuario(
+          propagarErro: propagarErro,
+        );
         if (centrosTrabalhoUsuario.isNotEmpty) {
           centrosCompletos = centrosTrabalhoUsuario.map((c) => c.trim()).where((c) => c.isNotEmpty).toSet().toList();
           temFiltro = centrosCompletos.isNotEmpty;
@@ -1230,6 +1286,7 @@ class NotaSAPService {
         filtroStatusUsuarioUnico:
             (filtroStatusUsuario != null && filtroStatusUsuario.length == 1) ? filtroStatusUsuario[0] : null,
         filtroGpmUnico: (filtroGPMs != null && filtroGPMs.length == 1) ? filtroGPMs[0] : null,
+        propagarErro: propagarErro,
       );
 
       querySw.stop();

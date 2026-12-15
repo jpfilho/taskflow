@@ -211,7 +211,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         _filtroEquipesTarefa.length +
         _filtroExecutoresTarefa.length +
         _filtroTags.length;
-    if (_filtroGPMs.isNotEmpty) count++;
+    if (_tipoFiltro != null) count++;
     if (_filtroAposTolerancia) count++;
     if (_filtroPeriodoVencimento != null) count++;
     if (_filtroAnaliseStatus != null) count++;
@@ -222,6 +222,76 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       count++;
     }
     return count;
+  }
+
+  static String _labelTipoFiltro(String? tipoFiltro) {
+    switch (tipoFiltro) {
+      case 'vegetacao':
+        return 'Vegetação (PD)';
+      case 'trator':
+        return 'Trator (TR)';
+      case 'manutencao':
+        return 'Manutenção (MT)';
+      default:
+        return '';
+    }
+  }
+
+  Widget _buildTipoFiltroAtivoChip() {
+    final rotulo = _labelTipoFiltro(_tipoFiltro);
+    if (rotulo.isEmpty) return const SizedBox.shrink();
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final fg = isDark ? Colors.white : accent;
+
+    return Container(
+      key: const ValueKey('notas_filtro_tipo_ativo_chip'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.50 : 0.35),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.filter_alt_outlined, size: 14, color: fg),
+          const SizedBox(width: 4),
+          Text(
+            'Tipo: $rotulo',
+            style: typography.caption.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: 'Remover filtro $rotulo',
+            child: InkWell(
+              key: const ValueKey('notas_badge_limpar_tipo_filtro'),
+              onTap: () {
+                setState(() {
+                  _tipoFiltro = null;
+                  _paginaAtual = 0;
+                });
+                _saveSavedFilters();
+                _loadNotas();
+                _loadTodasNotasParaEstatisticas();
+              },
+              borderRadius: BorderRadius.circular(TFRadius.r4),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 14, color: fg),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Retorna true se todas as listas de opções dos filtros estão vazias.
@@ -2071,6 +2141,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         filtroGPMs: _filtroGPMs.isNotEmpty ? _filtroGPMs.toList() : null,
         limit: null, // Sem limite para carregar todas
         offset: null, // Sem offset
+        propagarErro: true,
       );
       if (!_consultaNotasValida(consulta)) return;
 
@@ -2837,6 +2908,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroComComentarios = false;
                       _filtroComMateriais = false;
                       _filtroCentroTrabalho = null;
+                      _tipoFiltro = null;
                       _paginaAtual = 0;
                     });
                     _saveSavedFilters();
@@ -3167,6 +3239,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     children: [
                   ElevatedButton.icon(
                     onPressed: () async {
+                      _service.invalidarCacheCentrosTrabalho();
                       setState(() {
                         _paginaAtual = 0;
                       });
@@ -3381,6 +3454,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
               extraLeading: [
                 if (!_filtrosExpandidos && _filtroPeriodoVencimento != null)
                   _buildPeriodoVencimentoAtivoBadge(),
+                if (_tipoFiltro != null &&
+                    (isCompact || !_temSegmentoLinhasTransmissao))
+                  _buildTipoFiltroAtivoChip(),
                 if (_notasSelecionadas.isNotEmpty) ...[
                   const SizedBox(width: 12),
                   Container(
@@ -3480,19 +3556,23 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           child: TFEmptyState(
                           icon: Icons.description_outlined,
                           title: 'Nenhuma nota encontrada',
-                          description: _totalNotas == 0
-                              ? 'Não há notas cadastradas ou você não tem permissão para visualizá-las.'
-                              : 'Nenhuma nota corresponde aos filtros selecionados (Total: $_totalNotas notas).',
+                          description: _searchQuery.trim().isNotEmpty
+                              ? 'Nenhuma nota encontrada para a busca "${_searchQuery.trim()}".'
+                              : _totalNotas == 0
+                                  ? 'Não há notas cadastradas ou você não tem permissão para visualizá-las.'
+                                  : 'Nenhuma nota corresponde aos filtros selecionados (Total: $_totalNotas notas).',
                           action: (_totalFiltrosAtivos() > 0 ||
                                   _filtroTipoNota != null ||
                                   _filtroProgramacao != null ||
-                                  _filtroAposTolerancia)
+                                  _filtroAposTolerancia ||
+                                  _tipoFiltro != null)
                               ? ElevatedButton.icon(
                                   onPressed: () {
                                     setState(() {
                                       _filtroTipoNota = null;
                                       _filtroProgramacao = null;
                                       _filtroAposTolerancia = false;
+                                      _tipoFiltro = null;
                                       _filtroLocais.clear();
                                       _filtroSalas.clear();
                                       _filtroTipos.clear();

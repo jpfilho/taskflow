@@ -380,6 +380,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   // Notas SAP vinculadas
   List<NotaSAP> _notasSAPVinculadas = [];
+  FiltroStatusVinculadas _filtroNotasVinculadas = FiltroStatusVinculadas.todas;
   bool _isLoadingNotasSAP = false;
   bool _isAdicionandoNotaSAP = false;
   String? _avisoAdicionarNotaSAP;
@@ -397,6 +398,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   // Ordens vinculadas
   final OrdemService _ordemService = OrdemService();
   List<Ordem> _ordensVinculadas = [];
+  FiltroStatusVinculadas _filtroOrdensVinculadas = FiltroStatusVinculadas.todas;
   bool _isLoadingOrdens = false;
   bool _isAdicionandoOrdem = false;
 
@@ -7039,6 +7041,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   Widget _buildNotasSAPSection() {
     final colors = context.tfColors;
     final aviso = _avisoAdicionarNotaSAP;
+    final notasFiltradas = filtrarVinculadasPorStatus(
+      _notasSAPVinculadas,
+      _filtroNotasVinculadas,
+      (n) => n.estaAberta,
+    );
     final notasTitle = Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -7054,6 +7061,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             emAberto: _notasSAPVinculadas.where((n) => n.estaAberta).length,
             concluidas: _notasSAPVinculadas.where((n) => n.estaConcluida).length,
             darkBackground: false,
+            filtroAtivo: _filtroNotasVinculadas,
+            onFiltroChanged: (f) => setState(() => _filtroNotasVinculadas = f),
           ),
       ],
     );
@@ -7158,9 +7167,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 ],
               ),
             )
+          else if (notasFiltradas.isEmpty)
+            VinculadasFiltroVazioState(
+              mensagem: _filtroNotasVinculadas == FiltroStatusVinculadas.abertas
+                  ? 'Nenhuma nota em aberto vinculada.'
+                  : 'Nenhuma nota concluída vinculada.',
+              onMostrarTodas: () => setState(
+                () => _filtroNotasVinculadas = FiltroStatusVinculadas.todas,
+              ),
+            )
           else
             NotasSapVinculadasList(
-              notas: _notasSAPVinculadas,
+              notas: notasFiltradas,
               shrinkWrap: true,
               padding: EdgeInsets.zero,
               onRemoverNota: _removerNotaSAP,
@@ -7776,6 +7794,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildOrdensSection() {
+    final ordensFiltradas = filtrarVinculadasPorStatus(
+      _ordensVinculadas,
+      _filtroOrdensVinculadas,
+      (o) => o.estaAberta,
+    );
     final ordensTitle = Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -7791,6 +7814,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             emAberto: _ordensVinculadas.where((o) => o.estaAberta).length,
             concluidas: _ordensVinculadas.where((o) => o.estaConcluida).length,
             darkBackground: false,
+            filtroAtivo: _filtroOrdensVinculadas,
+            onFiltroChanged: (f) => setState(() => _filtroOrdensVinculadas = f),
           ),
       ],
     );
@@ -7867,13 +7892,22 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 ],
               ),
             )
+          else if (ordensFiltradas.isEmpty)
+            VinculadasFiltroVazioState(
+              mensagem: _filtroOrdensVinculadas == FiltroStatusVinculadas.abertas
+                  ? 'Nenhuma ordem em aberto vinculada.'
+                  : 'Nenhuma ordem concluída vinculada.',
+              onMostrarTodas: () => setState(
+                () => _filtroOrdensVinculadas = FiltroStatusVinculadas.todas,
+              ),
+            )
           else
             ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _ordensVinculadas.length,
+              itemCount: ordensFiltradas.length,
               itemBuilder: (context, index) {
-                final ordem = _ordensVinculadas[index];
+                final ordem = ordensFiltradas[index];
                 return Card(
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(

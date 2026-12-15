@@ -3121,89 +3121,115 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       context: context,
       builder: (context) {
         final colors = context.tfColors;
-        return Dialog(
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: SapTableStyle.headerNavy(context),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
+        var filtro = FiltroStatusVinculadas.todas;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final ordensFiltradas = filtrarVinculadasPorStatus(
+              ordens,
+              filtro,
+              (o) => o.estaAberta,
+            );
+            return Dialog(
+              backgroundColor: colors.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: Container(
+                width: MediaQuery.of(context).size.width * 0.9,
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+                child: Column(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
+                        color: SapTableStyle.headerNavy(context),
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(16),
+                          topRight: Radius.circular(16),
+                        ),
                       ),
-                      child: const Icon(Icons.receipt_long, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              const Text(
-                                'Ordens Vinculadas',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              VinculadasStatusBadges(
-                                total: ordens.length,
-                                emAberto: ordens.where((o) => o.estaAberta).length,
-                                concluidas: ordens.where((o) => o.estaConcluida).length,
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
                             ),
+                            child: const Icon(Icons.receipt_long, color: Colors.white, size: 24),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    const Text(
+                                      'Ordens Vinculadas',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    VinculadasStatusBadges(
+                                      total: ordens.length,
+                                      emAberto: ordens.where((o) => o.estaAberta).length,
+                                      concluidas: ordens.where((o) => o.estaConcluida).length,
+                                      filtroAtivo: filtro,
+                                      onFiltroChanged: (f) => setDialogState(() => filtro = f),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  'Tarefa: ${task.tarefa}',
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.9),
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            onPressed: () => Navigator.of(context).pop(),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
+                    Expanded(
+                      child: ordens.isNotEmpty && ordensFiltradas.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: VinculadasFiltroVazioState(
+                                  mensagem: filtro == FiltroStatusVinculadas.abertas
+                                      ? 'Nenhuma ordem em aberto vinculada.'
+                                      : 'Nenhuma ordem concluída vinculada.',
+                                  onMostrarTodas: () => setDialogState(
+                                    () => filtro = FiltroStatusVinculadas.todas,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: ordensFiltradas.length,
+                              itemBuilder: (context, index) {
+                                final ordem = ordensFiltradas[index];
+                                return _buildOrdemCard(ordem, index);
+                              },
+                            ),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: ordens.length,
-                  itemBuilder: (context, index) {
-                    final ordem = ordens[index];
-                    return _buildOrdemCard(ordem, index);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+            );
+          },
+        );
       },
     );
   }

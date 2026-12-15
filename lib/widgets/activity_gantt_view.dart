@@ -5565,7 +5565,7 @@ class ActivityGanttSapCounterCell extends StatelessWidget {
 ///
 /// No tema Claro aplica a variante TFDS navy responsiva; nos temas Escuro e
 /// AXIA preserva exatamente a composição, cores e comportamento legados.
-class ActivityGanttOrdensDialog extends StatelessWidget {
+class ActivityGanttOrdensDialog extends StatefulWidget {
   final List<Ordem> ordens;
   final Task task;
   final Future<void> Function(String texto, String mensagemSucesso)? onCopy;
@@ -5594,12 +5594,39 @@ class ActivityGanttOrdensDialog extends StatelessWidget {
   }
 
   @override
+  State<ActivityGanttOrdensDialog> createState() =>
+      _ActivityGanttOrdensDialogState();
+}
+
+class _ActivityGanttOrdensDialogState extends State<ActivityGanttOrdensDialog> {
+  FiltroStatusVinculadas _filtro = FiltroStatusVinculadas.todas;
+
+  @override
   Widget build(BuildContext context) {
+    final ordensFiltradas = filtrarVinculadasPorStatus(
+      widget.ordens,
+      _filtro,
+      (o) => o.estaAberta,
+    );
+    final emAberto = widget.ordens.where((o) => o.estaAberta).length;
+    final concluidas = widget.ordens.where((o) => o.estaConcluida).length;
+    final filtroVazioWidget =
+        widget.ordens.isNotEmpty && ordensFiltradas.isEmpty
+            ? VinculadasFiltroVazioState(
+                mensagem: _filtro == FiltroStatusVinculadas.abertas
+                    ? 'Nenhuma ordem em aberto vinculada.'
+                    : 'Nenhuma ordem concluída vinculada.',
+                onMostrarTodas: () => setState(
+                  () => _filtro = FiltroStatusVinculadas.todas,
+                ),
+              )
+            : null;
+
     if (!_SapModalVisualRules.isTemaClaroExclusivo(context)) {
       return _LegacySapModalShell(
         gradientColors: [Colors.orange[600]!, Colors.orange[400]!],
         icon: Icons.receipt_long,
-        taskName: task.tarefa,
+        taskName: widget.task.tarefa,
         titleContent: Wrap(
           spacing: 8,
           runSpacing: 6,
@@ -5614,36 +5641,42 @@ class ActivityGanttOrdensDialog extends StatelessWidget {
               ),
             ),
             VinculadasStatusBadges(
-              total: ordens.length,
-              emAberto: ordens.where((o) => o.estaAberta).length,
-              concluidas: ordens.where((o) => o.estaConcluida).length,
+              total: widget.ordens.length,
+              emAberto: emAberto,
+              concluidas: concluidas,
+              filtroAtivo: _filtro,
+              onFiltroChanged: (f) => setState(() => _filtro = f),
             ),
           ],
         ),
-        itemCount: ordens.length,
+        itemCount: ordensFiltradas.length,
+        emptyState: filtroVazioWidget,
         itemBuilder: (context, index) => _LegacyOrdemCard(
-          ordem: ordens[index],
-          task: task,
-          onCopy: onCopy,
+          ordem: ordensFiltradas[index],
+          task: widget.task,
+          onCopy: widget.onCopy,
         ),
       );
     }
 
     return _ActivityGanttSapModalShell(
       title: 'Ordens Vinculadas',
-      taskName: task.tarefa,
+      taskName: widget.task.tarefa,
       icon: Icons.receipt_long,
       headerBadges: VinculadasStatusBadges(
-        total: ordens.length,
-        emAberto: ordens.where((o) => o.estaAberta).length,
-        concluidas: ordens.where((o) => o.estaConcluida).length,
+        total: widget.ordens.length,
+        emAberto: emAberto,
+        concluidas: concluidas,
+        filtroAtivo: _filtro,
+        onFiltroChanged: (f) => setState(() => _filtro = f),
       ),
-      itemCount: ordens.length,
+      itemCount: ordensFiltradas.length,
       emptyMessage: 'Nenhuma ordem vinculada.',
+      emptyState: filtroVazioWidget,
       itemBuilder: (context, index) => _ActivityGanttOrdemCard(
-        ordem: ordens[index],
-        task: task,
-        onCopy: onCopy,
+        ordem: ordensFiltradas[index],
+        task: widget.task,
+        onCopy: widget.onCopy,
       ),
     );
   }
@@ -5794,6 +5827,7 @@ class _ActivityGanttSapModalShell extends StatefulWidget {
   final Widget? headerBadges;
   final int itemCount;
   final String emptyMessage;
+  final Widget? emptyState;
   final IndexedWidgetBuilder itemBuilder;
 
   const _ActivityGanttSapModalShell({
@@ -5803,6 +5837,7 @@ class _ActivityGanttSapModalShell extends StatefulWidget {
     this.headerBadges,
     required this.itemCount,
     required this.emptyMessage,
+    this.emptyState,
     required this.itemBuilder,
   });
 
@@ -5955,13 +5990,14 @@ class _ActivityGanttSapModalShellState
                       padding: EdgeInsets.all(spacing.xl),
                       child: Center(
                         heightFactor: 1.0,
-                        child: Text(
-                          widget.emptyMessage,
-                          style: typography.bodyMedium.copyWith(
-                            color: colors.textSecondary,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
+                        child: widget.emptyState ??
+                            Text(
+                              widget.emptyMessage,
+                              style: typography.bodyMedium.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
                       ),
                     )
                   : Scrollbar(
@@ -6759,6 +6795,7 @@ class _LegacySapModalShell extends StatelessWidget {
   final Widget titleContent;
   final String taskName;
   final int itemCount;
+  final Widget? emptyState;
   final IndexedWidgetBuilder itemBuilder;
 
   const _LegacySapModalShell({
@@ -6767,6 +6804,7 @@ class _LegacySapModalShell extends StatelessWidget {
     required this.titleContent,
     required this.taskName,
     required this.itemCount,
+    this.emptyState,
     required this.itemBuilder,
   });
 
@@ -6834,11 +6872,18 @@ class _LegacySapModalShell extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: itemCount,
-                itemBuilder: itemBuilder,
-              ),
+              child: itemCount == 0 && emptyState != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: emptyState!,
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: itemCount,
+                      itemBuilder: itemBuilder,
+                    ),
             ),
           ],
         ),

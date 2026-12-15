@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../models/centro_trabalho.dart';
 import '../config/supabase_config.dart';
 import '../services/regional_service.dart';
@@ -34,7 +36,9 @@ class CentroTrabalhoService {
   }
 
   // Buscar todos os centros de trabalho
-  Future<List<CentroTrabalho>> getAllCentrosTrabalho() async {
+  Future<List<CentroTrabalho>> getAllCentrosTrabalho({
+    bool propagarErro = false,
+  }) async {
     try {
       final response = await _supabase
           .from('centros_trabalho')
@@ -43,6 +47,9 @@ class CentroTrabalhoService {
           .timeout(
             const Duration(seconds: 30),
             onTimeout: () {
+              if (propagarErro) {
+                throw TimeoutException('Timeout ao buscar centros de trabalho');
+              }
               return <Map<String, dynamic>>[];
             },
           );
@@ -63,7 +70,14 @@ class CentroTrabalhoService {
             .order('centro_trabalho', ascending: true)
             .timeout(
               const Duration(seconds: 30),
-              onTimeout: () => <Map<String, dynamic>>[],
+              onTimeout: () {
+                if (propagarErro) {
+                  throw TimeoutException(
+                    'Timeout ao buscar centros de trabalho (fallback)',
+                  );
+                }
+                return <Map<String, dynamic>>[];
+              },
             );
 
         if (response.isEmpty) return [];
@@ -105,6 +119,7 @@ class CentroTrabalhoService {
         return centrosCompletos;
       } catch (e2) {
         print('Erro ao buscar centros de trabalho (fallback): $e2');
+        if (propagarErro) rethrow;
         return [];
       }
     }

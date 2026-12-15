@@ -11,10 +11,73 @@ import 'nota_analise_workspace.dart';
 import 'nota_workspace/nota_anexo_viewer_dialog.dart';
 import 'sap_tolerancia_icon.dart';
 
+/// Filtro de status aplicável às listas de Notas SAP ou Ordens vinculadas.
+enum FiltroStatusVinculadas { todas, abertas, concluidas }
+
+/// Filtra uma lista de registros vinculados por [filtro] usando [isAberta].
+List<T> filtrarVinculadasPorStatus<T>(
+  List<T> itens,
+  FiltroStatusVinculadas filtro,
+  bool Function(T item) isAberta,
+) {
+  switch (filtro) {
+    case FiltroStatusVinculadas.todas:
+      return itens;
+    case FiltroStatusVinculadas.abertas:
+      return itens.where(isAberta).toList();
+    case FiltroStatusVinculadas.concluidas:
+      return itens.where((item) => !isAberta(item)).toList();
+  }
+}
+
+/// Estado vazio exibido quando há registros vinculados, mas o filtro ativo não retorna itens.
+class VinculadasFiltroVazioState extends StatelessWidget {
+  final String mensagem;
+  final VoidCallback onMostrarTodas;
+
+  const VinculadasFiltroVazioState({
+    super.key,
+    required this.mensagem,
+    required this.onMostrarTodas,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.borderDefault),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.filter_list_off, size: 36, color: colors.textMuted),
+          const SizedBox(height: 10),
+          Text(
+            mensagem,
+            style: TextStyle(fontSize: 13.5, color: colors.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            key: const ValueKey('vinculadas_filtro_mostrar_todas'),
+            icon: const Icon(Icons.clear_all, size: 16),
+            label: const Text('Mostrar todas'),
+            onPressed: onMostrarTodas,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Modal moderno exibido ao clicar na coluna de Notas SAP na tela de Atividades.
 /// Apresenta as notas SAP vinculadas à tarefa, suas miniaturas de anexos (com zoom)
 /// e link/ação direta para o Formulário de Análise Técnica.
-class NotasSapVinculadasDialog extends StatelessWidget {
+class NotasSapVinculadasDialog extends StatefulWidget {
   final List<NotaSAP> notas;
   final Task task;
   final NotaSapAnaliseService? analiseService;
@@ -44,9 +107,22 @@ class NotasSapVinculadasDialog extends StatelessWidget {
   }
 
   @override
+  State<NotasSapVinculadasDialog> createState() =>
+      _NotasSapVinculadasDialogState();
+}
+
+class _NotasSapVinculadasDialogState extends State<NotasSapVinculadasDialog> {
+  FiltroStatusVinculadas _filtro = FiltroStatusVinculadas.todas;
+
+  @override
   Widget build(BuildContext context) {
     final isDesktop = Responsive.isDesktop(context);
     final size = MediaQuery.of(context).size;
+    final notasFiltradas = filtrarVinculadasPorStatus(
+      widget.notas,
+      _filtro,
+      (n) => n.estaAberta,
+    );
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -60,11 +136,25 @@ class NotasSapVinculadasDialog extends StatelessWidget {
           children: [
             _buildHeader(context),
             Expanded(
-              child: NotasSapVinculadasList(
-                notas: notas,
-                analiseService: analiseService,
-                task: task,
-              ),
+              child: widget.notas.isNotEmpty && notasFiltradas.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: VinculadasFiltroVazioState(
+                          mensagem: _filtro == FiltroStatusVinculadas.abertas
+                              ? 'Nenhuma nota em aberto vinculada.'
+                              : 'Nenhuma nota concluída vinculada.',
+                          onMostrarTodas: () => setState(
+                            () => _filtro = FiltroStatusVinculadas.todas,
+                          ),
+                        ),
+                      ),
+                    )
+                  : NotasSapVinculadasList(
+                      notas: notasFiltradas,
+                      analiseService: widget.analiseService,
+                      task: widget.task,
+                    ),
             ),
           ],
         ),
@@ -73,8 +163,8 @@ class NotasSapVinculadasDialog extends StatelessWidget {
   }
 
   Widget _buildHeader(BuildContext context) {
-    final totalConcluidas = notas.where((n) => n.estaConcluida).length;
-    final totalAbertas = notas.length - totalConcluidas;
+    final totalConcluidas = widget.notas.where((n) => n.estaConcluida).length;
+    final totalAbertas = widget.notas.length - totalConcluidas;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -122,15 +212,17 @@ class NotasSapVinculadasDialog extends StatelessWidget {
                       ),
                     ),
                     VinculadasStatusBadges(
-                      total: notas.length,
+                      total: widget.notas.length,
                       emAberto: totalAbertas,
                       concluidas: totalConcluidas,
+                      filtroAtivo: _filtro,
+                      onFiltroChanged: (f) => setState(() => _filtro = f),
                     ),
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Tarefa: ${task.tarefa}${task.observacoes != null && task.observacoes!.isNotEmpty ? " • ${task.observacoes}" : ""}',
+                  'Tarefa: ${widget.task.tarefa}${widget.task.observacoes != null && widget.task.observacoes!.isNotEmpty ? " • ${widget.task.observacoes}" : ""}',
                   style: TextStyle(
                     color: Colors.white.withOpacity(0.9),
                     fontSize: 13,
@@ -153,12 +245,14 @@ class NotasSapVinculadasDialog extends StatelessWidget {
 }
 
 /// Badges reutilizáveis para exibir no header a quantidade total, em aberto e concluídas
-/// de Notas SAP Vinculadas ou Ordens Vinculadas.
+/// de Notas SAP Vinculadas ou Ordens Vinculadas (com suporte opcional a filtro interativo).
 class VinculadasStatusBadges extends StatelessWidget {
   final int total;
   final int emAberto;
   final int concluidas;
   final bool darkBackground;
+  final FiltroStatusVinculadas? filtroAtivo;
+  final ValueChanged<FiltroStatusVinculadas>? onFiltroChanged;
 
   const VinculadasStatusBadges({
     super.key,
@@ -166,6 +260,8 @@ class VinculadasStatusBadges extends StatelessWidget {
     required this.emAberto,
     required this.concluidas,
     this.darkBackground = true,
+    this.filtroAtivo,
+    this.onFiltroChanged,
   });
 
   /// Formata o percentual de [parte] sobre [total] de forma legível (`0%`,
@@ -190,56 +286,171 @@ class VinculadasStatusBadges extends StatelessWidget {
   Widget build(BuildContext context) {
     final pctAberto = formatPercentual(emAberto, total);
     final pctConcluidas = formatPercentual(concluidas, total);
+    final interativo = onFiltroChanged != null;
+    final ativo = filtroAtivo ?? FiltroStatusVinculadas.todas;
+
     return Wrap(
       spacing: 6,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         _buildPill(
+          pillKey: interativo ? const ValueKey('vinculadas_filtro_todas') : null,
           label: '$total',
           bg: darkBackground
-              ? Colors.white.withValues(alpha: 0.22)
-              : Colors.blueGrey.withValues(alpha: 0.14),
+              ? Colors.white.withValues(
+                  alpha: interativo && ativo == FiltroStatusVinculadas.todas
+                      ? 0.34
+                      : 0.22,
+                )
+              : Colors.blueGrey.withValues(
+                  alpha: interativo && ativo == FiltroStatusVinculadas.todas
+                      ? 0.24
+                      : 0.14,
+                ),
           fg: darkBackground ? Colors.white : Colors.blueGrey.shade800,
+          isInteractive: interativo,
+          isSelected: interativo && ativo == FiltroStatusVinculadas.todas,
+          tooltip: interativo ? 'Mostrar todos os registros vinculados' : null,
+          onTap: interativo
+              ? () => onFiltroChanged!(FiltroStatusVinculadas.todas)
+              : null,
         ),
         _buildPill(
+          pillKey:
+              interativo ? const ValueKey('vinculadas_filtro_abertas') : null,
           label: 'Em aberto: $emAberto ($pctAberto)',
           bg: darkBackground
-              ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
-              : const Color(0xFFF59E0B).withValues(alpha: 0.16),
+              ? const Color(0xFFF59E0B).withValues(
+                  alpha: interativo && ativo == FiltroStatusVinculadas.abertas
+                      ? 0.44
+                      : 0.28,
+                )
+              : const Color(0xFFF59E0B).withValues(
+                  alpha: interativo && ativo == FiltroStatusVinculadas.abertas
+                      ? 0.28
+                      : 0.16,
+                ),
           fg: darkBackground ? const Color(0xFFFEF3C7) : const Color(0xFFB45309),
+          isInteractive: interativo,
+          isSelected: interativo && ativo == FiltroStatusVinculadas.abertas,
+          tooltip: interativo
+              ? (ativo == FiltroStatusVinculadas.abertas
+                  ? 'Clique para mostrar todos'
+                  : 'Filtrar em aberto')
+              : null,
+          onTap: interativo
+              ? () => onFiltroChanged!(
+                    ativo == FiltroStatusVinculadas.abertas
+                        ? FiltroStatusVinculadas.todas
+                        : FiltroStatusVinculadas.abertas,
+                  )
+              : null,
         ),
         _buildPill(
+          pillKey: interativo
+              ? const ValueKey('vinculadas_filtro_concluidas')
+              : null,
           label: 'Concluídas: $concluidas ($pctConcluidas)',
           bg: darkBackground
-              ? const Color(0xFF10B981).withValues(alpha: 0.28)
-              : const Color(0xFF10B981).withValues(alpha: 0.16),
+              ? const Color(0xFF10B981).withValues(
+                  alpha:
+                      interativo && ativo == FiltroStatusVinculadas.concluidas
+                          ? 0.44
+                          : 0.28,
+                )
+              : const Color(0xFF10B981).withValues(
+                  alpha:
+                      interativo && ativo == FiltroStatusVinculadas.concluidas
+                          ? 0.28
+                          : 0.16,
+                ),
           fg: darkBackground ? const Color(0xFFD1FAE5) : const Color(0xFF047857),
+          isInteractive: interativo,
+          isSelected: interativo && ativo == FiltroStatusVinculadas.concluidas,
+          tooltip: interativo
+              ? (ativo == FiltroStatusVinculadas.concluidas
+                  ? 'Clique para mostrar todos'
+                  : 'Filtrar concluídas')
+              : null,
+          onTap: interativo
+              ? () => onFiltroChanged!(
+                    ativo == FiltroStatusVinculadas.concluidas
+                        ? FiltroStatusVinculadas.todas
+                        : FiltroStatusVinculadas.concluidas,
+                  )
+              : null,
         ),
       ],
     );
   }
 
   Widget _buildPill({
+    Key? pillKey,
     required String label,
     required Color bg,
     required Color fg,
+    bool isInteractive = false,
+    bool isSelected = false,
+    String? tooltip,
+    VoidCallback? onTap,
   }) {
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),
+        border: isInteractive
+            ? Border.all(
+                color: isSelected ? fg : fg.withValues(alpha: 0.35),
+                width: isSelected ? 1.5 : 1.0,
+              )
+            : null,
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: fg,
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isInteractive && isSelected) ...[
+            Icon(Icons.check, size: 12, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              softWrap: true,
+              style: TextStyle(
+                color: fg,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (onTap == null) {
+      return pill;
+    }
+
+    final clickable = Semantics(
+      button: true,
+      selected: isSelected,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: pillKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: pill,
         ),
       ),
     );
+
+    if (tooltip != null && tooltip.isNotEmpty) {
+      return Tooltip(message: tooltip, child: clickable);
+    }
+    return clickable;
   }
 }
 
@@ -398,6 +609,7 @@ class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
   late final NotaSapAnaliseService _analiseService;
   bool _carregandoAnexos = true;
   Map<String, List<NotaSapAnexo>> _anexosPorNota = {};
+  int _anexosSeq = 0;
 
   @override
   void initState() {
@@ -416,28 +628,41 @@ class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
     }
   }
 
-  Future<void> _carregarAnexos() async {
+  Future<void> _carregarAnexos({bool forceRefresh = false}) async {
     if (!mounted) return;
     if (widget.notas.isEmpty) {
       setState(() {
-        _anexosPorNota = {};
         _carregandoAnexos = false;
       });
       return;
     }
+
+    final todosIds = widget.notas.map((n) => n.id).toList();
+    final idsAlvo = forceRefresh
+        ? todosIds
+        : todosIds.where((id) => !_anexosPorNota.containsKey(id)).toList();
+    if (idsAlvo.isEmpty) {
+      if (_carregandoAnexos) {
+        setState(() => _carregandoAnexos = false);
+      }
+      return;
+    }
+
+    final seq = ++_anexosSeq;
     setState(() => _carregandoAnexos = true);
 
     try {
-      final ids = widget.notas.map((n) => n.id).toList();
-      final mapa = await _analiseService.listarAnexosPorNotas(ids);
-      if (mounted) {
+      final mapa = await _analiseService.listarAnexosPorNotas(idsAlvo);
+      if (mounted && seq == _anexosSeq) {
         setState(() {
-          _anexosPorNota = mapa;
+          for (final id in idsAlvo) {
+            _anexosPorNota[id] = mapa[id] ?? const [];
+          }
           _carregandoAnexos = false;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && seq == _anexosSeq) {
         setState(() => _carregandoAnexos = false);
       }
     }
@@ -453,7 +678,7 @@ class _NotasSapVinculadasListState extends State<NotasSapVinculadasList> {
 
     // Ao retornar da análise, recarrega os anexos caso tenham sido adicionados ou editados
     if (mounted) {
-      _carregarAnexos();
+      _carregarAnexos(forceRefresh: true);
     }
   }
 

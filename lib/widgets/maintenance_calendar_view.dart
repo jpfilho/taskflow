@@ -2208,93 +2208,121 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   void _mostrarDialogNotasSAP(List<NotaSAP> notas, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.blue[600]!, Colors.blue[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
+      builder: (context) {
+        var filtro = FiltroStatusVinculadas.todas;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final notasFiltradas = filtrarVinculadasPorStatus(
+              notas,
+              filtro,
+              (n) => n.estaAberta,
+            );
+            return Dialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: Container(
+                width: MediaQuery.of(context).size.width * 0.9,
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
+                        gradient: LinearGradient(
+                          colors: [Colors.blue[600]!, Colors.blue[400]!],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(16),
+                          topRight: Radius.circular(16),
+                        ),
                       ),
-                      child: const Icon(Icons.description, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              const Text(
-                                'Notas SAP Vinculadas',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              VinculadasStatusBadges(
-                                total: notas.length,
-                                emAberto: notas.where((n) => n.estaAberta).length,
-                                concluidas: notas.where((n) => n.estaConcluida).length,
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
                             ),
+                            child: const Icon(Icons.description, color: Colors.white, size: 24),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    const Text(
+                                      'Notas SAP Vinculadas',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    VinculadasStatusBadges(
+                                      total: notas.length,
+                                      emAberto: notas.where((n) => n.estaAberta).length,
+                                      concluidas: notas.where((n) => n.estaConcluida).length,
+                                      filtroAtivo: filtro,
+                                      onFiltroChanged: (f) => setDialogState(() => filtro = f),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  'Tarefa: ${task.tarefa}',
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.9),
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            onPressed: () => Navigator.of(context).pop(),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
+                    Expanded(
+                      child: notas.isNotEmpty && notasFiltradas.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: VinculadasFiltroVazioState(
+                                  mensagem: filtro == FiltroStatusVinculadas.abertas
+                                      ? 'Nenhuma nota em aberto vinculada.'
+                                      : 'Nenhuma nota concluída vinculada.',
+                                  onMostrarTodas: () => setDialogState(
+                                    () => filtro = FiltroStatusVinculadas.todas,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: notasFiltradas.length,
+                              itemBuilder: (context, index) {
+                                final nota = notasFiltradas[index];
+                                return _buildNotaSAPCard(nota, index);
+                              },
+                            ),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: notas.length,
-                  itemBuilder: (context, index) {
-                    final nota = notas[index];
-                    return _buildNotaSAPCard(nota, index);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -2540,93 +2568,121 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   void _mostrarDialogOrdens(List<Ordem> ordens, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.orange[600]!, Colors.orange[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
+      builder: (context) {
+        var filtro = FiltroStatusVinculadas.todas;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final ordensFiltradas = filtrarVinculadasPorStatus(
+              ordens,
+              filtro,
+              (o) => o.estaAberta,
+            );
+            return Dialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: Container(
+                width: MediaQuery.of(context).size.width * 0.9,
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
+                        gradient: LinearGradient(
+                          colors: [Colors.orange[600]!, Colors.orange[400]!],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(16),
+                          topRight: Radius.circular(16),
+                        ),
                       ),
-                      child: const Icon(Icons.receipt_long, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              const Text(
-                                'Ordens Vinculadas',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              VinculadasStatusBadges(
-                                total: ordens.length,
-                                emAberto: ordens.where((o) => o.estaAberta).length,
-                                concluidas: ordens.where((o) => o.estaConcluida).length,
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(8),
                             ),
+                            child: const Icon(Icons.receipt_long, color: Colors.white, size: 24),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    const Text(
+                                      'Ordens Vinculadas',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    VinculadasStatusBadges(
+                                      total: ordens.length,
+                                      emAberto: ordens.where((o) => o.estaAberta).length,
+                                      concluidas: ordens.where((o) => o.estaConcluida).length,
+                                      filtroAtivo: filtro,
+                                      onFiltroChanged: (f) => setDialogState(() => filtro = f),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  'Tarefa: ${task.tarefa}',
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.9),
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            onPressed: () => Navigator.of(context).pop(),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
+                    Expanded(
+                      child: ordens.isNotEmpty && ordensFiltradas.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: VinculadasFiltroVazioState(
+                                  mensagem: filtro == FiltroStatusVinculadas.abertas
+                                      ? 'Nenhuma ordem em aberto vinculada.'
+                                      : 'Nenhuma ordem concluída vinculada.',
+                                  onMostrarTodas: () => setDialogState(
+                                    () => filtro = FiltroStatusVinculadas.todas,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: ordensFiltradas.length,
+                              itemBuilder: (context, index) {
+                                final ordem = ordensFiltradas[index];
+                                return _buildOrdemCard(ordem, index);
+                              },
+                            ),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: ordens.length,
-                  itemBuilder: (context, index) {
-                    final ordem = ordens[index];
-                    return _buildOrdemCard(ordem, index);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
   }
 
