@@ -34,6 +34,13 @@ class TaskViewDialog extends StatefulWidget {
   final Function(Task)? onEdit;
   final Function(Task)? onUpdated;
   final TaskApoioUiController? apoioController;
+  final Future<List<NotaSAP>> Function(String taskId)? notasLoader;
+  final Future<List<Ordem>> Function(String taskId)? ordensLoader;
+  final Future<List<AT>> Function(String taskId)? atsLoader;
+  final Future<List<SI>> Function(String taskId)? sisLoader;
+  final Future<GrupoChat?> Function(String taskId)? chatGrupoLoader;
+  final Future<bool> Function(String email)? editPermissionChecker;
+  final Future<Task?> Function(String taskId)? taskFetcher;
 
   const TaskViewDialog({
     super.key,
@@ -41,6 +48,13 @@ class TaskViewDialog extends StatefulWidget {
     this.onEdit,
     this.onUpdated,
     this.apoioController,
+    this.notasLoader,
+    this.ordensLoader,
+    this.atsLoader,
+    this.sisLoader,
+    this.chatGrupoLoader,
+    this.editPermissionChecker,
+    this.taskFetcher,
   });
 
   @override
@@ -66,10 +80,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   List<Ordem> _ordens = [];
   List<AT> _ats = [];
   List<SI> _sis = [];
+  List<String> _sapFailedSources = const [];
+  int _sapLoadSeq = 0;
   bool _loadingSAP = true;
   bool _canEdit = false;
+  bool _openingEdit = false;
 
   GrupoChat? _grupoChat;
+  String? _chatLoadError;
+  int _chatLoadSeq = 0;
   bool _loadingChat = true;
   bool _creatingChat = false;
   bool _chatVisible = true;
@@ -84,26 +103,44 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   }
 
   @override
+  void didUpdateWidget(covariant TaskViewDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.task.id != widget.task.id) {
+      _loadSAPData();
+      _loadChatGrupo();
+    }
+  }
+
+  @override
   void dispose() {
     _detailsScrollController.dispose();
     super.dispose();
   }
 
   Future<void> _loadChatGrupo() async {
+    final mySeq = ++_chatLoadSeq;
+    if ((!_loadingChat || _chatLoadError != null) && mounted) {
+      setState(() {
+        _loadingChat = true;
+        _chatLoadError = null;
+      });
+    }
     try {
-      final grupo = await _chatService.obterGrupoPorTarefaId(widget.task.id);
-      if (mounted) {
-        setState(() {
-          _grupoChat = grupo;
-          _loadingChat = false;
-        });
-      }
+      final loader =
+          widget.chatGrupoLoader ?? _chatService.obterGrupoPorTarefaId;
+      final grupo = await loader(widget.task.id);
+      if (!mounted || mySeq != _chatLoadSeq) return;
+      setState(() {
+        _grupoChat = grupo;
+        _chatLoadError = null;
+        _loadingChat = false;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _loadingChat = false;
-        });
-      }
+      if (!mounted || mySeq != _chatLoadSeq) return;
+      setState(() {
+        _chatLoadError = 'Não foi possível carregar o chat da atividade.';
+        _loadingChat = false;
+      });
     }
   }
 
@@ -161,6 +198,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     try {
       final usuario = _authService.currentUser;
       if (usuario == null) {
+        if (!mounted) return;
         setState(() {
           _canEdit = false;
         });
@@ -168,6 +206,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       }
 
       if (usuario.isRoot) {
+        if (!mounted) return;
         setState(() {
           _canEdit = true;
         });
@@ -176,13 +215,17 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
 
       final email = usuario.email;
       if (email.isEmpty) {
+        if (!mounted) return;
         setState(() {
           _canEdit = false;
         });
         return;
       }
 
-      final permitido = await _executorService.isCoordenadorOuGerentePorLogin(email);
+      final checker = widget.editPermissionChecker ??
+          _executorService.isCoordenadorOuGerentePorLogin;
+      final permitido = await checker(email);
+      if (!mounted) return;
       setState(() {
         _canEdit = permitido;
       });
@@ -196,6 +239,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   }
 
   Future<void> _editarTarefa() async {
+    if (_openingEdit) return;
     if (!_canEdit) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -211,14 +255,20 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     try {
       // Se há um callback onEdit, usar ele (permite que o widget pai controle a abertura)
       if (widget.onEdit != null) {
+        _openingEdit = true;
         Navigator.of(context).pop();
         widget.onEdit!(widget.task);
         return;
       }
 
+      if (mounted) {
+        setState(() => _openingEdit = true);
+      }
+
       // Buscar a tarefa atualizada primeiro
-      final taskAtualizada = await _taskService.getTaskById(widget.task.id);
-      
+      final fetcher = widget.taskFetcher ?? _taskService.getTaskById;
+      final taskAtualizada = await fetcher(widget.task.id);
+
       if (taskAtualizada == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -238,11 +288,11 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
 
       // Fechar o diálogo de visualização primeiro
       Navigator.of(context).pop();
-      
+
       // Aguardar um momento para garantir que a rota foi desempilhada
       await Future.delayed(const Duration(milliseconds: 150));
       if (!parentContext.mounted) return;
-      
+
       final result = await showDialog<Task>(
         context: parentContext,
         builder: (context) => TaskFormDialog(
@@ -266,6 +316,13 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               ),
             );
           }
+        } else if (parentContext.mounted) {
+          ScaffoldMessenger.of(parentContext).showSnackBar(
+            const SnackBar(
+              content: Text('Não foi possível salvar as alterações da atividade.'),
+              backgroundColor: Colors.red,
+            ),
+          );
         }
       }
     } catch (e) {
@@ -278,34 +335,65 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           ),
         );
       }
+    } finally {
+      if (mounted && _openingEdit) {
+        setState(() => _openingEdit = false);
+      }
+    }
+  }
+
+  Future<(List<T>, bool)> _carregarFonteSAP<T>(
+    Future<List<T>> Function() loader,
+  ) async {
+    try {
+      final result = await loader();
+      return (result, false);
+    } catch (_) {
+      return (<T>[], true);
     }
   }
 
   Future<void> _loadSAPData() async {
-    try {
-      final results = await Future.wait([
-        _notaSAPService.getNotasPorTarefa(widget.task.id),
-        _ordemService.getOrdensPorTarefa(widget.task.id),
-        _atService.getATsPorTarefa(widget.task.id),
-        _siService.getSIsPorTarefa(widget.task.id),
-      ]);
-      
-      if (mounted) {
-        setState(() {
-          _notasSAP = results[0] as List<NotaSAP>;
-          _ordens = results[1] as List<Ordem>;
-          _ats = results[2] as List<AT>;
-          _sis = results[3] as List<SI>;
-          _loadingSAP = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loadingSAP = false;
-        });
-      }
+    final mySeq = ++_sapLoadSeq;
+    if ((!_loadingSAP || _sapFailedSources.isNotEmpty) && mounted) {
+      setState(() {
+        _loadingSAP = true;
+        _sapFailedSources = const [];
+      });
     }
+
+    final notasLoader = widget.notasLoader ?? _notaSAPService.getNotasPorTarefa;
+    final ordensLoader = widget.ordensLoader ?? _ordemService.getOrdensPorTarefa;
+    final atsLoader = widget.atsLoader ?? _atService.getATsPorTarefa;
+    final sisLoader = widget.sisLoader ?? _siService.getSIsPorTarefa;
+
+    final notasFuture = _carregarFonteSAP(() => notasLoader(widget.task.id));
+    final ordensFuture = _carregarFonteSAP(() => ordensLoader(widget.task.id));
+    final atsFuture = _carregarFonteSAP(() => atsLoader(widget.task.id));
+    final sisFuture = _carregarFonteSAP(() => sisLoader(widget.task.id));
+
+    final notasRes = await notasFuture;
+    final ordensRes = await ordensFuture;
+    final atsRes = await atsFuture;
+    final sisRes = await sisFuture;
+
+    if (!mounted || mySeq != _sapLoadSeq) return;
+
+    final failed = <String>[
+      if (notasRes.$2) 'Notas SAP',
+      if (ordensRes.$2) 'Ordens',
+      if (atsRes.$2) 'ATs',
+      if (sisRes.$2) 'SIs',
+    ];
+
+    setState(() {
+      _notasSAP = notasRes.$1;
+      _ordens = ordensRes.$1;
+      _ats = atsRes.$1;
+      _sis = sisRes.$1;
+      _sapFailedSources = failed;
+      _loadingSAP = false;
+    });
   }
 
   bool _isLightTheme(BuildContext context) {
@@ -1268,17 +1356,61 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                           },
                         ),
                       )
-                    : Center(
-                        child: _isLightTheme(context)
-                            ? SingleChildScrollView(
-                                padding: const EdgeInsets.all(20),
-                                child: _buildEmptyChatContent(colors, typography),
-                              )
-                            : Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: _buildEmptyChatContent(colors, typography),
-                              ),
-                      ),
+                    : (_chatLoadError != null)
+                        ? Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(20),
+                              child: _buildChatErrorContent(colors, typography),
+                            ),
+                          )
+                        : Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(20),
+                              child: _buildEmptyChatContent(colors, typography),
+                            ),
+                          ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChatErrorContent(
+    TFSemanticColors colors,
+    TFTypography typography,
+  ) {
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: 36,
+            color: colors.danger,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _chatLoadError ?? 'Não foi possível carregar o chat da atividade.',
+            textAlign: TextAlign.center,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Verifique a conexão e tente novamente.',
+            textAlign: TextAlign.center,
+            style: typography.caption.copyWith(color: colors.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          TFButton(
+            label: 'Tentar novamente',
+            leadingIcon: Icons.refresh,
+            variant: TFButtonVariant.secondary,
+            size: TFButtonSize.small,
+            onPressed: _loadChatGrupo,
           ),
         ],
       ),
@@ -1331,11 +1463,20 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     final duracaoLabel = duracaoDias <= 1 ? '1 dia' : '$duracaoDias dias';
 
     final totalSap = _notasSAP.length + _ordens.length + _ats.length + _sis.length;
-    final sapTexto = _loadingSAP
-        ? 'Carregando...'
-        : totalSap == 0
-            ? (task.precisaSi ? 'Sem itens · Requer SI' : 'Nenhum vínculo')
-            : '${_notasSAP.length} Nota(s) · ${_ordens.length} Ord. · ${_ats.length} AT · ${_sis.length} SI';
+    final String sapTexto;
+    if (_loadingSAP) {
+      sapTexto = 'Carregando...';
+    } else if (_sapFailedSources.isNotEmpty && totalSap == 0) {
+      sapTexto = 'Erro ao carregar';
+    } else if (_sapFailedSources.isNotEmpty && totalSap > 0) {
+      sapTexto =
+          '${_notasSAP.length} Nota(s) · ${_ordens.length} Ord. · ${_ats.length} AT · ${_sis.length} SI (parcial)';
+    } else if (totalSap == 0) {
+      sapTexto = task.precisaSi ? 'Sem itens · Requer SI' : 'Nenhum vínculo';
+    } else {
+      sapTexto =
+          '${_notasSAP.length} Nota(s) · ${_ordens.length} Ord. · ${_ats.length} AT · ${_sis.length} SI';
+    }
 
     final cards = [
       _buildKpiTile(
@@ -2130,7 +2271,23 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       );
     }
 
-    if (_notasSAP.isEmpty && _ordens.isEmpty && _ats.isEmpty && _sis.isEmpty) {
+    final totalSap = _notasSAP.length + _ordens.length + _ats.length + _sis.length;
+    if (_sapFailedSources.isNotEmpty && totalSap == 0) {
+      return _buildSection(
+        'Vínculos SAP',
+        [
+          _buildSapErrorBanner(
+            context,
+            colors,
+            typography,
+            parcial: false,
+          ),
+        ],
+        icon: Icons.hub_outlined,
+      );
+    }
+
+    if (totalSap == 0) {
       return _buildSection(
         'Vínculos SAP',
         [
@@ -2146,6 +2303,68 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     return _buildSAPSection();
   }
 
+  Widget _buildSapErrorBanner(
+    BuildContext context,
+    TFSemanticColors colors,
+    TFTypography typography, {
+    required bool parcial,
+  }) {
+    final fontes = _sapFailedSources.join(', ');
+    final mensagem = parcial
+        ? 'Alguns vínculos SAP não puderam ser carregados ($fontes).'
+        : 'Não foi possível carregar os vínculos SAP ($fontes).';
+
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.dangerBackground,
+          borderRadius: BorderRadius.circular(context.tfRadius.md),
+          border: Border.all(color: colors.danger),
+        ),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, size: 18, color: colors.danger),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    mensagem,
+                    style: typography.bodySmall.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            OutlinedButton.icon(
+              onPressed: _loadSAPData,
+              icon: Icon(Icons.refresh, size: 16, color: colors.textPrimary),
+              label: Text(
+                'Tentar novamente',
+                style: typography.labelMedium.copyWith(color: colors.textPrimary),
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: colors.surface,
+                foregroundColor: colors.textPrimary,
+                side: BorderSide(color: colors.borderStrong),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSAPSection() {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -2153,6 +2372,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_sapFailedSources.isNotEmpty) ...[
+          _buildSapErrorBanner(
+            context,
+            colors,
+            typography,
+            parcial: true,
+          ),
+          const SizedBox(height: 12),
+        ],
         if (_notasSAP.isNotEmpty) ...[
           TaskSapNotesSection(
             notasSAP: _notasSAP,
@@ -2306,7 +2534,8 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
             label: 'Editar Tarefa',
             leadingIcon: Icons.edit_outlined,
             variant: TFButtonVariant.primary,
-            onPressed: _editarTarefa,
+            loading: _openingEdit,
+            onPressed: _openingEdit ? null : _editarTarefa,
           )
         : null;
 
