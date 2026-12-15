@@ -33,6 +33,7 @@ import '../design_system/components/inputs/tf_periodo_picker.dart';
 import '../utils/clipboard_helper.dart';
 import '../services/screen_filter_cache_service.dart';
 import '../services/theme_service.dart';
+import 'sap_tolerancia_icon.dart';
 
 /// Info de álbum (imagens) para uma ordem: contagem e filtros para abrir a galeria.
 class _AlbumInfo {
@@ -47,6 +48,7 @@ class OrdemView extends StatefulWidget {
   final String? searchQuery;
   final String? modoVisualizacao;
   final List<Ordem>? ordensIniciais;
+  final Map<String, List<Map<String, dynamic>>>? ordensProgramadasIniciais;
   final DateTime? dataInicioInicial;
   final DateTime? dataFimInicial;
   final DateTimeRange? periodoToleranciaInicial;
@@ -59,6 +61,7 @@ class OrdemView extends StatefulWidget {
     this.searchQuery,
     this.modoVisualizacao,
     this.ordensIniciais,
+    this.ordensProgramadasIniciais,
     this.dataInicioInicial,
     this.dataFimInicial,
     this.periodoToleranciaInicial,
@@ -307,6 +310,13 @@ class _OrdemViewState extends State<OrdemView> {
     List<Ordem> ordensBrutas, {
     bool notifySetState = true,
   }) {
+    if (widget.ordensProgramadasIniciais != null) {
+      _ordensProgramadasInfo = {
+        for (final entry in widget.ordensProgramadasIniciais!.entries)
+          entry.key: List<Map<String, dynamic>>.from(entry.value),
+      };
+      _ordensProgramadasIds = widget.ordensProgramadasIniciais!.keys.toSet();
+    }
     final ordens = _dedupePorNumero(ordensBrutas);
     final filtradas = _aplicarFiltrosLocais(ordens);
     final ordenadas = List<Ordem>.from(filtradas);
@@ -381,8 +391,13 @@ class _OrdemViewState extends State<OrdemView> {
   @override
   void didUpdateWidget(OrdemView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.ordensIniciais != null &&
-        !_mesmaListaOrdens(widget.ordensIniciais, oldWidget.ordensIniciais)) {
+    if ((widget.ordensIniciais != null &&
+            !_mesmaListaOrdens(widget.ordensIniciais, oldWidget.ordensIniciais)) ||
+        (widget.ordensIniciais != null &&
+            !identical(
+              widget.ordensProgramadasIniciais,
+              oldWidget.ordensProgramadasIniciais,
+            ))) {
       _carregarOrdensDaListaEmMemoria(widget.ordensIniciais!);
     }
     if (widget.modoVisualizacao != oldWidget.modoVisualizacao &&
@@ -2827,7 +2842,13 @@ class _OrdemViewState extends State<OrdemView> {
               
               final status = tarefa['status'] as String?;
               final statusColor = status != null ? _getTaskStatusColor(status) : Colors.grey;
-              
+              final inicioItem = SapToleranciaRegras.parseData(tarefa['data_inicio']);
+              final fimItem = SapToleranciaRegras.parseData(tarefa['data_fim']);
+              final foraTolItem = SapToleranciaRegras.ordemComFimForaTolerancia(
+                ordem,
+                fimItem,
+              );
+
               return Card(
                 margin: const EdgeInsets.symmetric(vertical: 4),
                 child: ListTile(
@@ -2852,6 +2873,28 @@ class _OrdemViewState extends State<OrdemView> {
                           child: Text(
                             status,
                             style: const TextStyle(color: Colors.white, fontSize: 12),
+                          ),
+                        ),
+                      if (inicioItem != null && fimItem != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Período: ${_formatDate(inicioItem)} - ${_formatDate(fimItem)}',
+                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          ),
+                        ),
+                      if (foraTolItem &&
+                          ordem.tolerancia != null &&
+                          fimItem != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: ForaToleranciaBadge(
+                              tolerancia: ordem.tolerancia!,
+                              fimTarefa: fimItem,
+                            ),
                           ),
                         ),
                       if (vinculadoEm != null)
@@ -3526,6 +3569,11 @@ class _OrdemViewState extends State<OrdemView> {
             final tarefaStatus = tarefa?['status'] as String?;
             final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
             final totalVinculacoes = programadasList?.length ?? 0;
+            final fimAposTolerancia = SapToleranciaRegras.maiorFimAposTolerancia(
+              programadasList,
+              ordem.tolerancia,
+              statusSistema: ordem.statusSistema,
+            );
             final isSelected = _ordensSelecionadas.contains(ordem.id);
 
             return DataRow(
@@ -3699,6 +3747,21 @@ class _OrdemViewState extends State<OrdemView> {
                                     ),
                                   ),
                                 ],
+                                const SizedBox(width: 4),
+                                SapToleranciaCirculoIcon(
+                                  badgeKey: ValueKey(
+                                    'ordem_tabela_tolerancia_alerta_${ordem.id}',
+                                  ),
+                                  icon: totalVinculacoes > 1
+                                      ? Icons.list
+                                      : Icons.open_in_new,
+                                  size: 14,
+                                  color: totalVinculacoes > 1
+                                      ? colors.warning
+                                      : colors.primary,
+                                  tolerancia: ordem.tolerancia,
+                                  fimTarefa: fimAposTolerancia,
+                                ),
                               ],
                             ),
                           ),
@@ -4124,6 +4187,11 @@ class OrdemCardVisual extends StatelessWidget {
         programadasList?.isNotEmpty == true ? programadasList!.first : null;
     final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
     final tarefaStatus = tarefa?['status'] as String?;
+    final fimAposTolerancia = SapToleranciaRegras.maiorFimAposTolerancia(
+      programadasList,
+      ordem.tolerancia,
+      statusSistema: ordem.statusSistema,
+    );
 
     if (!isClaro) {
       return Card(
@@ -4194,10 +4262,15 @@ class OrdemCardVisual extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.open_in_new,
+                        SapToleranciaCirculoIcon(
+                          badgeKey: ValueKey(
+                            'ordem_card_tolerancia_alerta_${ordem.id}',
+                          ),
+                          icon: Icons.open_in_new,
                           size: 14,
                           color: colors.primary,
+                          tolerancia: ordem.tolerancia,
+                          fimTarefa: fimAposTolerancia,
                         ),
                         const SizedBox(width: 6),
                         Flexible(
@@ -4216,6 +4289,17 @@ class OrdemCardVisual extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (fimAposTolerancia != null && ordem.tolerancia != null) ...[
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: ForaToleranciaBadge(
+                      tolerancia: ordem.tolerancia!,
+                      fimTarefa: fimAposTolerancia,
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 6),
               Wrap(
@@ -4417,6 +4501,33 @@ class OrdemCardVisual extends StatelessWidget {
                                   style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                                 ),
                               ],
+                              Builder(
+                                builder: (context) {
+                                  final fimItem = SapToleranciaRegras.parseData(
+                                    tarefaVinculada?['data_fim'],
+                                  );
+                                  if (ordem.tolerancia == null ||
+                                      fimItem == null ||
+                                      !SapToleranciaRegras
+                                          .ordemComFimForaTolerancia(
+                                        ordem,
+                                        fimItem,
+                                      )) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: ForaToleranciaBadge(
+                                        tolerancia: ordem.tolerancia!,
+                                        fimTarefa: fimItem,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ],
                           ),
                         ),
@@ -4621,10 +4732,16 @@ class OrdemCardVisual extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.open_in_new,
+                                SapToleranciaCirculoIcon(
+                                  badgeKey: ValueKey(
+                                    'ordem_card_tolerancia_alerta_${ordem.id}',
+                                  ),
+                                  icon: Icons.open_in_new,
                                   size: 16,
                                   color: colors.primary,
+                                  tolerancia: ordem.tolerancia,
+                                  fimTarefa: fimAposTolerancia,
+                                  isMobile: isCompact,
                                 ),
                                 SizedBox(width: spacing.xs + 2),
                                 Flexible(
@@ -4646,6 +4763,17 @@ class OrdemCardVisual extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (fimAposTolerancia != null && ordem.tolerancia != null) ...[
+                      SizedBox(height: spacing.xs),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: ForaToleranciaBadge(
+                          tolerancia: ordem.tolerancia!,
+                          fimTarefa: fimAposTolerancia,
+                        ),
+                      ),
+                    ],
                   ],
                   SizedBox(height: spacing.sm),
                   Wrap(
@@ -4853,6 +4981,33 @@ class OrdemCardVisual extends StatelessWidget {
                                   ],
                                 ),
                               ],
+                              Builder(
+                                builder: (context) {
+                                  final fimItem = SapToleranciaRegras.parseData(
+                                    tarefaVinculada?['data_fim'],
+                                  );
+                                  if (ordem.tolerancia == null ||
+                                      fimItem == null ||
+                                      !SapToleranciaRegras
+                                          .ordemComFimForaTolerancia(
+                                        ordem,
+                                        fimItem,
+                                      )) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Padding(
+                                    padding: EdgeInsets.only(top: spacing.xs),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: ForaToleranciaBadge(
+                                        tolerancia: ordem.tolerancia!,
+                                        fimTarefa: fimItem,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ],
                           ),
                         );

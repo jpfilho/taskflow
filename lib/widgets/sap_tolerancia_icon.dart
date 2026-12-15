@@ -21,30 +21,139 @@ class SapToleranciaRegras {
 
   static DateTime _soData(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
 
-  /// `true` quando o fim da tarefa (por dia) é posterior à tolerância informada.
-  static bool tarefaAposData(Task task, DateTime? tolerancia) {
-    if (tolerancia == null) return false;
-    return _soData(task.dataFim).isAfter(_soData(tolerancia));
+  /// Converte [DateTime] ou `String` ISO em [DateTime], ou `null`.
+  static DateTime? parseData(dynamic valor) {
+    if (valor == null) return null;
+    if (valor is DateTime) return valor;
+    if (valor is String) {
+      final trimmed = valor.trim();
+      if (trimmed.isEmpty) return null;
+      return DateTime.tryParse(trimmed);
+    }
+    return null;
   }
+
+  /// `true` quando [dataFimTarefa] (por dia) é posterior à [tolerancia].
+  static bool dataFimAposTolerancia(
+    DateTime? dataFimTarefa,
+    DateTime? tolerancia,
+  ) {
+    if (dataFimTarefa == null || tolerancia == null) return false;
+    return _soData(dataFimTarefa).isAfter(_soData(tolerancia));
+  }
+
+  /// Diferença inteira em dias civis entre [fimTarefa] e [tolerancia].
+  static int diasAposTolerancia(DateTime fimTarefa, DateTime tolerancia) =>
+      _soData(fimTarefa).difference(_soData(tolerancia)).inDays;
+
+  /// `true` quando o fim da tarefa (por dia) é posterior à tolerância informada.
+  static bool tarefaAposData(Task task, DateTime? tolerancia) =>
+      dataFimAposTolerancia(task.dataFim, tolerancia);
 
   /// Tolerância efetiva da nota (vencimento calculado ou conclusão desejada).
   static DateTime? toleranciaNota(NotaSAP nota) =>
       nota.dataVencimento ?? nota.conclusaoDesejada;
 
-  static bool notaForaTolerancia(Task task, NotaSAP nota) {
+  static bool notaForaTolerancia(Task task, NotaSAP nota) =>
+      notaComFimForaTolerancia(nota, task.dataFim);
+
+  static bool notaComFimForaTolerancia(NotaSAP nota, DateTime? dataFimTarefa) {
     if (statusEncerrado(nota.statusSistema)) return false;
-    return tarefaAposData(task, toleranciaNota(nota));
+    return dataFimAposTolerancia(dataFimTarefa, toleranciaNota(nota));
   }
 
-  static bool ordemForaTolerancia(Task task, Ordem ordem) {
+  static bool ordemForaTolerancia(Task task, Ordem ordem) =>
+      ordemComFimForaTolerancia(ordem, task.dataFim);
+
+  static bool ordemComFimForaTolerancia(Ordem ordem, DateTime? dataFimTarefa) {
     if (statusEncerrado(ordem.statusSistema)) return false;
-    return tarefaAposData(task, ordem.tolerancia);
+    return dataFimAposTolerancia(dataFimTarefa, ordem.tolerancia);
+  }
+
+  /// Retorna a maior `data_fim` entre as tarefas vinculadas em [vinculacoes]
+  /// que ultrapassa [tolerancia], ou `null` caso nenhuma ultrapasse ou o item
+  /// esteja encerrado.
+  static DateTime? maiorFimAposTolerancia(
+    List<Map<String, dynamic>>? vinculacoes,
+    DateTime? tolerancia, {
+    required String? statusSistema,
+  }) {
+    if (vinculacoes == null ||
+        vinculacoes.isEmpty ||
+        tolerancia == null ||
+        statusEncerrado(statusSistema)) {
+      return null;
+    }
+    DateTime? maior;
+    for (final v in vinculacoes) {
+      final tarefa = v['tarefa'] as Map<String, dynamic>?;
+      final fim = parseData(tarefa?['data_fim']);
+      if (dataFimAposTolerancia(fim, tolerancia)) {
+        if (maior == null || fim!.isAfter(maior)) {
+          maior = fim;
+        }
+      }
+    }
+    return maior;
   }
 
   static String formatarData(DateTime dt) {
     final d = dt.day.toString().padLeft(2, '0');
     final m = dt.month.toString().padLeft(2, '0');
     return '$d/$m/${dt.year}';
+  }
+}
+
+/// Ícone com indicador circular vermelho usado nas telas de Notas SAP e Ordens
+/// quando alguma tarefa vinculada está programada após a data de tolerância.
+class SapToleranciaCirculoIcon extends StatelessWidget {
+  final IconData icon;
+  final double size;
+  final Color color;
+  final DateTime? tolerancia;
+  final DateTime? fimTarefa;
+  final bool isMobile;
+  final Key? badgeKey;
+
+  const SapToleranciaCirculoIcon({
+    super.key,
+    required this.icon,
+    required this.size,
+    required this.color,
+    required this.tolerancia,
+    required this.fimTarefa,
+    this.isMobile = false,
+    this.badgeKey,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final iconWidget = Icon(icon, size: size, color: color);
+    if (tolerancia == null ||
+        fimTarefa == null ||
+        !SapToleranciaRegras.dataFimAposTolerancia(fimTarefa, tolerancia)) {
+      return iconWidget;
+    }
+
+    final dias = SapToleranciaRegras.diasAposTolerancia(fimTarefa!, tolerancia!);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.red.shade400 : Colors.red.shade600;
+    final bgColor = Colors.red.withValues(alpha: isDark ? 0.16 : 0.08);
+
+    return Tooltip(
+      message:
+          'Tarefa programada após a tolerância (${SapToleranciaRegras.formatarData(tolerancia!)}) — fim em ${SapToleranciaRegras.formatarData(fimTarefa!)} (+$dias d)',
+      child: Container(
+        key: badgeKey,
+        padding: EdgeInsets.all(isMobile ? 2 : 3),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: bgColor,
+          border: Border.all(color: borderColor, width: 1.5),
+        ),
+        child: iconWidget,
+      ),
+    );
   }
 }
 
@@ -113,28 +222,30 @@ class ForaToleranciaBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dias = DateTime(fimTarefa.year, fimTarefa.month, fimTarefa.day)
-        .difference(DateTime(tolerancia.year, tolerancia.month, tolerancia.day))
-        .inDays;
+    final dias = SapToleranciaRegras.diasAposTolerancia(fimTarefa, tolerancia);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fgColor = isDark ? Colors.red.shade300 : Colors.red.shade700;
+    final borderColor = isDark ? Colors.red.shade400 : Colors.red.shade600;
+    final bgColor = Colors.red.withValues(alpha: isDark ? 0.16 : 0.08);
     return Tooltip(
       message:
           'Fim da tarefa (${SapToleranciaRegras.formatarData(fimTarefa)}) é $dias dia(s) após a tolerância',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: Colors.red.withValues(alpha: 0.08),
+          color: bgColor,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: Colors.red.shade600, width: 1.2),
+          border: Border.all(color: borderColor, width: 1.2),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.event_busy, size: 13, color: Colors.red.shade700),
+            Icon(Icons.event_busy, size: 13, color: fgColor),
             const SizedBox(width: 4),
             Text(
               'Após tolerância (${SapToleranciaRegras.formatarData(tolerancia)}) +$dias d',
               style: TextStyle(
-                color: Colors.red.shade700,
+                color: fgColor,
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
               ),

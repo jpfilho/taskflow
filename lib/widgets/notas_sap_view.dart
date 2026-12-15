@@ -39,6 +39,7 @@ import '../services/screen_filter_cache_service.dart';
 import '../models/equipe.dart';
 import '../services/equipe_service.dart';
 import '../services/theme_service.dart';
+import 'sap_tolerancia_icon.dart';
 
 class NotasSAPView extends StatefulWidget {
   final DateTime? mesReferenciaProgramacao;
@@ -49,6 +50,7 @@ class NotasSAPView extends StatefulWidget {
   final NotaSapAnaliseService? analiseService;
   final NotaSapTagService? tagService;
   final List<NotaSAP>? notasIniciais;
+  final Map<String, List<Map<String, dynamic>>>? notasProgramadasIniciais;
   final VoidCallback? onConsultaNotas;
   final DateTime Function()? clock;
 
@@ -62,6 +64,7 @@ class NotasSAPView extends StatefulWidget {
     this.analiseService,
     this.tagService,
     this.notasIniciais,
+    this.notasProgramadasIniciais,
     this.onConsultaNotas,
     this.clock,
   });
@@ -493,6 +496,13 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     bool notifySetState = true,
   }) {
     _notasOriginaisEmMemoria = List<NotaSAP>.from(notas);
+    if (widget.notasProgramadasIniciais != null) {
+      _notasProgramadasInfo = {
+        for (final entry in widget.notasProgramadasIniciais!.entries)
+          entry.key: List<Map<String, dynamic>>.from(entry.value),
+      };
+      _notasProgramadasIds = widget.notasProgramadasIniciais!.keys.toSet();
+    }
     _popularOpcoesFiltrosDaLista(_notasOriginaisEmMemoria, notifySetState: false);
     _aplicarFiltrosEmMemoria(notifySetState: notifySetState);
   }
@@ -1370,8 +1380,13 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   @override
   void didUpdateWidget(NotasSAPView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.notasIniciais != null &&
-        !_mesmaListaNotas(widget.notasIniciais, oldWidget.notasIniciais)) {
+    if ((widget.notasIniciais != null &&
+            !_mesmaListaNotas(widget.notasIniciais, oldWidget.notasIniciais)) ||
+        (widget.notasIniciais != null &&
+            !identical(
+              widget.notasProgramadasIniciais,
+              oldWidget.notasProgramadasIniciais,
+            ))) {
       _carregarNotasDaListaEmMemoria(widget.notasIniciais!);
     }
     // Atualizar busca quando o searchQuery mudar
@@ -3612,6 +3627,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final tarefa = programadaInfo?['tarefa'] as Map<String, dynamic>?;
     final tarefaStatus = tarefa?['status'] as String?;
     final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
+    final toleranciaEfetiva = SapToleranciaRegras.toleranciaNota(nota);
+    final fimAposTolerancia = SapToleranciaRegras.maiorFimAposTolerancia(
+      programadasList,
+      toleranciaEfetiva,
+      statusSistema: nota.statusSistema,
+    );
 
     final localResumo = (nota.local != null && nota.local!.trim().isNotEmpty)
         ? nota.local!.trim()
@@ -3949,13 +3970,34 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              Icon(Icons.arrow_forward_ios, size: 14, color: colors.textSecondary),
+                              SapToleranciaCirculoIcon(
+                                badgeKey: ValueKey(
+                                  'nota_card_tolerancia_alerta_${nota.id}',
+                                ),
+                                icon: Icons.arrow_forward_ios,
+                                size: 14,
+                                color: colors.textSecondary,
+                                tolerancia: toleranciaEfetiva,
+                                fimTarefa: fimAposTolerancia,
+                                isMobile: isCompact,
+                              ),
                             ],
                           ),
                         ),
                       ),
                     ),
                   ),
+                  if (fimAposTolerancia != null && toleranciaEfetiva != null) ...[
+                    SizedBox(height: isClaro ? spacing.xs : 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: ForaToleranciaBadge(
+                        tolerancia: toleranciaEfetiva,
+                        fimTarefa: fimAposTolerancia,
+                      ),
+                    ),
+                  ],
                 ],
                 SizedBox(height: isClaro ? spacing.xs : 4),
                 if (isClaro)
@@ -4212,6 +4254,32 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                 ],
                               ),
                             const SizedBox(height: 8),
+                            Builder(
+                              builder: (context) {
+                                final fimItem = SapToleranciaRegras.parseData(
+                                  tarefaVinculada?['data_fim'],
+                                );
+                                if (toleranciaEfetiva == null ||
+                                    fimItem == null ||
+                                    !SapToleranciaRegras.notaComFimForaTolerancia(
+                                      nota,
+                                      fimItem,
+                                    )) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: ForaToleranciaBadge(
+                                      tolerancia: toleranciaEfetiva,
+                                      fimTarefa: fimItem,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                             infoRow('Tarefa', tarefaVinculada?['tarefa']?.toString(),
                                 unlimitedLines: isClaro),
                             infoRow('Regional', tarefaVinculada?['regional']?.toString()),
@@ -4855,6 +4923,33 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         ],
                       ),
                       const SizedBox(height: 8),
+                      Builder(
+                        builder: (context) {
+                          final tol = SapToleranciaRegras.toleranciaNota(nota);
+                          final fimItem = SapToleranciaRegras.parseData(
+                            tarefa?['data_fim'],
+                          );
+                          if (tol == null ||
+                              fimItem == null ||
+                              !SapToleranciaRegras.notaComFimForaTolerancia(
+                                nota,
+                                fimItem,
+                              )) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: ForaToleranciaBadge(
+                                tolerancia: tol,
+                                fimTarefa: fimItem,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                       _buildInfoRow('Tarefa', tarefa?['tarefa']?.toString()),
                       _buildInfoRow('Regional', tarefa?['regional']?.toString()),
                       _buildInfoRow('Divisão', tarefa?['divisao']?.toString()),
@@ -5143,6 +5238,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             final tarefaStatus = tarefa?['status'] as String?;
             final statusColor = tarefaStatus != null ? _getTaskStatusColor(tarefaStatus) : null;
             final totalVinculacoes = programadasList?.length ?? 0;
+            final toleranciaEfetiva = SapToleranciaRegras.toleranciaNota(nota);
+            final fimAposTolerancia = SapToleranciaRegras.maiorFimAposTolerancia(
+              programadasList,
+              toleranciaEfetiva,
+              statusSistema: nota.statusSistema,
+            );
             
             final isSelected = _notasSelecionadas.contains(nota.id);
             return DataRow(
@@ -5377,10 +5478,19 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                   ),
                                 ],
                                 const SizedBox(width: 4),
-                                Icon(
-                                  totalVinculacoes > 1 ? Icons.list : Icons.open_in_new,
+                                SapToleranciaCirculoIcon(
+                                  badgeKey: ValueKey(
+                                    'nota_tabela_tolerancia_alerta_${nota.id}',
+                                  ),
+                                  icon: totalVinculacoes > 1
+                                      ? Icons.list
+                                      : Icons.open_in_new,
                                   size: 14,
-                                  color: totalVinculacoes > 1 ? colors.warning : colors.primary,
+                                  color: totalVinculacoes > 1
+                                      ? colors.warning
+                                      : colors.primary,
+                                  tolerancia: toleranciaEfetiva,
+                                  fimTarefa: fimAposTolerancia,
                                 ),
                               ],
                             ),
