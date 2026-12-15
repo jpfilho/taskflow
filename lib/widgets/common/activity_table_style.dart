@@ -117,7 +117,7 @@ class ActivityTableStyle {
       context.tfColors.textSecondary;
 
   // ---------------------------------------------------------------------------
-  // Cores semânticas suaves das linhas + indicador lateral discreto (ADD-08C)
+  // Cores semânticas das linhas por status + indicador lateral discreto (ADD-08C / R39)
   // ---------------------------------------------------------------------------
 
   static Color statusRowBackground(
@@ -129,16 +129,13 @@ class ActivityTableStyle {
     if (status == 'PROG') {
       return isDark ? context.tfColors.surface : Colors.white;
     }
-    final isConc = status.toUpperCase().trim() == 'CONC';
     if (isDark) {
-      final a = isConc ? 0.11 : 0.16;
       return Color.alphaBlend(
-        statusColor.withValues(alpha: a),
+        statusColor.withValues(alpha: 0.20),
         context.tfColors.surface,
       );
     }
-    final a = isConc ? 0.06 : 0.10;
-    return Color.alphaBlend(statusColor.withValues(alpha: a), Colors.white);
+    return Color.alphaBlend(statusColor.withValues(alpha: 0.20), Colors.white);
   }
 
   /// Barra lateral discreta (3px) na cor semântica do status.

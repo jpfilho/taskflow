@@ -179,7 +179,7 @@ class TFSemanticColors {
       borderSubtle: TFPrimitiveColors.slate200,
       borderDefault: TFPrimitiveColors.slate300,
       borderStrong: TFPrimitiveColors.slate400,
-      borderFocus: TFPrimitiveColors.blue500,
+      borderFocus: TFPrimitiveColors.blue600,
 
       success: TFPrimitiveColors.green600,
       successForeground: Colors.white,
