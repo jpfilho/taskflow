@@ -288,6 +288,19 @@ class VinculadasStatusBadges extends StatelessWidget {
     final pctConcluidas = formatPercentual(concluidas, total);
     final interativo = onFiltroChanged != null;
     final ativo = filtroAtivo ?? FiltroStatusVinculadas.todas;
+    final quantidadeExibida = switch (ativo) {
+      FiltroStatusVinculadas.todas => total,
+      FiltroStatusVinculadas.abertas => emAberto,
+      FiltroStatusVinculadas.concluidas => concluidas,
+    };
+    final labelTotal = interativo && ativo != FiltroStatusVinculadas.todas
+        ? '$quantidadeExibida de $total'
+        : '$total';
+    final tooltipTotal = !interativo
+        ? null
+        : ativo == FiltroStatusVinculadas.todas
+            ? 'Mostrar todos os registros vinculados'
+            : 'Exibindo $quantidadeExibida de $total • Clique para mostrar todas';
 
     return Wrap(
       spacing: 6,
@@ -296,7 +309,7 @@ class VinculadasStatusBadges extends StatelessWidget {
       children: [
         _buildPill(
           pillKey: interativo ? const ValueKey('vinculadas_filtro_todas') : null,
-          label: '$total',
+          label: labelTotal,
           bg: darkBackground
               ? Colors.white.withValues(
                   alpha: interativo && ativo == FiltroStatusVinculadas.todas
@@ -311,7 +324,7 @@ class VinculadasStatusBadges extends StatelessWidget {
           fg: darkBackground ? Colors.white : Colors.blueGrey.shade800,
           isInteractive: interativo,
           isSelected: interativo && ativo == FiltroStatusVinculadas.todas,
-          tooltip: interativo ? 'Mostrar todos os registros vinculados' : null,
+          tooltip: tooltipTotal,
           onTap: interativo
               ? () => onFiltroChanged!(FiltroStatusVinculadas.todas)
               : null,

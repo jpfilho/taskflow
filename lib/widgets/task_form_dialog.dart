@@ -7086,10 +7086,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         foregroundColor: Colors.white,
       ),
     );
+    final removeNotasLabel = switch (_filtroNotasVinculadas) {
+      FiltroStatusVinculadas.todas => 'Remover Todas',
+      FiltroStatusVinculadas.abertas =>
+        'Remover Em aberto (${notasFiltradas.length})',
+      FiltroStatusVinculadas.concluidas =>
+        'Remover Concluídas (${notasFiltradas.length})',
+    };
     final removeNotasButton = OutlinedButton.icon(
+      key: const ValueKey('task_form_remover_notas_btn'),
       onPressed: () => _removerTodasNotasSAP(),
       icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
-      label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+      label: Text(removeNotasLabel, style: const TextStyle(color: Colors.red)),
       style: OutlinedButton.styleFrom(
         side: const BorderSide(color: Colors.red),
       ),
@@ -7116,14 +7124,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             title: notasTitle,
             actions: [
               addNotaButton,
-              if (_notasSAPVinculadas.isNotEmpty) removeNotasButton,
+              if (notasFiltradas.isNotEmpty) removeNotasButton,
             ],
             legacyRow: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(child: notasTitle),
                 addNotaButton,
-                if (_notasSAPVinculadas.isNotEmpty) ...[
+                if (notasFiltradas.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   removeNotasButton,
                 ],
@@ -7429,16 +7437,22 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     required Future<void> Function(T item) desvincular,
     required Future<void> Function() recarregar,
     required VoidCallback limparLocal,
+    bool somenteFiltradas = false,
+    String? labelBotaoConfirmar,
   }) async {
     if (itens.isEmpty) return;
+
+    final confirmActionLabel = labelBotaoConfirmar ??
+        (somenteFiltradas ? 'Remover Filtradas' : 'Remover Todas');
+    final mensagemConfirmacao = somenteFiltradas
+        ? 'Deseja remover as ${itens.length} $tituloPlural exibidas no filtro atual? Os demais vínculos serão mantidos.'
+        : 'Deseja remover todas as ${itens.length} $tituloPlural vinculadas a esta tarefa?';
 
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Confirmar Remoção em Massa'),
-        content: Text(
-          'Deseja remover todas as ${itens.length} $tituloPlural vinculadas a esta tarefa?',
-        ),
+        content: Text(mensagemConfirmacao),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -7447,7 +7461,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Remover Todas'),
+            child: Text(confirmActionLabel),
           ),
         ],
       ),
@@ -7488,26 +7502,72 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     }
   }
 
-  Future<void> _removerTodasNotasSAP() => _removerTodosVinculos<NotaSAP>(
-        tituloPlural: 'notas SAP',
-        itens: _notasSAPVinculadas,
-        desvincular: (n) =>
-            _notaSAPService.desvincularNotaDeTarefa(widget.task!.id, n.id),
-        recarregar: _loadNotasSAP,
-        limparLocal: () {
+  Future<void> _removerTodasNotasSAP() {
+    final notasAlvo = filtrarVinculadasPorStatus(
+      _notasSAPVinculadas,
+      _filtroNotasVinculadas,
+      (n) => n.estaAberta,
+    );
+    final idsAlvo = notasAlvo.map((n) => n.id).toSet();
+    final filtrando = _filtroNotasVinculadas != FiltroStatusVinculadas.todas;
+    final labelConfirmar = switch (_filtroNotasVinculadas) {
+      FiltroStatusVinculadas.todas => 'Remover Todas',
+      FiltroStatusVinculadas.abertas => 'Remover Em aberto',
+      FiltroStatusVinculadas.concluidas => 'Remover Concluídas',
+    };
+    return _removerTodosVinculos<NotaSAP>(
+      tituloPlural: 'notas SAP',
+      itens: notasAlvo,
+      somenteFiltradas: filtrando,
+      labelBotaoConfirmar: labelConfirmar,
+      desvincular: (n) =>
+          _notaSAPService.desvincularNotaDeTarefa(widget.task!.id, n.id),
+      recarregar: () async {
+        await _loadNotasSAP();
+        await _loadOrdens();
+      },
+      limparLocal: () {
+        if (!filtrando) {
           _notasSAPVinculadas.clear();
           _selectedNotasGrupoIds.clear();
-        },
-      );
+          return;
+        }
+        _notasSAPVinculadas.removeWhere((n) => idsAlvo.contains(n.id));
+        _selectedNotasGrupoIds.removeAll(idsAlvo);
+      },
+    );
+  }
 
-  Future<void> _removerTodasOrdens() => _removerTodosVinculos<Ordem>(
-        tituloPlural: 'ordens',
-        itens: _ordensVinculadas,
-        desvincular: (o) =>
-            _ordemService.desvincularOrdemDeTarefa(widget.task!.id, o.id),
-        recarregar: _loadOrdens,
-        limparLocal: () => _ordensVinculadas.clear(),
-      );
+  Future<void> _removerTodasOrdens() {
+    final ordensAlvo = filtrarVinculadasPorStatus(
+      _ordensVinculadas,
+      _filtroOrdensVinculadas,
+      (o) => o.estaAberta,
+    );
+    final idsAlvo = ordensAlvo.map((o) => o.id).toSet();
+    final filtrando = _filtroOrdensVinculadas != FiltroStatusVinculadas.todas;
+    final labelConfirmar = switch (_filtroOrdensVinculadas) {
+      FiltroStatusVinculadas.todas => 'Remover Todas',
+      FiltroStatusVinculadas.abertas => 'Remover Em aberto',
+      FiltroStatusVinculadas.concluidas => 'Remover Concluídas',
+    };
+    return _removerTodosVinculos<Ordem>(
+      tituloPlural: 'ordens',
+      itens: ordensAlvo,
+      somenteFiltradas: filtrando,
+      labelBotaoConfirmar: labelConfirmar,
+      desvincular: (o) =>
+          _ordemService.desvincularOrdemDeTarefa(widget.task!.id, o.id),
+      recarregar: _loadOrdens,
+      limparLocal: () {
+        if (!filtrando) {
+          _ordensVinculadas.clear();
+          return;
+        }
+        _ordensVinculadas.removeWhere((o) => idsAlvo.contains(o.id));
+      },
+    );
+  }
 
   Future<void> _removerTodasATs() => _removerTodosVinculos<AT>(
         tituloPlural: 'ATs',
@@ -7839,10 +7899,18 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         foregroundColor: Colors.white,
       ),
     );
+    final removeOrdensLabel = switch (_filtroOrdensVinculadas) {
+      FiltroStatusVinculadas.todas => 'Remover Todas',
+      FiltroStatusVinculadas.abertas =>
+        'Remover Em aberto (${ordensFiltradas.length})',
+      FiltroStatusVinculadas.concluidas =>
+        'Remover Concluídas (${ordensFiltradas.length})',
+    };
     final removeOrdensButton = OutlinedButton.icon(
+      key: const ValueKey('task_form_remover_ordens_btn'),
       onPressed: () => _removerTodasOrdens(),
       icon: const Icon(Icons.delete_sweep, size: 18, color: Colors.red),
-      label: const Text('Remover Todas', style: TextStyle(color: Colors.red)),
+      label: Text(removeOrdensLabel, style: const TextStyle(color: Colors.red)),
       style: OutlinedButton.styleFrom(
         side: const BorderSide(color: Colors.red),
       ),
@@ -7856,14 +7924,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             title: ordensTitle,
             actions: [
               addOrdemButton,
-              if (_ordensVinculadas.isNotEmpty) removeOrdensButton,
+              if (ordensFiltradas.isNotEmpty) removeOrdensButton,
             ],
             legacyRow: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(child: ordensTitle),
                 addOrdemButton,
-                if (_ordensVinculadas.isNotEmpty) ...[
+                if (ordensFiltradas.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   removeOrdensButton,
                 ],

@@ -237,6 +237,8 @@ void main() {
 
   var incluirNotasNaResposta = true;
   var incluirOrdensNaResposta = true;
+  final notasVinculadasIds = <String>{'nota-aberta-1', 'nota-concluida-1'};
+  final ordensVinculadasIds = <String>{'ord-aberta-1', 'ord-concluida-1'};
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -310,43 +312,93 @@ void main() {
             ];
             break;
           case 'tasks_notas_sap':
-            payload = incluirNotasNaResposta
-                ? [
-                    {
-                      'notas_sap_com_prazo': {
-                        'id': 'nota-aberta-1',
-                        'nota': '11513212',
-                        'tipo': 'NM',
-                        'descricao': 'MT INSPECAO ABERTA 01',
-                        'local': 'SJIBEA W1',
-                        'status_sistema': 'MSPN ORDA',
-                        'status_usuario': 'EMAN',
-                      },
-                    },
-                    {
-                      'notas_sap_com_prazo': {
-                        'id': 'nota-concluida-1',
-                        'nota': '11513210',
-                        'tipo': 'NM',
-                        'descricao': 'PD CONCLUIDA 02',
-                        'local': 'SJIBEA W1',
-                        'status_sistema': 'MSEN ORDA',
-                        'status_usuario': 'CONC',
-                      },
-                    },
-                  ]
-                : [];
+            if (request.method == 'DELETE') {
+              final notaParam = request.url.queryParameters['nota_sap_id'];
+              if (notaParam != null && notaParam.startsWith('eq.')) {
+                notasVinculadasIds.remove(notaParam.substring(3));
+              } else {
+                notasVinculadasIds.clear();
+              }
+              payload = [];
+              break;
+            }
+            if (!incluirNotasNaResposta) {
+              payload = [];
+              break;
+            }
+            final filtroNotaId = request.url.queryParameters['nota_sap_id'];
+            if (filtroNotaId != null && filtroNotaId.startsWith('eq.')) {
+              final idBuscado = filtroNotaId.substring(3);
+              payload = notasVinculadasIds.contains(idBuscado)
+                  ? [
+                      {'id': 'link-$idBuscado'},
+                    ]
+                  : [];
+              break;
+            }
+            final allNotasRows = [
+              {
+                'notas_sap_com_prazo': {
+                  'id': 'nota-aberta-1',
+                  'nota': '11513212',
+                  'tipo': 'NM',
+                  'descricao': 'MT INSPECAO ABERTA 01',
+                  'local': 'SJIBEA W1',
+                  'status_sistema': 'MSPN ORDA',
+                  'status_usuario': 'EMAN',
+                },
+              },
+              {
+                'notas_sap_com_prazo': {
+                  'id': 'nota-concluida-1',
+                  'nota': '11513210',
+                  'tipo': 'NM',
+                  'descricao': 'PD CONCLUIDA 02',
+                  'local': 'SJIBEA W1',
+                  'status_sistema': 'MSEN ORDA',
+                  'status_usuario': 'CONC',
+                },
+              },
+            ];
+            payload = allNotasRows
+                .where(
+                  (row) => notasVinculadasIds.contains(
+                    (row['notas_sap_com_prazo'] as Map<String, dynamic>)['id'],
+                  ),
+                )
+                .toList();
             break;
           case 'tasks_ordens':
-            payload = incluirOrdensNaResposta
-                ? [
-                    {'ordem_id': 'ord-aberta-1'},
-                    {'ordem_id': 'ord-concluida-1'},
-                  ]
-                : [];
+            if (request.method == 'DELETE') {
+              final ordemParam = request.url.queryParameters['ordem_id'];
+              if (ordemParam != null && ordemParam.startsWith('eq.')) {
+                ordensVinculadasIds.remove(ordemParam.substring(3));
+              } else {
+                ordensVinculadasIds.clear();
+              }
+              payload = [];
+              break;
+            }
+            if (!incluirOrdensNaResposta) {
+              payload = [];
+              break;
+            }
+            final filtroOrdemId = request.url.queryParameters['ordem_id'];
+            if (filtroOrdemId != null && filtroOrdemId.startsWith('eq.')) {
+              final idBuscado = filtroOrdemId.substring(3);
+              payload = ordensVinculadasIds.contains(idBuscado)
+                  ? [
+                      {'id': 'link-$idBuscado', 'ordem_id': idBuscado},
+                    ]
+                  : [];
+              break;
+            }
+            payload = [
+              for (final id in ordensVinculadasIds) {'ordem_id': id},
+            ];
             break;
           case 'ordens_com_local':
-            payload = [
+            final todasOrdensLocal = [
               {
                 'id': 'ord-aberta-1',
                 'ordem': '43002399001',
@@ -364,6 +416,15 @@ void main() {
                 'status_sistema': 'ENCE LIB',
               },
             ];
+            final idFiltro = request.url.queryParameters['id'];
+            if (idFiltro != null && idFiltro.startsWith('eq.')) {
+              final esperado = idFiltro.substring(3);
+              payload = todasOrdensLocal
+                  .where((o) => o['id'] == esperado)
+                  .toList();
+            } else {
+              payload = todasOrdensLocal;
+            }
             break;
           case 'notas_sap':
             payload = [
@@ -409,6 +470,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     incluirNotasNaResposta = true;
     incluirOrdensNaResposta = true;
+    notasVinculadasIds
+      ..clear()
+      ..addAll({'nota-aberta-1', 'nota-concluida-1'});
+    ordensVinculadasIds
+      ..clear()
+      ..addAll({'ord-aberta-1', 'ord-concluida-1'});
     await ThemeService.saveTheme(AppTheme.light);
     await AuthCacheService().clear();
     await AuthServiceSimples().signOut();
@@ -451,21 +518,25 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('vinculadas_filtro_abertas')));
         await tester.pump();
         expect(filtroAtual, FiltroStatusVinculadas.abertas);
+        expect(find.text('9 de 14'), findsOneWidget);
 
         // Tocar novamente na pílula já selecionada volta para Todas
         await tester.tap(find.byKey(const ValueKey('vinculadas_filtro_abertas')));
         await tester.pump();
         expect(filtroAtual, FiltroStatusVinculadas.todas);
+        expect(find.text('14'), findsOneWidget);
 
         await tester.tap(
           find.byKey(const ValueKey('vinculadas_filtro_concluidas')),
         );
         await tester.pump();
         expect(filtroAtual, FiltroStatusVinculadas.concluidas);
+        expect(find.text('5 de 14'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('vinculadas_filtro_todas')));
         await tester.pump();
         expect(filtroAtual, FiltroStatusVinculadas.todas);
+        expect(find.text('14'), findsOneWidget);
         expect(historico, [
           FiltroStatusVinculadas.abertas,
           FiltroStatusVinculadas.todas,
@@ -594,7 +665,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('ORDEM ABERTA LIB'), findsOneWidget);
             expect(find.text('ORDEM CONCLUIDA ENCE'), findsNothing);
-            expect(find.text('2'), findsOneWidget);
+            expect(find.text('1 de 2'), findsOneWidget);
             expect(find.text('Em aberto: 1 (50%)'), findsOneWidget);
             expect(find.text('Concluídas: 1 (50%)'), findsOneWidget);
 
@@ -604,6 +675,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('ORDEM ABERTA LIB'), findsNothing);
             expect(find.text('ORDEM CONCLUIDA ENCE'), findsOneWidget);
+            expect(find.text('1 de 2'), findsOneWidget);
 
             await tester.tap(
               find.byKey(const ValueKey('vinculadas_filtro_todas')),
@@ -611,6 +683,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('ORDEM ABERTA LIB'), findsOneWidget);
             expect(find.text('ORDEM CONCLUIDA ENCE'), findsOneWidget);
+            expect(find.text('2'), findsOneWidget);
             expect(errosInesperados, isEmpty);
           } finally {
             FlutterError.onError = originalOnError;
@@ -709,6 +782,121 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Ordem: 43002399001'), findsOneWidget);
         expect(find.text('Ordem: 43002399002'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'TaskFormDialog remove somente as notas ou ordens do filtro ativo sem apagar o restante dos vínculos',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final task = _buildTask();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TaskFlowTheme.light(),
+            home: Scaffold(
+              body: TaskFormDialog(
+                startDate: task.dataInicio,
+                endDate: task.dataFim,
+                task: task,
+                initialTabIndex: 6,
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        final listaNotasFinder = find.byType(NotasSapVinculadasList);
+        Finder notaNaLista(String numero) => find.descendant(
+              of: listaNotasFinder,
+              matching: find.textContaining(numero),
+            );
+
+        expect(find.text('2'), findsOneWidget);
+        expect(find.text('Remover Todas'), findsOneWidget);
+
+        // Filtra apenas Em aberto: contador vira "1 de 2" e botão mostra "Remover Em aberto (1)"
+        await tester.tap(find.byKey(const ValueKey('vinculadas_filtro_abertas')));
+        await tester.pumpAndSettle();
+        expect(find.text('1 de 2'), findsOneWidget);
+        expect(find.text('Remover Em aberto (1)'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('task_form_remover_notas_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('exibidas no filtro atual'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Remover Em aberto'));
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(notasVinculadasIds, equals({'nota-concluida-1'}));
+        expect(find.text('0 de 1'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('task_form_remover_notas_btn')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('vinculadas_filtro_todas')));
+        await tester.pumpAndSettle();
+        expect(find.text('1'), findsOneWidget);
+        expect(notaNaLista('11513212'), findsNothing);
+        expect(notaNaLista('11513210'), findsOneWidget);
+
+        // Alternar para Ordens, filtrar Concluídas e remover apenas a concluída
+        final sapTab = find.descendant(
+          of: find.byType(TabBar).first,
+          matching: find.text('SAP'),
+        );
+        await tester.ensureVisible(sapTab);
+        await tester.tap(sapTab);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ordens').last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('vinculadas_filtro_concluidas')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1 de 2'), findsOneWidget);
+        expect(find.text('Remover Concluídas (1)'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('task_form_remover_ordens_btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remover Concluídas'));
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(ordensVinculadasIds, equals({'ord-aberta-1'}));
+        expect(find.text('0 de 1'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('vinculadas_filtro_todas')));
+        await tester.pumpAndSettle();
+        expect(find.text('1'), findsOneWidget);
+        expect(find.text('Ordem: 43002399001'), findsOneWidget);
+        expect(find.text('Ordem: 43002399002'), findsNothing);
       },
     );
 
