@@ -1000,7 +1000,7 @@ void main() {
   });
 
   group('Preferência de visualização, paginação e preservação de temas', () {
-    testWidgets('Mantém preferência padrão (tabela no desktop, cards no mobile) e paginação', (tester) async {
+    testWidgets('Mantém preferência padrão (tabela em desktop e mobile) e paginação', (tester) async {
       await tester.runAsync(loadRealTestFonts);
 
       await _pumpNotasView(
@@ -1019,9 +1019,10 @@ void main() {
         size: const Size(390, 844),
         modoVisualizacao: null,
       );
+      expect(find.byType(DataTable), findsOneWidget);
       expect(
         find.byKey(const ValueKey('notas_sap_cards_list')),
-        findsOneWidget,
+        findsNothing,
       );
     });
 

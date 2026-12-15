@@ -138,7 +138,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   List<String> _executoresTarefaDisponiveis = [];
   List<Equipe> _todasEquipes = [];
   List<Executor> _todosExecutoresPerfil = [];
-  bool _visualizacaoTabela = false; // false = cards, true = tabela
+  bool _visualizacaoTabela = true; // false = cards, true = tabela
   String _modoVisualizacao = 'tabela'; // 'tabela', 'cards', 'calendario', 'dashboard'
   String? _tipoFiltro; // null = todos, 'vegetacao', 'trator', 'manutencao'
   int _contadorVegetacao = 0;
@@ -477,21 +477,6 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       _loadStatus();
       _initAndLoadNotas();
     }
-    // No desktop, tabela é o padrão quando não há modo explícito
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || widget.modoVisualizacao != null) return;
-      if (Responsive.isDesktop(context)) {
-        setState(() {
-          _visualizacaoTabela = true;
-          _modoVisualizacao = 'tabela';
-        });
-      } else {
-        setState(() {
-          _modoVisualizacao = 'cards';
-          _visualizacaoTabela = false;
-        });
-      }
-    });
   }
 
   static bool _mesmaListaNotas(List<NotaSAP>? a, List<NotaSAP>? b) {

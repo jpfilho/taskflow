@@ -451,6 +451,7 @@ Future<void> _pumpNotasCards(
         notaSapService: fakeNotaService,
         analiseService: fakeAnaliseService,
         tagService: fakeTagService,
+        modoVisualizacao: size.width >= 1024 ? null : 'cards',
       ),
     ),
   );

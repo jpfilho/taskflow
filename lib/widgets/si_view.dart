@@ -354,16 +354,6 @@ class _SIViewState extends State<SIView> {
     });
     if (widget.initialModoVisualizacao != null) {
       _modoVisualizacao = widget.initialModoVisualizacao!;
-    } else {
-      // No desktop, tabela é o padrão
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _modoVisualizacao =
-                Responsive.isDesktop(context) ? 'tabela' : 'cards';
-          });
-        }
-      });
     }
   }
 

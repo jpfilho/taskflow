@@ -40,19 +40,19 @@ const List<_ViewportCase> _viewports = [
     label: '320x640/200%',
     size: Size(320, 640),
     textScale: 2.0,
-    defaultsToTable: false,
+    defaultsToTable: true,
   ),
   _ViewportCase(
     label: '390x844/160%',
     size: Size(390, 844),
     textScale: 1.6,
-    defaultsToTable: false,
+    defaultsToTable: true,
   ),
   _ViewportCase(
     label: '768x900/160%',
     size: Size(768, 900),
     textScale: 1.6,
-    defaultsToTable: false,
+    defaultsToTable: true,
   ),
   _ViewportCase(
     label: '1440x900/100%',
@@ -625,7 +625,13 @@ Future<void> _switchToCardsViaToolbar(
   WidgetTester tester,
   _ViewportCase vp,
 ) async {
-  if (!vp.defaultsToTable) {
+  if (vp.size.width < 1024) {
+    await _tapVisibleControl(
+      tester,
+      find.byKey(SIView.viewModeDropdownKey),
+      vp.size,
+    );
+    await _tapVisibleControl(tester, find.text('Cards').last, vp.size);
     expect(find.byKey(SIView.cardsListKey), findsOneWidget);
     return;
   }
@@ -1127,6 +1133,7 @@ void main() {
           statusService: statusService,
           canEditTasks: false,
         );
+        await _switchToCardsViaToolbar(tester, _viewports[1]);
 
         // Exibir todas para validar estado cinza também na tarefa PEND da SI 3
         await _tapVisibleControl(

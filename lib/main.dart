@@ -532,7 +532,7 @@ class _MainScreenState extends State<MainScreen> {
   bool _canEditTasks = false; // Permissão para criar/editar tarefas
   bool _canEditTasksChecked = false; // Indica se a permissão já foi verificada
   bool _isCheckingTaskPermission = false; // Evita múltiplas verificações simultâneas
-  String _notasViewMode = 'cards'; // 'tabela', 'cards', 'calendario', 'dashboard'
+  String _notasViewMode = 'tabela'; // 'tabela', 'cards', 'calendario', 'dashboard'
   String _horasViewMode = 'metas'; // 'tabela' ou 'metas' para a tela de Horas
   bool _filterOnlyWithWarnings = false; // Toggle "Mostrar apenas tarefas com alerta"
   /// Alertas por task_id (Supabase get_task_warnings_for_user). null = ainda não carregou.

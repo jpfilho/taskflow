@@ -123,7 +123,7 @@ class _OrdemViewState extends State<OrdemView> {
   List<String> _locaisDisponiveis = [];
   // ignore: unused_field
   List<String> _tiposDisponiveis = [];
-  String _modoVisualizacao = 'cards'; // cards, tabela, calendario
+  String _modoVisualizacao = 'tabela'; // tabela, cards, mensal, calendario, dashboard
   String _searchQuery = ''; // Termo de busca do HeaderBar
   StreamSubscription<String>? _statusChangeSubscription;
   bool _canEditTasks = false; // Permissão para criar/editar tarefas
@@ -376,14 +376,6 @@ class _OrdemViewState extends State<OrdemView> {
         _loadStatus(); // Recarregar quando houver mudança
       });
     }
-    // No desktop, tabela é o padrão quando não há modo explícito
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.modoVisualizacao == null && Responsive.isDesktop(context)) {
-        setState(() {
-          _modoVisualizacao = 'tabela';
-        });
-      }
-    });
   }
 
   @override

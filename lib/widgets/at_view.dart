@@ -263,18 +263,6 @@ class _ATViewState extends State<ATView> {
     _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
       _loadStatus(); // Recarregar quando houver mudança
     });
-    // No desktop, tabela é o padrão, mobile cards
-    if (widget.initialViewMode == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _modoVisualizacao = Responsive.isDesktop(context)
-                ? 'tabela'
-                : 'cards';
-          });
-        }
-      });
-    }
   }
 
   Future<void> _loadTaskEditPermission() async {

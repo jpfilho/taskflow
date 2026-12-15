@@ -36,21 +36,21 @@ const List<_ViewportPreset> _claroPresets = [
     size: Size(320, 640),
     textScale: 2.0,
     expectsTwoColumnDetails: false,
-    startsInTable: false,
+    startsInTable: true,
   ),
   _ViewportPreset(
     label: '390x844/160%',
     size: Size(390, 844),
     textScale: 1.6,
     expectsTwoColumnDetails: false,
-    startsInTable: false,
+    startsInTable: true,
   ),
   _ViewportPreset(
     label: '768x900/160%',
     size: Size(768, 900),
     textScale: 1.6,
     expectsTwoColumnDetails: true,
-    startsInTable: false,
+    startsInTable: true,
   ),
   _ViewportPreset(
     label: '1440x900/100%',
@@ -918,6 +918,11 @@ void main() {
             Status(id: 'st-outro', codigo: 'OUTRO', status: 'Outro', cor: '#9E9E9E'),
           ],
         );
+        await _switchViewMode(
+          tester,
+          preset: _claroPresets[2],
+          targetLabel: 'Cards',
+        );
 
         // Estado cinza (Status Sistema: LIBE)
         final graySystemText = tester.widget<Text>(find.text('LIBE').first);
@@ -998,6 +1003,12 @@ void main() {
           );
 
           if (preset.startsInTable) {
+            final detailsBtn = find.byTooltip('Ver Detalhes').first;
+            await _scrollHorizontallyUntilVisible(
+              tester,
+              target: detailsBtn,
+              viewportSize: preset.size,
+            );
             await tester.tap(find.byTooltip('Ver Detalhes').hitTestable().first);
           } else {
             await tester.tap(find.text('AT AT-FICT-001').hitTestable().first);
