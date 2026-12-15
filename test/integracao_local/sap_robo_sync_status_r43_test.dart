@@ -12,7 +12,7 @@ String _formatExpectedCurto(DateTime utcDt) {
   final mm = local.month.toString().padLeft(2, '0');
   final hh = local.hour.toString().padLeft(2, '0');
   final min = local.minute.toString().padLeft(2, '0');
-  return 'Robô SAP: $dd/$mm $hh:$min';
+  return 'Atualizado em $dd/$mm às $hh:$min';
 }
 
 void main() {
@@ -368,7 +368,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text(esperado), findsOneWidget);
-          expect(find.byIcon(Icons.smart_toy_outlined), findsOneWidget);
+          expect(find.byIcon(Icons.update), findsOneWidget);
         }
 
         // Erro recente mantém o horário da tabela mas muda para ícone de alerta
@@ -387,7 +387,7 @@ void main() {
           buildHost(theme: TaskFlowTheme.light(), trigger: refreshTrigger),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Robô SAP: sem registro'), findsOneWidget);
+        expect(find.text('Atualização SAP: sem registro'), findsOneWidget);
 
         // Consulta indisponível oculta discretamente o badge
         modo = 'falha';

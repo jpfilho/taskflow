@@ -68,7 +68,7 @@ class _SapRoboSyncBadgeState extends State<SapRoboSyncBadge> {
     final mm = local.month.toString().padLeft(2, '0');
     final hh = local.hour.toString().padLeft(2, '0');
     final min = local.minute.toString().padLeft(2, '0');
-    return '$dd/$mm $hh:$min';
+    return '$dd/$mm às $hh:$min';
   }
 
   String _formatarCompleto(DateTime dt) {
@@ -126,8 +126,8 @@ class _SapRoboSyncBadgeState extends State<SapRoboSyncBadge> {
     final isErroRecente = info.ultimoCicloComErro;
 
     final labelTexto = info.atualizadoEm != null
-        ? 'Robô SAP: ${_formatarCurto(info.atualizadoEm!)}'
-        : 'Robô SAP: sem registro';
+        ? 'Atualizado em ${_formatarCurto(info.atualizadoEm!)}'
+        : 'Atualização SAP: sem registro';
 
     final bgColor = isErroRecente
         ? (isDark
@@ -169,7 +169,7 @@ class _SapRoboSyncBadgeState extends State<SapRoboSyncBadge> {
                   Icon(
                     isErroRecente
                         ? Icons.warning_amber_rounded
-                        : Icons.smart_toy_outlined,
+                        : Icons.update,
                     size: 14,
                     color: iconColor,
                   ),
