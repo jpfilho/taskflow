@@ -2425,33 +2425,23 @@ class _OrdemViewState extends State<OrdemView> {
             setDialogState!(() {});
           }
           
-          // Vincular todas as ordens selecionadas (ou apenas a ordem clicada)
+          // Vincular todas as ordens selecionadas em lote (chunks de 100)
           int vinculadasComSucesso = 0;
           int vinculadasComErro = 0;
-          
-          for (final ordemParaVincular in ordensParaVincular) {
-            try {
-              await _service.vincularOrdemATarefa(createdTask.id, ordemParaVincular.id);
-              vinculadasComSucesso++;
-              ordensProcessadas++;
-              
-              // Atualizar progresso no diálogo
-              if (ordensParaVincular.length > 1 && setDialogState != null) {
+
+          final resBatch = await _service.vincularOrdensATarefaBatch(
+            taskId: createdTask.id,
+            ordens: ordensParaVincular,
+            onProgress: (proc, total) {
+              ordensProcessadas = 1 + proc;
+              if (ordensParaVincular.length > 1 && mounted && setDialogState != null) {
                 statusAtual = 'Vinculando ordens... ($ordensProcessadas/${ordensParaVincular.length + 1})';
                 setDialogState!(() {});
               }
-            } catch (e) {
-              print('❌ Erro ao vincular ordem ${ordemParaVincular.ordem}: $e');
-              vinculadasComErro++;
-              ordensProcessadas++;
-              
-              // Atualizar progresso mesmo em caso de erro
-              if (ordensParaVincular.length > 1 && setDialogState != null) {
-                statusAtual = 'Vinculando ordens... ($ordensProcessadas/${ordensParaVincular.length + 1})';
-                setDialogState!(() {});
-              }
-            }
-          }
+            },
+          );
+          vinculadasComSucesso = resBatch.vinculadas;
+          vinculadasComErro = resBatch.erros;
           
           // Fechar diálogo de progresso se foi aberto
           if (ordensParaVincular.length > 1 && mounted) {
@@ -2639,32 +2629,19 @@ class _OrdemViewState extends State<OrdemView> {
           },
         );
 
-        // Vincular todas as ordens selecionadas
-        int vinculadasComSucesso = 0;
-        int vinculadasComErro = 0;
-
-        for (int i = 0; i < ordensSelecionadas.length; i++) {
-          final ordem = ordensSelecionadas[i];
-          try {
-            await _service.vincularOrdemATarefa(tarefaSelecionada.id, ordem.id);
-            vinculadasComSucesso++;
-            ordensProcessadas++;
-            
-            // Atualizar progresso no diálogo
+        // Vincular todas as ordens selecionadas em lote (chunks de 100)
+        final resBatch = await _service.vincularOrdensATarefaBatch(
+          taskId: tarefaSelecionada.id,
+          ordens: ordensSelecionadas,
+          onProgress: (proc, total) {
+            ordensProcessadas = proc;
             if (mounted && setDialogState != null) {
               setDialogState!(() {});
             }
-          } catch (e) {
-            print('❌ Erro ao vincular ordem ${ordem.ordem}: $e');
-            vinculadasComErro++;
-            ordensProcessadas++;
-            
-            // Atualizar progresso mesmo em caso de erro
-            if (mounted && setDialogState != null) {
-              setDialogState!(() {});
-            }
-          }
-        }
+          },
+        );
+        final vinculadasComSucesso = resBatch.vinculadas;
+        final vinculadasComErro = resBatch.erros;
 
         // Fechar diálogo de progresso
         if (mounted) {
@@ -3384,16 +3361,23 @@ class _OrdemViewState extends State<OrdemView> {
 
     try {
       final chamarServico = !_usaListaEmMemoria || widget.ordemService != null;
-      for (final par in pares) {
-        try {
-          if (chamarServico) {
-            await _service.desvincularOrdemDeTarefa(par.taskId, par.ordemId);
+      if (chamarServico && pares.length > 2 && widget.ordemService == null) {
+        final lote = await _service.desvincularOrdensEmLote(pares);
+        sucessos = lote.sucessos;
+        falhas = lote.falhas;
+        paresRemovidos.addAll(lote.removidos);
+      } else {
+        for (final par in pares) {
+          try {
+            if (chamarServico) {
+              await _service.desvincularOrdemDeTarefa(par.taskId, par.ordemId);
+            }
+            sucessos++;
+            paresRemovidos.add((ordemId: par.ordemId, taskId: par.taskId));
+          } catch (e) {
+            falhas++;
+            debugPrint('Erro ao desvincular ordem ${par.ordemNumero}: $e');
           }
-          sucessos++;
-          paresRemovidos.add((ordemId: par.ordemId, taskId: par.taskId));
-        } catch (e) {
-          falhas++;
-          debugPrint('Erro ao desvincular ordem ${par.ordemNumero}: $e');
         }
       }
 

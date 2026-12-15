@@ -63,6 +63,8 @@ class _PlannerViewState extends State<PlannerView> {
   final ScrollController _horizontalScrollController = ScrollController();
   List<Map<String, dynamic>> _statusList = [];
   bool _isLoadingStatus = true;
+  String? _statusLoadError;
+  final Set<String> _movingTaskIds = {};
 
   @override
   void initState() {
@@ -85,6 +87,12 @@ class _PlannerViewState extends State<PlannerView> {
   }
 
   Future<void> _loadStatus() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingStatus = true;
+        _statusLoadError = null;
+      });
+    }
     try {
       final statuses = await _fetchStatuses();
       if (!mounted) return;
@@ -100,12 +108,14 @@ class _PlannerViewState extends State<PlannerView> {
             )
             .toList();
         _isLoadingStatus = false;
+        _statusLoadError = null;
       });
     } catch (e) {
       debugPrint('❌ Erro ao carregar status: $e');
       if (!mounted) return;
       setState(() {
         _isLoadingStatus = false;
+        _statusLoadError = 'Não foi possível carregar as colunas de status.';
       });
     }
   }
@@ -187,23 +197,27 @@ class _PlannerViewState extends State<PlannerView> {
   void _showMoveErrorSnackBar(String message) {
     if (!mounted) return;
     final colors = context.tfColors;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: context.tfTypography.bodyMedium.copyWith(
-            color: colors.dangerForeground,
-            fontWeight: FontWeight.w500,
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            message,
+            style: context.tfTypography.bodyMedium.copyWith(
+              color: colors.dangerForeground,
+              fontWeight: FontWeight.w500,
+            ),
           ),
+          backgroundColor: colors.danger,
         ),
-        backgroundColor: colors.danger,
-      ),
-    );
+      );
   }
 
   Future<void> _moveTaskToStatus(Task task, String newStatus) async {
     if (!widget.canEditTasks) return;
     if (_statusList.isEmpty || task.id.isEmpty) return;
+    if (_movingTaskIds.contains(task.id)) return;
+    _movingTaskIds.add(task.id);
 
     try {
       final ensureCanEdit = widget.ensureCanEdit;
@@ -252,23 +266,27 @@ class _PlannerViewState extends State<PlannerView> {
 
       if (mounted) {
         final colors = context.tfColors;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Tarefa movida para ${newStatusObj['descricao']}',
-              style: context.tfTypography.bodyMedium.copyWith(
-                color: colors.successForeground,
-                fontWeight: FontWeight.w500,
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Tarefa movida para ${newStatusObj['descricao']}',
+                style: context.tfTypography.bodyMedium.copyWith(
+                  color: colors.successForeground,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
+              duration: const Duration(seconds: 2),
+              backgroundColor: colors.success,
             ),
-            duration: const Duration(seconds: 2),
-            backgroundColor: colors.success,
-          ),
-        );
+          );
       }
     } catch (e) {
       debugPrint('❌ Erro ao mover tarefa: $e');
-      _showMoveErrorSnackBar('Erro ao mover tarefa: $e');
+      _showMoveErrorSnackBar('Erro ao mover tarefa. Tente novamente.');
+    } finally {
+      _movingTaskIds.remove(task.id);
     }
   }
 
@@ -331,13 +349,45 @@ class _PlannerViewState extends State<PlannerView> {
           _buildHeader(context, isMobile),
           Expanded(
             child: _statusList.isEmpty
-                ? const TFEmptyState(
-                    icon: Icons.view_kanban_outlined,
-                    title: 'Nenhum status disponível',
-                    description:
-                        'Não há colunas de status configuradas para exibir o Planner.',
-                    fullPage: true,
-                  )
+                ? (_statusLoadError != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.error_outline,
+                                size: 42,
+                                color: colors.danger,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                _statusLoadError!,
+                                textAlign: TextAlign.center,
+                                style: context.tfTypography.bodyLarge.copyWith(
+                                  color: colors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                key: const Key('planner_retry_status_btn'),
+                                onPressed: _loadStatus,
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('Tentar novamente'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : const TFEmptyState(
+                        icon: Icons.view_kanban_outlined,
+                        title: 'Nenhum status disponível',
+                        description:
+                            'Não há colunas de status configuradas para exibir o Planner.',
+                        fullPage: true,
+                      ))
                 : _buildKanbanColumns(context, groupedTasks, isMobile),
           ),
         ],

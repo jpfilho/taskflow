@@ -5354,16 +5354,23 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
     try {
       final chamarServico = !_usaListaEmMemoria || widget.notaSapService != null;
-      for (final par in pares) {
-        try {
-          if (chamarServico) {
-            await _service.desvincularNotaDeTarefa(par.taskId, par.notaId);
+      if (chamarServico && pares.length > 2 && widget.notaSapService == null) {
+        final lote = await _service.desvincularNotasEmLote(pares);
+        sucessos = lote.sucessos;
+        falhas = lote.falhas;
+        paresRemovidos.addAll(lote.removidos);
+      } else {
+        for (final par in pares) {
+          try {
+            if (chamarServico) {
+              await _service.desvincularNotaDeTarefa(par.taskId, par.notaId);
+            }
+            sucessos++;
+            paresRemovidos.add((notaId: par.notaId, taskId: par.taskId));
+          } catch (e) {
+            falhas++;
+            debugPrint('Erro ao desvincular nota ${par.notaNumero}: $e');
           }
-          sucessos++;
-          paresRemovidos.add((notaId: par.notaId, taskId: par.taskId));
-        } catch (e) {
-          falhas++;
-          debugPrint('Erro ao desvincular nota ${par.notaNumero}: $e');
         }
       }
 
@@ -6924,31 +6931,26 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           },
         );
 
-        // Vincular todas as notas selecionadas
+        // Vincular todas as notas selecionadas em lote (chunks de 100)
         int vinculadasComSucesso = 0;
         int vinculadasComErro = 0;
 
-        for (int i = 0; i < notasSelecionadas.length; i++) {
-          final nota = notasSelecionadas[i];
-          try {
-            await _service.vincularNotaATarefa(tarefaSelecionada.id, nota.id);
-            vinculadasComSucesso++;
-            notasProcessadas++;
-            
-            // Atualizar progresso no diálogo
-            if (mounted && setDialogState != null) {
-              setDialogState!(() {});
-            }
-          } catch (e) {
-            print('❌ Erro ao vincular nota ${nota.nota}: $e');
-            vinculadasComErro++;
-            notasProcessadas++;
-            
-            // Atualizar progresso mesmo em caso de erro
-            if (mounted && setDialogState != null) {
-              setDialogState!(() {});
-            }
-          }
+        try {
+          final vinculadasIds = await _service.vincularNotasATarefaBatch(
+            taskId: tarefaSelecionada.id,
+            notaSapIds: notasSelecionadas.map((n) => n.id).toList(),
+            autoVincularOrdens: true,
+            onProgress: (proc, total) {
+              notasProcessadas = proc;
+              if (mounted && setDialogState != null) {
+                setDialogState!(() {});
+              }
+            },
+          );
+          vinculadasComSucesso = vinculadasIds.length;
+        } catch (e) {
+          debugPrint('❌ Erro ao vincular lote de notas: $e');
+          vinculadasComErro = notasSelecionadas.length;
         }
 
         // Fechar diálogo de progresso

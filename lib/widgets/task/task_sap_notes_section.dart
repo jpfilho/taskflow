@@ -45,6 +45,8 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   final Map<String, String?> _errosNota = {};
   bool _loadingResumos = true;
   String? _erroGeral;
+  int _resumosSeq = 0;
+  final Map<String, int> _detalhesSeq = {};
 
   static const Color _primaryNavy = Color(0xFF1E3A5F);
   static const double _compactLightBreakpoint = 520.0;
@@ -76,13 +78,23 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
   void didUpdateWidget(covariant TaskSapNotesSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.notasSAP.length != widget.notasSAP.length ||
-        oldWidget.notasSAP.map((n) => n.id).join() !=
-            widget.notasSAP.map((n) => n.id).join()) {
+        oldWidget.notasSAP.map((n) => n.id).join(',') !=
+            widget.notasSAP.map((n) => n.id).join(',')) {
+      final idsAtivos = widget.notasSAP.map((n) => n.id).toSet();
+      _resumos.removeWhere((k, _) => !idsAtivos.contains(k));
+      _analisesCompletas.removeWhere((k, _) => !idsAtivos.contains(k));
+      _materiais.removeWhere((k, _) => !idsAtivos.contains(k));
+      _anexos.removeWhere((k, _) => !idsAtivos.contains(k));
+      _comentarios.removeWhere((k, _) => !idsAtivos.contains(k));
+      _loadingNota.removeWhere((k, _) => !idsAtivos.contains(k));
+      _errosNota.removeWhere((k, _) => !idsAtivos.contains(k));
+      _detalhesSeq.removeWhere((k, _) => !idsAtivos.contains(k));
       _carregarResumos();
     }
   }
 
   Future<void> _carregarResumos({bool forceRefresh = false}) async {
+    final seq = ++_resumosSeq;
     if (widget.notasSAP.isEmpty) {
       if (mounted) setState(() => _loadingResumos = false);
       return;
@@ -99,24 +111,27 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
         ids,
         forceRefresh: forceRefresh,
       );
-      if (mounted) {
-        setState(() {
-          _resumos.addAll(resumos);
-          _loadingResumos = false;
-        });
-      }
+      if (!mounted || seq != _resumosSeq) return;
+      setState(() {
+        _resumos.addAll(resumos);
+        _loadingResumos = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _erroGeral = 'Não foi possível carregar os indicadores técnicos.';
-          _loadingResumos = false;
-        });
-      }
+      debugPrint('Erro ao carregar resumos técnicos das notas SAP: $e');
+      if (!mounted || seq != _resumosSeq) return;
+      setState(() {
+        _erroGeral = 'Não foi possível carregar os indicadores técnicos.';
+        _loadingResumos = false;
+      });
     }
   }
 
   Future<void> _carregarDetalhesNota(String notaId) async {
     if (_analisesCompletas.containsKey(notaId)) return;
+    if (_loadingNota[notaId] == true) return;
+
+    final seq = (_detalhesSeq[notaId] ?? 0) + 1;
+    _detalhesSeq[notaId] = seq;
 
     setState(() {
       _loadingNota[notaId] = true;
@@ -129,22 +144,21 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
       final anexos = await _analiseService.listarAnexos(notaId);
       final comentarios = await _analiseService.listarComentarios(notaId);
 
-      if (mounted) {
-        setState(() {
-          _analisesCompletas[notaId] = analise;
-          _materiais[notaId] = materiais;
-          _anexos[notaId] = anexos;
-          _comentarios[notaId] = comentarios;
-          _loadingNota[notaId] = false;
-        });
-      }
+      if (!mounted || _detalhesSeq[notaId] != seq) return;
+      setState(() {
+        _analisesCompletas[notaId] = analise;
+        _materiais[notaId] = materiais;
+        _anexos[notaId] = anexos;
+        _comentarios[notaId] = comentarios;
+        _loadingNota[notaId] = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errosNota[notaId] = 'Erro ao carregar detalhes técnicos da nota: $e';
-          _loadingNota[notaId] = false;
-        });
-      }
+      debugPrint('Erro ao carregar detalhes técnicos da nota $notaId: $e');
+      if (!mounted || _detalhesSeq[notaId] != seq) return;
+      setState(() {
+        _errosNota[notaId] = 'Erro ao carregar detalhes técnicos da nota. Tente novamente.';
+        _loadingNota[notaId] = false;
+      });
     }
   }
 
@@ -157,6 +171,7 @@ class _TaskSapNotesSectionState extends State<TaskSapNotesSection> {
       readOnly: widget.readOnly,
       service: _analiseService,
     );
+    if (!mounted) return;
 
     // Atualização cirúrgica da nota após fechar o workspace
     try {

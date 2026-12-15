@@ -1588,73 +1588,277 @@ class NotaSAPService {
   Future<List<String>> vincularNotasATarefaBatch({
     required String taskId,
     required List<String> notaSapIds,
+    bool autoVincularOrdens = false,
+    void Function(int processadas, int total)? onProgress,
   }) async {
     if (notaSapIds.isEmpty) return [];
 
-    final solicitados = notaSapIds.toSet();
+    final solicitados = notaSapIds.where((id) => id.trim().isNotEmpty).toSet().toList();
+    if (solicitados.isEmpty) return [];
+
+    final total = solicitados.length;
+    const chunkSize = 100;
+    final existentesTotais = <String>[];
     final idsNovosInseridosComSucesso = <String>[];
+    int processadas = 0;
 
     try {
-      print('🔗 [NotaSapService] Iniciando vinculação de ${solicitados.length} notas solicitadas para tarefa $taskId...');
+      for (var i = 0; i < solicitados.length; i += chunkSize) {
+        final chunk = solicitados.sublist(
+          i,
+          (i + chunkSize).clamp(0, solicitados.length),
+        );
 
-      // 1. Identificar quais notas já estão vinculadas à tarefa (existentes)
-      final jaVinculadasRes = await _supabase
-          .from('tasks_notas_sap')
-          .select('nota_sap_id')
-          .eq('task_id', taskId)
-          .inFilter('nota_sap_id', solicitados.toList());
+        // 1. Identificar quais notas do bloco já estão vinculadas
+        final jaVinculadasRes = await _supabase
+            .from('tasks_notas_sap')
+            .select('nota_sap_id')
+            .eq('task_id', taskId)
+            .inFilter('nota_sap_id', chunk);
 
-      final existentes = (jaVinculadasRes as List)
-          .map((row) => row['nota_sap_id']?.toString() ?? '')
-          .where((id) => id.isNotEmpty)
-          .toSet();
+        final existentes = (jaVinculadasRes as List)
+            .map((row) => row['nota_sap_id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        existentesTotais.addAll(existentes);
 
-      // 2. Calcular apenas os novos vínculos necessários
-      final novos = solicitados.difference(existentes).toList();
+        // 2. Calcular apenas os novos vínculos necessários neste bloco
+        final novos = chunk.where((id) => !existentes.contains(id)).toList();
 
-      if (novos.isEmpty) {
-        print('ℹ️ [NotaSapService] Todas as ${solicitados.length} notas solicitadas já estavam vinculadas à tarefa $taskId');
-        return existentes.toList();
-      }
-
-      print('📋 [NotaSapService] Vínculos existentes: ${existentes.length}, Novos a inserir: ${novos.length}');
-
-      // 3. Inserir em lote atômico na tabela tasks_notas_sap
-      final payload = novos
-          .map((notaId) => {
-                'task_id': taskId,
-                'nota_sap_id': notaId,
-              })
-          .toList();
-
-      try {
-        await _supabase.from('tasks_notas_sap').insert(payload);
-        idsNovosInseridosComSucesso.addAll(novos);
-        print('✅ [NotaSapService] ${idsNovosInseridosComSucesso.length} novas notas vinculadas com sucesso à tarefa $taskId');
-      } catch (insertError) {
-        print('❌ [NotaSapService.vincularNotasATarefaBatch] Erro ao inserir batch: $insertError');
-        // Rollback lógico seletivo: remove APENAS os novos vínculos inseridos nesta chamada
-        // NUNCA toca nos vínculos pré-existentes (existentes continua 100% preservado)
-        if (idsNovosInseridosComSucesso.isNotEmpty) {
+        if (novos.isNotEmpty) {
+          final payload = novos
+              .map((notaId) => {
+                    'task_id': taskId,
+                    'nota_sap_id': notaId,
+                  })
+              .toList();
           try {
-            await _supabase
-                .from('tasks_notas_sap')
-                .delete()
-                .eq('task_id', taskId)
-                .inFilter('nota_sap_id', idsNovosInseridosComSucesso);
-            print('🔄 [NotaSapService] Rollback lógico executado: ${idsNovosInseridosComSucesso.length} novos vínculos revertidos. Vínculos anteriores preservados.');
-          } catch (rbError) {
-            print('⚠️ [NotaSapService] Erro ao executar rollback lógico: $rbError');
+            await _supabase.from('tasks_notas_sap').insert(payload);
+            idsNovosInseridosComSucesso.addAll(novos);
+          } catch (insertError) {
+            print('❌ [NotaSapService.vincularNotasATarefaBatch] Erro ao inserir bloco: $insertError');
+            if (idsNovosInseridosComSucesso.isNotEmpty) {
+              try {
+                for (var r = 0; r < idsNovosInseridosComSucesso.length; r += chunkSize) {
+                  final rbChunk = idsNovosInseridosComSucesso.sublist(
+                    r,
+                    (r + chunkSize).clamp(0, idsNovosInseridosComSucesso.length),
+                  );
+                  await _supabase
+                      .from('tasks_notas_sap')
+                      .delete()
+                      .eq('task_id', taskId)
+                      .inFilter('nota_sap_id', rbChunk);
+                }
+              } catch (rbError) {
+                print('⚠️ [NotaSapService] Erro ao executar rollback lógico: $rbError');
+              }
+            }
+            rethrow;
           }
         }
-        rethrow;
+
+        processadas += chunk.length;
+        onProgress?.call(processadas, total);
       }
 
-      return [...existentes, ...idsNovosInseridosComSucesso];
+      if (autoVincularOrdens) {
+        try {
+          final numerosOrdem = <String>{};
+          for (var i = 0; i < solicitados.length; i += chunkSize) {
+            final chunk = solicitados.sublist(
+              i,
+              (i + chunkSize).clamp(0, solicitados.length),
+            );
+            final notasOrdRes = await _supabase
+                .from('notas_sap')
+                .select('ordem')
+                .inFilter('id', chunk);
+            for (final r in (notasOrdRes as List)) {
+              final ordNum = (r['ordem']?.toString() ?? '').trim();
+              if (ordNum.isNotEmpty) numerosOrdem.add(ordNum);
+            }
+          }
+
+          if (numerosOrdem.isNotEmpty) {
+            final nums = numerosOrdem.toList();
+            final ordemIds = <String>{};
+            for (var i = 0; i < nums.length; i += chunkSize) {
+              final chunkNums = nums.sublist(i, (i + chunkSize).clamp(0, nums.length));
+              final ordRes = await _supabase
+                  .from('ordens')
+                  .select('id')
+                  .inFilter('ordem', chunkNums);
+              for (final r in (ordRes as List)) {
+                final oid = r['id']?.toString() ?? '';
+                if (oid.isNotEmpty) ordemIds.add(oid);
+              }
+            }
+
+            final ordemIdsList = ordemIds.toList();
+            for (var i = 0; i < ordemIdsList.length; i += chunkSize) {
+              final chunkOrdIds = ordemIdsList.sublist(
+                i,
+                (i + chunkSize).clamp(0, ordemIdsList.length),
+              );
+              final extOrdRes = await _supabase
+                  .from('tasks_ordens')
+                  .select('ordem_id')
+                  .eq('task_id', taskId)
+                  .inFilter('ordem_id', chunkOrdIds);
+              final existentesOrd = (extOrdRes as List)
+                  .map((r) => r['ordem_id']?.toString() ?? '')
+                  .where((id) => id.isNotEmpty)
+                  .toSet();
+              final faltantesOrd = chunkOrdIds
+                  .where((id) => !existentesOrd.contains(id))
+                  .map((id) => {'task_id': taskId, 'ordem_id': id})
+                  .toList();
+              if (faltantesOrd.isNotEmpty) {
+                await _supabase.from('tasks_ordens').insert(faltantesOrd);
+              }
+            }
+          }
+        } catch (e) {
+          print('⚠️ Erro ao vincular ordens correspondentes em lote (não crítico): $e');
+        }
+      }
+
+      invalidarCacheVinculosTarefas();
+      return [...existentesTotais, ...idsNovosInseridosComSucesso];
     } catch (e, stackTrace) {
       print('❌ [NotaSapService.vincularNotasATarefaBatch] Erro geral: $e\n$stackTrace');
       rethrow;
     }
+  }
+
+  /// Remove em blocos de 100 vínculos de notas e limpa eventuais ordens órfãs na tarefa.
+  Future<({
+    int sucessos,
+    int falhas,
+    List<({String notaId, String taskId})> removidos,
+  })> desvincularNotasEmLote(
+    List<({String notaId, String notaNumero, String taskId})> pares,
+  ) async {
+    if (pares.isEmpty) {
+      return (
+        sucessos: 0,
+        falhas: 0,
+        removidos: <({String notaId, String taskId})>[],
+      );
+    }
+
+    final porTarefa = <String, List<({String notaId, String notaNumero, String taskId})>>{};
+    for (final par in pares) {
+      porTarefa.putIfAbsent(par.taskId, () => []).add(par);
+    }
+
+    int sucessos = 0;
+    int falhas = 0;
+    final removidos = <({String notaId, String taskId})>[];
+    const chunkSize = 100;
+
+    for (final entry in porTarefa.entries) {
+      final taskId = entry.key;
+      final itens = entry.value;
+
+      for (var i = 0; i < itens.length; i += chunkSize) {
+        final chunk = itens.sublist(i, (i + chunkSize).clamp(0, itens.length));
+        final chunkIds = chunk.map((p) => p.notaId).toList();
+
+        try {
+          await _supabase
+              .from('tasks_notas_sap')
+              .delete()
+              .eq('task_id', taskId)
+              .inFilter('nota_sap_id', chunkIds);
+
+          final restantesRes = await _supabase
+              .from('tasks_notas_sap')
+              .select('nota_sap_id')
+              .eq('task_id', taskId)
+              .inFilter('nota_sap_id', chunkIds);
+
+          final restantesIds = (restantesRes as List)
+              .map((r) => r['nota_sap_id']?.toString() ?? '')
+              .where((id) => id.isNotEmpty)
+              .toSet();
+
+          final removidosChunk = <String>[];
+          for (final par in chunk) {
+            if (restantesIds.contains(par.notaId)) {
+              falhas++;
+            } else {
+              sucessos++;
+              removidos.add((notaId: par.notaId, taskId: taskId));
+              removidosChunk.add(par.notaId);
+            }
+          }
+
+          if (removidosChunk.isNotEmpty) {
+            try {
+              final ordNotasRes = await _supabase
+                  .from('notas_sap_com_prazo')
+                  .select('ordem')
+                  .inFilter('id', removidosChunk);
+              final ordNums = (ordNotasRes as List)
+                  .map((r) => (r['ordem']?.toString() ?? '').trim())
+                  .where((o) => o.isNotEmpty)
+                  .toSet();
+
+              if (ordNums.isNotEmpty) {
+                final aindaVinculadasRes = await _supabase
+                    .from('tasks_notas_sap')
+                    .select('notas_sap(ordem)')
+                    .eq('task_id', taskId);
+                final ordensAindaComNota = <String>{};
+                for (final r in (aindaVinculadasRes as List)) {
+                  final n = r['notas_sap'];
+                  if (n is Map) {
+                    final o = (n['ordem']?.toString() ?? '').trim();
+                    if (o.isNotEmpty) ordensAindaComNota.add(o);
+                  }
+                }
+                final ordensOrfas = ordNums.difference(ordensAindaComNota).toList();
+                if (ordensOrfas.isNotEmpty) {
+                  final ordIdsRes = await _supabase
+                      .from('ordens')
+                      .select('id')
+                      .inFilter('ordem', ordensOrfas);
+                  final ordIds = (ordIdsRes as List)
+                      .map((r) => r['id']?.toString() ?? '')
+                      .where((id) => id.isNotEmpty)
+                      .toList();
+                  if (ordIds.isNotEmpty) {
+                    await _supabase
+                        .from('tasks_ordens')
+                        .delete()
+                        .eq('task_id', taskId)
+                        .inFilter('ordem_id', ordIds);
+                  }
+                }
+              }
+            } catch (e) {
+              print('⚠️ Erro ao limpar ordens órfãs após desvinculação em lote: $e');
+            }
+          }
+        } catch (chunkErr) {
+          print('⚠️ Erro no bloco de desvinculação de notas ($chunkErr); tentando item a item.');
+          for (final par in chunk) {
+            try {
+              await desvincularNotaDeTarefa(par.taskId, par.notaId);
+              sucessos++;
+              removidos.add((notaId: par.notaId, taskId: par.taskId));
+            } catch (_) {
+              falhas++;
+            }
+          }
+        }
+      }
+    }
+
+    invalidarCacheVinculosTarefas();
+    return (sucessos: sucessos, falhas: falhas, removidos: removidos);
   }
 
   // Desvincular nota de uma tarefa

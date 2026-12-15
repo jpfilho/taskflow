@@ -519,7 +519,11 @@ class _ConflictAcceptanceDialogState extends State<ConflictAcceptanceDialog> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: isFrota ? Colors.black87 : Colors.red[700],
+                          color: isFrota
+                              ? (Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0xFF334155)
+                                  : Colors.black87)
+                              : Colors.red[700],
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -619,11 +623,21 @@ class ConflictAcceptancesListDialog extends StatefulWidget {
 class _ConflictAcceptancesListDialogState extends State<ConflictAcceptancesListDialog> {
   late List<ConflictAcceptance> _items;
   String? _revokingId;
+  String? _revokeError;
 
   @override
   void initState() {
     super.initState();
     _items = List<ConflictAcceptance>.from(widget.acceptances);
+  }
+
+  @override
+  void didUpdateWidget(covariant ConflictAcceptancesListDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.acceptances != widget.acceptances) {
+      _items = List<ConflictAcceptance>.from(widget.acceptances);
+      _revokeError = null;
+    }
   }
 
   String _taskLabel(String taskId) {
@@ -637,7 +651,11 @@ class _ConflictAcceptancesListDialogState extends State<ConflictAcceptancesListD
   }
 
   Future<void> _handleRevoke(ConflictAcceptance acceptance) async {
-    setState(() => _revokingId = acceptance.id);
+    if (_revokingId != null) return;
+    setState(() {
+      _revokingId = acceptance.id;
+      _revokeError = null;
+    });
     try {
       await widget.onRevoke(acceptance);
       if (mounted) {
@@ -646,8 +664,14 @@ class _ConflictAcceptancesListDialogState extends State<ConflictAcceptancesListD
           _revokingId = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _revokingId = null);
+    } catch (e) {
+      debugPrint('Erro ao revogar aceite de conflito ${acceptance.id}: $e');
+      if (mounted) {
+        setState(() {
+          _revokingId = null;
+          _revokeError = 'Não foi possível revogar o aceite. Tente novamente.';
+        });
+      }
     }
   }
 
@@ -761,22 +785,84 @@ class _ConflictAcceptancesListDialogState extends State<ConflictAcceptancesListD
             width: contentWidth,
             height: contentHeight,
             child: _items.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(spacing.md),
-                      child: Text(
-                        'Nenhum conflito aceito no momento.',
-                        textAlign: TextAlign.center,
-                        style: typography.bodyMedium.copyWith(
-                          color: colors.textSecondary,
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_revokeError != null)
+                        Container(
+                          key: const Key('conflict_revoke_error_banner'),
+                          margin: EdgeInsets.only(bottom: spacing.sm),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.md,
+                            vertical: spacing.sm,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.dangerBackground,
+                            borderRadius: TFRadius.borderRadiusSm,
+                            border: Border.all(color: colors.danger),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.error_outline, size: 18, color: colors.danger),
+                              SizedBox(width: spacing.xs),
+                              Expanded(
+                                child: Text(
+                                  _revokeError!,
+                                  style: typography.caption.copyWith(
+                                    color: colors.danger,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Padding(
+                        padding: EdgeInsets.all(spacing.md),
+                        child: Text(
+                          'Nenhum conflito aceito no momento.',
+                          textAlign: TextAlign.center,
+                          style: typography.bodyMedium.copyWith(
+                            color: colors.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   )
                 : ListView.separated(
-                    itemCount: _items.length,
+                    itemCount: _items.length + (_revokeError != null ? 1 : 0),
                     separatorBuilder: (_, _) => SizedBox(height: spacing.sm),
                     itemBuilder: (ctx, i) {
+                      if (_revokeError != null && i == _items.length) {
+                        return Container(
+                          key: const Key('conflict_revoke_error_banner'),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.md,
+                            vertical: spacing.sm,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.dangerBackground,
+                            borderRadius: TFRadius.borderRadiusSm,
+                            border: Border.all(color: colors.danger),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.error_outline, size: 18, color: colors.danger),
+                              SizedBox(width: spacing.xs),
+                              Expanded(
+                                child: Text(
+                                  _revokeError!,
+                                  style: typography.caption.copyWith(
+                                    color: colors.danger,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
                       final a = _items[i];
                       final isFrota = a.resourceType == 'FROTA';
                       final dateStr =
@@ -967,29 +1053,64 @@ class _ConflictAcceptancesListDialogState extends State<ConflictAcceptancesListD
       content: SizedBox(
         width: 620,
         height: 400,
-        child: _items.isEmpty
-            ? const Center(child: Text('Nenhum conflito aceito no momento.'))
-            : ListView.separated(
-                itemCount: _items.length,
-                separatorBuilder: (_, _) => const Divider(height: 12),
-                itemBuilder: (ctx, i) {
-                  final a = _items[i];
-                  final isFrota = a.resourceType == 'FROTA';
-                  final dateStr =
-                      '${a.acceptedAt.day.toString().padLeft(2, '0')}/${a.acceptedAt.month.toString().padLeft(2, '0')}/${a.acceptedAt.year}';
-                  final isRevoking = _revokingId == a.id;
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_revokeError != null)
+              Container(
+                key: const Key('conflict_revoke_error_banner'),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.shade400),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline, size: 18, color: Colors.red.shade400),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _revokeError!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.red.shade300,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: _items.isEmpty
+                  ? const Center(child: Text('Nenhum conflito aceito no momento.'))
+                  : ListView.separated(
+                      itemCount: _items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 12),
+                      itemBuilder: (ctx, i) {
+                        final a = _items[i];
+                        final isFrota = a.resourceType == 'FROTA';
+                        final dateStr =
+                            '${a.acceptedAt.day.toString().padLeft(2, '0')}/${a.acceptedAt.month.toString().padLeft(2, '0')}/${a.acceptedAt.year}';
+                        final isRevoking = _revokingId == a.id;
 
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: isFrota ? Colors.black87 : Colors.red[700],
-                            borderRadius: BorderRadius.circular(4),
-                          ),
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: isFrota
+                                      ? (Theme.of(context).brightness == Brightness.dark
+                                          ? const Color(0xFF334155)
+                                          : Colors.black87)
+                                      : Colors.red[700],
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
                           child: Text(
                             a.resourceType,
                             style: const TextStyle(
@@ -1044,6 +1165,9 @@ class _ConflictAcceptancesListDialogState extends State<ConflictAcceptancesListD
                   );
                 },
               ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
