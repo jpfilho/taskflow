@@ -4,6 +4,7 @@ import 'dart:async';
 import '../models/ordem.dart';
 import '../services/auth_service_simples.dart';
 import '../services/centro_trabalho_service.dart';
+import '../services/nota_sap_service.dart';
 
 class OrdemService {
   final SupabaseClient _supabase = Supabase.instance.client;
@@ -919,6 +920,18 @@ class OrdemService {
           .delete()
           .eq('task_id', taskId)
           .eq('ordem_id', ordemId);
+      final restante = await _supabase
+          .from('tasks_ordens')
+          .select('id')
+          .eq('task_id', taskId)
+          .eq('ordem_id', ordemId)
+          .maybeSingle();
+      if (restante != null) {
+        throw StateError(
+          'Não foi possível remover o vínculo da ordem no servidor (verifique permissão ou estado do vínculo).',
+        );
+      }
+      NotaSAPService.invalidarCacheVinculosTarefas();
       print('✅ Ordem desvinculada da tarefa');
       
       // Se havia um número de ordem, desvincular todas as notas correspondentes
@@ -946,6 +959,7 @@ class OrdemService {
               print('⚠️ Erro ao desvincular nota $notaId: $e');
             }
           }
+          NotaSAPService.invalidarCacheVinculosTarefas();
           
           print('✅ ${notasIds.length} nota(s) desvinculada(s) automaticamente');
         }
@@ -1174,37 +1188,53 @@ class OrdemService {
   // Buscar ordens programadas (vinculadas a tarefas) com informações das tarefas
   Future<List<Map<String, dynamic>>> getOrdensProgramadas() async {
     try {
-      final response = await _supabase
-          .from('tasks_ordens')
-          .select('''
-            id,
-            created_at,
-            ordens(*),
-            tasks(
-              id,
-              tarefa,
-              status,
-              data_inicio,
-              data_fim,
-              regional,
-              divisao,
-              local,
-              tipo,
-              ordem
-            )
-          ''')
-          .order('created_at', ascending: false);
+      final resultado = <Map<String, dynamic>>[];
+      const pageSize = 1000;
+      var offset = 0;
 
-      return (response as List).map((item) {
-        return {
-          'vinculo_id': item['id'] as String,
-          'vinculado_em': item['created_at'] != null
-              ? DateTime.parse(item['created_at'] as String)
-              : null,
-          'ordem': Ordem.fromMap(item['ordens'] as Map<String, dynamic>),
-          'tarefa': item['tasks'] as Map<String, dynamic>?,
-        };
-      }).toList();
+      while (offset <= 20000) {
+        final response = await _supabase
+            .from('tasks_ordens')
+            .select('''
+              id,
+              created_at,
+              ordens(*),
+              tasks(
+                id,
+                tarefa,
+                status,
+                data_inicio,
+                data_fim,
+                regional,
+                divisao,
+                local,
+                tipo,
+                ordem
+              )
+            ''')
+            .order('created_at', ascending: false)
+            .range(offset, offset + pageSize - 1);
+
+        final pageList = response as List;
+        for (final raw in pageList) {
+          final item = raw as Map<String, dynamic>;
+          final ordemMap = item['ordens'];
+          if (ordemMap is! Map<String, dynamic>) continue;
+          resultado.add({
+            'vinculo_id': item['id'] as String,
+            'vinculado_em': item['created_at'] != null
+                ? DateTime.parse(item['created_at'] as String)
+                : null,
+            'ordem': Ordem.fromMap(ordemMap),
+            'tarefa': item['tasks'] as Map<String, dynamic>?,
+          });
+        }
+
+        if (pageList.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return resultado;
     } catch (e) {
       print('❌ Erro ao buscar ordens programadas: $e');
       return [];

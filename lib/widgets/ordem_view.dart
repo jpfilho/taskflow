@@ -818,7 +818,10 @@ class _OrdemViewState extends State<OrdemView> {
     });
   }
 
-  List<Ordem> _aplicarFiltrosLocais(List<Ordem> ordens) {
+  List<Ordem> _aplicarFiltrosLocais(
+    List<Ordem> ordens, {
+    bool ignorarAposTolerancia = false,
+  }) {
     return ordens.where((ordem) {
       final concluida = _isOrdemConcluida(ordem);
       if (_filtroTipoOrdem == 'abertas' && concluida) return false;
@@ -833,7 +836,8 @@ class _OrdemViewState extends State<OrdemView> {
     if (_filtroProgramacao == 'nao_programadas') {
       if (programada && !aguardandoProgramadas) return false;
     }
-    if (_filtroAposTolerancia &&
+    if (!ignorarAposTolerancia &&
+        _filtroAposTolerancia &&
         !aguardandoProgramadas &&
         !_ordemEstaAposTolerancia(ordem)) {
       return false;
@@ -3020,12 +3024,9 @@ class _OrdemViewState extends State<OrdemView> {
     final base = _todasOrdensOriginais.isNotEmpty
         ? _todasOrdensOriginais
         : _ordensOriginais;
-    return base.where((ordem) {
-      final concluida = _isOrdemConcluida(ordem);
-      if (_filtroTipoOrdem == 'abertas' && concluida) return false;
-      if (_filtroTipoOrdem == 'concluidas' && !concluida) return false;
-      return _ordemEstaAposTolerancia(ordem);
-    }).length;
+    return _aplicarFiltrosLocais(base, ignorarAposTolerancia: true)
+        .where(_ordemEstaAposTolerancia)
+        .length;
   }
 
   bool _vinculoOrdemEstaAposTolerancia(
@@ -3403,11 +3404,14 @@ class _OrdemViewState extends State<OrdemView> {
             if (lista == null) continue;
             lista.removeWhere((v) {
               final t = v['tarefa'] as Map<String, dynamic>?;
-              return t?['id']?.toString() == item.taskId;
+              final tId = v['task_id']?.toString() ?? t?['id']?.toString();
+              return tId == item.taskId;
             });
             if (lista.isEmpty) {
               _ordensProgramadasInfo.remove(item.ordemId);
               _ordensProgramadasIds.remove(item.ordemId);
+              _ordensSelecionadas.remove(item.ordemId);
+            } else if (_filtroAposTolerancia) {
               _ordensSelecionadas.remove(item.ordemId);
             }
           }
@@ -3416,6 +3420,9 @@ class _OrdemViewState extends State<OrdemView> {
         _reaplicarFiltrosLocais();
         if (!_usaListaEmMemoria) {
           await _loadOrdensProgramadas();
+          if (mounted) {
+            _reaplicarFiltrosLocais();
+          }
         }
       }
 

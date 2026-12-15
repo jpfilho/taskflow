@@ -471,5 +471,174 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'contador Após tolerância respeita demais filtros (exclude-self) e erro na desvinculação não remove item',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final spyNotas = _SpyNotaSAPService()..falhar = true;
+        final notas = [
+          _nota(id: 'n-atr-1', numero: '30001', vencimento: DateTime(2026, 12, 14)),
+          _nota(id: 'n-atr-2', numero: '30002', vencimento: DateTime(2026, 12, 15)),
+        ];
+        final progNotas = {
+          'n-atr-1': [
+            {
+              'vinculo_id': 'v-1',
+              'nota_sap_id': 'n-atr-1',
+              'task_id': 't-1',
+              'vinculado_em': DateTime(2026, 12, 1),
+              'tarefa': {
+                'id': 't-1',
+                'tarefa': 'Troca de relé fora tolerância',
+                'status': 'PROG',
+                'data_inicio': '2026-12-16T08:00:00',
+                'data_fim': '2026-12-18T17:00:00',
+              },
+            },
+          ],
+          'n-atr-2': [
+            {
+              'vinculo_id': 'v-2',
+              'nota_sap_id': 'n-atr-2',
+              'task_id': 't-2',
+              'vinculado_em': DateTime(2026, 12, 1),
+              'tarefa': {
+                'id': 't-2',
+                'tarefa': 'Ajuste de seccionadora fora tolerância',
+                'status': 'PROG',
+                'data_inicio': '2026-12-16T08:00:00',
+                'data_fim': '2026-12-19T17:00:00',
+              },
+            },
+          ],
+        };
+
+        await tester.pumpWidget(
+          _wrapApp(
+            child: NotasSAPView(
+              modoVisualizacao: 'tabela',
+              searchQuery: '30001',
+              notasIniciais: notas,
+              notasProgramadasIniciais: progNotas,
+              notaSapService: spyNotas,
+              clock: () => DateTime(2026, 12, 10),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Exclude-self: somente n-atr-1 casa com searchQuery '30001'
+        expect(find.text('Após tolerância (1)'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('notas_filtro_apos_tolerancia')));
+        await tester.pumpAndSettle();
+
+        // Falha no serviço: exibe erro e preserva n-atr-1 + contador (1)
+        await tester.tap(find.byKey(const ValueKey('nota_tabela_desvincular_n-atr-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Desvincular'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Não foi possível desvincular os itens selecionados. Tente novamente.'),
+          findsOneWidget,
+        );
+        expect(find.text('30001'), findsOneWidget);
+        expect(find.text('Após tolerância (1)'), findsOneWidget);
+
+        // Recuperando o serviço: desvincula e zera o contador do recorte ativo
+        spyNotas.falhar = false;
+        await tester.tap(find.byKey(const ValueKey('nota_tabela_desvincular_n-atr-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Desvincular'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('30001'), findsNothing);
+        expect(find.text('Após tolerância'), findsOneWidget);
+        expect(find.textContaining('Após tolerância ('), findsNothing);
+
+        // Mesmo comportamento em OrdemView (exclude-self + falha + sucesso)
+        final spyOrdens = _SpyOrdemService()..falhar = true;
+        final ordens = [
+          _ordem(id: 'o-atr-1', numero: '510001', tolerancia: DateTime(2026, 12, 14)),
+          _ordem(id: 'o-atr-2', numero: '510002', tolerancia: DateTime(2026, 12, 15)),
+        ];
+        final progOrdens = {
+          'o-atr-1': [
+            {
+              'vinculo_id': 'vo-1',
+              'task_id': 'to-1',
+              'vinculado_em': DateTime(2026, 12, 1),
+              'ordem': ordens[0],
+              'tarefa': {
+                'id': 'to-1',
+                'tarefa': 'Manutenção disjuntor fora tolerância',
+                'status': 'PROG',
+                'data_inicio': '2026-12-16T08:00:00',
+                'data_fim': '2026-12-18T17:00:00',
+              },
+            },
+          ],
+          'o-atr-2': [
+            {
+              'vinculo_id': 'vo-2',
+              'task_id': 'to-2',
+              'vinculado_em': DateTime(2026, 12, 1),
+              'ordem': ordens[1],
+              'tarefa': {
+                'id': 'to-2',
+                'tarefa': 'Manutenção transformador fora tolerância',
+                'status': 'PROG',
+                'data_inicio': '2026-12-16T08:00:00',
+                'data_fim': '2026-12-19T17:00:00',
+              },
+            },
+          ],
+        };
+
+        await tester.pumpWidget(
+          _wrapApp(
+            child: OrdemView(
+              modoVisualizacao: 'tabela',
+              searchQuery: '510001',
+              ordensIniciais: ordens,
+              ordensProgramadasIniciais: progOrdens,
+              ordemService: spyOrdens,
+              clock: () => DateTime(2026, 12, 10),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Após tolerância (1)'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('ordens_filtro_apos_tolerancia')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('ordem_tabela_desvincular_o-atr-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Desvincular'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('510001'), findsOneWidget);
+        expect(find.text('Após tolerância (1)'), findsOneWidget);
+
+        spyOrdens.falhar = false;
+        await tester.tap(find.byKey(const ValueKey('ordem_tabela_desvincular_o-atr-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Desvincular'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('510001'), findsNothing);
+        expect(find.text('Após tolerância'), findsOneWidget);
+        expect(find.textContaining('Após tolerância ('), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

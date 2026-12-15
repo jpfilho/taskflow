@@ -804,20 +804,24 @@ class NotaSAPService {
 
       int offset = 0;
       bool hasMore = true;
+      bool hadQueryError = false;
 
       while (hasMore && offset <= 10000) {
         List res = const [];
+        var sucessoPagina = false;
         for (var tentativa = 1; tentativa <= 2; tentativa++) {
           try {
             res = await buscarPaginaVinculos(offset, simplificado: tentativa > 1);
+            sucessoPagina = true;
             break;
           } catch (e) {
             print('⚠️ [NotaSAPService.carregarMapaVinculosTarefas] Tentativa $tentativa (offset $offset) falhou: $e');
-            if (tentativa == 2) {
-              hasMore = false;
-              break;
-            }
           }
+        }
+        if (!sucessoPagina) {
+          hadQueryError = true;
+          hasMore = false;
+          break;
         }
 
         if (res.isEmpty) {
@@ -915,12 +919,13 @@ class NotaSAPService {
         }
       }
 
-      if (mapa.isNotEmpty) {
+      if (!hadQueryError) {
         _vinculosTarefasCache = mapa;
         _vinculosTarefasCacheTime = agora;
+        return mapa;
       }
 
-      return mapa.isNotEmpty ? mapa : (_vinculosTarefasCache ?? {});
+      return _vinculosTarefasCache ?? mapa;
     } catch (e) {
       print('⚠️ [NotaSAPService] Erro ao carregar mapa de vínculos de tarefas: $e');
       return _vinculosTarefasCache ?? {};
@@ -1673,6 +1678,17 @@ class NotaSAPService {
           .delete()
           .eq('task_id', taskId)
           .eq('nota_sap_id', notaSapId);
+      final restante = await _supabase
+          .from('tasks_notas_sap')
+          .select('id')
+          .eq('task_id', taskId)
+          .eq('nota_sap_id', notaSapId)
+          .maybeSingle();
+      if (restante != null) {
+        throw StateError(
+          'Não foi possível remover o vínculo da nota no servidor (verifique permissão ou estado do vínculo).',
+        );
+      }
       invalidarCacheVinculosTarefas();
       print('✅ Nota desvinculada da tarefa');
       

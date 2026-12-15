@@ -88,6 +88,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   bool get _usaListaEmMemoria => widget.notasIniciais != null;
   List<NotaSAP> _notasOriginaisEmMemoria = [];
   List<NotaSAP> _notasBaseCarregadas = [];
+  List<NotaSAP> _notasFiltradasSemAposTolerancia = [];
   bool _listaInicialCarregada = false;
   DateTimeRange? _filtroPeriodoVencimento;
   Map<String, List<NotaSapTag>> _tagsMap = {};
@@ -599,10 +600,6 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       }).toList();
     }
 
-    if (_filtroAposTolerancia) {
-      lista = lista.where(_notaEstaAposTolerancia).toList();
-    }
-
     if (_tipoFiltro != null) {
       lista = lista.where((nota) {
         final descricao = nota.descricao?.toUpperCase() ?? '';
@@ -649,6 +646,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     lista = _aplicarFiltroCentroTrabalho(lista);
     lista = _aplicarFiltrosTarefasVinculadas(lista);
     lista = _aplicarFiltroPeriodoVencimento(lista);
+    _notasFiltradasSemAposTolerancia = List<NotaSAP>.from(lista);
+    if (_filtroAposTolerancia) {
+      lista = lista.where(_notaEstaAposTolerancia).toList();
+    }
     return lista;
   }
 
@@ -1005,10 +1006,6 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       }).toList();
     }
 
-    if (_filtroAposTolerancia) {
-      todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
-    }
-
     if (_tipoFiltro != null) {
       todasNotas = todasNotas.where((nota) {
         final descricao = nota.descricao?.toUpperCase() ?? '';
@@ -1049,6 +1046,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     todasNotas = _aplicarFiltroCentroTrabalho(todasNotas);
     todasNotas = _aplicarFiltrosTarefasVinculadas(todasNotas);
     todasNotas = _aplicarFiltroPeriodoVencimento(todasNotas);
+    _notasFiltradasSemAposTolerancia = List<NotaSAP>.from(todasNotas);
+    if (_filtroAposTolerancia) {
+      todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
+    }
 
     _ordenarNotas(todasNotas);
 
@@ -1506,11 +1507,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
   int _contarNotasAposTolerancia() {
-    final base = _usaListaEmMemoria
-        ? _notasOriginaisEmMemoria
-        : (_notasBaseCarregadas.isNotEmpty
-            ? _notasBaseCarregadas
-            : _todasNotasOrdenadas);
+    if (_usaListaEmMemoria || _listaInicialCarregada) {
+      return _notasFiltradasSemAposTolerancia
+          .where(_notaEstaAposTolerancia)
+          .length;
+    }
+    final base = _notasBaseCarregadas.isNotEmpty
+        ? _notasBaseCarregadas
+        : _todasNotasOrdenadas;
     return base.where((nota) {
       if (_filtroTipoNota == 'abertas' && !nota.estaAberta) return false;
       if (_filtroTipoNota == 'concluidas' && !nota.estaConcluida) return false;
@@ -1527,7 +1531,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     return SapToleranciaRegras.notaComFimForaTolerancia(nota, fim);
   }
 
-  Future<void> _loadNotasProgramadas({bool forceRefresh = false}) async {
+  Future<void> _loadNotasProgramadas({
+    bool forceRefresh = false,
+    bool recarregarLista = false,
+  }) async {
     if (_usaListaEmMemoria) return;
     try {
       final mapaVinculos = await _service.carregarMapaVinculosTarefas(
@@ -1569,6 +1576,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         });
         _atualizarStatusTarefaDisponiveis();
         _atualizarEquipesEExecutoresTarefaDisponiveis();
+        if (recarregarLista) {
+          if (_usaListaEmMemoria) {
+            _aplicarFiltrosEmMemoria();
+          } else {
+            await _loadNotas();
+            _loadTodasNotasParaEstatisticas();
+          }
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -2076,9 +2091,6 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           return true;
         }).toList();
       }
-      if (_filtroAposTolerancia) {
-        todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
-      }
 
       // Aplicar filtro por tipo (vegetação, trator, manutenção) baseado na descrição
       if (_tipoFiltro != null) {
@@ -2179,6 +2191,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       todasNotas = _aplicarFiltrosTarefasVinculadas(todasNotas);
       // Aplicar filtro de período pelo vencimento calculado (preserva dataVencimento após enriquecimento)
       todasNotas = _aplicarFiltroPeriodoVencimento(todasNotas);
+      _notasFiltradasSemAposTolerancia = List<NotaSAP>.from(todasNotas);
+      if (_filtroAposTolerancia) {
+        todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
+      }
 
       filterSw.stop();
       print('⏱ [NotasSAPView] Filtros aplicados em ${filterSw.elapsedMilliseconds}ms | notas=${todasNotas.length}');
@@ -3154,7 +3170,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       setState(() {
                         _paginaAtual = 0;
                       });
-                      await _loadNotasProgramadas();
+                      await _loadNotasProgramadas(forceRefresh: true);
                       await _loadNotas(forceRefreshResumos: true);
                       _loadTodasNotasParaEstatisticas();
                     },
@@ -4933,7 +4949,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       if (result != null) {
         final updated = await taskService.updateTask(taskAtualizada.id, result);
         if (updated != null) {
-          await _loadNotasProgramadas();
+          await _loadNotasProgramadas(
+            forceRefresh: true,
+            recarregarLista: true,
+          );
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -4971,7 +4990,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             task: task,
             onEdit: (t) => _editarTarefaVinculada(t),
             onUpdated: (updatedTask) {
-              _loadNotasProgramadas();
+              _loadNotasProgramadas(
+                forceRefresh: true,
+                recarregarLista: true,
+              );
             },
           ),
         );
@@ -5352,11 +5374,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             if (lista == null) continue;
             lista.removeWhere((v) {
               final t = v['tarefa'] as Map<String, dynamic>?;
-              return t?['id']?.toString() == item.taskId;
+              final tId = v['task_id']?.toString() ?? t?['id']?.toString();
+              return tId == item.taskId;
             });
             if (lista.isEmpty) {
               _notasProgramadasInfo.remove(item.notaId);
               _notasProgramadasIds.remove(item.notaId);
+              _notasSelecionadas.remove(item.notaId);
+            } else if (_filtroAposTolerancia) {
               _notasSelecionadas.remove(item.notaId);
             }
           }
@@ -5365,9 +5390,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         if (_usaListaEmMemoria) {
           _aplicarFiltrosEmMemoria();
         } else {
+          _reaplicarFiltrosLocaisSobreBaseCarregada();
           await _loadNotasProgramadas(forceRefresh: true);
           if (mounted) {
-            _loadNotas();
+            await _loadNotas();
             _loadTodasNotasParaEstatisticas();
           }
         }
@@ -6645,7 +6671,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           }
           
           // Recarregar notas programadas para atualizar a visualização
-          await _loadNotasProgramadas();
+          await _loadNotasProgramadas(forceRefresh: true);
           
           // Limpar seleção
           if (mounted) {
@@ -6689,7 +6715,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           notaSapIds: falhas,
                         );
                         if (mounted) {
-                          await _loadNotasProgramadas();
+                          await _loadNotasProgramadas(forceRefresh: true);
                           scaffoldMessenger.showSnackBar(
                             SnackBar(
                               content: Text('Vínculo concluído: ${retryRes.length} nota(s) vinculada(s).'),
@@ -6931,7 +6957,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         }
 
         // Recarregar notas programadas
-        await _loadNotasProgramadas();
+        await _loadNotasProgramadas(forceRefresh: true);
 
         // Limpar seleção
         setState(() {
@@ -7175,7 +7201,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           }
           
           // Recarregar notas programadas para atualizar a visualização
-          await _loadNotasProgramadas();
+          await _loadNotasProgramadas(forceRefresh: true);
           if (mounted) {
             scaffoldMessenger.showSnackBar(
               SnackBar(

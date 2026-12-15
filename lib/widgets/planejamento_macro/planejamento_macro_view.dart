@@ -66,6 +66,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   int _capacidadeRequestSeq = 0;
   int _carregarDadosSeq = 0;
   bool _secaoCapacidadeAberta = false;
+  bool _acaoModalEmAndamento = false;
 
   // Filtros ativos
   BacklogFiltro _filtro = const BacklogFiltro();
@@ -221,6 +222,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
 
   Future<void> _carregarDados({bool forcar = false}) async {
     final seq = ++_carregarDadosSeq;
+    if (!mounted) return;
     setState(() {
       _carregando = true;
       _erro = null;
@@ -253,9 +255,10 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         }
       }
     } catch (e) {
+      debugPrint('Erro ao carregar Planejamento Macro: $e');
       if (mounted && seq == _carregarDadosSeq) {
         setState(() {
-          _erro = 'Não foi possível carregar o Planejamento Macro.\n${e.toString()}';
+          _erro = 'Não foi possível carregar o Planejamento Macro. Tente novamente.';
           _carregando = false;
         });
       }
@@ -481,61 +484,70 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDlgState) {
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             title: const Row(
               children: [
                 Icon(Icons.tune, color: Colors.blue),
                 SizedBox(width: 8),
-                Text('Parâmetros de Capacidade', style: TextStyle(fontSize: 16)),
+                Expanded(
+                  child: Text(
+                    'Parâmetros de Capacidade',
+                    style: TextStyle(fontSize: 16),
+                    softWrap: true,
+                  ),
+                ),
               ],
             ),
-            content: SizedBox(
-              width: 440,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Jornada Diária Padrão: ${jornada.toStringAsFixed(1)} horas',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  Slider(
-                    value: jornada,
-                    min: 6.0,
-                    max: 10.0,
-                    divisions: 8,
-                    label: '${jornada.toStringAsFixed(1)}h',
-                    onChanged: (v) => setDlgState(() => jornada = v),
-                  ),
-                  const SizedBox(height: 8),
-                  Text('Fator de Eficiência: ${(eficiencia * 100).toStringAsFixed(0)}%',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  Slider(
-                    value: eficiencia,
-                    min: 0.60,
-                    max: 1.00,
-                    divisions: 8,
-                    label: '${(eficiencia * 100).toStringAsFixed(0)}%',
-                    onChanged: (v) => setDlgState(() => eficiencia = v),
-                  ),
-                  const SizedBox(height: 8),
-                  Text('Limite Mínimo de Confiabilidade: ${(limiteConfiabilidade * 100).toStringAsFixed(0)}%',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  Slider(
-                    value: limiteConfiabilidade,
-                    min: 0.50,
-                    max: 0.95,
-                    divisions: 9,
-                    label: '${(limiteConfiabilidade * 100).toStringAsFixed(0)}%',
-                    onChanged: (v) => setDlgState(() => limiteConfiabilidade = v),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Incluir Executores Sem Equipe Vinculada', style: TextStyle(fontSize: 13)),
-                    subtitle: const Text('Quadro geral da unidade (simulação de técnicos avulsos)', style: TextStyle(fontSize: 11)),
-                    value: semEquipe,
-                    onChanged: (v) => setDlgState(() => semEquipe = v),
-                  ),
-                ],
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Jornada Diária Padrão: ${jornada.toStringAsFixed(1)} horas',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Slider(
+                      value: jornada,
+                      min: 6.0,
+                      max: 10.0,
+                      divisions: 8,
+                      label: '${jornada.toStringAsFixed(1)}h',
+                      onChanged: (v) => setDlgState(() => jornada = v),
+                    ),
+                    const SizedBox(height: 8),
+                    Text('Fator de Eficiência: ${(eficiencia * 100).toStringAsFixed(0)}%',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Slider(
+                      value: eficiencia,
+                      min: 0.60,
+                      max: 1.00,
+                      divisions: 8,
+                      label: '${(eficiencia * 100).toStringAsFixed(0)}%',
+                      onChanged: (v) => setDlgState(() => eficiencia = v),
+                    ),
+                    const SizedBox(height: 8),
+                    Text('Limite Mínimo de Confiabilidade: ${(limiteConfiabilidade * 100).toStringAsFixed(0)}%',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Slider(
+                      value: limiteConfiabilidade,
+                      min: 0.50,
+                      max: 0.95,
+                      divisions: 9,
+                      label: '${(limiteConfiabilidade * 100).toStringAsFixed(0)}%',
+                      onChanged: (v) => setDlgState(() => limiteConfiabilidade = v),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Incluir Executores Sem Equipe Vinculada', style: TextStyle(fontSize: 13)),
+                      subtitle: const Text('Quadro geral da unidade (simulação de técnicos avulsos)', style: TextStyle(fontSize: 11)),
+                      value: semEquipe,
+                      onChanged: (v) => setDlgState(() => semEquipe = v),
+                    ),
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -3114,68 +3126,94 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   }
 
   Future<void> _abrirDetalheNota(BuildContext ctx, {String? notaId, String? numeroNota}) async {
-    final notaCompleta = await _obterNotaSAPCompleta(id: notaId, numero: numeroNota);
-    if (!mounted || notaCompleta == null) {
-      if (mounted) {
+    if (_acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
+    try {
+      final notaCompleta = await _obterNotaSAPCompleta(id: notaId, numero: numeroNota);
+      if (!mounted) return;
+      if (notaCompleta == null) {
         final idOuNumero = (numeroNota?.isNotEmpty == true ? numeroNota : notaId) ?? '';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Nota $idOuNumero não encontrada no momento.')),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Nota $idOuNumero não encontrada no momento.')),
+          );
+        return;
       }
-      return;
+
+      await NotaAnaliseWorkspace.abrir(
+        context,
+        nota: notaCompleta,
+        initialTab: 0,
+      );
+
+      if (mounted) {
+        _carregarDados(forcar: true);
+      }
+    } finally {
+      _acaoModalEmAndamento = false;
     }
-
-    await NotaAnaliseWorkspace.abrir(
-      context,
-      nota: notaCompleta,
-      initialTab: 0,
-    );
-
-    _carregarDados(forcar: true);
   }
 
   Future<void> _programarNota(BuildContext ctx, BacklogNotaItem nota) async {
-    final notaCompleta = await _obterNotaSAPCompleta(id: nota.id, numero: nota.nota);
-    if (!mounted || notaCompleta == null) {
+    if (_acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
+    try {
+      final notaCompleta = await _obterNotaSAPCompleta(id: nota.id, numero: nota.nota);
+      if (!mounted) return;
+      if (notaCompleta == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Não foi possível carregar os dados da Nota ${nota.nota} para programar.')),
+          );
+        return;
+      }
+
+      final agora = DateTime.now();
+      final taskCriada = await showDialog<Task>(
+        context: context,
+        builder: (dCtx) => TaskFormDialog(
+          startDate: agora,
+          endDate: agora.add(const Duration(hours: 4)),
+          notaSAP: notaCompleta,
+        ),
+      );
+
+      if (taskCriada != null) {
+        try {
+          final createResult = await _resolvedTaskService.createTaskWithResult(taskCriada);
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text('Atividade "${createResult.task.tarefa}" programada com sucesso!'),
+                  backgroundColor: Colors.green,
+                ),
+              );
+          }
+        } catch (e) {
+          debugPrint('Erro ao salvar atividade da nota ${nota.nota}: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('Não foi possível salvar a atividade. Tente novamente.'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+          }
+        }
+      }
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível carregar os dados da Nota ${nota.nota} para programar.')),
-        );
+        _carregarDados(forcar: true);
       }
-      return;
+    } finally {
+      _acaoModalEmAndamento = false;
     }
-
-    final agora = DateTime.now();
-    final taskCriada = await showDialog<Task>(
-      context: context,
-      builder: (dCtx) => TaskFormDialog(
-        startDate: agora,
-        endDate: agora.add(const Duration(hours: 4)),
-        notaSAP: notaCompleta,
-      ),
-    );
-
-    if (taskCriada != null) {
-      try {
-        final createResult = await _resolvedTaskService.createTaskWithResult(taskCriada);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Atividade "${createResult.task.tarefa}" programada com sucesso!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao salvar atividade: $e'), backgroundColor: Colors.red),
-          );
-        }
-      }
-    }
-
-    _carregarDados(forcar: true);
   }
 
 
@@ -3980,17 +4018,21 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   }
 
   Future<void> _abrirTarefaDeepLink(String taskId) async {
+    if (_acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
     try {
       final taskService = _resolvedTaskService;
       final task = await taskService.getTaskById(taskId);
       if (!mounted) return;
       if (task == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Tarefa #$taskId não encontrada.'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Tarefa #$taskId não encontrada.'),
+              backgroundColor: Colors.red,
+            ),
+          );
         return;
       }
 
@@ -4007,14 +4049,19 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         await _carregarDados(forcar: true);
       }
     } catch (e) {
+      debugPrint('Erro ao abrir tarefa $taskId: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao abrir tarefa: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Não foi possível abrir a tarefa. Tente novamente.'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
+    } finally {
+      _acaoModalEmAndamento = false;
     }
   }
 
@@ -4023,6 +4070,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
       context: context,
       builder: (ctx) {
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           title: Row(
             children: [
               const Icon(Icons.assignment_outlined, size: 20),
@@ -4035,10 +4083,12 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
               ),
             ],
           ),
-          content: SizedBox(
-            width: 650,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 650),
             child: SingleChildScrollView(
-              child: DataTable(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
                 columnSpacing: 14,
                 columns: const [
                   DataColumn(label: Text('Task')),
@@ -4113,6 +4163,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                     ],
                   );
                 }).toList(),
+                ),
               ),
             ),
           ),
@@ -4706,151 +4757,240 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
 
   /// Abre o Workspace da Nota no grupo diretamente na aba Vínculo & Previsão.
   Future<void> _abrirWorkspaceDoGrupo(BuildContext ctx, BacklogGrupoItem grupo) async {
-    if (grupo.notas.isEmpty) return;
+    if (grupo.notas.isEmpty || _acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
+    try {
+      final primeiraNota = grupo.notas.first;
+      // Buscar NotaSAP completa com fallback resiliente
+      final notaCompleta = await _obterNotaSAPCompleta(
+        id: primeiraNota.id,
+        numero: primeiraNota.nota,
+      );
+      if (!mounted) return;
+      if (notaCompleta == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Não foi possível carregar os dados da Nota ${primeiraNota.nota}. Tente novamente.',
+              ),
+            ),
+          );
+        return;
+      }
 
-    final primeiraNota = grupo.notas.first;
-    // Buscar NotaSAP completa
-    final notaCompleta = await _resolvedNotaSapService.getNotaById(primeiraNota.id);
-    if (!mounted || notaCompleta == null) return;
+      await NotaAnaliseWorkspace.abrir(
+        context,
+        nota: notaCompleta,
+        initialTab: 6, // Aba 6 = Vínculo & Previsão (NotaWorkspaceGruposTab)
+      );
 
-    await NotaAnaliseWorkspace.abrir(
-      context,
-      nota: notaCompleta,
-      initialTab: 6, // Aba 6 = Vínculo & Previsão (NotaWorkspaceGruposTab)
-    );
-
-    // Atualizar após retorno
-    _carregarDados(forcar: true);
+      if (mounted) {
+        _carregarDados(forcar: true);
+      }
+    } finally {
+      _acaoModalEmAndamento = false;
+    }
   }
 
   /// Dispara o TaskFormDialog com a primeira Nota pendente como origem e o painel de grupo carregado.
   Future<void> _programarNotasPendentes(BuildContext ctx, BacklogGrupoItem grupo) async {
     final notaPendente = grupo.primeiraNotaPendente;
-    if (notaPendente == null) return;
-
-    final notaCompleta = await _resolvedNotaSapService.getNotaById(notaPendente.id);
-    if (!mounted || notaCompleta == null) return;
-
-    final agora = DateTime.now();
-    final taskCriada = await showDialog<Task>(
-      context: context,
-      builder: (dCtx) => TaskFormDialog(
-        startDate: agora,
-        endDate: agora.add(const Duration(hours: 4)),
-        notaSAP: notaCompleta, // Pré-preenche apenas a nota origem
-      ),
-    );
-
-    if (taskCriada != null) {
-      try {
-        final createResult = await _resolvedTaskService.createTaskWithResult(taskCriada);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+    if (notaPendente == null || _acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
+    try {
+      final notaCompleta = await _obterNotaSAPCompleta(
+        id: notaPendente.id,
+        numero: notaPendente.nota,
+      );
+      if (!mounted) return;
+      if (notaCompleta == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
             SnackBar(
               content: Text(
-                createResult.vinculacaoCompleta
-                    ? 'Atividade "${createResult.task.tarefa}" programada e vinculada com sucesso!'
-                    : 'Atividade criada, mas algumas notas pendentes não puderam ser vinculadas.',
+                'Não foi possível carregar os dados da Nota ${notaPendente.nota} para programar.',
               ),
-              backgroundColor: createResult.vinculacaoCompleta ? Colors.green : Colors.orange,
-              duration: const Duration(seconds: 4),
             ),
           );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao salvar atividade: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
+        return;
+      }
+
+      final agora = DateTime.now();
+      final taskCriada = await showDialog<Task>(
+        context: context,
+        builder: (dCtx) => TaskFormDialog(
+          startDate: agora,
+          endDate: agora.add(const Duration(hours: 4)),
+          notaSAP: notaCompleta, // Pré-preenche apenas a nota origem
+        ),
+      );
+
+      if (taskCriada != null) {
+        try {
+          final createResult = await _resolvedTaskService.createTaskWithResult(taskCriada);
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    createResult.vinculacaoCompleta
+                        ? 'Atividade "${createResult.task.tarefa}" programada e vinculada com sucesso!'
+                        : 'Atividade criada, mas algumas notas pendentes não puderam ser vinculadas.',
+                  ),
+                  backgroundColor: createResult.vinculacaoCompleta ? Colors.green : Colors.orange,
+                  duration: const Duration(seconds: 4),
+                ),
+              );
+          }
+        } catch (e) {
+          debugPrint('Erro ao salvar atividade pendente do grupo ${grupo.id}: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('Não foi possível salvar a atividade. Tente novamente.'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+          }
         }
       }
-    }
 
-    // Recarregar os dados do backlog após eventual criação de tarefa
-    _carregarDados(forcar: true);
+      if (mounted) {
+        _carregarDados(forcar: true);
+      }
+    } finally {
+      _acaoModalEmAndamento = false;
+    }
   }
 
   /// Abre diálogo modal com histórico de previsões carregado de forma LAZY.
   Future<void> _abrirHistoricoGrupo(BuildContext context, BacklogGrupoItem grupo) async {
+    Future<List<NotaSapGrupoPrevisaoHist>> iniciarBusca() =>
+        _backlogService.buscarHistoricoGrupo(grupo.id)..ignore();
+
+    Future<List<NotaSapGrupoPrevisaoHist>> historicoFuture = iniciarBusca();
+
     showDialog(
       context: context,
       builder: (ctx) {
-        return FutureBuilder<List<NotaSapGrupoPrevisaoHist>>(
-          future: _backlogService.buscarHistoricoGrupo(grupo.id),
-          builder: (context, snapshot) {
-            final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return FutureBuilder<List<NotaSapGrupoPrevisaoHist>>(
+              future: historicoFuture,
+              builder: (context, snapshot) {
+                final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
 
-            return AlertDialog(
-              title: Row(
-                children: [
-                  const Icon(Icons.history, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Histórico de Previsões — ${grupo.nome}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                return AlertDialog(
+                  insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                  title: Row(
+                    children: [
+                      const Icon(Icons.history, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Histórico de Previsões — ${grupo.nome}',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              content: SizedBox(
-                width: 500,
-                child: snapshot.connectionState == ConnectionState.waiting
-                    ? const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    : snapshot.hasError
-                        ? Text('Erro ao carregar histórico: ${snapshot.error}')
-                        : (snapshot.data == null || snapshot.data!.isEmpty)
-                            ? const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text('Nenhuma alteração de previsão registrada para este grupo.'),
-                              )
-                            : ListView.separated(
-                                shrinkWrap: true,
-                                itemCount: snapshot.data!.length,
-                                separatorBuilder: (_, __) => const Divider(height: 1),
-                                itemBuilder: (ctx, idx) {
-                                  final h = snapshot.data![idx];
-                                  return ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                                    leading: const Icon(Icons.arrow_forward_rounded, size: 16),
-                                    title: Text(
-                                      h.transicaoTexto,
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                                    ),
-                                    subtitle: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                  content: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 500, maxHeight: 420),
+                    child: SingleChildScrollView(
+                      child: snapshot.connectionState == ConnectionState.waiting
+                          ? const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          : snapshot.hasError
+                              ? Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.error_outline,
+                                        color: ext?.colors.danger ?? Colors.red,
+                                        size: 32,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      const Text(
+                                        'Não foi possível carregar o histórico de previsões. Tente novamente.',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          setDialogState(() {
+                                            historicoFuture = iniciarBusca();
+                                          });
+                                        },
+                                        icon: const Icon(Icons.refresh, size: 16),
+                                        label: const Text('Tentar novamente'),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : (snapshot.data == null || snapshot.data!.isEmpty)
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(16),
+                                      child: Text('Nenhuma alteração de previsão registrada para este grupo.'),
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (h.motivo != null && h.motivo!.isNotEmpty)
-                                          Text(
-                                            'Motivo: ${h.motivo}',
-                                            style: const TextStyle(fontSize: 12),
+                                        for (var idx = 0; idx < snapshot.data!.length; idx++) ...[
+                                          if (idx > 0) const Divider(height: 1),
+                                          Builder(
+                                            builder: (ctx) {
+                                              final h = snapshot.data![idx];
+                                              return ListTile(
+                                                contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                                                leading: const Icon(Icons.arrow_forward_rounded, size: 16),
+                                                title: Text(
+                                                  h.transicaoTexto,
+                                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                                                ),
+                                                subtitle: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    if (h.motivo != null && h.motivo!.isNotEmpty)
+                                                      Text(
+                                                        'Motivo: ${h.motivo}',
+                                                        style: const TextStyle(fontSize: 12),
+                                                      ),
+                                                    Text(
+                                                      'Por: ${h.alteradoPorNome ?? "Usuário"} em ${h.alteradoEm != null ? "${h.alteradoEm!.day}/${h.alteradoEm!.month}/${h.alteradoEm!.year}" : ""}',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: ext?.colors.textSecondary ?? Colors.grey.shade600,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            },
                                           ),
-                                        Text(
-                                          'Por: ${h.alteradoPorNome ?? "Usuário"} em ${h.alteradoEm != null ? "${h.alteradoEm!.day}/${h.alteradoEm!.month}/${h.alteradoEm!.year}" : ""}',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: ext?.colors.textSecondary ?? Colors.grey.shade600,
-                                          ),
-                                        ),
+                                        ],
                                       ],
                                     ),
-                                  );
-                                },
-                              ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Fechar'),
-                ),
-              ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Fechar'),
+                    ),
+                  ],
+                );
+              },
             );
           },
         );
@@ -4860,72 +5000,106 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
 
   /// Abre o modal de previsão individual para uma nota no drill-down
   Future<void> _definirPrevisaoIndividual(BuildContext ctx, BacklogNotaItem nota) async {
-    final alterado = await PrevisaoDialog.showIndividual(
-      context,
-      notaSapId: nota.id,
-      numeroNota: nota.nota,
-    );
+    if (_acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
+    try {
+      final alterado = await PrevisaoDialog.showIndividual(
+        context,
+        notaSapId: nota.id,
+        numeroNota: nota.nota,
+      );
 
-    if (!mounted || alterado != true) return;
+      if (!mounted || alterado != true) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Previsão da nota ${nota.nota} atualizada com sucesso!'),
-        backgroundColor: Colors.green.shade700,
-      ),
-    );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Previsão da nota ${nota.nota} atualizada com sucesso!'),
+            backgroundColor: Colors.green.shade700,
+          ),
+        );
 
-    _carregarDados(forcar: true);
+      _carregarDados(forcar: true);
+    } finally {
+      _acaoModalEmAndamento = false;
+    }
   }
 
   /// Abre o modal de previsão em lote para as notas de um grupo avulso
   Future<void> _definirPrevisaoLote(BuildContext ctx, BacklogGrupoItem grupo) async {
-    if (grupo.notas.isEmpty) return;
+    if (grupo.notas.isEmpty || _acaoModalEmAndamento) return;
+    _acaoModalEmAndamento = true;
+    try {
+      final Map<String, String> numeroPorNotaId = {
+        for (final n in grupo.notas) n.id: n.nota,
+      };
+      final Map<String, DateTime?> vencimentoPorNotaId = {
+        for (final n in grupo.notas) n.id: null,
+      };
 
-    final Map<String, String> numeroPorNotaId = {
-      for (final n in grupo.notas) n.id: n.nota,
-    };
-    final Map<String, DateTime?> vencimentoPorNotaId = {
-      for (final n in grupo.notas) n.id: null,
-    };
+      final loteId = await PrevisaoDialog.showLote(
+        context,
+        notaSapIds: grupo.notas.map((n) => n.id).toList(),
+        numeroPorNotaId: numeroPorNotaId,
+        vencimentoPorNotaId: vencimentoPorNotaId,
+      );
 
-    final loteId = await PrevisaoDialog.showLote(
-      context,
-      notaSapIds: grupo.notas.map((n) => n.id).toList(),
-      numeroPorNotaId: numeroPorNotaId,
-      vencimentoPorNotaId: vencimentoPorNotaId,
-    );
+      if (!mounted || loteId == null) return;
 
-    if (!mounted || loteId == null) return;
+      bool desfazendo = false;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Previsão em lote atribuída a ${grupo.notas.length} notas!'),
+            backgroundColor: Colors.green.shade700,
+            action: SnackBarAction(
+              label: 'DESFAZER',
+              textColor: Colors.amberAccent,
+              onPressed: () async {
+                if (desfazendo) return;
+                desfazendo = true;
+                try {
+                  final ok = await _carteiraService.desfazerAlteracaoLote(loteId: loteId);
+                  if (mounted) {
+                    if (ok) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(content: Text('Alteração em lote desfeita com sucesso!')),
+                        );
+                      _carregarDados(forcar: true);
+                    } else {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(content: Text('Não foi possível desfazer a alteração em lote.')),
+                        );
+                    }
+                  }
+                } catch (e) {
+                  debugPrint('Erro ao desfazer alteração em lote $loteId: $e');
+                  if (mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(content: Text('Não foi possível desfazer a alteração em lote.')),
+                      );
+                  }
+                } finally {
+                  desfazendo = false;
+                }
+              },
+            ),
+            duration: const Duration(seconds: 8),
+          ),
+        );
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Previsão em lote atribuída a ${grupo.notas.length} notas!'),
-        backgroundColor: Colors.green.shade700,
-        action: SnackBarAction(
-          label: 'DESFAZER',
-          textColor: Colors.amberAccent,
-          onPressed: () async {
-            final ok = await _carteiraService.desfazerAlteracaoLote(loteId: loteId);
-            if (mounted) {
-              if (ok) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Alteração em lote desfeita com sucesso!')),
-                );
-                _carregarDados(forcar: true);
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Não foi possível desfazer a alteração em lote.')),
-                );
-              }
-            }
-          },
-        ),
-        duration: const Duration(seconds: 8),
-      ),
-    );
-
-    _carregarDados(forcar: true);
+      _carregarDados(forcar: true);
+    } finally {
+      _acaoModalEmAndamento = false;
+    }
   }
 }
 

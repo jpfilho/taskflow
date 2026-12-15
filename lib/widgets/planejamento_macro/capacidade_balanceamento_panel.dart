@@ -88,7 +88,40 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
     _fatorEficienciaSimulado = widget.configuracao.fatorEficiencia;
   }
 
-  void _recalcularSimulacao() {
+  @override
+  void didUpdateWidget(covariant CapacidadeBalanceamentoPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    final mudouMesAno = oldWidget.balanceamento.ano != widget.balanceamento.ano ||
+        oldWidget.balanceamento.mes != widget.balanceamento.mes;
+    if (mudouMesAno) {
+      _modoSimulacaoAtivo = false;
+      _deltaExecutores = 0;
+      _fatorEficienciaSimulado = widget.configuracao.fatorEficiencia;
+      _mudancasPrevisaoNotas.clear();
+      _mudancasPrevisaoGrupos.clear();
+      _balanceamentoSimulado = null;
+      _comparativoSimulado = null;
+      return;
+    }
+
+    if (!_modoSimulacaoAtivo) {
+      if (oldWidget.configuracao.fatorEficiencia != widget.configuracao.fatorEficiencia) {
+        _fatorEficienciaSimulado = widget.configuracao.fatorEficiencia;
+      }
+      return;
+    }
+
+    final mudouDadosBase = oldWidget.balanceamento != widget.balanceamento ||
+        oldWidget.configuracao != widget.configuracao ||
+        oldWidget.capacidadesExecutores != widget.capacidadesExecutores ||
+        oldWidget.notasDoMes != widget.notasDoMes;
+    if (mudouDadosBase) {
+      _calcularSimulacaoAtual();
+    }
+  }
+
+  void _calcularSimulacaoAtual() {
     final cenario = CenarioSimulacao(
       id: 'sim_local',
       nome: 'Simulação Rápida',
@@ -114,9 +147,13 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
       notasAvaliadas: widget.notasDoMes,
     );
 
+    _balanceamentoSimulado = sim;
+    _comparativoSimulado = comp;
+  }
+
+  void _recalcularSimulacao() {
     setState(() {
-      _balanceamentoSimulado = sim;
-      _comparativoSimulado = comp;
+      _calcularSimulacaoAtual();
     });
   }
 
@@ -2175,7 +2212,7 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
       builder: (ctx) => AlertDialog(
         insetPadding: isCompactLightDialog
             ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
-            : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         title: Row(
           crossAxisAlignment: isCompactLightDialog ? CrossAxisAlignment.start : CrossAxisAlignment.center,
           children: [
@@ -2184,55 +2221,34 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
               child: const Icon(Icons.calculate_outlined, color: Colors.blue),
             ),
             const SizedBox(width: 8),
-            if (isLightTheme)
-              Expanded(
-                child: Text(
-                  'Memória de Cálculo — ${bal.labelMesAno}',
-                  style: isCompactLightDialog
-                      ? const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)
-                      : null,
-                ),
-              )
-            else
-              Text('Memória de Cálculo — ${bal.labelMesAno}'),
+            Expanded(
+              child: Text(
+                'Memória de Cálculo — ${bal.labelMesAno}',
+                style: isCompactLightDialog
+                    ? const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)
+                    : null,
+              ),
+            ),
           ],
         ),
-        content: isCompactLightDialog
-            ? ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildPassoMemoria('1. Calendário e Dias Úteis', mem.passo1Calendario),
-                      _buildPassoMemoria('2. Capacidade Bruta', mem.passo2CapacidadeBruta),
-                      _buildPassoMemoria('3. Indisponibilidades', mem.passo3Indisponibilidades),
-                      _buildPassoMemoria('4. Capacidade Ajustada (com Eficiência)', mem.passo4CapacidadeAjustada),
-                      _buildPassoMemoria('5. Horas Comprometidas na Programação', mem.passo5HorasComprometidas),
-                      _buildPassoMemoria('6. Demanda Estimada da Carteira', mem.passo6DemandaEstimada),
-                      _buildPassoMemoria('7. Saldo Final e Grau de Confiabilidade', mem.passo7SaldoEConfiabilidade),
-                    ],
-                  ),
-                ),
-              )
-            : SizedBox(
-                width: 600,
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildPassoMemoria('1. Calendário e Dias Úteis', mem.passo1Calendario),
-                      _buildPassoMemoria('2. Capacidade Bruta', mem.passo2CapacidadeBruta),
-                      _buildPassoMemoria('3. Indisponibilidades', mem.passo3Indisponibilidades),
-                      _buildPassoMemoria('4. Capacidade Ajustada (com Eficiência)', mem.passo4CapacidadeAjustada),
-                      _buildPassoMemoria('5. Horas Comprometidas na Programação', mem.passo5HorasComprometidas),
-                      _buildPassoMemoria('6. Demanda Estimada da Carteira', mem.passo6DemandaEstimada),
-                      _buildPassoMemoria('7. Saldo Final e Grau de Confiabilidade', mem.passo7SaldoEConfiabilidade),
-                    ],
-                  ),
-                ),
-              ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildPassoMemoria(ctx, '1. Calendário e Dias Úteis', mem.passo1Calendario),
+                _buildPassoMemoria(ctx, '2. Capacidade Bruta', mem.passo2CapacidadeBruta),
+                _buildPassoMemoria(ctx, '3. Indisponibilidades', mem.passo3Indisponibilidades),
+                _buildPassoMemoria(ctx, '4. Capacidade Ajustada (com Eficiência)', mem.passo4CapacidadeAjustada),
+                _buildPassoMemoria(ctx, '5. Horas Comprometidas na Programação', mem.passo5HorasComprometidas),
+                _buildPassoMemoria(ctx, '6. Demanda Estimada da Carteira', mem.passo6DemandaEstimada),
+                _buildPassoMemoria(ctx, '7. Saldo Final e Grau de Confiabilidade', mem.passo7SaldoEConfiabilidade),
+              ],
+            ),
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -2243,15 +2259,19 @@ class _CapacidadeBalanceamentoPanelState extends State<CapacidadeBalanceamentoPa
     );
   }
 
-  Widget _buildPassoMemoria(String titulo, String detalhe) {
+  Widget _buildPassoMemoria(BuildContext context, String titulo, String detalhe) {
+    final theme = Theme.of(context);
+    final ext = theme.extension<TaskFlowThemeExtension>();
+    final titleColor = ext?.colors.primary ?? theme.colorScheme.primary;
+    final bodyColor = ext?.colors.textPrimary ?? theme.colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(titulo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue)),
+          Text(titulo, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: titleColor)),
           const SizedBox(height: 2),
-          Text(detalhe, style: const TextStyle(fontSize: 12, color: Colors.black87)),
+          Text(detalhe, style: TextStyle(fontSize: 12, color: bodyColor)),
         ],
       ),
     );

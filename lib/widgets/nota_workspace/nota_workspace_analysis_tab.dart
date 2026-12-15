@@ -59,12 +59,16 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
   late bool _necessitaDesligamento;
 
   bool _isDirty = false;
+  bool _suppressDirtyListener = false;
 
   bool get isDirty => _isDirty;
 
   late final NotaSapAnaliseService _analiseService;
   List<NotaSapAnaliseEvidencia> _evidencias = [];
   bool _isLoadingEvidencias = false;
+  String? _erroEvidencias;
+  int _evidenciasLoadSeq = 0;
+  bool _acaoEvidenciaEmAndamento = false;
 
   // Estado da Experiência Integrada (Fase 4C)
   NotaTipoVinculoEvidencia _secaoAtiva = NotaTipoVinculoEvidencia.diagnostico;
@@ -84,8 +88,17 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
   @override
   void didUpdateWidget(covariant NotaWorkspaceAnalysisTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.analiseInicial != widget.analiseInicial && !_isDirty) {
-      _initValues(widget.analiseInicial);
+    final mudouAnalise = oldWidget.analiseInicial != widget.analiseInicial;
+    final mudouNotaId = oldWidget.notaSapId != widget.notaSapId;
+    var recarregouEvidencias = false;
+
+    if (mudouAnalise && !_isDirty) {
+      _syncValues(widget.analiseInicial);
+      _carregarEvidencias();
+      recarregouEvidencias = true;
+    }
+
+    if (mudouNotaId && !recarregouEvidencias) {
       _carregarEvidencias();
     }
   }
@@ -94,32 +107,39 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
     final nid = _effectiveNotaSapId;
     if (nid == null || nid.trim().isEmpty) return;
 
-    setState(() => _isLoadingEvidencias = true);
+    final seq = ++_evidenciasLoadSeq;
+    setState(() {
+      _isLoadingEvidencias = true;
+      _erroEvidencias = null;
+    });
     try {
       final list = await _analiseService.listarEvidenciasDaNota(nid);
-      if (mounted) {
-        setState(() {
-          _evidencias = list;
-          _isLoadingEvidencias = false;
+      if (!mounted || seq != _evidenciasLoadSeq) return;
+      setState(() {
+        _evidencias = list;
+        _isLoadingEvidencias = false;
+        _erroEvidencias = null;
 
-          // Sincroniza a evidência selecionada com a nova lista
-          if (_evidenciaSelecionada != null) {
-            final idx = _evidencias.indexWhere((e) => e.id == _evidenciaSelecionada!.id);
-            if (idx != -1) {
-              _evidenciaSelecionada = _evidencias[idx];
-            } else {
-              _evidenciaSelecionada = _evidencias.isNotEmpty ? _evidencias.first : null;
-            }
-          } else if (_evidencias.isNotEmpty) {
-            final daSecao = _evidencias.where((e) => e.tipoVinculo == _secaoAtiva).toList();
-            _evidenciaSelecionada = daSecao.isNotEmpty ? daSecao.first : _evidencias.first;
+        // Sincroniza a evidência selecionada com a nova lista
+        if (_evidenciaSelecionada != null) {
+          final idx = _evidencias.indexWhere((e) => e.id == _evidenciaSelecionada!.id);
+          if (idx != -1) {
+            _evidenciaSelecionada = _evidencias[idx];
+          } else {
+            _evidenciaSelecionada = _evidencias.isNotEmpty ? _evidencias.first : null;
           }
-        });
-      }
+        } else if (_evidencias.isNotEmpty) {
+          final daSecao = _evidencias.where((e) => e.tipoVinculo == _secaoAtiva).toList();
+          _evidenciaSelecionada = daSecao.isNotEmpty ? daSecao.first : _evidencias.first;
+        }
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoadingEvidencias = false);
-      }
+      debugPrint('Erro ao carregar evidências da nota $nid: $e');
+      if (!mounted || seq != _evidenciasLoadSeq) return;
+      setState(() {
+        _isLoadingEvidencias = false;
+        _erroEvidencias = 'Não foi possível carregar as evidências desta nota.';
+      });
     }
   }
 
@@ -191,7 +211,35 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
     _isDirty = false;
   }
 
+  void _syncValues(NotaSapAnalise? a) {
+    _suppressDirtyListener = true;
+    try {
+      _status = a?.statusAnalise ?? NotaAnaliseStatus.naoIniciada;
+      _diagnosticoController.text = a?.diagnosticoPrevio ?? '';
+      _escopoController.text = a?.escopoDetalhado ?? '';
+      _observacoesController.text = a?.observacoesPlanejamento ?? '';
+      _estimativaHorasController.text =
+          (a?.estimativaHoras != null && a!.estimativaHoras! > 0)
+              ? a.estimativaHoras!.toStringAsFixed(1)
+              : '';
+      _quantidadeTecnicosController.text =
+          (a?.quantidadeTecnicos != null && a!.quantidadeTecnicos! > 0)
+              ? a.quantidadeTecnicos!.toString()
+              : '';
+      _ferramentasController.text = a?.ferramentasEspeciais ?? '';
+      _requisitosSegurancaController.text = a?.requisitosSeguranca ?? '';
+      _valorPvController.text = (a?.valorPv != null && a!.valorPv! > 0)
+          ? a.valorPv!.toStringAsFixed(2)
+          : '';
+      _necessitaDesligamento = a?.necessitaDesligamento ?? false;
+      _isDirty = false;
+    } finally {
+      _suppressDirtyListener = false;
+    }
+  }
+
   void _markDirty() {
+    if (_suppressDirtyListener) return;
     if (!_isDirty) {
       setState(() => _isDirty = true);
       widget.onDirtyChanged?.call(true);
@@ -2067,16 +2115,20 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
 
   /// Atualiza explicitamente a versão do vínculo para a mais recente
   Future<void> _atualizarParaVersaoMaisRecente(NotaSapAnaliseEvidencia ev) async {
+    if (_acaoEvidenciaEmAndamento) return;
     if (ev.id == null || ev.anexoId == null || ev.versaoMaisRecenteAnexo == null) return;
+    _acaoEvidenciaEmAndamento = true;
     try {
       await _analiseService.atualizarVersaoVinculada(
         evidenciaId: ev.id!,
         anexoId: ev.anexoId!,
         novaVersao: ev.versaoMaisRecenteAnexo!,
       );
+      if (!mounted) return;
       _carregarEvidencias();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
           SnackBar(
             content: Text(
               'Evidência atualizada para v${ev.versaoMaisRecenteAnexo} com sucesso!',
@@ -2085,70 +2137,85 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
             duration: const Duration(seconds: 2),
           ),
         );
-      }
     } catch (e) {
+      debugPrint('Erro ao atualizar versão da evidência ${ev.id}: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao atualizar versão: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Não foi possível atualizar a versão da evidência. Tente novamente.'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
+    } finally {
+      _acaoEvidenciaEmAndamento = false;
     }
   }
 
   /// Desvincula evidência desta seção técnica
   Future<void> _desvincularEvidencia(NotaSapAnaliseEvidencia ev) async {
-    final confirmou = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Desvincular Evidência'),
-        content: Text(
-          'Deseja remover o vínculo desta evidência com a seção ${ev.tipoVinculo.labelCurto}?\nO arquivo original permanecerá intacto.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
+    if (_acaoEvidenciaEmAndamento) return;
+    _acaoEvidenciaEmAndamento = true;
+    try {
+      final confirmou = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Desvincular Evidência'),
+          content: Text(
+            'Deseja remover o vínculo desta evidência com a seção ${ev.tipoVinculo.labelCurto}?\nO arquivo original permanecerá intacto.',
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Desvincular'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmou == true) {
-      try {
-        await _analiseService.desvincularEvidencia(
-          notaSapId: ev.notaSapId,
-          tipoFonte: ev.tipoFonte,
-          anexoId: ev.anexoId,
-          mediaImageId: ev.mediaImageId,
-          tipoVinculo: ev.tipoVinculo,
-        );
-        _carregarEvidencias();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Evidência desvinculada com sucesso'),
-              duration: Duration(seconds: 2),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
             ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao desvincular evidência: $e'),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Desvincular'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted || confirmou != true) return;
+
+      await _analiseService.desvincularEvidencia(
+        notaSapId: ev.notaSapId,
+        tipoFonte: ev.tipoFonte,
+        anexoId: ev.anexoId,
+        mediaImageId: ev.mediaImageId,
+        tipoVinculo: ev.tipoVinculo,
+      );
+      if (!mounted) return;
+      _carregarEvidencias();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Evidência desvinculada com sucesso'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+    } catch (e) {
+      debugPrint('Erro ao desvincular evidência ${ev.id}: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Não foi possível desvincular a evidência. Tente novamente.'),
               backgroundColor: Colors.red,
             ),
           );
-        }
       }
+    } finally {
+      _acaoEvidenciaEmAndamento = false;
     }
   }
 
@@ -2283,6 +2350,53 @@ class NotaWorkspaceAnalysisTabState extends State<NotaWorkspaceAnalysisTab>
               ],
             ),
           SizedBox(height: isClaroMobile ? spacing.sm : 6),
+          if (_erroEvidencias != null) ...[
+            Container(
+              width: double.infinity,
+              margin: EdgeInsets.only(bottom: isClaroMobile ? spacing.sm : 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.danger.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                border: Border.all(color: colors.danger.withValues(alpha: 0.45)),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline, size: 15, color: colors.danger),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _erroEvidencias!,
+                          style: typography.caption.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextButton.icon(
+                    key: const Key('analysis_evidencias_retry_btn'),
+                    onPressed: _carregarEvidencias,
+                    icon: const Icon(Icons.refresh, size: 14),
+                    label: const Text('Tentar novamente'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           Wrap(
             spacing: isClaroMobile ? spacing.sm : 8,
             runSpacing: isClaroMobile ? spacing.xs : 4,
