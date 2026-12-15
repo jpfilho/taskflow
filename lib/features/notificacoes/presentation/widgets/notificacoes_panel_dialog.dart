@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../design_system/taskflow_design_system.dart';
@@ -8,6 +10,22 @@ import '../../domain/models/notificacao_interna.dart';
 import '../notificacoes_controller.dart';
 import 'notificacao_card.dart';
 import 'notificacoes_preferencias_dialog.dart';
+
+bool _isClaroNotificacoesPanelTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness != Brightness.light) return false;
+  final ext = theme.extension<TaskFlowThemeExtension>();
+  final colors = ext?.colors ?? TFSemanticColors.light();
+  if (colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite ||
+      theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+      theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy ||
+      theme.appBarTheme.backgroundColor == TFPrimitiveColors.axiaNavy ||
+      theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite) {
+    return false;
+  }
+  return true;
+}
 
 class NotificacoesPanelDialog extends StatefulWidget {
   final NotificacoesController controller;
@@ -123,6 +141,941 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isClaroNotificacoesPanelTheme(context)) {
+      return _buildClaroDialog(context);
+    }
+    return _buildLegacyDialog(context);
+  }
+
+  Widget _buildClaroDialog(BuildContext context) {
+    final tfTheme = context.tfTheme;
+    final colors = tfTheme.colors;
+    final typo = tfTheme.typography;
+    final spacing = tfTheme.spacing;
+    final radius = tfTheme.radius;
+    final elevation = tfTheme.elevation;
+
+    final screenSize = MediaQuery.sizeOf(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final availableHeight =
+        math.max(240.0, screenSize.height - viewInsets.bottom);
+
+    final isNarrow = screenSize.width < 480;
+    final isMobile = screenSize.width < 600;
+    final isTightViewport =
+        isNarrow || availableHeight < 680 || (isMobile && textScale >= 1.5);
+    final useUnifiedScroll = isMobile ||
+        availableHeight < 680 ||
+        (screenSize.width < 720 && textScale >= 1.4);
+
+    final insetH = isNarrow ? spacing.sm : (isMobile ? spacing.md : spacing.xxl);
+    final insetV =
+        isTightViewport ? spacing.sm : (isMobile ? spacing.md : spacing.xxl);
+    final dialogMaxWidth = isMobile
+        ? math.max(280.0, screenSize.width - (insetH * 2))
+        : 680.0;
+    final dialogMaxHeight = math.max(
+      280.0,
+      math.min(
+        availableHeight - (insetV * 2),
+        screenSize.height * (isTightViewport ? 0.96 : 0.86),
+      ),
+    );
+
+    return Dialog(
+      key: const Key('claro_notificacoes_panel_dialog'),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: EdgeInsets.symmetric(horizontal: insetH, vertical: insetV),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: dialogMaxWidth,
+          maxHeight: dialogMaxHeight,
+        ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(radius.lg),
+            border: Border.all(color: colors.borderDefault),
+            boxShadow: elevation.overlay,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius.lg),
+            child: ListenableBuilder(
+              listenable: widget.controller,
+              builder: (context, _) {
+                final itens = widget.controller.notificacoesFiltradas;
+                final temFiltroAtivo = widget.controller.apenasNaoLidas ||
+                    (widget.controller.categoriaFiltro?.isNotEmpty ?? false);
+
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final innerWidth = constraints.maxWidth.isFinite
+                        ? constraints.maxWidth
+                        : dialogMaxWidth;
+                    final useStackedHeader = innerWidth < 440 ||
+                        (innerWidth < 560 && textScale >= 1.5);
+                    final useStackedToolbar = innerWidth < 520 ||
+                        (innerWidth < 600 && textScale >= 1.5);
+
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          height: 3,
+                          color: TFPrimitiveColors.navy800,
+                        ),
+                        _buildClaroHeader(
+                          context: context,
+                          colors: colors,
+                          typo: typo,
+                          spacing: spacing,
+                          radius: radius,
+                          useStackedHeader: useStackedHeader,
+                        ),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: colors.borderSubtle,
+                        ),
+                        if (useUnifiedScroll)
+                          Flexible(
+                            child: CustomScrollView(
+                              key: const Key('claro_notificacoes_scroll_view'),
+                              shrinkWrap: true,
+                              slivers: [
+                                SliverToBoxAdapter(
+                                  child: _buildClaroToolbar(
+                                    colors: colors,
+                                    typo: typo,
+                                    spacing: spacing,
+                                    radius: radius,
+                                    textScale: textScale,
+                                    useStackedToolbar: useStackedToolbar,
+                                  ),
+                                ),
+                                if (widget.controller.erro != null)
+                                  SliverToBoxAdapter(
+                                    child: _buildClaroErrorBanner(
+                                      colors: colors,
+                                      typo: typo,
+                                      spacing: spacing,
+                                      radius: radius,
+                                      isCompact: useStackedToolbar,
+                                    ),
+                                  ),
+                                ..._buildClaroBodySlivers(
+                                  colors: colors,
+                                  typo: typo,
+                                  spacing: spacing,
+                                  radius: radius,
+                                  itens: itens,
+                                  temFiltroAtivo: temFiltroAtivo,
+                                  isCompact: isNarrow || isTightViewport,
+                                ),
+                              ],
+                            ),
+                          )
+                        else ...[
+                          _buildClaroToolbar(
+                            colors: colors,
+                            typo: typo,
+                            spacing: spacing,
+                            radius: radius,
+                            textScale: textScale,
+                            useStackedToolbar: useStackedToolbar,
+                          ),
+                          if (widget.controller.erro != null)
+                            _buildClaroErrorBanner(
+                              colors: colors,
+                              typo: typo,
+                              spacing: spacing,
+                              radius: radius,
+                              isCompact: useStackedToolbar,
+                            ),
+                          Flexible(
+                            child: _buildClaroDesktopBody(
+                              colors: colors,
+                              typo: typo,
+                              spacing: spacing,
+                              radius: radius,
+                              itens: itens,
+                              temFiltroAtivo: temFiltroAtivo,
+                              isCompact: false,
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClaroHeader({
+    required BuildContext context,
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required bool useStackedHeader,
+  }) {
+    final naoLidas = widget.controller.naoLidas;
+
+    final iconBadge = Container(
+      padding: EdgeInsets.all(useStackedHeader ? 6 : spacing.sm),
+      decoration: BoxDecoration(
+        color: TFPrimitiveColors.navy50,
+        borderRadius: BorderRadius.circular(radius.sm),
+        border: Border.all(color: TFPrimitiveColors.navy100),
+      ),
+      child: Icon(
+        Icons.notifications_outlined,
+        size: useStackedHeader ? 18 : 20,
+        color: TFPrimitiveColors.navy800,
+      ),
+    );
+
+    final statusPill = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm + spacing.xxs,
+        vertical: spacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: naoLidas > 0 ? TFPrimitiveColors.navy800 : colors.surfaceSecondary,
+        borderRadius: BorderRadius.circular(radius.full),
+        border: naoLidas > 0 ? null : Border.all(color: colors.borderSubtle),
+      ),
+      child: Text(
+        naoLidas > 0
+            ? '$naoLidas não lida${naoLidas > 1 ? 's' : ''}'
+            : 'Em dia',
+        softWrap: true,
+        style: typo.labelSmall.copyWith(
+          color: naoLidas > 0 ? Colors.white : colors.textSecondary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    final prefsButton = IconButton(
+      tooltip: 'Preferências de notificação',
+      icon: Icon(Icons.tune, size: 20, color: colors.textSecondary),
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      padding: EdgeInsets.zero,
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (_) => NotificacoesPreferenciasDialog(
+            controller: widget.controller,
+          ),
+        );
+      },
+    );
+
+    final closeButton = IconButton(
+      tooltip: 'Fechar',
+      icon: Icon(Icons.close, size: 20, color: colors.textSecondary),
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+      padding: EdgeInsets.zero,
+      onPressed: () => Navigator.of(context).pop(),
+    );
+
+    if (useStackedHeader) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          spacing.md,
+          spacing.sm + spacing.xxs,
+          spacing.xs + spacing.xxs,
+          spacing.sm + spacing.xxs,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                iconBadge,
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: statusPill,
+                  ),
+                ),
+                SizedBox(width: spacing.xs),
+                prefsButton,
+                closeButton,
+              ],
+            ),
+            SizedBox(height: spacing.xs + spacing.xxs),
+            Padding(
+              padding: EdgeInsets.only(right: spacing.xs + spacing.xxs),
+              child: Text(
+                'Notificações Operacionais',
+                softWrap: true,
+                style: typo.cardTitle.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        spacing.xl,
+        spacing.md + spacing.xxs,
+        spacing.sm + spacing.xxs,
+        spacing.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          iconBadge,
+          SizedBox(width: spacing.md),
+          Expanded(
+            child: Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Notificações Operacionais',
+                  softWrap: true,
+                  style: typo.sectionTitle.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                statusPill,
+              ],
+            ),
+          ),
+          SizedBox(width: spacing.xs),
+          prefsButton,
+          closeButton,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroToolbar({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required double textScale,
+    required bool useStackedToolbar,
+  }) {
+    final apenasNaoLidas = widget.controller.apenasNaoLidas;
+    final naoLidas = widget.controller.naoLidas;
+    final categoriaAtual = widget.controller.categoriaFiltro ?? '';
+
+    final todasChip = ChoiceChip(
+      label: const Text('Todas', softWrap: true),
+      selected: !apenasNaoLidas,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.xs + spacing.xxs,
+        vertical: spacing.xs,
+      ),
+      labelPadding: EdgeInsets.symmetric(horizontal: spacing.xs),
+      selectedColor: TFPrimitiveColors.navy800,
+      backgroundColor: colors.surface,
+      side: BorderSide(
+        color: !apenasNaoLidas
+            ? TFPrimitiveColors.navy800
+            : colors.borderDefault,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius.sm),
+      ),
+      labelStyle: typo.labelMedium.copyWith(
+        color: !apenasNaoLidas ? Colors.white : colors.textPrimary,
+        fontWeight: !apenasNaoLidas ? FontWeight.w700 : FontWeight.w600,
+      ),
+      onSelected: (selected) {
+        if (selected) {
+          widget.controller.definirFiltros(apenasNaoLidas: false);
+        }
+      },
+    );
+
+    final naoLidasChip = ChoiceChip(
+      label: Text('Não lidas ($naoLidas)', softWrap: true),
+      selected: apenasNaoLidas,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.xs + spacing.xxs,
+        vertical: spacing.xs,
+      ),
+      labelPadding: EdgeInsets.symmetric(horizontal: spacing.xs),
+      selectedColor: TFPrimitiveColors.navy800,
+      backgroundColor: colors.surface,
+      side: BorderSide(
+        color: apenasNaoLidas
+            ? TFPrimitiveColors.navy800
+            : colors.borderDefault,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius.sm),
+      ),
+      labelStyle: typo.labelMedium.copyWith(
+        color: apenasNaoLidas ? Colors.white : colors.textPrimary,
+        fontWeight: apenasNaoLidas ? FontWeight.w700 : FontWeight.w600,
+      ),
+      onSelected: (selected) {
+        widget.controller.definirFiltros(apenasNaoLidas: selected);
+      },
+    );
+
+    final categoriaDropdown = DropdownButtonFormField<String>(
+      key: ValueKey('claro_notif_categoria_$categoriaAtual'),
+      initialValue: categoriaAtual,
+      isExpanded: true,
+      isDense: true,
+      itemHeight: null,
+      decoration: InputDecoration(
+        labelText: 'Categoria',
+        labelStyle: typo.labelMedium.copyWith(color: colors.textSecondary),
+        filled: true,
+        fillColor: colors.surface,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radius.sm),
+          borderSide: BorderSide(color: colors.borderDefault),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radius.sm),
+          borderSide: BorderSide(color: colors.borderDefault),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radius.sm),
+          borderSide: const BorderSide(
+            color: TFPrimitiveColors.navy800,
+            width: 1.5,
+          ),
+        ),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: spacing.md,
+          vertical: spacing.sm + spacing.xxs,
+        ),
+      ),
+      items: _categorias.entries
+          .map(
+            (e) => DropdownMenuItem<String>(
+              value: e.key,
+              child: Text(
+                e.value,
+                overflow: TextOverflow.ellipsis,
+                style: typo.bodyMedium.copyWith(color: colors.textPrimary),
+              ),
+            ),
+          )
+          .toList(),
+      onChanged: (v) {
+        if (v == null || v.isEmpty) {
+          widget.controller.definirFiltros(limparCategoria: true);
+        } else {
+          widget.controller.definirFiltros(categoria: v);
+        }
+      },
+    );
+
+    final marcarTodasBtn = TextButton.icon(
+      onPressed: widget.controller.marcarTodasComoLidas,
+      style: TextButton.styleFrom(
+        foregroundColor: TFPrimitiveColors.navy800,
+        backgroundColor: TFPrimitiveColors.navy50,
+        minimumSize: Size(0, useStackedToolbar ? 44 : 38),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.md,
+          vertical: spacing.xs + spacing.xxs,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius.sm),
+          side: const BorderSide(color: TFPrimitiveColors.navy100),
+        ),
+      ),
+      icon: const Icon(Icons.done_all, size: 17),
+      label: Text(
+        'Marcar todas como lidas',
+        softWrap: true,
+        textAlign: TextAlign.center,
+        style: typo.labelMedium.copyWith(
+          color: TFPrimitiveColors.navy800,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    return Container(
+      padding: useStackedToolbar
+          ? EdgeInsets.fromLTRB(
+              spacing.md,
+              spacing.sm + spacing.xxs,
+              spacing.md,
+              spacing.sm + spacing.xxs,
+            )
+          : EdgeInsets.fromLTRB(
+              spacing.xl,
+              spacing.md,
+              spacing.xl,
+              spacing.md,
+            ),
+      decoration: BoxDecoration(
+        color: colors.background,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle),
+        ),
+      ),
+      child: useStackedToolbar
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: spacing.xs + spacing.xxs,
+                  runSpacing: spacing.xs + spacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [todasChip, naoLidasChip],
+                ),
+                SizedBox(height: spacing.sm),
+                categoriaDropdown,
+                if (naoLidas > 0) ...[
+                  SizedBox(height: spacing.sm),
+                  marcarTodasBtn,
+                ],
+              ],
+            )
+          : Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Wrap(
+                  spacing: spacing.xs + spacing.xxs,
+                  runSpacing: spacing.xs + spacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    todasChip,
+                    naoLidasChip,
+                    SizedBox(
+                      width: textScale >= 1.4 ? 236 : 216,
+                      child: categoriaDropdown,
+                    ),
+                  ],
+                ),
+                if (naoLidas > 0) marcarTodasBtn,
+              ],
+            ),
+    );
+  }
+
+  Widget _buildClaroErrorBanner({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required bool isCompact,
+  }) {
+    final retryBtn = TextButton(
+      onPressed: () => widget.controller.carregarNotificacoes(reset: true),
+      style: TextButton.styleFrom(
+        foregroundColor: TFPrimitiveColors.navy800,
+        minimumSize: const Size(0, 40),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.md,
+          vertical: spacing.xs + spacing.xxs,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius.sm),
+        ),
+      ),
+      child: Text(
+        'Tentar novamente',
+        softWrap: true,
+        style: typo.labelMedium.copyWith(
+          color: TFPrimitiveColors.navy800,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    final messageRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: TFPrimitiveColors.amber700,
+          ),
+        ),
+        SizedBox(width: spacing.sm),
+        Expanded(
+          child: Text(
+            widget.controller.erro!,
+            softWrap: true,
+            style: typo.bodySmall.copyWith(
+              color: colors.textPrimary,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.warningBackground,
+        border: Border(
+          bottom: BorderSide(color: colors.warning.withValues(alpha: 0.3)),
+        ),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? spacing.md : spacing.xl,
+        vertical: spacing.sm + spacing.xxs,
+      ),
+      child: isCompact
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                messageRow,
+                SizedBox(height: spacing.xs),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: retryBtn,
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: messageRow),
+                SizedBox(width: spacing.sm),
+                retryBtn,
+              ],
+            ),
+    );
+  }
+
+  Widget _buildClaroLoadingState({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required bool isCompact,
+  }) {
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: isCompact ? spacing.xxl : spacing.xxxl,
+        horizontal: isCompact ? spacing.lg : spacing.xxl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(color: TFPrimitiveColors.navy800),
+          SizedBox(height: spacing.md),
+          Text(
+            'Carregando notificações...',
+            textAlign: TextAlign.center,
+            softWrap: true,
+            style: typo.bodyMedium.copyWith(color: colors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroEmptyState({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required bool temFiltroAtivo,
+    required bool isCompact,
+  }) {
+    final clearBtn = FilledButton.icon(
+      key: const Key('claro_notificacoes_limpar_filtros_btn'),
+      onPressed: () => widget.controller.definirFiltros(
+        apenasNaoLidas: false,
+        limparCategoria: true,
+      ),
+      style: FilledButton.styleFrom(
+        backgroundColor: TFPrimitiveColors.navy800,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.lg,
+          vertical: spacing.sm + spacing.xxs,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius.sm),
+        ),
+      ),
+      icon: const Icon(Icons.filter_list_off_rounded, size: 18),
+      label: Text(
+        'Limpar filtros',
+        softWrap: true,
+        textAlign: TextAlign.center,
+        style: typo.labelMedium.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: isCompact ? spacing.lg : spacing.xxxl,
+        horizontal: isCompact ? spacing.lg : spacing.xxl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: isCompact ? 42 : 52,
+            height: isCompact ? 42 : 52,
+            decoration: BoxDecoration(
+              color: temFiltroAtivo
+                  ? TFPrimitiveColors.navy50
+                  : colors.surfaceSecondary,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: temFiltroAtivo
+                    ? TFPrimitiveColors.navy100
+                    : colors.borderSubtle,
+              ),
+            ),
+            child: Icon(
+              temFiltroAtivo
+                  ? Icons.filter_list_off_rounded
+                  : Icons.notifications_none_rounded,
+              size: isCompact ? 22 : 26,
+              color: temFiltroAtivo
+                  ? TFPrimitiveColors.navy800
+                  : colors.textSecondary,
+            ),
+          ),
+          SizedBox(height: isCompact ? spacing.sm : spacing.md),
+          Text(
+            temFiltroAtivo
+                ? 'Nenhuma notificação encontrada para os filtros selecionados.'
+                : 'Nenhuma notificação operacional no momento.',
+            textAlign: TextAlign.center,
+            softWrap: true,
+            style: typo.bodyMedium.copyWith(
+              color: colors.textSecondary,
+              height: 1.35,
+            ),
+          ),
+          if (temFiltroAtivo) ...[
+            SizedBox(height: spacing.md),
+            if (isCompact)
+              SizedBox(width: double.infinity, child: clearBtn)
+            else
+              clearBtn,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClaroListItem({
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required TFTypography typo,
+    required List<NotificacaoInterna> itens,
+    required int idx,
+  }) {
+    if (idx >= itens.length) {
+      return Center(
+        child: TextButton.icon(
+          onPressed: widget.controller.carregando
+              ? null
+              : () => widget.controller.carregarNotificacoes(reset: false),
+          style: TextButton.styleFrom(
+            foregroundColor: TFPrimitiveColors.navy800,
+            minimumSize: const Size(0, 44),
+            padding: EdgeInsets.symmetric(
+              horizontal: spacing.lg,
+              vertical: spacing.sm,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius.sm),
+            ),
+          ),
+          icon: const Icon(Icons.expand_more_rounded, size: 18),
+          label: Text(
+            'Carregar anteriores',
+            softWrap: true,
+            style: typo.labelMedium.copyWith(
+              color: TFPrimitiveColors.navy800,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final n = itens[idx];
+    final sol =
+        n.solicitacaoId != null ? _solicitacoesCache[n.solicitacaoId!] : null;
+    final (isSol, isDest) = _resolverPapelUsuario(sol);
+
+    return NotificacaoCard(
+      key: ValueKey('claro_notificacao_item_$idx'),
+      notificacao: n,
+      solicitacao: sol,
+      nomesUnidades: widget.apoioController?.nomesUnidades ?? const {},
+      isSolicitante: isSol,
+      isPrestadora: isDest,
+      onAbrir: widget.onSelecionar != null ? () => _abrirNotificacao(n) : null,
+      onMarcarLida: !n.lida
+          ? () => widget.controller.marcarComoLida(n.id)
+          : null,
+    );
+  }
+
+  List<Widget> _buildClaroBodySlivers({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required List<NotificacaoInterna> itens,
+    required bool temFiltroAtivo,
+    required bool isCompact,
+  }) {
+    if (widget.controller.carregando && itens.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: _buildClaroLoadingState(
+            colors: colors,
+            typo: typo,
+            spacing: spacing,
+            isCompact: isCompact,
+          ),
+        ),
+      ];
+    }
+
+    if (itens.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: _buildClaroEmptyState(
+            colors: colors,
+            typo: typo,
+            spacing: spacing,
+            radius: radius,
+            temFiltroAtivo: temFiltroAtivo,
+            isCompact: isCompact,
+          ),
+        ),
+      ];
+    }
+
+    final totalCount = itens.length + (widget.controller.temMais ? 1 : 0);
+    final pad = isCompact ? spacing.sm : spacing.md;
+
+    return [
+      SliverPadding(
+        padding: EdgeInsets.all(pad),
+        sliver: SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (ctx, idx) {
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: idx < totalCount - 1 ? spacing.sm : 0,
+                ),
+                child: _buildClaroListItem(
+                  spacing: spacing,
+                  radius: radius,
+                  typo: typo,
+                  itens: itens,
+                  idx: idx,
+                ),
+              );
+            },
+            childCount: totalCount,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildClaroDesktopBody({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required List<NotificacaoInterna> itens,
+    required bool temFiltroAtivo,
+    required bool isCompact,
+  }) {
+    if (widget.controller.carregando && itens.isEmpty) {
+      return SingleChildScrollView(
+        key: const Key('claro_notificacoes_scroll_view'),
+        child: _buildClaroLoadingState(
+          colors: colors,
+          typo: typo,
+          spacing: spacing,
+          isCompact: isCompact,
+        ),
+      );
+    }
+
+    if (itens.isEmpty) {
+      return SingleChildScrollView(
+        key: const Key('claro_notificacoes_scroll_view'),
+        child: _buildClaroEmptyState(
+          colors: colors,
+          typo: typo,
+          spacing: spacing,
+          radius: radius,
+          temFiltroAtivo: temFiltroAtivo,
+          isCompact: isCompact,
+        ),
+      );
+    }
+
+    final totalCount = itens.length + (widget.controller.temMais ? 1 : 0);
+    return ListView.separated(
+      key: const Key('claro_notificacoes_scroll_view'),
+      shrinkWrap: true,
+      padding: EdgeInsets.all(spacing.lg),
+      itemCount: totalCount,
+      separatorBuilder: (_, __) => SizedBox(height: spacing.sm + spacing.xxs),
+      itemBuilder: (ctx, idx) => _buildClaroListItem(
+        spacing: spacing,
+        radius: radius,
+        typo: typo,
+        itens: itens,
+        idx: idx,
+      ),
+    );
+  }
+
+  Widget _buildLegacyDialog(BuildContext context) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
     final size = MediaQuery.of(context).size;

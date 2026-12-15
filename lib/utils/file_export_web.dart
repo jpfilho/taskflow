@@ -35,8 +35,8 @@ Future<ExportResult> exportBytesPlatform({
     return ExportResult(
       success: true,
       filename: filename,
-      pathOrLocation: 'Pasta de Downloads do seu Navegador',
-      canOpenFile: false,
+      pathOrLocation: '',
+      browserDownloadRequested: true,
     );
   } catch (e) {
     return ExportResult(

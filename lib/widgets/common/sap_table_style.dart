@@ -15,6 +15,156 @@ class SapTableStyle {
   static const double horizontalMargin = 12.0;
   static const double dividerThickness = 1.2;
 
+  /// Valor padrão de linhas exibidas por página em Notas SAP e Ordens SAP.
+  static const int defaultRowsPerPage = 50;
+
+  /// Única fonte de opções de linhas por página compartilhada por Notas SAP e Ordens SAP.
+  static const List<int> rowsPerPageOptions = <int>[
+    50,
+    100,
+    200,
+    300,
+    400,
+    500,
+    1000,
+  ];
+
+  /// Formata um inteiro no padrão pt-BR com separador de milhar (ex.: 1000 -> "1.000").
+  static String formatPtBrInt(int value) {
+    final isNegative = value < 0;
+    final digits = value.abs().toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      final remaining = digits.length - i;
+      if (i > 0 && remaining % 3 == 0) {
+        buffer.write('.');
+      }
+      buffer.write(digits[i]);
+    }
+    return isNegative ? '-${buffer.toString()}' : buffer.toString();
+  }
+
+  /// Calcula o total de páginas para [totalCount] registros com [rowsPerPage] por página.
+  static int calculateTotalPages(int totalCount, int rowsPerPage) {
+    if (totalCount <= 0) return 1;
+    final safeRows = rowsPerPage <= 0 ? defaultRowsPerPage : rowsPerPage;
+    return (totalCount / safeRows).ceil();
+  }
+
+  /// Formata o intervalo exibido em pt-BR (ex.: "1–50 de 1.051", "1.001–1.051 de 1.051").
+  static String formatRangeSummary({
+    required int totalCount,
+    required int pageCount,
+    required int currentPage,
+    required int rowsPerPage,
+  }) {
+    final safeTotal = totalCount < 0 ? 0 : totalCount;
+    if (safeTotal == 0 || pageCount <= 0) {
+      return '0 de ${formatPtBrInt(safeTotal)}';
+    }
+    final safePage = currentPage < 1 ? 1 : currentPage;
+    final safeRows = rowsPerPage <= 0 ? defaultRowsPerPage : rowsPerPage;
+    final start = ((safePage - 1) * safeRows) + 1;
+    final clampedStart = start.clamp(1, safeTotal);
+    final end = (clampedStart + pageCount - 1).clamp(clampedStart, safeTotal);
+    return '${formatPtBrInt(clampedStart)}–${formatPtBrInt(end)} de ${formatPtBrInt(safeTotal)}';
+  }
+
+  /// Seletor comum de quantidade de linhas por página (única fonte de opções).
+  /// Exibe valores formatados em pt-BR (ex.: "1.000") mantendo o valor inteiro na paginação.
+  static Widget rowsPerPageSelector(
+    BuildContext context, {
+    required int value,
+    required ValueChanged<int> onChanged,
+    Key? dropdownKey,
+    bool showLabel = true,
+    FocusNode? focusNode,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final accent = toolbarAccent(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveValue =
+        rowsPerPageOptions.contains(value) ? value : defaultRowsPerPage;
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (showLabel)
+          ExcludeSemantics(
+            child: Text(
+              'Linhas por página',
+              softWrap: true,
+              style: typography.caption.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+        Tooltip(
+          message: 'Linhas por página',
+          excludeFromSemantics: true,
+          child: Semantics(
+            container: true,
+            explicitChildNodes: true,
+            label: 'Linhas por página',
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 28),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                border: Border.all(color: enabledBorderColor(context)),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  key: dropdownKey,
+                  value: effectiveValue,
+                  focusNode: focusNode,
+                  isDense: true,
+                  dropdownColor: colors.surface,
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  focusColor: accent.withValues(alpha: isDark ? 0.24 : 0.12),
+                  icon: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                    color: colors.textPrimary,
+                  ),
+                  style: typography.labelMedium.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  items: rowsPerPageOptions.map((option) {
+                    return DropdownMenuItem<int>(
+                      value: option,
+                      child: Text(
+                        formatPtBrInt(option),
+                        style: typography.labelMedium.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (selected) {
+                    if (selected != null && selected != effectiveValue) {
+                      onChanged(selected);
+                    }
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Altura mínima das linhas respeitando a densidade escolhida pelo usuário no TFDS.
   static double dataRowMinHeight(BuildContext context) {
     switch (context.tfDensity.mode) {
@@ -239,14 +389,37 @@ class SapTableStyle {
     );
   }
 
-  /// Barra de contexto unificada (ADD-03) com contagem e paginação rápida à direita.
+  /// Formata a contagem total usando [singularEntityLabel] apenas quando o total
+  /// geral for exatamente 1 e um substantivo singular explícito for informado.
+  /// Preserva [entityLabel] (plural) para zero, valores maiores que 1 e chamadores
+  /// legados que não informarem [singularEntityLabel].
+  static String formatTotalCountLabel({
+    required int totalCount,
+    required String entityLabel,
+    String? singularEntityLabel,
+  }) {
+    final safeTotalCount = totalCount < 0 ? 0 : totalCount;
+    final singular = singularEntityLabel?.trim();
+    final label =
+        (safeTotalCount == 1 && singular != null && singular.isNotEmpty)
+            ? singular
+            : entityLabel;
+    return '${formatPtBrInt(safeTotalCount)} $label';
+  }
+
+  /// Barra de contexto unificada (ADD-03) com contagem, intervalo exibido,
+  /// seletor de linhas por página e paginação rápida à direita.
   static Widget contextBar(
     BuildContext context, {
     required String entityLabel,
+    String? singularEntityLabel,
     required int totalCount,
     required int pageCount,
     required int currentPage,
     required int totalPages,
+    int? rowsPerPage,
+    ValueChanged<int>? onRowsPerPageChanged,
+    Key? rowsPerPageKey,
     VoidCallback? onPreviousPage,
     VoidCallback? onNextPage,
     List<Widget> extraLeading = const [],
@@ -255,148 +428,259 @@ class SapTableStyle {
     final typography = context.tfTypography;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = toolbarAccent(context);
+    final safeTotalCount = totalCount < 0 ? 0 : totalCount;
+    final safePageCount = pageCount < 0 ? 0 : pageCount;
+    final safeTotalPages = rowsPerPage != null
+        ? calculateTotalPages(safeTotalCount, rowsPerPage)
+        : (totalPages < 1 ? 1 : totalPages);
+    final safeCurrentPage = currentPage.clamp(1, safeTotalPages);
+    final rangeSummary = rowsPerPage != null
+        ? formatRangeSummary(
+            totalCount: safeTotalCount,
+            pageCount: safePageCount,
+            currentPage: safeCurrentPage,
+            rowsPerPage: rowsPerPage,
+          )
+        : null;
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+    final countBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(
-          bottom: BorderSide(color: enabledBorderColor(context), width: 1),
+        color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.45 : 0.25),
         ),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-              border: Border.all(
-                color: accent.withValues(alpha: isDark ? 0.45 : 0.25),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$totalCount $entityLabel',
-                  style: typography.labelMedium.copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : accent,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '• $pageCount nesta página',
-                  style: typography.caption.copyWith(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          ...extraLeading,
-          const Spacer(),
-          if (onPreviousPage != null || onNextPage != null) ...[
-            IconButton(
-              tooltip: 'Página anterior',
-              onPressed: onPreviousPage,
-              icon: Icon(
-                Icons.chevron_left,
-                size: 18,
-                color: onPreviousPage != null ? colors.textPrimary : colors.textDisabled,
-              ),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-            ),
-          ],
           Text(
-            'Página $currentPage de $totalPages',
+            formatTotalCountLabel(
+              totalCount: safeTotalCount,
+              entityLabel: entityLabel,
+              singularEntityLabel: singularEntityLabel,
+            ),
+            softWrap: true,
             style: typography.labelMedium.copyWith(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : accent,
             ),
           ),
-          if (onPreviousPage != null || onNextPage != null) ...[
-            IconButton(
-              tooltip: 'Próxima página',
-              onPressed: onNextPage,
-              icon: Icon(
-                Icons.chevron_right,
-                size: 18,
-                color: onNextPage != null ? colors.textPrimary : colors.textDisabled,
+          if (rangeSummary != null)
+            Text(
+              '• Exibindo $rangeSummary',
+              softWrap: true,
+              style: typography.caption.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: colors.textSecondary,
               ),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
             ),
-          ],
+          Text(
+            '• ${formatPtBrInt(safePageCount)} nesta página',
+            softWrap: true,
+            style: typography.caption.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: colors.textSecondary,
+            ),
+          ),
         ],
       ),
     );
+
+    final paginationControls = Wrap(
+      alignment: WrapAlignment.center,
+      runAlignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 4,
+      children: [
+        if (onPreviousPage != null || onNextPage != null)
+          IconButton(
+            tooltip: 'Página anterior',
+            onPressed: onPreviousPage,
+            icon: Icon(
+              Icons.chevron_left,
+              size: 18,
+              color: onPreviousPage != null
+                  ? colors.textPrimary
+                  : colors.textDisabled,
+            ),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+          ),
+        Text(
+          'Página ${formatPtBrInt(safeCurrentPage)} de ${formatPtBrInt(safeTotalPages)}',
+          textAlign: TextAlign.center,
+          softWrap: true,
+          style: typography.labelMedium.copyWith(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colors.textPrimary,
+          ),
+        ),
+        if (onPreviousPage != null || onNextPage != null)
+          IconButton(
+            tooltip: 'Próxima página',
+            onPressed: onNextPage,
+            icon: Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: onNextPage != null
+                  ? colors.textPrimary
+                  : colors.textDisabled,
+            ),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+          ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth.isFinite && constraints.maxWidth < 420;
+        return Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 8 : 14,
+            vertical: 5,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              bottom: BorderSide(color: enabledBorderColor(context), width: 1),
+            ),
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runAlignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  countBadge,
+                  ...extraLeading,
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (rowsPerPage != null && onRowsPerPageChanged != null)
+                    rowsPerPageSelector(
+                      context,
+                      value: rowsPerPage,
+                      onChanged: onRowsPerPageChanged,
+                      dropdownKey: rowsPerPageKey,
+                    ),
+                  paginationControls,
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
-  /// Barra de paginação inferior compacta (36px) preservando a navegação conhecida no rodapé.
+  /// Barra de paginação inferior compacta (mín. 36px) preservando a navegação conhecida no rodapé.
   static Widget compactPaginationBar(
     BuildContext context, {
     required int currentPage,
     required int totalPages,
     required VoidCallback? onPrevious,
     required VoidCallback? onNext,
+    int? rowsPerPage,
+    ValueChanged<int>? onRowsPerPageChanged,
+    Key? rowsPerPageKey,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final safeTotalPages = totalPages < 1 ? 1 : totalPages;
+    final safeCurrentPage = currentPage.clamp(1, safeTotalPages);
+
     return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 36),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
         color: colors.surface,
         border: Border(
           top: BorderSide(color: enabledBorderColor(context)),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        runAlignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
         children: [
-          IconButton(
-            tooltip: 'Página anterior',
-            onPressed: onPrevious,
-            icon: Icon(
-              Icons.chevron_left,
-              size: 18,
-              color: onPrevious != null ? colors.textPrimary : colors.textDisabled,
+          if (rowsPerPage != null && onRowsPerPageChanged != null)
+            rowsPerPageSelector(
+              context,
+              value: rowsPerPage,
+              onChanged: onRowsPerPageChanged,
+              dropdownKey: rowsPerPageKey,
             ),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            'Página $currentPage de $totalPages',
-            style: typography.labelMedium.copyWith(
-              fontSize: 12,
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(width: 6),
-          IconButton(
-            tooltip: 'Próxima página',
-            onPressed: onNext,
-            icon: Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: onNext != null ? colors.textPrimary : colors.textDisabled,
-            ),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+          Wrap(
+            alignment: WrapAlignment.center,
+            runAlignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              IconButton(
+                tooltip: 'Página anterior',
+                onPressed: onPrevious,
+                icon: Icon(
+                  Icons.chevron_left,
+                  size: 18,
+                  color: onPrevious != null
+                      ? colors.textPrimary
+                      : colors.textDisabled,
+                ),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              ),
+              Text(
+                'Página ${formatPtBrInt(safeCurrentPage)} de ${formatPtBrInt(safeTotalPages)}',
+                textAlign: TextAlign.center,
+                softWrap: true,
+                style: typography.labelMedium.copyWith(
+                  fontSize: 12,
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Próxima página',
+                onPressed: onNext,
+                icon: Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: onNext != null
+                      ? colors.textPrimary
+                      : colors.textDisabled,
+                ),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              ),
+            ],
           ),
         ],
       ),

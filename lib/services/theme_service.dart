@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
@@ -29,6 +30,10 @@ class ThemeService {
   static const String _densityKey = 'ui_density';
   static AppTheme _currentTheme = AppTheme.light;
   static TFDensityMode _currentDensity = TFDensityMode.comfortable;
+
+  /// Hook exclusivo para testes simularem falha ou latência na gravação de densidade.
+  @visibleForTesting
+  static Future<bool> Function(TFDensityMode mode)? densityWriterOverride;
 
   // Cores da paleta Axia
   static const Color axiaBlue = Color(0xFF0000FF); // #0000FF
@@ -89,14 +94,22 @@ class ThemeService {
     }
   }
 
-  // Salvar densidade
-  static Future<void> saveDensity(TFDensityMode mode) async {
+  // Salvar densidade e só atualizar o cache em memória quando persistir de fato.
+  static Future<bool> saveDensity(TFDensityMode mode) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_densityKey, mode.name);
+      final bool saved;
+      if (densityWriterOverride != null) {
+        saved = await densityWriterOverride!(mode);
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        saved = await prefs.setString(_densityKey, mode.name);
+      }
+      if (!saved) return false;
       _currentDensity = mode;
+      return true;
     } catch (e) {
       print('Erro ao salvar densidade: $e');
+      return false;
     }
   }
 

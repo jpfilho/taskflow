@@ -29,6 +29,7 @@ import '../features/media_albums/data/models/room.dart';
 import '../features/media_albums/data/repositories/supabase_media_repository.dart';
 import '../features/media_albums/presentation/pages/gallery_page.dart';
 import '../design_system/taskflow_design_system.dart';
+import '../design_system/components/inputs/tf_periodo_picker.dart';
 import '../utils/clipboard_helper.dart';
 import '../services/screen_filter_cache_service.dart';
 import '../services/theme_service.dart';
@@ -42,23 +43,45 @@ class _AlbumInfo {
 }
 
 class OrdemView extends StatefulWidget {
+  final DateTime? mesReferenciaProgramacao;
   final String? searchQuery;
-  
-  const OrdemView({super.key, this.searchQuery});
+  final String? modoVisualizacao;
+  final List<Ordem>? ordensIniciais;
+  final DateTime? dataInicioInicial;
+  final DateTime? dataFimInicial;
+  final DateTimeRange? periodoToleranciaInicial;
+  final VoidCallback? onConsultaOrdens;
+  final DateTime Function()? clock;
+
+  const OrdemView({
+    super.key,
+    this.mesReferenciaProgramacao,
+    this.searchQuery,
+    this.modoVisualizacao,
+    this.ordensIniciais,
+    this.dataInicioInicial,
+    this.dataFimInicial,
+    this.periodoToleranciaInicial,
+    this.onConsultaOrdens,
+    this.clock,
+  });
 
   @override
   State<OrdemView> createState() => _OrdemViewState();
 }
 
 class _OrdemViewState extends State<OrdemView> {
-  final OrdemService _service = OrdemService();
-  final StatusService _statusService = StatusService();
+  OrdemService? _serviceInstance;
+  OrdemService get _service => _serviceInstance ??= OrdemService();
+  StatusService? _statusServiceInstance;
+  StatusService get _statusService => _statusServiceInstance ??= StatusService();
+  bool get _usaListaEmMemoria => widget.ordensIniciais != null;
   List<Ordem> _ordens = [];
   List<Ordem> _ordensOriginais = [];
   List<Ordem> _todasOrdens = []; // Todas as ordens para calcular estatísticas
   List<Ordem> _todasOrdensOriginais = [];
   bool _ordenacaoAscendente = true; // Direção da ordenação (asc/desc)
-  String? _sortColumn; // Coluna de ordenação atual (null = padrão Tolerância)
+  String _sortColumn = 'Tolerância';
   bool _filtrosExpandidos = false;
   Set<String> _ordensProgramadasIds = {}; // IDs das ordens vinculadas a tarefas
   bool _ordensProgramadasCarregadas = false; // Controle de carregamento (evitar limpar tabela enquanto carrega)
@@ -89,9 +112,10 @@ class _OrdemViewState extends State<OrdemView> {
   String? _filtroProgramacao; // null = todas, 'programadas' ou 'nao_programadas'
   DateTime? _dataInicio;
   DateTime? _dataFim;
+  DateTimeRange? _filtroPeriodoTolerancia;
   int _totalOrdens = 0;
   int _paginaAtual = 0;
-  final int _itensPorPagina = 50;
+  int _itensPorPagina = SapTableStyle.defaultRowsPerPage;
   // Campos legados (mantidos para compatibilidade com carregamentos antigos)
   // ignore: unused_field
   List<String> _statusDisponiveis = [];
@@ -105,11 +129,17 @@ class _OrdemViewState extends State<OrdemView> {
   bool _canEditTasks = false; // Permissão para criar/editar tarefas
   bool _canEditTasksChecked = false; // Indica se a permissão já foi verificada
   bool _isCheckingTaskPermission = false; // Evita múltiplas verificações simultâneas
-  final AuthServiceSimples _authService = AuthServiceSimples();
-  final ExecutorService _executorService = ExecutorService();
+  AuthServiceSimples? _authServiceInstance;
+  AuthServiceSimples get _authService =>
+      _authServiceInstance ??= AuthServiceSimples();
+  ExecutorService? _executorServiceInstance;
+  ExecutorService get _executorService =>
+      _executorServiceInstance ??= ExecutorService();
   /// Contagem de imagens por ordem (local+sala) para coluna Álbum
   Map<String, _AlbumInfo> _albumInfoByOrdemId = {};
-  final SupabaseMediaRepository _mediaRepo = SupabaseMediaRepository();
+  SupabaseMediaRepository? _mediaRepoInstance;
+  SupabaseMediaRepository get _mediaRepo =>
+      _mediaRepoInstance ??= SupabaseMediaRepository();
 
   bool _exibirGantt = false;
   GanttScale _ganttScale = GanttScale.daily;
@@ -198,10 +228,16 @@ class _OrdemViewState extends State<OrdemView> {
         saved,
         'filtrosExpandidos',
       );
+      _filtroPeriodoTolerancia = _lerPeriodoSalvo(
+        saved,
+        'filtroPeriodoToleranciaInicio',
+        'filtroPeriodoToleranciaFim',
+      );
     });
   }
 
   void _saveSavedFilters() {
+    if (_usaListaEmMemoria) return;
     ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
       'filtroTipoOrdem': _filtroTipoOrdem,
       'filtroProgramacao': _filtroProgramacao,
@@ -212,25 +248,137 @@ class _OrdemViewState extends State<OrdemView> {
       'filtroOrdens': _filtroOrdens.toList(),
       'filtroGPMs': _filtroGPMs.toList(),
       'filtrosExpandidos': _filtrosExpandidos,
+      'filtroPeriodoToleranciaInicio': _filtroPeriodoTolerancia != null
+          ? _formatIsoDate(_filtroPeriodoTolerancia!.start)
+          : null,
+      'filtroPeriodoToleranciaFim': _filtroPeriodoTolerancia != null
+          ? _formatIsoDate(_filtroPeriodoTolerancia!.end)
+          : null,
     });
+  }
+
+  static DateTime _dataCivil(DateTime data) =>
+      DateTime(data.year, data.month, data.day);
+
+  static String _formatIsoDate(DateTime data) {
+    final civil = _dataCivil(data);
+    return '${civil.year.toString().padLeft(4, '0')}-${civil.month.toString().padLeft(2, '0')}-${civil.day.toString().padLeft(2, '0')}';
+  }
+
+  static DateTimeRange? _lerPeriodoSalvo(
+    Map<String, dynamic> saved,
+    String inicioKey,
+    String fimKey,
+  ) {
+    final inicioStr = ScreenFilterCacheService.readNullableString(saved, inicioKey);
+    final fimStr = ScreenFilterCacheService.readNullableString(saved, fimKey);
+    if (inicioStr == null || fimStr == null) return null;
+    final inicio = DateTime.tryParse(inicioStr);
+    final fim = DateTime.tryParse(fimStr);
+    if (inicio == null || fim == null) return null;
+    final iniCivil = _dataCivil(inicio);
+    final fimCivil = _dataCivil(fim);
+    return iniCivil.isAfter(fimCivil)
+        ? DateTimeRange(start: fimCivil, end: iniCivil)
+        : DateTimeRange(start: iniCivil, end: fimCivil);
+  }
+
+  static bool _dataNoPeriodoCivil(DateTime? data, DateTimeRange? periodo) {
+    if (periodo == null) return true;
+    if (data == null) return false;
+    final alvo = _dataCivil(data);
+    final ini = _dataCivil(periodo.start);
+    final fim = _dataCivil(periodo.end);
+    final inicioEfetivo = ini.isAfter(fim) ? fim : ini;
+    final fimEfetivo = ini.isAfter(fim) ? ini : fim;
+    return !alvo.isBefore(inicioEfetivo) && !alvo.isAfter(fimEfetivo);
+  }
+
+  static bool _mesmaListaOrdens(List<Ordem>? a, List<Ordem>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id || a[i].ordem != b[i].ordem) return false;
+    }
+    return true;
+  }
+
+  void _carregarOrdensDaListaEmMemoria(
+    List<Ordem> ordensBrutas, {
+    bool notifySetState = true,
+  }) {
+    final ordens = _dedupePorNumero(ordensBrutas);
+    final filtradas = _aplicarFiltrosLocais(ordens);
+    final ordenadas = List<Ordem>.from(filtradas);
+    _ordenarListaPorColuna(ordenadas);
+
+    final total = ordenadas.length;
+    final totalPaginas = SapTableStyle.calculateTotalPages(total, _itensPorPagina);
+    final paginaAjustada = _paginaAtual.clamp(0, totalPaginas - 1);
+    final start = paginaAjustada * _itensPorPagina;
+    final end = (start + _itensPorPagina).clamp(0, total);
+    final pagina = start < total ? ordenadas.sublist(start, end) : <Ordem>[];
+
+    void assign() {
+      _ordensOriginais = ordens;
+      _todasOrdensOriginais = ordens;
+      _todasOrdens = ordenadas;
+      _ordens = pagina;
+      _paginaAtual = paginaAjustada;
+      _totalOrdens = total;
+      _isLoading = false;
+      _ordensProgramadasCarregadas = true;
+      _locaisDisponiveisFiltro = _ordenarOpcoes(
+        ordens.map((o) => o.local).where((v) => (v ?? '').isNotEmpty).cast<String>().toSet(),
+      );
+      _salasDisponiveis = _ordenarOpcoes(
+        ordens.map((o) => o.sala).where((v) => (v ?? '').isNotEmpty).cast<String>().toSet(),
+      );
+      _tiposDisponiveisFiltro = _ordenarOpcoes(
+        ordens.map((o) => o.tipo).where((v) => (v ?? '').isNotEmpty).cast<String>().toSet(),
+      );
+      _ordensDisponiveis = _ordenarOpcoes(ordens.map((o) => o.ordem).toSet());
+      _gpmsDisponiveis = _ordenarOpcoes(
+        ordens.map((o) => o.gpm).where((v) => (v ?? '').isNotEmpty).cast<String>().toSet(),
+      );
+    }
+
+    if (notifySetState && mounted) {
+      setState(assign);
+    } else {
+      assign();
+    }
   }
 
   @override
   void initState() {
     super.initState();
     _searchQuery = widget.searchQuery ?? '';
-    _loadTaskEditPermission();
-    _loadStatus();
-    _initAndLoadOrdens();
-    _loadOrdensProgramadas();
+    _dataInicio = widget.dataInicioInicial;
+    _dataFim = widget.dataFimInicial;
+    _filtroPeriodoTolerancia = widget.periodoToleranciaInicial;
+    if (widget.modoVisualizacao != null) {
+      _modoVisualizacao = widget.modoVisualizacao!;
+    }
     _sincronizarScrolls();
-    // Escutar mudanças nos status
-    _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
-      _loadStatus(); // Recarregar quando houver mudança
-    });
-    // No desktop, tabela é o padrão
+    if (_usaListaEmMemoria) {
+      _carregarOrdensDaListaEmMemoria(
+        widget.ordensIniciais!,
+        notifySetState: false,
+      );
+    } else {
+      _loadTaskEditPermission();
+      _loadStatus();
+      _initAndLoadOrdens();
+      _loadOrdensProgramadas();
+      // Escutar mudanças nos status
+      _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
+        _loadStatus(); // Recarregar quando houver mudança
+      });
+    }
+    // No desktop, tabela é o padrão quando não há modo explícito
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && Responsive.isDesktop(context)) {
+      if (mounted && widget.modoVisualizacao == null && Responsive.isDesktop(context)) {
         setState(() {
           _modoVisualizacao = 'tabela';
         });
@@ -241,6 +389,33 @@ class _OrdemViewState extends State<OrdemView> {
   @override
   void didUpdateWidget(OrdemView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.ordensIniciais != null &&
+        !_mesmaListaOrdens(widget.ordensIniciais, oldWidget.ordensIniciais)) {
+      _carregarOrdensDaListaEmMemoria(widget.ordensIniciais!);
+    }
+    if (widget.modoVisualizacao != oldWidget.modoVisualizacao &&
+        widget.modoVisualizacao != null) {
+      setState(() {
+        _modoVisualizacao = widget.modoVisualizacao!;
+      });
+    }
+    if (widget.dataInicioInicial != oldWidget.dataInicioInicial ||
+        widget.dataFimInicial != oldWidget.dataFimInicial ||
+        widget.periodoToleranciaInicial != oldWidget.periodoToleranciaInicial) {
+      setState(() {
+        _dataInicio = widget.dataInicioInicial;
+        _dataFim = widget.dataFimInicial;
+        if (widget.periodoToleranciaInicial != oldWidget.periodoToleranciaInicial) {
+          _filtroPeriodoTolerancia = widget.periodoToleranciaInicial;
+        }
+        _paginaAtual = 0;
+      });
+      if (_usaListaEmMemoria) {
+        _reaplicarFiltrosLocais();
+      } else {
+        _loadOrdens();
+      }
+    }
     if (widget.searchQuery != oldWidget.searchQuery) {
       setState(() {
         _searchQuery = widget.searchQuery ?? '';
@@ -259,7 +434,8 @@ class _OrdemViewState extends State<OrdemView> {
         _filtroSalas.length +
         _filtroTipos.length +
         _filtroOrdens.length +
-        _filtroGPMs.length;
+        _filtroGPMs.length +
+        (_filtroPeriodoTolerancia != null ? 1 : 0);
   }
 
 
@@ -358,6 +534,7 @@ class _OrdemViewState extends State<OrdemView> {
   }
 
   Future<void> _loadOrdensProgramadas() async {
+    if (_usaListaEmMemoria) return;
     try {
       // Não zerar _ordensProgramadasCarregadas aqui para evitar flicker:
       // a lista não deve ser substituída por loading ao apenas atualizar programadas.
@@ -432,6 +609,7 @@ class _OrdemViewState extends State<OrdemView> {
 
   /// Carrega contagem de imagens (álbum) por ordem (local + sala) para exibir na coluna Álbum.
   Future<void> _loadAlbumInfoForOrdens() async {
+    if (_usaListaEmMemoria) return;
     if (_todasOrdens.isEmpty) {
       setState(() => _albumInfoByOrdemId = {});
       return;
@@ -541,6 +719,22 @@ class _OrdemViewState extends State<OrdemView> {
         });
         if (!temStatus) return false;
       }
+      if (_dataInicio != null) {
+        if (ordem.inicioBase == null) return false;
+        final inicioDia = DateTime(_dataInicio!.year, _dataInicio!.month, _dataInicio!.day);
+        final ordemInicio = DateTime(ordem.inicioBase!.year, ordem.inicioBase!.month, ordem.inicioBase!.day);
+        if (ordemInicio.isBefore(inicioDia)) return false;
+      }
+      if (_dataFim != null) {
+        if (ordem.fimBase == null) return false;
+        final fimDia = DateTime(_dataFim!.year, _dataFim!.month, _dataFim!.day);
+        final ordemFim = DateTime(ordem.fimBase!.year, ordem.fimBase!.month, ordem.fimBase!.day);
+        if (ordemFim.isAfter(fimDia)) return false;
+      }
+      if (campoExcluir != 'periodoTolerancia' &&
+          !_dataNoPeriodoCivil(ordem.tolerancia, _filtroPeriodoTolerancia)) {
+        return false;
+      }
       return true;
     }).toList();
   }
@@ -638,6 +832,23 @@ class _OrdemViewState extends State<OrdemView> {
       if (_filtroOrdens.isNotEmpty && !_filtroOrdens.contains(ordem.ordem)) return false;
       if (_filtroGPMs.isNotEmpty && !_filtroGPMs.contains(ordem.gpm ?? '')) return false;
 
+      if (_dataInicio != null) {
+        if (ordem.inicioBase == null) return false;
+        final inicioDia = DateTime(_dataInicio!.year, _dataInicio!.month, _dataInicio!.day);
+        final ordemInicio = DateTime(ordem.inicioBase!.year, ordem.inicioBase!.month, ordem.inicioBase!.day);
+        if (ordemInicio.isBefore(inicioDia)) return false;
+      }
+      if (_dataFim != null) {
+        if (ordem.fimBase == null) return false;
+        final fimDia = DateTime(_dataFim!.year, _dataFim!.month, _dataFim!.day);
+        final ordemFim = DateTime(ordem.fimBase!.year, ordem.fimBase!.month, ordem.fimBase!.day);
+        if (ordemFim.isAfter(fimDia)) return false;
+      }
+
+      if (!_dataNoPeriodoCivil(ordem.tolerancia, _filtroPeriodoTolerancia)) {
+        return false;
+      }
+
       // Filtro de pesquisa (searchQuery do HeaderBar)
       if (_searchQuery.isNotEmpty) {
         final lowerQuery = _searchQuery.toLowerCase();
@@ -677,8 +888,275 @@ class _OrdemViewState extends State<OrdemView> {
       _ordens = pagina;
       _totalOrdens = ordenadas.length;
     });
+    if (_tableVerticalScrollController.hasClients) {
+      _tableVerticalScrollController.jumpTo(0);
+    }
     _atualizarOpcoesFiltros();
     _loadAlbumInfoForOrdens();
+  }
+
+  String _formatarPeriodo(DateTimeRange range) {
+    final inicio = _dataCivil(range.start);
+    final fim = _dataCivil(range.end);
+    if (inicio == fim) {
+      return _formatDate(inicio);
+    }
+    return '${_formatDate(inicio)} – ${_formatDate(fim)}';
+  }
+
+  Future<void> _selecionarPeriodoTolerancia() async {
+    final hoje = widget.clock?.call() ?? DateTime.now();
+    final initialRange = _filtroPeriodoTolerancia ??
+        DateTimeRange(
+          start: DateTime(hoje.year, hoje.month, 1),
+          end: DateTime(hoje.year, hoje.month + 1, 0),
+        );
+    final firstDate = DateTime(2020);
+    final lastDate = DateTime(2035, 12, 31);
+    final clampedStart = initialRange.start.isBefore(firstDate)
+        ? firstDate
+        : (initialRange.start.isAfter(lastDate) ? lastDate : initialRange.start);
+    final clampedEnd = initialRange.end.isAfter(lastDate)
+        ? lastDate
+        : (initialRange.end.isBefore(clampedStart) ? clampedStart : initialRange.end);
+
+    final selecionado = await showTFPeriodoPicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: clampedStart, end: clampedEnd),
+      firstDate: firstDate,
+      lastDate: lastDate,
+      clock: widget.clock,
+    );
+
+    if (selecionado == null || !mounted) return;
+    final inicioCivil = _dataCivil(selecionado.start);
+    final fimCivil = _dataCivil(selecionado.end);
+    final normalizado = inicioCivil.isAfter(fimCivil)
+        ? DateTimeRange(start: fimCivil, end: inicioCivil)
+        : DateTimeRange(start: inicioCivil, end: fimCivil);
+
+    setState(() {
+      _filtroPeriodoTolerancia = normalizado;
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _reaplicarFiltrosLocais();
+  }
+
+  void _limparPeriodoTolerancia() {
+    if (_filtroPeriodoTolerancia == null) return;
+    setState(() {
+      _filtroPeriodoTolerancia = null;
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _reaplicarFiltrosLocais();
+  }
+
+  Widget _buildPeriodoToleranciaFilterField() {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final activeColor = isDark ? const Color(0xFF93C5FD) : accent;
+    final isActive = _filtroPeriodoTolerancia != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: 'Filtra ordens pelo período da data de tolerância.',
+          child: InkWell(
+            key: const ValueKey('ordem_filtro_periodo_tolerancia'),
+            onTap: _selecionarPeriodoTolerancia,
+            borderRadius: BorderRadius.circular(TFRadius.r8),
+            child: InputDecorator(
+              decoration: SapTableStyle.filterFieldDecoration(
+                context,
+                label: 'Data de tolerância',
+                isActive: isActive,
+              ).copyWith(
+                suffixIcon: Icon(
+                  Icons.date_range,
+                  size: 18,
+                  color: isActive ? activeColor : colors.textPrimary,
+                ),
+              ),
+              child: Text(
+                isActive ? _formatarPeriodo(_filtroPeriodoTolerancia!) : 'Todos',
+                style: typography.bodyMedium.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                  color: colors.textPrimary,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        if (isActive)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: TextButton.icon(
+              key: const ValueKey('ordem_limpar_periodo_tolerancia'),
+              onPressed: _limparPeriodoTolerancia,
+              icon: Icon(Icons.close, size: 14, color: activeColor),
+              label: Text(
+                'Limpar período',
+                style: typography.labelSmall.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: activeColor,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: const Size(44, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildMensalContextBar(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final safeTotalCount = _totalOrdens < 0 ? 0 : _totalOrdens;
+    final totalLabel =
+        '${SapTableStyle.formatPtBrInt(safeTotalCount)} ${safeTotalCount == 1 ? 'ordem' : 'ordens'} no recorte';
+
+    final countBadge = Container(
+      key: const ValueKey('ordens_mensal_total_badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.45 : 0.25),
+        ),
+      ),
+      child: Text(
+        totalLabel,
+        softWrap: true,
+        style: typography.labelMedium.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: isDark ? Colors.white : accent,
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow =
+            constraints.maxWidth.isFinite && constraints.maxWidth < 420;
+        return Container(
+          key: const ValueKey('ordens_mensal_context_bar'),
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 8 : 14,
+            vertical: 5,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              bottom: BorderSide(
+                color: SapTableStyle.enabledBorderColor(context),
+                width: 1,
+              ),
+            ),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              countBadge,
+              if (!_filtrosExpandidos && _filtroPeriodoTolerancia != null)
+                _buildPeriodoToleranciaAtivoBadge(),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPeriodoToleranciaAtivoBadge() {
+    final periodo = _filtroPeriodoTolerancia;
+    if (periodo == null) return const SizedBox.shrink();
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final fg = isDark ? Colors.white : accent;
+    final maxWidth = (MediaQuery.sizeOf(context).width - 24).clamp(180.0, 520.0);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Tooltip(
+        message: 'Filtro ativo de data de tolerância. Toque para alterar.',
+        child: Container(
+          key: const ValueKey('ordem_periodo_tolerancia_badge'),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+            borderRadius: BorderRadius.circular(TFRadius.r8),
+            border: Border.all(
+              color: accent.withValues(alpha: isDark ? 0.50 : 0.35),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: InkWell(
+                  onTap: _selecionarPeriodoTolerancia,
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.date_range, size: 14, color: fg),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'Data de tolerância: ${_formatarPeriodo(periodo)}',
+                          style: typography.caption.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Tooltip(
+                message: 'Limpar período',
+                child: InkWell(
+                  key: const ValueKey('ordem_badge_limpar_periodo_tolerancia'),
+                  onTap: _limparPeriodoTolerancia,
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(Icons.close, size: 14, color: fg),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildMultiSelectFilterField(
@@ -757,6 +1235,7 @@ class _OrdemViewState extends State<OrdemView> {
 
 
   Future<void> _loadFiltros() async {
+    if (_usaListaEmMemoria) return;
     final valores = await _service.getValoresFiltros();
     if (mounted) {
       setState(() {
@@ -768,11 +1247,16 @@ class _OrdemViewState extends State<OrdemView> {
   }
 
   Future<void> _loadOrdens() async {
+    if (_usaListaEmMemoria) {
+      _reaplicarFiltrosLocais();
+      return;
+    }
     setState(() {
       _isLoading = true;
     });
 
     try {
+      widget.onConsultaOrdens?.call();
       // Carregar todas as ordens (sem paginação no backend) e paginar no cliente
       final ordensBrutas = await _service.getAllOrdens(
         filtroStatus: _filtroStatus,
@@ -1105,9 +1589,165 @@ class _OrdemViewState extends State<OrdemView> {
 
     return Scaffold(
       backgroundColor: colors.background,
-      body: Column(
-        children: [
-          // Header com botões responsivos organizados em 3 grupos
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final availableHeight = constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : MediaQuery.sizeOf(context).height;
+          final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+          final usarPainelFlexivel = isCompact || textScale > 1.2;
+          const painelFlex = 3;
+          final conteudoFlex = availableHeight <= 700 ? 1 : 2;
+          final maxAlturaPainel = (availableHeight * 0.45).clamp(160.0, 420.0);
+
+          final painelFiltrosConteudo = SingleChildScrollView(
+            key: const ValueKey('ordens_painel_filtros_scroll'),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 16,
+              children: [
+                SizedBox(
+                  width: isMobile ? double.infinity : 230,
+                  child: _buildPeriodoToleranciaFilterField(),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Status (Tarefa)',
+                    _filtroStatusTarefa,
+                    _statusTarefaDisponiveis,
+                    (values) {
+                      setState(() => _filtroStatusTarefa = values);
+                      _saveSavedFilters();
+                      _atualizarOpcoesFiltros();
+                    },
+                    searchHint: 'Pesquisar status...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 220,
+                  child: _buildMultiSelectFilterField(
+                    'Local',
+                    _filtroLocais,
+                    _locaisDisponiveisFiltro,
+                    (values) {
+                      setState(() => _filtroLocais = values);
+                      _saveSavedFilters();
+                      _atualizarOpcoesFiltros();
+                    },
+                    searchHint: 'Pesquisar local...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 160,
+                  child: _buildMultiSelectFilterField(
+                    'Sala',
+                    _filtroSalas,
+                    _salasDisponiveis,
+                    (values) {
+                      setState(() => _filtroSalas = values);
+                      _saveSavedFilters();
+                      _atualizarOpcoesFiltros();
+                    },
+                    searchHint: 'Pesquisar sala...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 160,
+                  child: _buildMultiSelectFilterField(
+                    'Tipo',
+                    _filtroTipos,
+                    _tiposDisponiveisFiltro,
+                    (values) {
+                      setState(() => _filtroTipos = values);
+                      _saveSavedFilters();
+                      _atualizarOpcoesFiltros();
+                    },
+                    searchHint: 'Pesquisar tipo...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 150,
+                  child: _buildMultiSelectFilterField(
+                    'Ordem',
+                    _filtroOrdens,
+                    _ordensDisponiveis,
+                    (values) {
+                      setState(() => _filtroOrdens = values);
+                      _saveSavedFilters();
+                      _atualizarOpcoesFiltros();
+                    },
+                    searchHint: 'Pesquisar ordem...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 150,
+                  child: _buildMultiSelectFilterField(
+                    'GPM',
+                    _filtroGPMs,
+                    _gpmsDisponiveis,
+                    (values) {
+                      setState(() => _filtroGPMs = values);
+                      _saveSavedFilters();
+                      _atualizarOpcoesFiltros();
+                    },
+                    searchHint: 'Pesquisar GPM...',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('ordens_limpar_filtros_button'),
+                  onPressed: () {
+                    setState(() {
+                      _filtroStatusTarefa.clear();
+                      _filtroLocais.clear();
+                      _filtroSalas.clear();
+                      _filtroTipos.clear();
+                      _filtroOrdens.clear();
+                      _filtroGPMs.clear();
+                      _filtroPeriodoTolerancia = null;
+                      _paginaAtual = 0;
+                    });
+                    _saveSavedFilters();
+                    _reaplicarFiltrosLocais();
+                    _atualizarOpcoesFiltros();
+                  },
+                  icon: Icon(Icons.clear, size: 16, color: colors.textSecondary),
+                  label: Text(
+                    'Limpar filtros',
+                    style: typography.labelMedium.copyWith(color: colors.textPrimary),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: colors.borderSubtle),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          final painelFiltros = Container(
+            key: const ValueKey('ordens_painel_filtros'),
+            width: double.infinity,
+            padding: EdgeInsets.all(isMobile ? 8 : 16),
+            decoration: BoxDecoration(
+              color: colors.surfaceSecondary,
+              border: Border(
+                bottom: BorderSide(color: colors.borderSubtle),
+              ),
+            ),
+            child: usarPainelFlexivel
+                ? painelFiltrosConteudo
+                : ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxAlturaPainel),
+                    child: painelFiltrosConteudo,
+                  ),
+          );
+
+          return Column(
+            children: [
+              // Header com botões responsivos organizados em 3 grupos
           Container(
             width: double.infinity,
             padding: EdgeInsets.symmetric(
@@ -1185,38 +1825,49 @@ class _OrdemViewState extends State<OrdemView> {
                   )
                 else
                   DropdownButtonHideUnderline(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        border: Border.all(color: colors.borderSubtle),
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                      child: DropdownButton<String>(
-                        value: _modoVisualizacao,
-                        isDense: true,
-                        icon: const Icon(Icons.arrow_drop_down),
-                        dropdownColor: colors.surface,
-                        items: viewOptions.map((opt) {
-                          return DropdownMenuItem<String>(
-                            value: opt.$1,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(opt.$2, size: 18, color: colors.primary),
-                                const SizedBox(width: 8),
-                                Text(opt.$3, style: typography.bodySmall),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (String? newValue) {
-                          if (newValue != null) {
-                            setState(() {
-                              _modoVisualizacao = newValue;
-                            });
-                          }
-                        },
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: isMobile ? 210 : 260),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          border: Border.all(color: colors.borderSubtle),
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                        ),
+                        child: DropdownButton<String>(
+                          value: _modoVisualizacao,
+                          isDense: true,
+                          isExpanded: true,
+                          icon: const Icon(Icons.arrow_drop_down),
+                          dropdownColor: colors.surface,
+                          items: viewOptions.map((opt) {
+                            return DropdownMenuItem<String>(
+                              value: opt.$1,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.max,
+                                children: [
+                                  Icon(opt.$2, size: 18, color: colors.primary),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      opt.$3,
+                                      style: typography.bodySmall,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (String? newValue) {
+                            if (newValue != null) {
+                              setState(() {
+                                _modoVisualizacao = newValue;
+                              });
+                            }
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -1272,32 +1923,20 @@ class _OrdemViewState extends State<OrdemView> {
                 ),
                 const SizedBox(width: 6),
                 // Botão de filtros na barra
-                OutlinedButton.icon(
-                  icon: Icon(
-                    Icons.filter_list,
-                    size: 15,
-                    color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                        ? SapTableStyle.toolbarAccent(context)
-                        : colors.textPrimary,
-                  ),
-                  label: isCompact
-                      ? const SizedBox.shrink()
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Filtros',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                                    ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
-                                    : colors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            if (_totalFiltrosAtivos() > 0) ...[
-                              const SizedBox(width: 5),
-                              Container(
+                Tooltip(
+                  message: 'Filtros',
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('ordens_filtros_button'),
+                    icon: Icon(
+                      Icons.filter_list,
+                      size: 15,
+                      color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                          ? SapTableStyle.toolbarAccent(context)
+                          : colors.textPrimary,
+                    ),
+                    label: isCompact
+                        ? (_totalFiltrosAtivos() > 0
+                            ? Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
                                   color: SapTableStyle.toolbarAccent(context),
@@ -1307,35 +1946,63 @@ class _OrdemViewState extends State<OrdemView> {
                                   '${_totalFiltrosAtivos()}',
                                   style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
                                 ),
+                              )
+                            : const SizedBox.shrink())
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Filtros',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                                      ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
+                                      : colors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
+                              if (_totalFiltrosAtivos() > 0) ...[
+                                const SizedBox(width: 5),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: SapTableStyle.toolbarAccent(context),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${_totalFiltrosAtivos()}',
+                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
-                        ),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                        ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
-                        : colors.surface,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    side: BorderSide(
-                      color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                          ? SapTableStyle.toolbarAccent(context)
-                          : SapTableStyle.enabledBorderColor(context),
+                          ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                          ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
+                          : colors.surface,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide(
+                        color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                            ? SapTableStyle.toolbarAccent(context)
+                            : SapTableStyle.enabledBorderColor(context),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                      ),
+                      minimumSize: Size(isCompact ? 34 : 0, 32),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 8 : 10,
+                        vertical: 5,
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                    ),
-                    minimumSize: Size(isCompact ? 34 : 0, 32),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isCompact ? 8 : 10,
-                      vertical: 5,
-                    ),
+                    onPressed: () {
+                      setState(() {
+                        _filtrosExpandidos = !_filtrosExpandidos;
+                      });
+                      _saveSavedFilters();
+                    },
                   ),
-                  onPressed: () {
-                    setState(() {
-                      _filtrosExpandidos = !_filtrosExpandidos;
-                    });
-                    _saveSavedFilters();
-                  },
                 ),
                 const SizedBox(width: 6),
                 // Botão Exportar (Excel / CSV)
@@ -1404,172 +2071,53 @@ class _OrdemViewState extends State<OrdemView> {
             ),
           ),
 
-          AnimatedCrossFade(
-            firstChild: const SizedBox.shrink(),
-            secondChild: Container(
-              padding: EdgeInsets.all(isMobile ? 12 : 16),
-              decoration: BoxDecoration(
-                color: colors.surfaceSecondary,
-                border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-                  SizedBox(
-                    width: isMobile ? double.infinity : 180,
-                    child: _buildMultiSelectFilterField(
-                      'Status (Tarefa)',
-                      _filtroStatusTarefa,
-                      _statusTarefaDisponiveis,
-                      (values) {
-                        setState(() => _filtroStatusTarefa = values);
-                        _saveSavedFilters();
-                        _atualizarOpcoesFiltros();
-                      },
-                      searchHint: 'Pesquisar status...',
-                    ),
-                  ),
-                  SizedBox(
-                    width: isMobile ? double.infinity : 220,
-                    child: _buildMultiSelectFilterField(
-                      'Local',
-                      _filtroLocais,
-                      _locaisDisponiveisFiltro,
-                      (values) {
-                        setState(() => _filtroLocais = values);
-                        _saveSavedFilters();
-                        _atualizarOpcoesFiltros();
-                      },
-                      searchHint: 'Pesquisar local...',
-                    ),
-                  ),
-                  SizedBox(
-                    width: isMobile ? double.infinity : 160,
-                    child: _buildMultiSelectFilterField(
-                      'Sala',
-                      _filtroSalas,
-                      _salasDisponiveis,
-                      (values) {
-                        setState(() => _filtroSalas = values);
-                        _saveSavedFilters();
-                        _atualizarOpcoesFiltros();
-                      },
-                      searchHint: 'Pesquisar sala...',
-                    ),
-                  ),
-                  SizedBox(
-                    width: isMobile ? double.infinity : 160,
-                    child: _buildMultiSelectFilterField(
-                      'Tipo',
-                      _filtroTipos,
-                      _tiposDisponiveisFiltro,
-                      (values) {
-                        setState(() => _filtroTipos = values);
-                        _saveSavedFilters();
-                        _atualizarOpcoesFiltros();
-                      },
-                      searchHint: 'Pesquisar tipo...',
-                    ),
-                  ),
-                  SizedBox(
-                    width: isMobile ? double.infinity : 150,
-                    child: _buildMultiSelectFilterField(
-                      'Ordem',
-                      _filtroOrdens,
-                      _ordensDisponiveis,
-                      (values) {
-                        setState(() => _filtroOrdens = values);
-                        _saveSavedFilters();
-                        _atualizarOpcoesFiltros();
-                      },
-                      searchHint: 'Pesquisar ordem...',
-                    ),
-                  ),
-                  SizedBox(
-                    width: isMobile ? double.infinity : 150,
-                    child: _buildMultiSelectFilterField(
-                      'GPM',
-                      _filtroGPMs,
-                      _gpmsDisponiveis,
-                      (values) {
-                        setState(() => _filtroGPMs = values);
-                        _saveSavedFilters();
-                        _atualizarOpcoesFiltros();
-                      },
-                      searchHint: 'Pesquisar GPM...',
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _filtroStatusTarefa.clear();
-                        _filtroLocais.clear();
-                        _filtroSalas.clear();
-                        _filtroTipos.clear();
-                        _filtroOrdens.clear();
-                        _filtroGPMs.clear();
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _reaplicarFiltrosLocais();
-                      _atualizarOpcoesFiltros();
-                    },
-                    icon: Icon(Icons.clear, size: 16, color: colors.textSecondary),
-                    label: Text(
-                      'Limpar filtros',
-                      style: typography.labelMedium.copyWith(color: colors.textPrimary),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: colors.borderSubtle),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            crossFadeState:
-                _filtrosExpandidos ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-            duration: const Duration(milliseconds: 200),
-          ),
+          if (_filtrosExpandidos)
+            usarPainelFlexivel
+                ? Flexible(
+                    flex: painelFlex,
+                    fit: FlexFit.loose,
+                    child: painelFiltros,
+                  )
+                : painelFiltros,
 
-          // Barra de contexto unificada (ADD-03) com paginação rápida
-          if (_modoVisualizacao != 'dashboard')
+          // Barra de contexto unificada (ADD-03) com seletor de linhas e paginação rápida
+          if (_modoVisualizacao == 'mensal')
+            _buildMensalContextBar(context)
+          else if (_modoVisualizacao != 'dashboard')
             SapTableStyle.contextBar(
               context,
               entityLabel: 'ordens',
+              singularEntityLabel: 'ordem',
               totalCount: _totalOrdens,
               pageCount: _ordens.length,
               currentPage: _paginaAtual + 1,
-              totalPages: (_totalOrdens / _itensPorPagina).ceil(),
-              onPreviousPage: _totalOrdens > _itensPorPagina && _paginaAtual > 0
-                  ? () {
-                      setState(() {
-                        _paginaAtual--;
-                        final start = _paginaAtual * _itensPorPagina;
-                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
-                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
-                      });
-                    }
+              totalPages: SapTableStyle.calculateTotalPages(_totalOrdens, _itensPorPagina),
+              rowsPerPage: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards')
+                  ? _itensPorPagina
                   : null,
-              onNextPage: _totalOrdens > _itensPorPagina && (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
-                  ? () {
-                      setState(() {
-                        _paginaAtual++;
-                        final start = _paginaAtual * _itensPorPagina;
-                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
-                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
-                      });
-                    }
+              onRowsPerPageChanged: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards')
+                  ? _alterarItensPorPagina
                   : null,
+              rowsPerPageKey: const ValueKey('ordens_rows_per_page_dropdown'),
+              onPreviousPage: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+                      _totalOrdens > _itensPorPagina &&
+                      _paginaAtual > 0
+                  ? () => _irParaPagina(_paginaAtual - 1)
+                  : null,
+              onNextPage: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+                      _totalOrdens > _itensPorPagina &&
+                      (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
+                  ? () => _irParaPagina(_paginaAtual + 1)
+                  : null,
+              extraLeading: [
+                if (!_filtrosExpandidos && _filtroPeriodoTolerancia != null)
+                  _buildPeriodoToleranciaAtivoBadge(),
+              ],
             ),
 
           // Lista de ordens (Cards, Tabela, Calendário ou Dashboard)
           Expanded(
+            flex: (_filtrosExpandidos && usarPainelFlexivel) ? conteudoFlex : 1,
             child: (() {
               final loading = _isLoading;
               if (loading) {
@@ -1577,14 +2125,15 @@ class _OrdemViewState extends State<OrdemView> {
               }
               if (_modoVisualizacao == 'dashboard') {
                 return OrdemDashboardView(
-                  key: ValueKey('dashboard_${_todasOrdens.length}_${_filtroTipoOrdem}_${_filtroLocais.length}_${_filtroSalas.length}_${_filtroTipos.length}_${_filtroOrdens.length}_${_filtroGPMs.length}_$_searchQuery'),
+                  key: ValueKey('dashboard_${_todasOrdens.length}_${_filtroTipoOrdem}_${_filtroLocais.length}_${_filtroSalas.length}_${_filtroTipos.length}_${_filtroOrdens.length}_${_filtroGPMs.length}_${_filtroPeriodoTolerancia?.start.toIso8601String()}_${_filtroPeriodoTolerancia?.end.toIso8601String()}_$_searchQuery'),
                   ordens: _todasOrdens,
                   ordensProgramadasIds: _ordensProgramadasIds,
                 );
               }
               if (_ordens.isEmpty) {
                 return Center(
-                  child: TFEmptyState(
+                  child: SingleChildScrollView(
+                    child: TFEmptyState(
                     icon: Icons.search_off,
                     title: 'Nenhuma ordem encontrada',
                     description: _totalFiltrosAtivos() > 0
@@ -1600,17 +2149,23 @@ class _OrdemViewState extends State<OrdemView> {
                                 _filtroTipos.clear();
                                 _filtroOrdens.clear();
                                 _filtroGPMs.clear();
+                                _filtroPeriodoTolerancia = null;
                                 _filtroTipoOrdem = 'abertas';
                                 _filtroProgramacao = null;
                                 _paginaAtual = 0;
                               });
                               _saveSavedFilters();
-                              _loadOrdens();
-                              _loadTodasOrdensParaEstatisticas();
+                              if (_usaListaEmMemoria || _todasOrdensOriginais.isNotEmpty) {
+                                _reaplicarFiltrosLocais();
+                              } else {
+                                _loadOrdens();
+                                _loadTodasOrdensParaEstatisticas();
+                              }
                             },
                             child: const Text('Limpar Filtros'),
                           )
                         : null,
+                    ),
                   ),
                 );
               }
@@ -1647,6 +2202,8 @@ class _OrdemViewState extends State<OrdemView> {
               }
               return _modoVisualizacao == 'calendario'
                   ? OrdemCalendarView(
+                      mesInicial:
+                          _filtroPeriodoTolerancia?.start ?? widget.mesReferenciaProgramacao,
                       ordens: _todasOrdens,
                       onOrdemTap: (ordem) => _mostrarDetalhesOrdem(ordem),
                     )
@@ -1662,37 +2219,23 @@ class _OrdemViewState extends State<OrdemView> {
             })(),
           ),
 
-          // Paginação inferior compacta (36px)
-          if (_modoVisualizacao != 'dashboard' &&
-              _modoVisualizacao != 'calendario' &&
-              _modoVisualizacao != 'mensal' &&
+          // Paginação inferior compacta (mín. 36px)
+          if ((_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
               _totalOrdens > _itensPorPagina)
             SapTableStyle.compactPaginationBar(
               context,
               currentPage: _paginaAtual + 1,
-              totalPages: (_totalOrdens / _itensPorPagina).ceil(),
+              totalPages: SapTableStyle.calculateTotalPages(_totalOrdens, _itensPorPagina),
               onPrevious: _paginaAtual > 0
-                  ? () {
-                      setState(() {
-                        _paginaAtual--;
-                        final start = _paginaAtual * _itensPorPagina;
-                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
-                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
-                      });
-                    }
+                  ? () => _irParaPagina(_paginaAtual - 1)
                   : null,
               onNext: (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
-                  ? () {
-                      setState(() {
-                        _paginaAtual++;
-                        final start = _paginaAtual * _itensPorPagina;
-                        final end = (start + _itensPorPagina).clamp(0, _todasOrdens.length);
-                        _ordens = start < _todasOrdens.length ? _todasOrdens.sublist(start, end) : <Ordem>[];
-                      });
-                    }
+                  ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
             ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1955,80 +2498,10 @@ class _OrdemViewState extends State<OrdemView> {
         return;
       }
 
-      // Usar o local da primeira ordem para filtrar tarefas (ou todas se não houver local)
-      final localComum = ordensSelecionadas.first.local;
-      
-      // Buscar tarefas disponíveis
-      final taskService = TaskService();
-      final todasTarefas = await taskService.getAllTasks();
-
-      if (todasTarefas.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            const SnackBar(
-              content: Text('Não há tarefas disponíveis para vincular'),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-
-      // Filtrar tarefas já vinculadas a qualquer uma das ordens selecionadas
-      final tarefasVinculadasSet = <String>{};
-      for (final ordem in ordensSelecionadas) {
-        final tarefasVinculadas = await _service.getTarefasPorOrdem(ordem.id);
-        tarefasVinculadasSet.addAll(tarefasVinculadas);
-      }
-
-      var tarefasDisponiveis = todasTarefas
-          .where((t) => !tarefasVinculadasSet.contains(t.id))
-          .toList();
-
-      // Filtrar tarefas do mesmo local (se houver local comum)
-      if (localComum != null && localComum.isNotEmpty) {
-        tarefasDisponiveis = tarefasDisponiveis
-            .where((t) => t.locais.contains(localComum))
-            .toList();
-      }
-
-      if (tarefasDisponiveis.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                localComum != null && localComum.isNotEmpty
-                    ? 'Não há tarefas disponíveis do mesmo local ($localComum) para vincular'
-                    : 'Todas as tarefas já estão vinculadas às ordens selecionadas',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-
-      // Remover do conjunto de processamento antes de abrir o diálogo
-      if (mounted) {
-        setState(() {
-          for (final id in ordemIds) {
-            _ordensVinculando.remove(id);
-          }
-        });
-      }
-
-      if (!mounted) {
-        return;
-      }
-
-      // Mostrar diálogo de seleção de tarefa
-      final tarefaSelecionada = await showDialog<Task>(
-        context: context,
-        barrierDismissible: true,
-        builder: (context) => TaskSelectionDialog(
-          tasks: tarefasDisponiveis,
-          title: 'Vincular ${ordemIds.length} Ordem${ordemIds.length > 1 ? 's' : ''} a Tarefa',
-        ),
+      final tarefaSelecionada = await _selecionarTarefaParaOrdens(
+        ordensSelecionadas,
+        title:
+            'Vincular ${ordemIds.length} Ordem${ordemIds.length > 1 ? 's' : ''} a Tarefa',
       );
 
       if (tarefaSelecionada != null && mounted) {
@@ -2180,6 +2653,36 @@ class _OrdemViewState extends State<OrdemView> {
     }
   }
 
+  Future<Task?> _selecionarTarefaParaOrdens(
+    List<Ordem> ordens, {
+    required String title,
+  }) {
+    final local = ordens.first.local;
+    final filtrarLocal = local != null && local.isNotEmpty;
+    final ordemIds = ordens.map((ordem) => ordem.id).toList();
+
+    return TaskSelectionDialog.openWithLoading(
+      context,
+      title: title,
+      emptyMessage: filtrarLocal
+          ? 'Não há tarefas disponíveis do mesmo local ($local) para vincular.'
+          : 'Não há tarefas disponíveis para vincular.',
+      loadTasks: () async {
+        final resultados = await Future.wait([
+          TaskService().getTasksForSelection(),
+          _service.getTarefasPorOrdens(ordemIds),
+        ]);
+        final tarefas = resultados[0] as List<Task>;
+        final vinculadas = resultados[1] as Set<String>;
+
+        return tarefas.where((tarefa) {
+          return !vinculadas.contains(tarefa.id) &&
+              (!filtrarLocal || tarefa.locais.contains(local));
+        }).toList();
+      },
+    );
+  }
+
   // Vincular ordem a uma tarefa existente
   Future<void> _vincularOrdemATarefaExistente(Ordem ordem) async {
     if (!mounted || _ordensVinculando.contains(ordem.id)) {
@@ -2195,77 +2698,11 @@ class _OrdemViewState extends State<OrdemView> {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     
     try {
-      // Executar operações em paralelo para ser mais rápido
-      final taskService = TaskService();
-      final results = await Future.wait([
-        taskService.getAllTasks(),
-        _service.getTarefasPorOrdem(ordem.id),
-      ]);
-      
-      final todasTarefas = results[0] as List<Task>;
-      final tarefasVinculadas = results[1] as List<String>;
-      
-      if (todasTarefas.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            const SnackBar(
-              content: Text('Não há tarefas disponíveis para vincular'),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-      
-      // Filtrar tarefas já vinculadas
-      var tarefasDisponiveis = todasTarefas
-          .where((t) => !tarefasVinculadas.contains(t.id))
-          .toList();
-      
-      // Filtrar tarefas do mesmo local da ordem (se a ordem tiver local)
-      if (ordem.local != null && ordem.local!.isNotEmpty) {
-        tarefasDisponiveis = tarefasDisponiveis
-            .where((t) => t.locais.contains(ordem.local))
-            .toList();
-      }
-      
-      if (tarefasDisponiveis.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                ordem.local != null && ordem.local!.isNotEmpty
-                    ? 'Não há tarefas disponíveis do mesmo local (${ordem.local}) para vincular'
-                    : 'Todas as tarefas já estão vinculadas a esta ordem',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-      
-      // Remover do conjunto de processamento antes de abrir o diálogo
-      if (mounted) {
-        setState(() {
-          _ordensVinculando.remove(ordem.id);
-        });
-      }
-      
-      // Mostrar diálogo imediatamente
-      if (!mounted) {
-        return;
-      }
-      
-      final tarefaSelecionada = await showDialog<Task>(
-        context: context,
-        barrierDismissible: true,
-        builder: (context) => TaskSelectionDialog(
-          tasks: tarefasDisponiveis,
-          title: 'Vincular Ordem a Tarefa',
-        ),
+      final tarefaSelecionada = await _selecionarTarefaParaOrdens(
+        [ordem],
+        title: 'Vincular Ordem a Tarefa',
       );
-      
+
       if (tarefaSelecionada != null && mounted) {
         try {
           await _service.vincularOrdemATarefa(tarefaSelecionada.id, ordem.id);
@@ -2615,15 +3052,6 @@ class _OrdemViewState extends State<OrdemView> {
     return brightness > 0.5 ? Colors.black87 : Colors.white;
   }
 
-  int _diasRestantes(Ordem ordem) {
-    if (ordem.tolerancia == null) return 999999; // sem prazo vai para o fim
-    final hoje = DateTime.now();
-    final hojeSemHora = DateTime(hoje.year, hoje.month, hoje.day);
-    final prazo = ordem.tolerancia!;
-    final prazoSemHora = DateTime(prazo.year, prazo.month, prazo.day);
-    return prazoSemHora.difference(hojeSemHora).inDays;
-  }
-
   /// Chave de ordenação para uma ordem na coluna [columnKey].
   String _sortKey(Ordem o, String columnKey) {
     switch (columnKey) {
@@ -2654,8 +3082,6 @@ class _OrdemViewState extends State<OrdemView> {
         return (o.tipo ?? '').toLowerCase();
       case 'Texto Breve':
         return (o.textoBreve ?? '').toLowerCase();
-      case 'Tolerância':
-        return _diasRestantes(o).toString().padLeft(8, '0');
       case 'Status Sistema':
         return (o.statusSistema ?? '').toLowerCase();
       case 'Status Usuário':
@@ -2672,13 +3098,28 @@ class _OrdemViewState extends State<OrdemView> {
       case 'GPM':
         return (o.gpm ?? '').toLowerCase();
       default:
-        return _diasRestantes(o).toString().padLeft(8, '0');
+        return '';
     }
   }
 
   void _ordenarListaPorColuna(List<Ordem> lista) {
-    final col = _sortColumn ?? 'Tolerância';
+    final col = _sortColumn;
     final asc = _ordenacaoAscendente;
+    if (col == 'Tolerância') {
+      lista.sort((a, b) {
+        final prazoA = a.tolerancia;
+        final prazoB = b.tolerancia;
+        if (prazoA == null && prazoB != null) return 1;
+        if (prazoA != null && prazoB == null) return -1;
+        if (prazoA != null && prazoB != null) {
+          final cmp = _dataCivil(prazoA).compareTo(_dataCivil(prazoB));
+          if (cmp != 0) return asc ? cmp : -cmp;
+        }
+        final numero = a.ordem.toLowerCase().compareTo(b.ordem.toLowerCase());
+        return numero == 0 ? a.id.compareTo(b.id) : numero;
+      });
+      return;
+    }
     lista.sort((a, b) {
       final va = _sortKey(a, col);
       final vb = _sortKey(b, col);
@@ -2687,18 +3128,64 @@ class _OrdemViewState extends State<OrdemView> {
     });
   }
 
+  void _paginarOrdensEmMemoria({
+    int? novaPagina,
+    int? novosItensPorPagina,
+    bool resetarScroll = false,
+  }) {
+    final itensPorPagina = novosItensPorPagina ?? _itensPorPagina;
+    final total = _todasOrdens.length;
+    final totalPaginas = SapTableStyle.calculateTotalPages(total, itensPorPagina);
+    final paginaSolicitada = novaPagina ?? _paginaAtual;
+    final paginaAjustada = paginaSolicitada.clamp(0, totalPaginas - 1);
+    final start = paginaAjustada * itensPorPagina;
+    final end = (start + itensPorPagina).clamp(0, total);
+    final pagina = start < total ? _todasOrdens.sublist(start, end) : <Ordem>[];
+
+    setState(() {
+      _itensPorPagina = itensPorPagina;
+      _paginaAtual = paginaAjustada;
+      _ordens = pagina;
+      _totalOrdens = total;
+    });
+
+    if (resetarScroll && _tableVerticalScrollController.hasClients) {
+      _tableVerticalScrollController.jumpTo(0);
+    }
+  }
+
+  void _alterarItensPorPagina(int novoValor) {
+    if (novoValor == _itensPorPagina) return;
+    _paginarOrdensEmMemoria(
+      novaPagina: 0,
+      novosItensPorPagina: novoValor,
+      resetarScroll: true,
+    );
+  }
+
+  void _irParaPagina(int novaPagina) {
+    _paginarOrdensEmMemoria(
+      novaPagina: novaPagina,
+      resetarScroll: true,
+    );
+  }
+
   void _aplicarOrdenacaoEPaginacao() {
     final ordenadas = List<Ordem>.from(_todasOrdens);
     _ordenarListaPorColuna(ordenadas);
 
-    final start = _paginaAtual * _itensPorPagina;
-    final end = (start + _itensPorPagina).clamp(0, ordenadas.length);
-    final pagina = start < ordenadas.length ? ordenadas.sublist(start, end) : <Ordem>[];
+    final total = ordenadas.length;
+    final totalPaginas = SapTableStyle.calculateTotalPages(total, _itensPorPagina);
+    final paginaAjustada = _paginaAtual.clamp(0, totalPaginas - 1);
+    final start = paginaAjustada * _itensPorPagina;
+    final end = (start + _itensPorPagina).clamp(0, total);
+    final pagina = start < total ? ordenadas.sublist(start, end) : <Ordem>[];
 
     setState(() {
+      _paginaAtual = paginaAjustada;
       _todasOrdens = ordenadas;
       _ordens = pagina;
-      _totalOrdens = ordenadas.length;
+      _totalOrdens = total;
     });
   }
 
@@ -2823,7 +3310,7 @@ class _OrdemViewState extends State<OrdemView> {
   static const double _wLocalInstalacao = 170;
 
   DataColumn _sortableColumn(String title, String columnKey, TextStyle headerStyle) {
-    final isActive = _sortColumn == columnKey || (_sortColumn == null && columnKey == 'Tolerância');
+    final isActive = _sortColumn == columnKey;
     return DataColumn(
       tooltip: 'Clique para ordenar por $title',
       label: Row(
@@ -2842,8 +3329,12 @@ class _OrdemViewState extends State<OrdemView> {
       ),
       onSort: (columnIndex, ascending) {
         setState(() {
-          _sortColumn = columnKey;
-          _ordenacaoAscendente = ascending;
+          if (_sortColumn == columnKey) {
+            _ordenacaoAscendente = !_ordenacaoAscendente;
+          } else {
+            _sortColumn = columnKey;
+            _ordenacaoAscendente = true;
+          }
           _paginaAtual = 0;
         });
         _aplicarOrdenacaoEPaginacao();

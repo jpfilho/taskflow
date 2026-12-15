@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import '../models/confirmacao_sap.dart';
 import '../services/confirmacao_sap_service.dart';
 import '../design_system/taskflow_design_system.dart';
@@ -54,10 +56,13 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
 
   List<ConfirmacaoSap> _confirmacoes = [];
   bool _isLoading = true;
+  String? _erroConsulta;
   int _currentPage = 0;
   int _totalCount = 0;
   final int _pageSize = 50;
   String? _selectedId;
+  int _loadRequestId = 0;
+  Timer? _esperaBusca;
 
   // Filtros (Multi-select)
   final Map<String, Set<String>> _filters = {
@@ -68,21 +73,18 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
     'centro_trabalho': {},
   };
 
-  List<String> _tipos = [];
-  List<String> _ordens = [];
-  List<String> _operacoes = [];
-  List<String> _statusUsuarios = [];
-  List<String> _centrosTrabalho = [];
+  final _opcoesPorFiltro = <String, Future<List<String>>>{};
 
   @override
   void initState() {
     super.initState();
-    _loadFilters();
     _loadData();
   }
 
   @override
   void dispose() {
+    _loadRequestId++;
+    _esperaBusca?.cancel();
     _searchController.dispose();
     _verticalScrollController.dispose();
     _horizontalScrollController.dispose();
@@ -97,67 +99,65 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
         colors.background != TFPrimitiveColors.axiaOffWhite;
   }
 
-  Future<void> _loadFilters() async {
-    try {
-      final results = await Future.wait([
-        _service.getDistinctValues('tipo'),
-        _service.getDistinctValues('ordem'),
-        _service.getDistinctValues('operacao'),
-        _service.getDistinctValues('status_usuario'),
-        _service.getDistinctValues('centro_trabalho'),
-      ]);
+  Future<List<String>> _opcoesDoFiltro(String key) =>
+      _opcoesPorFiltro.putIfAbsent(key, () => _service.getDistinctValues(key));
 
-      if (mounted) {
-        setState(() {
-          _tipos = results[0];
-          _ordens = results[1];
-          _operacoes = results[2];
-          _statusUsuarios = results[3];
-          _centrosTrabalho = results[4];
-        });
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('❌ Erro ao carregar opções de filtro SAP: $e');
-      }
-    }
+  bool _isCurrentRequest(int requestId) =>
+      mounted && requestId == _loadRequestId;
+
+  Map<String, Set<String>> _snapshotFilters() {
+    return Map<String, Set<String>>.unmodifiable({
+      for (final entry in _filters.entries)
+        entry.key: Set<String>.unmodifiable(entry.value),
+    });
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool manterPaginacao = false}) async {
+    _esperaBusca?.cancel();
+    _esperaBusca = null;
+    final requestId = ++_loadRequestId;
+    final search = _searchController.text;
+    final page = _currentPage;
+    final filters = _snapshotFilters();
+
     if (mounted) {
-      setState(() => _isLoading = true);
+      setState(() {
+        _isLoading = true;
+        _erroConsulta = null;
+        if (!manterPaginacao) _totalCount = 0;
+      });
     }
     try {
-      final results = await _service.list(
-        search: _searchController.text,
-        filters: _filters,
-        page: _currentPage,
+      final pagina = await _service.getPagina(
+        search: search,
+        filters: filters,
+        page: page,
         pageSize: _pageSize,
       );
 
-      final count = await _service.count(
-        search: _searchController.text,
-        filters: _filters,
-      );
+      if (!_isCurrentRequest(requestId)) return;
 
-      if (mounted) {
-        setState(() {
-          _confirmacoes = results;
-          _totalCount = count;
-          _isLoading = false;
-        });
-      }
+      setState(() {
+        _confirmacoes = pagina.itens;
+        _totalCount = pagina.total;
+        _currentPage = page;
+        _isLoading = false;
+      });
     } catch (e, stack) {
+      if (!_isCurrentRequest(requestId)) return;
       if (kDebugMode) {
         debugPrint('❌ [SAP DEBUG] Erro ao carregar dados SAP: $e');
         debugPrint(stack.toString());
       }
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('Erro ao carregar dados SAP: $e')),
-        );
-      }
+      setState(() {
+        _isLoading = false;
+        _confirmacoes = [];
+        _totalCount = 0;
+        _selectedId = null;
+        _erroConsulta = e is PostgrestException && e.code == '57014'
+            ? 'A consulta demorou mais do que o permitido. Tente novamente ou refine os filtros.'
+            : 'O SAP não retornou os dados desta consulta.';
+      });
     }
   }
 
@@ -168,14 +168,21 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
   }
 
   void _refreshData() {
+    _opcoesPorFiltro.clear();
     _currentPage = 0;
     _loadData();
   }
 
   void _onSearchChanged(String _) {
-    setState(() {}); // Repaint to show/hide clear icon
-    _currentPage = 0;
-    _loadData();
+    _esperaBusca?.cancel();
+    _loadRequestId++;
+    setState(() {
+      _currentPage = 0;
+      _totalCount = 0;
+      _isLoading = true;
+      _erroConsulta = null;
+    });
+    _esperaBusca = Timer(const Duration(milliseconds: 300), _loadData);
   }
 
   void _onSearchSubmitted(String _) {
@@ -184,13 +191,16 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
   }
 
   void _goToPreviousPage() {
+    if (_currentPage <= 0) return;
     setState(() => _currentPage--);
-    _loadData();
+    _loadData(manterPaginacao: true);
   }
 
   void _goToNextPage() {
+    final totalPages = (_totalCount / _pageSize).ceil();
+    if (_currentPage >= totalPages - 1) return;
     setState(() => _currentPage++);
-    _loadData();
+    _loadData(manterPaginacao: true);
   }
 
   void _handleRowSelection(ConfirmacaoSap item, bool? selected) {
@@ -323,25 +333,60 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
 
   Future<void> _openFilterDialog(
     String label,
-    String key,
-    List<String> options, {
+    String key, {
     required bool isClaro,
   }) async {
+    var opcoes = _opcoesDoFiltro(key);
+    final selecionados = Set<String>.from(_filters[key]!);
     final result = await showDialog<Set<String>>(
       context: context,
-      builder: (ctx) => MultiSelectFilterDialog(
-        title: 'Filtrar $label',
-        options: options,
-        selectedValues: _filters[key] ?? {},
-        onSelectionChanged: (values) {},
-        searchHint: isClaro ? _claroFilterSearchHint(key, label) : null,
-        responsiveActions: isClaro,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, atualizar) => FutureBuilder<List<String>>(
+          future: opcoes,
+          builder: (context, snapshot) {
+            final carregando = snapshot.connectionState != ConnectionState.done;
+            if (carregando || snapshot.hasError) {
+              return AlertDialog(
+                scrollable: true,
+                title: Text('Filtrar $label'),
+                content: carregando
+                    ? const TFLoading(message: 'Carregando opções...')
+                    : const Text('Não foi possível carregar as opções do filtro.'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancelar'),
+                  ),
+                  if (!carregando)
+                    OutlinedButton(
+                      onPressed: () => atualizar(() {
+                        _opcoesPorFiltro.remove(key);
+                        opcoes = _opcoesDoFiltro(key);
+                      }),
+                      child: const Text('Tentar novamente'),
+                    ),
+                ],
+              );
+            }
+
+            final valores = {...snapshot.requireData, ...selecionados}.toList()
+              ..sort();
+            return MultiSelectFilterDialog(
+              title: 'Filtrar $label',
+              options: valores,
+              selectedValues: selecionados,
+              onSelectionChanged: (_) {},
+              searchHint: isClaro ? _claroFilterSearchHint(key, label) : null,
+              responsiveActions: isClaro,
+            );
+          },
+        ),
       ),
     );
 
     if (result != null && mounted) {
       setState(() {
-        _filters[key] = result;
+        _filters[key] = Set<String>.from(result);
         _currentPage = 0;
       });
       _loadData();
@@ -352,6 +397,7 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
   Widget build(BuildContext context) {
     final colors = context.tfColors;
     final isClaro = _isClaroTheme(context);
+    final erroConsulta = _erroConsulta;
 
     return Container(
       color: colors.background,
@@ -362,7 +408,19 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
           Expanded(
             child: _isLoading
                 ? const Center(child: TFLoading(message: 'Carregando dados SAP...'))
-                : _confirmacoes.isEmpty
+                : erroConsulta != null
+                    ? Center(
+                        child: TFEmptyState(
+                          icon: Icons.error_outline,
+                          title: 'Não foi possível carregar os dados SAP',
+                          description: erroConsulta,
+                          action: OutlinedButton(
+                            onPressed: _loadData,
+                            child: const Text('Tentar novamente'),
+                          ),
+                        ),
+                      )
+                    : _confirmacoes.isEmpty
                     ? const Center(
                         child: TFEmptyState(
                           icon: Icons.table_rows_outlined,
@@ -374,7 +432,8 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
                         ? _buildClaroTable()
                         : _buildLegacyTable(),
           ),
-          _buildPagination(isClaro: isClaro),
+          if (erroConsulta == null)
+            _buildPagination(isClaro: isClaro),
         ],
       ),
     );
@@ -775,15 +834,15 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
       ),
       child: Row(
         children: [
-          _buildMultiSelectFilter('Tipo', 'tipo', _tipos, isClaro: isClaro),
+          _buildMultiSelectFilter('Tipo', 'tipo', isClaro: isClaro),
           SizedBox(width: spacing.sm),
-          _buildMultiSelectFilter('Ordem', 'ordem', _ordens, isClaro: isClaro),
+          _buildMultiSelectFilter('Ordem', 'ordem', isClaro: isClaro),
           SizedBox(width: spacing.sm),
-          _buildMultiSelectFilter('Operação', 'operacao', _operacoes, isClaro: isClaro),
+          _buildMultiSelectFilter('Operação', 'operacao', isClaro: isClaro),
           SizedBox(width: spacing.sm),
-          _buildMultiSelectFilter('Status Usuário', 'status_usuario', _statusUsuarios, isClaro: isClaro),
+          _buildMultiSelectFilter('Status Usuário', 'status_usuario', isClaro: isClaro),
           SizedBox(width: spacing.sm),
-          _buildMultiSelectFilter('Centro Trabalho', 'centro_trabalho', _centrosTrabalho, isClaro: isClaro),
+          _buildMultiSelectFilter('Centro Trabalho', 'centro_trabalho', isClaro: isClaro),
         ],
       ),
     );
@@ -791,8 +850,7 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
 
   Widget _buildMultiSelectFilter(
     String label,
-    String key,
-    List<String> options, {
+    String key, {
     required bool isClaro,
   }) {
     final selectedCount = _filters[key]?.length ?? 0;
@@ -803,7 +861,7 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
 
     if (!isClaro) {
       return GestureDetector(
-        onTap: () => _openFilterDialog(label, key, options, isClaro: false),
+        onTap: () => _openFilterDialog(label, key, isClaro: false),
         child: Container(
           width: 155,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -877,7 +935,7 @@ class _ConfirmacaoSapViewState extends State<ConfirmacaoSapView> {
         borderRadius: radius.borderSm,
         focusColor: colors.focus,
         hoverColor: colors.hover,
-        onTap: () => _openFilterDialog(label, key, options, isClaro: true),
+        onTap: () => _openFilterDialog(label, key, isClaro: true),
         child: SizedBox(
           width: filterWidth,
           child: Padding(

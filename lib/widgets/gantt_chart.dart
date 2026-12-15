@@ -116,6 +116,60 @@ Color resolveGanttBarTextColor({
   return blackContrast >= whiteContrast ? Colors.black : Colors.white;
 }
 
+/// Largura mínima padrão de coluna do Gantt (comportamento legado).
+const double kGanttMinPeriodWidth = 20.0;
+
+/// Largura máxima padrão de coluna do Gantt quando o rótulo não exige largura maior.
+const double kGanttMaxPeriodWidth = 80.0;
+
+/// Espessura da borda de cada célula do cabeçalho de período.
+const double kGanttPeriodCellBorderWidth = 1.0;
+
+/// Padding esquerdo vigente da célula do cabeçalho de período.
+const double kGanttPeriodCellLeftPadding = 2.0;
+
+/// Folga direita mínima aplicada à escala semanal no tema Claro para evitar
+/// colisão com a borda e garantir pintura integral sem truncamento.
+const double kGanttWeeklyLightRightPadding = 2.0;
+
+/// Resolve a largura de coluna ([periodWidth]) compartilhada por cabeçalhos,
+/// grade, barras, detecção de clique e rolagem programática do [GanttChart].
+///
+/// Regras:
+/// - Preserva integralmente o cálculo legado (`clamp(20.0, 80.0)`) para todas
+///   as escalas fora de [GanttScale.weekly], para subdivisão horária e para os
+///   temas Escuro e AXIA.
+/// - Exclusivamente em [GanttScale.weekly] no tema Claro (sem subdivisão
+///   horária), eleva a largura mínima para comportar a largura pintada do maior
+///   rótulo semanal no [TextScaler] real somada às bordas e paddings vigentes.
+double resolveGanttPeriodWidth({
+  required double screenWidth,
+  required double desiredVisible,
+  required GanttScale scale,
+  required bool hasPeriods,
+  required bool isLightTheme,
+  bool isHourlySubdivided = false,
+  double? weeklyLabelMinWidth,
+}) {
+  if (!hasPeriods) {
+    return 40.0;
+  }
+
+  final ganttWidth = screenWidth * 0.5;
+  final baseWidth = (ganttWidth / desiredVisible) * 0.7;
+
+  double effectiveMinWidth = kGanttMinPeriodWidth;
+  if (scale == GanttScale.weekly &&
+      !isHourlySubdivided &&
+      isLightTheme &&
+      weeklyLabelMinWidth != null) {
+    effectiveMinWidth = math.max(kGanttMinPeriodWidth, weeklyLabelMinWidth);
+  }
+
+  final effectiveMaxWidth = math.max(kGanttMaxPeriodWidth, effectiveMinWidth);
+  return baseWidth.clamp(effectiveMinWidth, effectiveMaxWidth);
+}
+
 class GanttChart extends StatefulWidget {
   final List<Task> tasks;
   final DateTime startDate;
@@ -1469,6 +1523,9 @@ class _GanttChartState extends State<GanttChart> {
         if (mounted && _horizontalScrollController.hasClients) {
           // Como agora mostramos apenas o período selecionado, o scroll deve começar em 0
           _horizontalScrollController.jumpTo(0);
+          if (_monthHeaderScrollController.hasClients) {
+            _monthHeaderScrollController.jumpTo(0);
+          }
 
           // Sincronizar todas as linhas
           for (var controller in _rowScrollControllers) {
@@ -1767,6 +1824,143 @@ class _GanttChartState extends State<GanttChart> {
     return hierarchicalTasks;
   }
 
+  bool _isLightTheme(BuildContext context) {
+    final AppTheme? activeTheme = ThemeService.getCurrentTheme();
+    if (activeTheme == AppTheme.dark || activeTheme == AppTheme.axia) {
+      return false;
+    }
+
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) {
+      return false;
+    }
+
+    final ext = theme.extension<TaskFlowThemeExtension>();
+    if (ext != null) {
+      final lightColors = TaskFlowThemeExtension.light().colors;
+      final axiaColors = TaskFlowThemeExtension.axia().colors;
+      final isAxia =
+          ext.colors.primary == axiaColors.primary &&
+          ext.colors.surface == axiaColors.surface &&
+          ext.colors.surfaceSecondary == axiaColors.surfaceSecondary &&
+          ext.colors.textPrimary == axiaColors.textPrimary &&
+          ext.colors.textSecondary == axiaColors.textSecondary &&
+          ext.colors.borderSubtle == axiaColors.borderSubtle;
+      final isLight =
+          ext.colors.primary == lightColors.primary &&
+          ext.colors.surface == lightColors.surface &&
+          ext.colors.surfaceSecondary == lightColors.surfaceSecondary &&
+          ext.colors.textPrimary == lightColors.textPrimary &&
+          ext.colors.textSecondary == lightColors.textSecondary &&
+          ext.colors.borderSubtle == lightColors.borderSubtle;
+      if (isAxia && !isLight) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  TextStyle _periodHeaderTextStyle(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    return typography.labelSmall.copyWith(
+      fontSize: 11,
+      fontWeight: FontWeight.normal,
+      color: colors.textPrimary,
+    );
+  }
+
+  double _measureSingleLineTextWidth(
+    BuildContext context, {
+    required String text,
+    required TextStyle style,
+  }) {
+    final defaultTextStyle = DefaultTextStyle.of(context);
+    var effectiveStyle = style.inherit
+        ? defaultTextStyle.style.merge(style)
+        : style;
+    if (MediaQuery.boldTextOf(context)) {
+      effectiveStyle = effectiveStyle.merge(
+        const TextStyle(fontWeight: FontWeight.bold),
+      );
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: effectiveStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: defaultTextStyle.textWidthBasis,
+      textHeightBehavior:
+          DefaultTextHeightBehavior.maybeOf(context) ??
+          defaultTextStyle.textHeightBehavior,
+    )..layout(maxWidth: double.infinity);
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  double _calculateWeeklyMinPeriodWidth(
+    BuildContext context,
+    List<GanttPeriod> periods,
+  ) {
+    if (periods.isEmpty) {
+      return kGanttMinPeriodWidth;
+    }
+
+    final labelStyle = _periodHeaderTextStyle(context);
+    final measuredLabels = <String>{};
+    double maxLabelWidth = 0.0;
+    for (final period in periods) {
+      if (period.label.isEmpty || !measuredLabels.add(period.label)) {
+        continue;
+      }
+      final width = _measureSingleLineTextWidth(
+        context,
+        text: period.label,
+        style: labelStyle,
+      );
+      if (width > maxLabelWidth) {
+        maxLabelWidth = width;
+      }
+    }
+
+    if (maxLabelWidth <= 0.0) {
+      return kGanttMinPeriodWidth;
+    }
+
+    const horizontalChrome =
+        (kGanttPeriodCellBorderWidth * 2) +
+        kGanttPeriodCellLeftPadding +
+        kGanttWeeklyLightRightPadding;
+    return maxLabelWidth.ceilToDouble() + horizontalChrome;
+  }
+
+  double _calculatePeriodWidth(
+    BuildContext context, {
+    required List<GanttPeriod> periods,
+    required GanttScale scale,
+    required double desiredVisible,
+    bool isHourlySubdivided = false,
+  }) {
+    final isLight = _isLightTheme(context);
+    final weeklyLabelMinWidth =
+        scale == GanttScale.weekly && !isHourlySubdivided && isLight
+        ? _calculateWeeklyMinPeriodWidth(context, periods)
+        : null;
+
+    return resolveGanttPeriodWidth(
+      screenWidth: MediaQuery.sizeOf(context).width,
+      desiredVisible: desiredVisible,
+      scale: scale,
+      hasPeriods: periods.isNotEmpty,
+      isLightTheme: isLight,
+      isHourlySubdivided: isHourlySubdivided,
+      weeklyLabelMinWidth: weeklyLabelMinWidth,
+    );
+  }
+
   void _scrollToPeriod(
     DateTime startDate,
     DateTime endDate, {
@@ -1783,8 +1977,6 @@ class _GanttChartState extends State<GanttChart> {
                   widget.endDate,
                   widget.scale,
                 ));
-    const minP = 20.0;
-    const maxP = 80.0;
     final desiredVisible = switch (widget.scale) {
       GanttScale.hourly => 24.0,
       GanttScale.daily => 30.0,
@@ -1794,10 +1986,13 @@ class _GanttChartState extends State<GanttChart> {
       GanttScale.quarterly => 4.0,
       GanttScale.semiAnnual => 2.0,
     };
-    final ganttWidth = MediaQuery.of(context).size.width * 0.5;
-    final periodWidth = periods.isEmpty
-        ? 40.0
-        : ((ganttWidth / desiredVisible) * 0.7).clamp(minP, maxP);
+    final periodWidth = _calculatePeriodWidth(
+      context,
+      periods: periods,
+      scale: widget.scale,
+      desiredVisible: desiredVisible,
+      isHourlySubdivided: _showHourlyViewLocal,
+    );
     final startOffset = _getDateOffsetFromPeriods(
       startDate,
       periods,
@@ -1981,8 +2176,6 @@ class _GanttChartState extends State<GanttChart> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final ganttWidth = screenWidth * 0.5;
     // Escala horária desativada no dropdown: se vier, tratamos como diária
     final effectiveScale = widget.scale == GanttScale.hourly
         ? GanttScale.daily
@@ -2003,9 +2196,6 @@ class _GanttChartState extends State<GanttChart> {
       periods = _getHourlyPeriods(periods);
     }
 
-    const minPeriodWidth = 20.0;
-    const maxPeriodWidth = 80.0;
-
     // Ajustar desiredVisible se houver horas (horas configuradas por dia)
     var desiredVisible = switch (effectiveScale) {
       GanttScale.hourly => (_hourEnd - _hourStart).toDouble(),
@@ -2022,12 +2212,13 @@ class _GanttChartState extends State<GanttChart> {
       desiredVisible = desiredVisible * hoursPerDay;
     }
 
-    final periodWidth = periods.isEmpty
-        ? 40.0
-        : ((ganttWidth / desiredVisible) * 0.7).clamp(
-            minPeriodWidth,
-            maxPeriodWidth,
-          );
+    final periodWidth = _calculatePeriodWidth(
+      context,
+      periods: periods,
+      scale: effectiveScale,
+      desiredVisible: desiredVisible,
+      isHourlySubdivided: _showHourlyViewLocal,
+    );
     final totalWidth = periods.length * periodWidth;
 
     final today = DateTime.now();
@@ -2074,6 +2265,9 @@ class _GanttChartState extends State<GanttChart> {
 
               // Como mostramos apenas o período selecionado, scroll deve começar em 0
               _horizontalScrollController.jumpTo(0);
+              if (_monthHeaderScrollController.hasClients) {
+                _monthHeaderScrollController.jumpTo(0);
+              }
 
               // Sincronizar todas as linhas
               for (var controller in _rowScrollControllers) {
@@ -2097,7 +2291,6 @@ class _GanttChartState extends State<GanttChart> {
     // Removido o auto-alinhamento contínuo para permitir navegação livre do usuário
 
     final colors = context.tfColors;
-    final typography = context.tfTypography;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
@@ -2146,22 +2339,24 @@ class _GanttChartState extends State<GanttChart> {
                               left: 0,
                               top: 0,
                               bottom: 0,
-                              child: Container(
-                                width: 30,
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceSecondary,
-                                  border: Border(
-                                    right: BorderSide(
-                                      color: colors.borderSubtle,
-                                      width: 1,
+                              child: ExcludeSemantics(
+                                child: Container(
+                                  width: 30,
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceSecondary,
+                                    border: Border(
+                                      right: BorderSide(
+                                        color: colors.borderSubtle,
+                                        width: 1,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                child: Center(
-                                  child: Icon(
-                                    Icons.drag_handle,
-                                    color: colors.textSecondary,
-                                    size: 20,
+                                  child: Center(
+                                    child: Icon(
+                                      Icons.drag_handle,
+                                      color: colors.textSecondary,
+                                      size: 20,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2285,19 +2480,17 @@ class _GanttChartState extends State<GanttChart> {
                                               : colors.surface),
                                       border: Border.all(
                                         color: colors.borderSubtle,
-                                        width: 1,
+                                        width: kGanttPeriodCellBorderWidth,
                                       ),
                                     ),
                                     alignment: Alignment.centerLeft,
                                     child: Padding(
-                                      padding: const EdgeInsets.only(left: 2.0),
+                                      padding: const EdgeInsets.only(
+                                        left: kGanttPeriodCellLeftPadding,
+                                      ),
                                       child: Text(
                                         p.label,
-                                        style: typography.labelSmall.copyWith(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.normal,
-                                          color: colors.textPrimary,
-                                        ),
+                                        style: _periodHeaderTextStyle(context),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
@@ -3230,41 +3423,91 @@ class _GanttChartState extends State<GanttChart> {
   ) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    const double dragHandleWidth = 30.0;
     final List<Widget> headers = [];
+
+    Widget buildHeader({
+      required String label,
+      required double offset,
+      required double width,
+      required bool showRightBorder,
+    }) {
+      // Reserva horizontal para que o ícone fixo de 30px à esquerda não cubra
+      // o início do rótulo do grupo, mantendo offset/width alinhados ao eixo.
+      final coveredLeft = math.max(
+        0.0,
+        math.min(offset + width, dragHandleWidth) - offset,
+      );
+      final usableWidth = width - coveredLeft;
+      final horizontalStart = coveredLeft > 0 ? coveredLeft + 4.0 : 2.0;
+      const double horizontalEnd = 2.0;
+      final borderRightWidth = showRightBorder ? 1.0 : 0.0;
+      final hasVisibleLabelSpace =
+          usableWidth >= 14.0 &&
+          (horizontalStart + horizontalEnd + borderRightWidth) < width;
+
+      final Widget content = hasVisibleLabelSpace
+          ? Padding(
+              padding: EdgeInsets.only(
+                left: horizontalStart,
+                right: horizontalEnd,
+              ),
+              child: Center(
+                child: Text(
+                  label,
+                  style: typography.labelSmall.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textSecondary,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+          : const SizedBox.shrink();
+
+      return Positioned(
+        left: offset,
+        top: 0,
+        bottom: 0,
+        width: width,
+        child: Semantics(
+          container: true,
+          label: label.isNotEmpty ? label : null,
+          excludeSemantics: label.isNotEmpty,
+          child: Tooltip(
+            message: label,
+            child: Container(
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                border: Border(
+                  right: showRightBorder
+                      ? BorderSide(color: colors.borderSubtle, width: 1)
+                      : BorderSide.none,
+                  bottom: BorderSide(color: colors.borderSubtle, width: 1),
+                ),
+              ),
+              child: content,
+            ),
+          ),
+        ),
+      );
+    }
+
     String? currentGroup;
     int startIndex = 0;
     for (int i = 0; i < periods.length; i++) {
       final g = periods[i].groupLabel ?? '';
       if (currentGroup == null || g != currentGroup) {
         if (currentGroup != null) {
-          final w = (i - startIndex) * periodWidth;
-          final offset = startIndex * periodWidth;
           headers.add(
-            Positioned(
-              left: offset,
-              top: 0,
-              bottom: 0,
-              width: w,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.surfaceSecondary,
-                  border: Border(
-                    right: BorderSide(color: colors.borderSubtle, width: 1),
-                    bottom: BorderSide(color: colors.borderSubtle, width: 1),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    currentGroup,
-                    style: typography.labelSmall.copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colors.textSecondary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
+            buildHeader(
+              label: currentGroup,
+              offset: startIndex * periodWidth,
+              width: (i - startIndex) * periodWidth,
+              showRightBorder: true,
             ),
           );
         }
@@ -3273,33 +3516,12 @@ class _GanttChartState extends State<GanttChart> {
       }
     }
     if (currentGroup != null) {
-      final w = (periods.length - startIndex) * periodWidth;
-      final offset = startIndex * periodWidth;
       headers.add(
-        Positioned(
-          left: offset,
-          top: 0,
-          bottom: 0,
-          width: w,
-          child: Container(
-            decoration: BoxDecoration(
-              color: colors.surfaceSecondary,
-              border: Border(
-                bottom: BorderSide(color: colors.borderSubtle, width: 1),
-              ),
-            ),
-            child: Center(
-              child: Text(
-                currentGroup,
-                style: typography.labelSmall.copyWith(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textSecondary,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
+        buildHeader(
+          label: currentGroup,
+          offset: startIndex * periodWidth,
+          width: (periods.length - startIndex) * periodWidth,
+          showRightBorder: false,
         ),
       );
     }
@@ -4254,7 +4476,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
             children: [
               Icon(Icons.content_copy, size: 20),
               SizedBox(width: 8),
-              Text('Duplicar Período'),
+              Flexible(child: Text('Duplicar Período')),
             ],
           ),
           onTap: () {
@@ -4268,7 +4490,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
             children: [
               Icon(Icons.edit, size: 20),
               SizedBox(width: 8),
-              Text('Editar Período'),
+              Flexible(child: Text('Editar Período')),
             ],
           ),
           onTap: () {
@@ -4282,7 +4504,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
             children: [
               Icon(Icons.info_outline, size: 20),
               SizedBox(width: 8),
-              Text('Ver Detalhes'),
+              Flexible(child: Text('Ver Detalhes')),
             ],
           ),
           onTap: () {
@@ -4297,7 +4519,12 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
             children: [
               Icon(Icons.delete_outline, size: 20, color: Colors.red),
               SizedBox(width: 8),
-              Text('Excluir Período', style: TextStyle(color: Colors.red)),
+              Flexible(
+                child: Text(
+                  'Excluir Período',
+                  style: TextStyle(color: Colors.red),
+                ),
+              ),
             ],
           ),
           onTap: () {
@@ -4800,37 +5027,89 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _showSegmentDetails(BuildContext context) {
+    final locaisTexto = widget.task.locais
+        .map((local) => local.trim())
+        .where((local) => local.isNotEmpty)
+        .join(', ');
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(widget.segment.label),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildDetailRow('Tarefa', widget.task.tarefa),
-            _buildDetailRow('Tipo', widget.segment.tipo),
-            _buildDetailRow(
-              'Início',
-              '${widget.segment.dataInicio.day}/${widget.segment.dataInicio.month}/${widget.segment.dataInicio.year}',
+      builder: (dialogContext) {
+        const double dialogHorizontalInset = 16.0;
+        const double dialogContentHorizontalPadding = 24.0;
+        final availableContentWidth = math.max(
+          0.0,
+          MediaQuery.sizeOf(dialogContext).width -
+              (dialogHorizontalInset * 2) -
+              (dialogContentHorizontalPadding * 2),
+        );
+        final contentBaseStyle =
+            Theme.of(dialogContext).dialogTheme.contentTextStyle ??
+            Theme.of(dialogContext).textTheme.bodyMedium ??
+            const TextStyle(fontSize: 14.0);
+        final widestLabelWidth = _measureSingleLineTextWidth(
+          context: dialogContext,
+          text: 'Duração:',
+          style: const TextStyle(fontSize: 14.0)
+              .merge(contentBaseStyle)
+              .merge(const TextStyle(fontWeight: FontWeight.bold)),
+        );
+        final stackRows =
+            widestLabelWidth > 76.0 || availableContentWidth < 260.0;
+
+        return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: dialogHorizontalInset,
+            vertical: 24,
+          ),
+          title: Text(widget.segment.label),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDetailRow(
+                  'Tarefa',
+                  widget.task.tarefa,
+                  stackRows: stackRows,
+                ),
+                if (locaisTexto.isNotEmpty)
+                  _buildDetailRow(
+                    'Local',
+                    locaisTexto,
+                    stackRows: stackRows,
+                  ),
+                _buildDetailRow(
+                  'Tipo',
+                  widget.segment.tipo,
+                  stackRows: stackRows,
+                ),
+                _buildDetailRow(
+                  'Início',
+                  '${widget.segment.dataInicio.day}/${widget.segment.dataInicio.month}/${widget.segment.dataInicio.year}',
+                  stackRows: stackRows,
+                ),
+                _buildDetailRow(
+                  'Fim',
+                  '${widget.segment.dataFim.day}/${widget.segment.dataFim.month}/${widget.segment.dataFim.year}',
+                  stackRows: stackRows,
+                ),
+                _buildDetailRow(
+                  'Duração',
+                  '${widget.segment.dataFim.difference(widget.segment.dataInicio).inDays + 1} dias',
+                  stackRows: stackRows,
+                ),
+              ],
             ),
-            _buildDetailRow(
-              'Fim',
-              '${widget.segment.dataFim.day}/${widget.segment.dataFim.month}/${widget.segment.dataFim.year}',
-            ),
-            _buildDetailRow(
-              'Duração',
-              '${widget.segment.dataFim.difference(widget.segment.dataInicio).inDays + 1} dias',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fechar'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fechar'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -4956,7 +5235,29 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
     }
   }
 
-  Widget _buildDetailRow(String label, String value) {
+  Widget _buildDetailRow(
+    String label,
+    String value, {
+    bool stackRows = false,
+  }) {
+    if (stackRows) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$label:',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 2),
+            Text(value),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -5030,6 +5331,89 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
     return 0.0;
   }
 
+  TextPainter _createSingleLineTextPainter({
+    required BuildContext context,
+    required String text,
+    required TextStyle style,
+    required double maxWidth,
+    TextAlign textAlign = TextAlign.start,
+    String? ellipsis,
+  }) {
+    final defaultTextStyle = DefaultTextStyle.of(context);
+    var effectiveStyle = style.inherit
+        ? defaultTextStyle.style.merge(style)
+        : style;
+    if (MediaQuery.boldTextOf(context)) {
+      effectiveStyle = effectiveStyle.merge(
+        const TextStyle(fontWeight: FontWeight.bold),
+      );
+    }
+    return TextPainter(
+      text: TextSpan(text: text, style: effectiveStyle),
+      textAlign: textAlign,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+      ellipsis: ellipsis,
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: defaultTextStyle.textWidthBasis,
+      textHeightBehavior:
+          DefaultTextHeightBehavior.maybeOf(context) ??
+          defaultTextStyle.textHeightBehavior,
+    )..layout(
+      maxWidth: maxWidth.isFinite ? math.max(0.0, maxWidth) : double.infinity,
+    );
+  }
+
+  double _measureSingleLineTextHeight({
+    required BuildContext context,
+    required String text,
+    required TextStyle style,
+    required double maxWidth,
+  }) {
+    final painter = _createSingleLineTextPainter(
+      context: context,
+      text: text,
+      style: style,
+      maxWidth: maxWidth,
+      textAlign: TextAlign.center,
+      ellipsis: '\u2026',
+    );
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  double _measureSingleLineTextWidth({
+    required BuildContext context,
+    required String text,
+    required TextStyle style,
+  }) {
+    final painter = _createSingleLineTextPainter(
+      context: context,
+      text: text,
+      style: style,
+      maxWidth: double.infinity,
+    );
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  String _buildSegmentSemanticLabel() {
+    final taskName = widget.task.tarefa.trim();
+    final locationName = widget.task.locais
+        .map((local) => local.trim())
+        .where((local) => local.isNotEmpty)
+        .join(', ');
+    if (taskName.isNotEmpty && locationName.isNotEmpty) {
+      return '$taskName — Local: $locationName';
+    }
+    if (taskName.isNotEmpty) return taskName;
+    if (locationName.isNotEmpty) return 'Local: $locationName';
+    return widget.segment.label.trim();
+  }
+
   // Método para construir o conteúdo do segmento (texto ou ícone).
   // segmentTextColorOverride: quando conflito de frota (preto), usar branco.
   Widget _buildSegmentContent(
@@ -5045,53 +5429,88 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
       return const SizedBox.shrink();
     }
 
-    // Para EXECUCAO: mostrar texto (local e tarefa)
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Linha 1: Local
-        if (widget.task.locais.isNotEmpty)
-          Text(
-            _getTruncatedText(widget.task.locais.join(', '), barWidth),
-            style: TextStyle(
-              color: textColor,
-              fontSize: _getOptimalFontSize(barWidth),
-              fontWeight: FontWeight.normal,
-              shadows: [
-                Shadow(
-                  offset: const Offset(0.5, 0.5),
-                  blurRadius: 1.0,
-                  color: Colors.black.withOpacity(0.5),
-                ),
-              ],
-            ),
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            textAlign: TextAlign.center,
-          ),
-        // Linha 2: Tarefa
-        if (widget.task.tarefa.isNotEmpty)
-          Text(
-            _getTruncatedText(widget.task.tarefa, barWidth),
-            style: TextStyle(
-              color: textColor,
-              fontSize: _getOptimalFontSize(barWidth),
-              fontWeight: FontWeight.normal,
-              shadows: [
-                Shadow(
-                  offset: const Offset(0.5, 0.5),
-                  blurRadius: 1.0,
-                  color: Colors.black.withOpacity(0.5),
-                ),
-              ],
-            ),
-            overflow: TextOverflow.ellipsis,
-            maxLines: 1,
-            textAlign: TextAlign.center,
-          ),
+    final locationDisplay = widget.task.locais.isNotEmpty
+        ? _getTruncatedText(widget.task.locais.join(', '), barWidth)
+        : '';
+    final taskDisplay = widget.task.tarefa.isNotEmpty
+        ? _getTruncatedText(widget.task.tarefa, barWidth)
+        : '';
+
+    if (locationDisplay.isEmpty && taskDisplay.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final textStyle = TextStyle(
+      color: textColor,
+      fontSize: _getOptimalFontSize(barWidth),
+      fontWeight: FontWeight.normal,
+      shadows: [
+        Shadow(
+          offset: const Offset(0.5, 0.5),
+          blurRadius: 1.0,
+          color: Colors.black.withOpacity(0.5),
+        ),
       ],
+    );
+
+    Widget buildLine(String text) => Text(
+      text,
+      style: textStyle,
+      overflow: TextOverflow.ellipsis,
+      maxLines: 1,
+      softWrap: false,
+      textAlign: TextAlign.center,
+    );
+
+    // Para EXECUCAO: mede a altura real das linhas com o TextScaler ativo.
+    // Mantém duas linhas (local e tarefa) quando cabem na altura útil da barra;
+    // caso contrário, prioriza a tarefa visível (nome completo e local seguem
+    // disponíveis via semântica e em Ver Detalhes).
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableHeight = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : 46.0;
+        final availableWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : math.max(0.0, barWidth - 7.0);
+
+        if (locationDisplay.isNotEmpty && taskDisplay.isNotEmpty) {
+          final locationHeight = _measureSingleLineTextHeight(
+            context: context,
+            text: locationDisplay,
+            style: textStyle,
+            maxWidth: availableWidth,
+          );
+          final taskHeight = _measureSingleLineTextHeight(
+            context: context,
+            text: taskDisplay,
+            style: textStyle,
+            maxWidth: availableWidth,
+          );
+
+          if (locationHeight + taskHeight <= availableHeight) {
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Linha 1: Local
+                buildLine(locationDisplay),
+                // Linha 2: Tarefa
+                buildLine(taskDisplay),
+              ],
+            );
+          }
+
+          return buildLine(taskDisplay);
+        }
+
+        if (taskDisplay.isNotEmpty) {
+          return buildLine(taskDisplay);
+        }
+        return buildLine(locationDisplay);
+      },
     );
   }
 
@@ -5215,6 +5634,13 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
         (widget.conflictTooltipMessageByDayFrota != null &&
             widget.conflictTooltipMessageByDayFrota!.isNotEmpty);
 
+    final isExecutionSegment =
+        widget.segment.tipoPeriodo.toUpperCase() != 'PLANEJAMENTO' &&
+        widget.segment.tipoPeriodo.toUpperCase() != 'DESLOCAMENTO';
+    final segmentSemanticLabel = isExecutionSegment
+        ? _buildSegmentSemanticLabel()
+        : '';
+
     final stack = Stack(
       children: [
         Row(
@@ -5260,26 +5686,32 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
                     )
                   : null,
             ),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 3.0,
-                  vertical: 1.0,
-                ),
-                child: currentBarWidth < 40
-                    ? const SizedBox.shrink()
-                    : _buildSegmentContent(
-                        currentBarWidth,
-                        segmentTextColorOverride: resolveGanttBarTextColor(
-                          backgroundColor: widget.color,
-                          configuredTextColor: widget.textColor,
-                          activeTheme: ThemeService.getCurrentTheme(),
-                          surfaceColor: context.tfColors.surface,
-                          hasExecutorConflict: hasConflict,
-                          hasFleetConflict: hasConflictFrota,
-                          isDragging: _isDragging,
+            child: Semantics(
+              label: segmentSemanticLabel.isNotEmpty
+                  ? segmentSemanticLabel
+                  : null,
+              excludeSemantics: segmentSemanticLabel.isNotEmpty,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 3.0,
+                    vertical: 1.0,
+                  ),
+                  child: currentBarWidth < 40
+                      ? const SizedBox.shrink()
+                      : _buildSegmentContent(
+                          currentBarWidth,
+                          segmentTextColorOverride: resolveGanttBarTextColor(
+                            backgroundColor: widget.color,
+                            configuredTextColor: widget.textColor,
+                            activeTheme: ThemeService.getCurrentTheme(),
+                            surfaceColor: context.tfColors.surface,
+                            hasExecutorConflict: hasConflict,
+                            hasFleetConflict: hasConflictFrota,
+                            isDragging: _isDragging,
+                          ),
                         ),
-                      ),
+                ),
               ),
             ),
           ),

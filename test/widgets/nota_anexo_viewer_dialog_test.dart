@@ -5,6 +5,10 @@ import 'package:task2026/design_system/theme/taskflow_theme_extension.dart';
 import 'package:task2026/models/nota_sap_analise.dart';
 import 'package:task2026/services/nota_sap_analise_service.dart';
 import 'package:task2026/widgets/nota_workspace/nota_anexo_viewer_dialog.dart';
+import 'package:task2026/widgets/nota_workspace/nota_video_player_widget.dart';
+
+import '../integracao_local/captura_r3.dart';
+import '../integracao_local/imagem_ficticia_para_teste.dart';
 
 class MockNotaSapAnaliseServiceForViewer extends Fake
     implements NotaSapAnaliseService {
@@ -34,6 +38,7 @@ class MockNotaSapAnaliseServiceForViewer extends Fake
 
 Widget _wrapWithTheme(Widget child) {
   return MaterialApp(
+    debugShowCheckedModeBanner: false,
     theme: ThemeData(
       extensions: [TaskFlowThemeExtension.light()],
     ),
@@ -246,7 +251,7 @@ void main() {
   });
 
   testWidgets(
-      'Fase 2: Suporte técnico a Vídeo não possui autoplay e oferece botão de visualização',
+      'Vídeo usa o player embutido e oferece abrir ou baixar se a reprodução falhar',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -263,11 +268,46 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Registro em Vídeo de Campo'), findsOneWidget);
+    expect(find.byType(NotaVideoPlayerWidget), findsOneWidget);
     expect(find.text('Voo Inspecao Torre 12.mp4'), findsWidgets);
-    expect(find.text('Visualizar Vídeo'), findsOneWidget);
-    expect(find.text('Autoplay desativado por política corporativa de dados.'),
-        findsOneWidget);
+    expect(find.textContaining('Não foi possível reproduzir'), findsOneWidget);
+    expect(find.text('Abrir Externamente'), findsOneWidget);
+    expect(find.text('Baixar Vídeo'), findsOneWidget);
+  });
+
+  testWidgets('Fechar continua alcançável no visor em 390 por 844', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await prepararCapturaR3(tester);
+    prepararImagemFicticia(NetworkImage(await mockService.obterUrlAssinada(anexoFoto1)));
+    await tester.pumpWidget(_wrapWithTheme(
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => NotaAnexoViewerDialog.abrir(
+            context: context,
+            anexos: [anexoFoto1, anexoPdf],
+            indiceInicial: 0,
+            service: mockService,
+            contextoFiltro: 'Busca: "Inspeção de isolamento e ancoragem"',
+          ),
+          child: const Text('Abrir anexo'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Abrir anexo'));
+    await tester.pumpAndSettle();
+    final fechar = find.byTooltip('Fechar (Esc)');
+    expect(fechar.hitTestable(), findsOneWidget);
+    await capturarR3(tester, 'notas-anexo-visor-compacto', pasta: 'r15');
+    final abrirExterno = find.byTooltip('Abrir no navegador ou aplicativo padrão');
+    await tester.ensureVisible(abrirExterno);
+    await tester.pumpAndSettle();
+    expect(abrirExterno.hitTestable(), findsOneWidget);
+    expect(fechar.hitTestable(), findsOneWidget);
+    await tester.tap(fechar);
+    await tester.pumpAndSettle();
+    expect(find.byType(NotaAnexoViewerDialog), findsNothing);
   });
 
   testWidgets(

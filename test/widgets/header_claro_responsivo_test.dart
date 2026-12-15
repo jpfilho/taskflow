@@ -1,5 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/widgets/gantt_chart.dart';
 import 'package:task2026/widgets/header_bar.dart';
@@ -41,6 +45,110 @@ Widget _buildHarness({
 }
 
 void main() {
+  group('HeaderBar · teclado no desktop fora de Atividades', () {
+    setUpAll(() async {
+      if (!kIsWeb) return;
+      SharedPreferences.setMockInitialValues({});
+      await Supabase.initialize(
+        url: 'http://127.0.0.1:9',
+        anonKey: 'fixture-cabecalho-teclado',
+        authOptions: const FlutterAuthClientOptions(
+          autoRefreshToken: false,
+          detectSessionInUri: false,
+          localStorage: EmptyLocalStorage(),
+        ),
+      );
+    });
+    for (final canEdit in [true, false]) {
+      testWidgets('Tab após a busca indica Período e ${canEdit ? 'Criar' : 'Chat'}', (
+        tester,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1920, 1080);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _buildHarness(
+            theme: TaskFlowTheme.light(),
+            textScale: 1,
+            header: HeaderBar(
+              startDate: DateTime(2026, 6),
+              endDate: DateTime(2026, 6, 30),
+              onDateRangeChanged: (_, _) {},
+              onCreate: () {},
+              onEdit: () {},
+              onDelete: () {},
+              onSearch: (_) {},
+              onChat: () {},
+              isAtividadesScreen: false,
+              canEditTasks: canEdit,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final erroNaMontagem = tester.takeException();
+        if (erroNaMontagem != null) {
+          debugPrint('Falha ao montar cabeçalho de teste: $erroNaMontagem');
+        }
+        expect(erroNaMontagem, isNull);
+
+        bool focoEm(Finder finder) {
+          final alvo = finder.evaluate().single;
+          var dentro = false;
+          FocusManager.instance.primaryFocus?.context?.visitAncestorElements(
+            (element) {
+              dentro = element == alvo;
+              return !dentro;
+            },
+          );
+          return dentro;
+        }
+
+        final periodo = find.ancestor(
+          of: find.text('01/06/26 a 30/06/26'),
+          matching: find.byType(InkWell),
+        );
+        final comando = find.ancestor(
+          of: find.byIcon(canEdit ? Icons.add_circle_outline : Icons.chat),
+          matching: find.byType(IconButton),
+        );
+        await tester.tap(find.byType(TextField));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        debugPrint('Primeiro Tab: ${FocusManager.instance.primaryFocus}');
+        expect(focoEm(periodo), isTrue);
+
+        final indicadoresPeriodo = find.descendant(
+          of: periodo,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container && widget.foregroundDecoration is BoxDecoration,
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        debugPrint('Segundo Tab: ${FocusManager.instance.primaryFocus}');
+        expect(focoEm(comando), isTrue);
+        final lado = tester.widget<IconButton>(comando).style?.side?.resolve({
+          WidgetState.focused,
+        });
+        expect(lado?.width, 2);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(focoEm(periodo), isTrue);
+        final indicador = tester.widget<Container>(indicadoresPeriodo);
+        final decoracao = indicador.foregroundDecoration as BoxDecoration;
+        final contorno = decoracao.border! as Border;
+        expect(contorno.top.width, 2);
+        expect(1.05 / (contorno.top.color.computeLuminance() + 0.05), greaterThan(3));
+      }, skip: !kIsWeb);
+    }
+  });
+
   group('HeaderBar · Tema Claro · Fluxo de Atividades (UI-AUTH-002)', () {
     for (final viewport in _claroViewports) {
       for (final canEditTasks in [true, false]) {

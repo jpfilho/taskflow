@@ -25,6 +25,7 @@ class MockNotaSAPService extends NotaSAPService {
     List<String>? filtroGPMs,
     int? limit,
     int? offset,
+    bool propagarErro = false,
   }) async {
     return notasMock;
   }

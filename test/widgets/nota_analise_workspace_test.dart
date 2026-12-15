@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:task2026/design_system/theme/taskflow_theme_extension.dart';
@@ -8,6 +9,10 @@ import 'package:task2026/models/nota_sap_analise.dart';
 import 'package:task2026/models/nota_sap_analise_evidencia.dart';
 import 'package:task2026/services/nota_sap_analise_service.dart';
 import 'package:task2026/widgets/nota_analise_workspace.dart';
+import 'package:task2026/widgets/nota_workspace/nota_anexo_viewer_dialog.dart';
+
+import '../integracao_local/captura_r3.dart';
+import '../integracao_local/imagem_ficticia_para_teste.dart';
 
 class FakeRealtimeChannel extends Fake implements RealtimeChannel {
   @override
@@ -83,6 +88,12 @@ class MockNotaSapAnaliseService extends Fake implements NotaSapAnaliseService {
   Future<List<NotaSapAnexo>> listarAnexos(String notaSapId) async {
     return List.from(anexosDb);
   }
+
+  @override
+  Future<String> obterUrlAssinada(
+    NotaSapAnexo anexo, {
+    Duration expires = const Duration(hours: 1),
+  }) async => 'http://127.0.0.1/ficticio/${anexo.nomeArquivo}';
 
   @override
   Future<Map<String, List<NotaTipoVinculoEvidencia>>> buscarUsoDosAnexos(
@@ -542,6 +553,78 @@ void main() {
 
       expect(find.text('relatorio_inspecao.pdf'), findsOneWidget);
       expect(find.text('Workspace de Evidências Técnicas'), findsOneWidget);
+    });
+
+    testWidgets('Esc fecha só o visor e mantém a aba Anexos aberta', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await prepararCapturaR3(tester);
+      final notaFicticia = notaMock.copyWith(
+        descricao: 'Inspeção da instalação fictícia',
+        localInstalacao: 'Subestação Fictícia',
+        equipamento: 'EQ-TESTE',
+      );
+      final foto = NotaSapAnexo(
+        id: 'foto-ficticia',
+        notaSapId: notaFicticia.id!,
+        nomeArquivo: 'foto-ficticia.png',
+        nomeOriginal: 'Foto fictícia de inspeção.png',
+        tipoArquivo: NotaAnexoTipo.imagem,
+        caminhoArquivo: 'foto-ficticia.png',
+        tamanhoBytes: 1024,
+        legenda: 'Anexo de demonstração',
+        createdAt: DateTime(2026, 8, 15),
+      );
+      mockService.anexosDb.add(foto);
+      final provider = NetworkImage(await mockService.obterUrlAssinada(foto));
+      prepararImagemFicticia(provider);
+
+      var analiseFechou = false;
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: [TaskFlowThemeExtension.light()]),
+        debugShowCheckedModeBanner: false,
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              await NotaAnaliseWorkspace.abrir(
+                context,
+                nota: notaFicticia,
+                service: mockService,
+                initialTab: 3,
+              );
+              analiseFechou = true;
+            },
+            child: const Text('Abrir análise'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Abrir análise'));
+      await tester.pumpAndSettle();
+      expect(find.text('Workspace de Evidências Técnicas'), findsOneWidget);
+      final abrirFoto = find.byTooltip('Visualizar / Galeria');
+      await tester.ensureVisible(abrirFoto);
+      await tester.pumpAndSettle();
+      await tester.tap(abrirFoto);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaAnexoViewerDialog), findsOneWidget);
+      expect(find.text('1 de 1'), findsOneWidget);
+      await capturarR3(tester, 'notas-anexo-visor-aberto', pasta: 'r15');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaAnexoViewerDialog), findsNothing);
+      expect(analiseFechou, isFalse);
+      expect(find.text('Workspace de Evidências Técnicas'), findsOneWidget);
+      await capturarR3(tester, 'notas-anexo-retorno-apos-esc', pasta: 'r15');
+
+      await tester.tap(abrirFoto);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaAnexoViewerDialog), findsOneWidget);
+      await tester.tap(find.byTooltip('Fechar (Esc)'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaAnexoViewerDialog), findsNothing);
+      expect(analiseFechou, isFalse);
     });
 
     testWidgets('Teste 11: Excluir anexo da lista com confirmação',

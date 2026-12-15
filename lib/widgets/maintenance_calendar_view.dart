@@ -23,9 +23,43 @@ import '../utils/responsive.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'notas_sap_vinculadas_dialog.dart';
 
+late final ThemeData _claroReferenceTheme = TaskFlowTheme.light();
+late final ThemeData _axiaReferenceTheme = TaskFlowTheme.axia();
+
+double _effectiveTextScale(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(1.0);
+  return scale > 0 ? scale : 1.0;
+}
+
+bool _isClaroTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness != Brightness.light) return false;
+  final claroDiffersFromAxia =
+      _claroReferenceTheme.colorScheme != _axiaReferenceTheme.colorScheme ||
+      _claroReferenceTheme.scaffoldBackgroundColor !=
+          _axiaReferenceTheme.scaffoldBackgroundColor;
+  if (claroDiffersFromAxia &&
+      theme.colorScheme == _axiaReferenceTheme.colorScheme &&
+      theme.scaffoldBackgroundColor ==
+          _axiaReferenceTheme.scaffoldBackgroundColor) {
+    return false;
+  }
+  return true;
+}
+
+bool _isClaroCompactLayout(BuildContext context, {double? maxWidth}) {
+  if (!_isClaroTheme(context)) return false;
+  final width = maxWidth ?? MediaQuery.of(context).size.width;
+  final textScale = _effectiveTextScale(context);
+  return width < 600 || (width / textScale) < 460;
+}
+
 class MaintenanceCalendarView extends StatefulWidget {
   final TaskService taskService;
   final List<Task>? filteredTasks; // Tarefas já filtradas (opcional)
+  final DateTimeRange? periodoProgramacao;
+  final bool isLoading;
+  final VoidCallback? onRetryPeriod;
   final Function(Task)? onEdit;
   final Function(Task)? onDelete;
   final Function(Task)? onDuplicate;
@@ -38,6 +72,9 @@ class MaintenanceCalendarView extends StatefulWidget {
     super.key,
     required this.taskService,
     this.filteredTasks,
+    this.periodoProgramacao,
+    this.isLoading = false,
+    this.onRetryPeriod,
     this.onEdit,
     this.onDelete,
     this.onDuplicate,
@@ -52,7 +89,20 @@ class MaintenanceCalendarView extends StatefulWidget {
 }
 
 class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
-  DateTime _currentMonth = DateTime.now();
+  late DateTime _currentMonth = _mesInicial;
+
+  DateTime get _mesInicial => DateUtils.addMonthsToMonthDate(
+    widget.periodoProgramacao?.start ?? DateTime.now(),
+    0,
+  );
+
+  @override
+  void didUpdateWidget(covariant MaintenanceCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.periodoProgramacao != widget.periodoProgramacao) {
+      _currentMonth = _mesInicial;
+    }
+  }
   
   // Serviços do SAP (inicialização sob demanda preserva produção e evita dependência de backend em testes)
   late final NotaSAPService _notaSAPService = NotaSAPService();
@@ -71,19 +121,36 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     final isMobile = Responsive.isMobile(context);
 
     // Se filteredTasks foi fornecido, usar diretamente; caso contrário, buscar do TaskService
-    if (widget.filteredTasks != null) {
-      final tasks = _getTasksForMonth(widget.filteredTasks!);
-      return ColoredBox(
-        color: context.tfColors.background,
-        child: Column(
-          children: [
-            _buildMonthNavigator(isMobile),
-            Expanded(
-              child: _buildCalendar(tasks, isMobile),
+    final filteredTasks = widget.filteredTasks;
+    if (filteredTasks != null) {
+      final Widget content;
+      if (widget.isLoading) {
+        content = const Center(
+          child: CircularProgressIndicator(semanticsLabel: 'Carregando atividades do período'),
+        );
+      } else if (widget.onRetryPeriod != null) {
+        content = Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Não foi possível carregar as atividades do período.',
+                  textAlign: TextAlign.center,
+                ),
+                TextButton(
+                  onPressed: widget.onRetryPeriod,
+                  child: const Text('Tentar novamente'),
+                ),
+              ],
             ),
-          ],
-        ),
-      );
+          ),
+        );
+      } else {
+        content = _buildCalendar(_getTasksForMonth(filteredTasks), isMobile);
+      }
+      return _buildLayout(isMobile, content);
     }
 
     return FutureBuilder<List<Task>>(
@@ -98,18 +165,59 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         final allTasks = snapshot.data ?? [];
         final tasks = _getTasksForMonth(allTasks);
 
-        return ColoredBox(
-          color: context.tfColors.background,
-          child: Column(
-            children: [
-              _buildMonthNavigator(isMobile),
-              Expanded(
-                child: _buildCalendar(tasks, isMobile),
-              ),
-            ],
-          ),
-        );
+        return _buildLayout(isMobile, _buildCalendar(tasks, isMobile));
       },
+    );
+  }
+
+  Widget _buildLayout(bool isMobile, Widget content) {
+    final aviso = _buildAvisoDoPeriodo();
+    return ColoredBox(
+      color: context.tfColors.background,
+      child: Column(
+        children: [
+          _buildMonthNavigator(isMobile),
+          if (aviso != null) aviso,
+          Expanded(child: content),
+        ],
+      ),
+    );
+  }
+
+  Widget? _buildAvisoDoPeriodo() {
+    final periodo = widget.periodoProgramacao;
+    if (periodo == null) return null;
+    final inicio = DateUtils.dateOnly(periodo.start);
+    final fim = DateUtils.dateOnly(periodo.end);
+    final ultimoDia = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
+    final fora = _currentMonth.isAfter(fim) || ultimoDia.isBefore(inicio);
+    if (!fora && !inicio.isAfter(_currentMonth) && !fim.isBefore(ultimoDia)) {
+      return null;
+    }
+
+    final colors = context.tfColors;
+    return ColoredBox(
+      color: colors.surfaceSecondary,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                fora
+                    ? 'Este mês está fora do período da Programação.'
+                    : 'O período da Programação cobre parte deste mês.',
+                style: context.tfTypography.bodySmall.copyWith(color: colors.textSecondary),
+              ),
+            ),
+            if (fora)
+              TextButton(
+                onPressed: () => setState(() => _currentMonth = _mesInicial),
+                child: const Text('Voltar ao período'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -120,6 +228,84 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
       'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
       'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
     ];
+
+    if (_isClaroCompactLayout(context)) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          border: Border(
+            bottom: BorderSide(color: SapTableStyle.enabledBorderColor(context)),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Mês anterior',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: Icon(Icons.chevron_left, color: colors.textPrimary),
+                  onPressed: () {
+                    setState(() {
+                      _currentMonth =
+                          DateTime(_currentMonth.year, _currentMonth.month - 1);
+                    });
+                  },
+                ),
+                Expanded(
+                  child: Text(
+                    '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    style: typography.sectionTitle.copyWith(
+                      fontSize: 15,
+                      height: 1.15,
+                      fontWeight: FontWeight.w800,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Próximo mês',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: Icon(Icons.chevron_right, color: colors.textPrimary),
+                  onPressed: () {
+                    setState(() {
+                      _currentMonth =
+                          DateTime(_currentMonth.year, _currentMonth.month + 1);
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Atividades posicionadas pelos períodos programados',
+                textAlign: TextAlign.center,
+                softWrap: true,
+                style: typography.micro.copyWith(
+                  fontSize: 10.5,
+                  height: 1.15,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -192,14 +378,17 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     final lastDay = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
     final daysInMonth = lastDay.day;
     final startWeekday = firstDay.weekday;
-    const spacing = 6.0;
+    final isClaroCompact = _isClaroCompactLayout(context);
+    final spacing = isClaroCompact ? 4.0 : 6.0;
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      padding: isClaroCompact
+          ? const EdgeInsets.all(6)
+          : EdgeInsets.all(isMobile ? 8 : 12),
       child: Column(
         children: [
-          _buildWeekdayHeaders(isMobile),
-          const SizedBox(height: spacing),
+          _buildWeekdayHeaders(isMobile, isClaroCompact: isClaroCompact),
+          SizedBox(height: spacing),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -224,6 +413,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                   cellWidth: cellWidth,
                   cellHeight: cellHeight,
                   cellSpacing: cellSpacing,
+                  isClaroCompact: isClaroCompact,
                 );
               },
             ),
@@ -233,9 +423,36 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     );
   }
 
-  Widget _buildWeekdayHeaders(bool isMobile) {
+  Widget _buildWeekdayHeaders(bool isMobile, {bool isClaroCompact = false}) {
     final colors = context.tfColors;
     const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    if (isClaroCompact) {
+      return Row(
+        children: weekdays.map((day) {
+          return Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    day,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      );
+    }
     return Row(
       children: weekdays.map((day) {
         return Expanded(
@@ -265,6 +482,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     required double cellWidth,
     required double cellHeight,
     required double cellSpacing,
+    bool isClaroCompact = false,
   }) {
     final startWeekdayAdjusted = startWeekday % 7;
     final totalCells = daysInMonth + startWeekdayAdjusted;
@@ -296,12 +514,28 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
             _currentMonth.month == now.month &&
             _currentMonth.year == now.year;
 
-        return _buildDayCell(day, dayTasks, isToday, isMobile);
+        return _buildDayCell(
+          day,
+          dayTasks,
+          isToday,
+          isMobile,
+          cellWidth: cellWidth,
+          cellHeight: cellHeight,
+          isClaroCompact: isClaroCompact,
+        );
       },
     );
   }
 
-  Widget _buildDayCell(int day, List<Task> tasks, bool isToday, bool isMobile) {
+  Widget _buildDayCell(
+    int day,
+    List<Task> tasks,
+    bool isToday,
+    bool isMobile, {
+    required double cellWidth,
+    required double cellHeight,
+    bool isClaroCompact = false,
+  }) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final todayAccent = isDark ? colors.info : colors.primary;
@@ -310,6 +544,9 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         : colors.surface;
     final borderColor =
         isToday ? todayAccent : SapTableStyle.enabledBorderColor(context);
+    final textScale = _effectiveTextScale(context);
+    final useCompactDayBars = isClaroCompact &&
+        (cellWidth / textScale < 46 || cellHeight / textScale < 75);
 
     return Material(
       color: cellBg,
@@ -331,90 +568,176 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
             ),
             borderRadius: BorderRadius.circular(8),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          padding: useCompactDayBars
+              ? const EdgeInsets.symmetric(horizontal: 2, vertical: 2)
+              : const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.start,
             children: [
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isToday ? 6 : 0,
-                  vertical: isToday ? 1 : 0,
-                ),
-                decoration: isToday
-                    ? BoxDecoration(
-                        color: isDark
-                            ? TFPrimitiveColors.blue600
-                            : colors.primary,
-                        borderRadius: BorderRadius.circular(999),
-                      )
-                    : null,
-                child: Text(
-                  day.toString(),
-                  style: TextStyle(
-                    fontSize: isMobile ? 11.5 : 13,
-                    fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
-                    color: isToday
-                        ? colors.primaryForeground
-                        : colors.textPrimary,
+              if (useCompactDayBars)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isToday ? 4 : 0,
+                      vertical: isToday ? 1 : 0,
+                    ),
+                    decoration: isToday
+                        ? BoxDecoration(
+                            color: colors.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          )
+                        : null,
+                    child: Text(
+                      day.toString(),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.05,
+                        fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
+                        color: isToday
+                            ? colors.primaryForeground
+                            : colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isToday ? 6 : 0,
+                    vertical: isToday ? 1 : 0,
+                  ),
+                  decoration: isToday
+                      ? BoxDecoration(
+                          color: isDark
+                              ? TFPrimitiveColors.blue600
+                              : colors.primary,
+                          borderRadius: BorderRadius.circular(999),
+                        )
+                      : null,
+                  child: Text(
+                    day.toString(),
+                    style: TextStyle(
+                      fontSize: isMobile ? 11.5 : 13,
+                      fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
+                      color: isToday
+                          ? colors.primaryForeground
+                          : colors.textPrimary,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(height: 2),
               if (tasks.isNotEmpty)
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: tasks.take(3).map((task) {
-                        final statusCol = _getStatusColor(task.status);
-                        return Container(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 1,
-                            vertical: 1.5,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusCol.withValues(
-                              alpha: isDark ? 0.22 : 0.14,
-                            ),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: statusCol.withValues(
-                                alpha: isDark ? 0.6 : 0.45,
+                useCompactDayBars
+                    ? Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: tasks.take(3).map((task) {
+                            final statusCol = _getStatusColor(task.status);
+                            return Flexible(
+                              child: Semantics(
+                                label: task.tarefa,
+                                child: Container(
+                                  height: 5,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 1,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusCol.withValues(alpha: 0.8),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
                               ),
-                              width: 0.8,
-                            ),
+                            );
+                          }).toList(),
+                        ),
+                      )
+                    : Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: tasks.take(3).map((task) {
+                              final statusCol = _getStatusColor(task.status);
+                              return Container(
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 1,
+                                  vertical: 1.5,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: statusCol.withValues(
+                                    alpha: isDark ? 0.22 : 0.14,
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: statusCol.withValues(
+                                      alpha: isDark ? 0.6 : 0.45,
+                                    ),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Text(
+                                  task.tarefa,
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 8 : 9.5,
+                                    color: colors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
                           ),
-                          child: Text(
-                            task.tarefa,
-                            style: TextStyle(
-                              fontSize: isMobile ? 8 : 9.5,
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
+                        ),
+                      ),
               if (tasks.length > 3)
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Text(
-                    '+${tasks.length - 3}',
-                    style: TextStyle(
-                      fontSize: isMobile ? 8.5 : 9.5,
-                      color: todayAccent,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                useCompactDayBars
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 0.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: todayAccent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '+${tasks.length - 3}',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                height: 1.05,
+                                color: todayAccent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Text(
+                          '+${tasks.length - 3}',
+                          style: TextStyle(
+                            fontSize: isMobile ? 8.5 : 9.5,
+                            color: todayAccent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
             ],
           ),
         ),
@@ -425,6 +748,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   void _showDayTasks(int day, List<Task> tasks, {DateTime? selectedDate}) {
     final date = selectedDate ?? DateTime(_currentMonth.year, _currentMonth.month, day);
     final isMobile = MediaQuery.of(context).size.width < 600;
+    final isClaroCompact = _isClaroCompactLayout(context);
 
     showDialog(
       context: context,
@@ -440,14 +764,15 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                 : BorderSide.none,
           ),
           insetPadding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 12 : 24,
-            vertical: isMobile ? 16 : 24,
+            horizontal: isClaroCompact ? 10 : (isMobile ? 12 : 24),
+            vertical: isClaroCompact ? 12 : (isMobile ? 16 : 24),
           ),
           clipBehavior: Clip.antiAlias,
           child: Container(
             width: isMobile ? double.infinity : 780,
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(dialogContext).size.height * 0.85,
+              maxHeight: MediaQuery.of(dialogContext).size.height *
+                  (isClaroCompact ? 0.90 : 0.85),
             ),
             child: _DayTasksModal(
             day: day,
@@ -508,334 +833,371 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E);
     final obsBodyColor = isDark ? colors.textPrimary : const Color(0xFF451A03);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: borderColor,
-          width: 1,
-        ),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Header: Barra de status lateral, título, badges e ações
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 4,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: statusColor,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      task.tarefa,
-                      style: typography.cardTitle.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
-                        height: 1.25,
+    return LayoutBuilder(
+      builder: (cardContext, cardConstraints) {
+        final isClaroCompact = _isClaroCompactLayout(
+          cardContext,
+          maxWidth: cardConstraints.maxWidth,
+        );
+        final textScale = _effectiveTextScale(cardContext);
+        final moveActionsToBadges =
+            isClaroCompact && (cardConstraints.maxWidth / textScale) < 260;
+        final hasTaskActions = onEdit != null ||
+            onDelete != null ||
+            onDuplicate != null ||
+            onCreateSubtask != null;
+
+        final chatButton = IconButton(
+          icon: Icon(
+            Icons.chat_bubble_outline_rounded,
+            size: 20,
+            color: isDark ? const Color(0xFF60A5FA) : colors.primary,
+          ),
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(),
+          style: moveActionsToBadges
+              ? IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                )
+              : null,
+          onPressed: () => _abrirChatTarefa(task),
+          tooltip: 'Abrir chat da tarefa',
+        );
+
+        final actionsMenu = hasTaskActions
+            ? PopupMenuButton<String>(
+                icon: Icon(Icons.more_vert_rounded, size: 20, color: colors.textSecondary),
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'edit':
+                      onEdit?.call(task);
+                      break;
+                    case 'delete':
+                      onDelete?.call(task);
+                      break;
+                    case 'duplicate':
+                      onDuplicate?.call(task);
+                      break;
+                    case 'subtask':
+                      onCreateSubtask?.call(task);
+                      break;
+                  }
+                },
+                itemBuilder: (context) => [
+                  if (onEdit != null)
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit, size: 18, color: Colors.blue),
+                          SizedBox(width: 8),
+                          Text('Editar'),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                  if (onDuplicate != null)
+                    const PopupMenuItem(
+                      value: 'duplicate',
+                      child: Row(
+                        children: [
+                          Icon(Icons.copy, size: 18, color: Colors.orange),
+                          SizedBox(width: 8),
+                          Text('Duplicar'),
+                        ],
+                      ),
+                    ),
+                  if (onCreateSubtask != null && task.isMainTask)
+                    const PopupMenuItem(
+                      value: 'subtask',
+                      child: Row(
+                        children: [
+                          Icon(Icons.add_task, size: 18, color: Colors.green),
+                          SizedBox(width: 8),
+                          Text('Inserir Subtarefa'),
+                        ],
+                      ),
+                    ),
+                  if (onDelete != null)
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete, size: 18, color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('Excluir'),
+                        ],
+                      ),
+                    ),
+                ],
+              )
+            : null;
+
+        return Container(
+          padding: EdgeInsets.all(isClaroCompact ? 12 : 16),
+          decoration: BoxDecoration(
+            color: cardSurface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: borderColor,
+              width: 1,
+            ),
+            boxShadow: isDark
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.04),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header: Barra de status lateral, título, badges e ações
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 4,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: statusColor,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  SizedBox(width: isClaroCompact ? 10 : 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (task.tipo.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceSecondary,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: borderColor),
+                        Text(
+                          task.tarefa,
+                          style: typography.cardTitle.copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (task.tipo.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: borderColor),
+                                ),
+                                child: Text(
+                                  task.tipo,
+                                  style: typography.labelSmall.copyWith(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: statusColor.withOpacity(isDark ? 0.20 : 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: statusBadgeText.withOpacity(isDark ? 0.55 : 0.45),
+                                ),
+                              ),
+                              child: Text(
+                                task.status,
+                                style: typography.labelSmall.copyWith(
+                                  color: statusBadgeText,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
                             ),
+                            if (!task.isMainTask)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: subtaskColor.withOpacity(isDark ? 0.18 : 0.10),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: subtaskColor.withOpacity(0.40)),
+                                ),
+                                child: Text(
+                                  'Subtarefa',
+                                  style: typography.labelSmall.copyWith(
+                                    color: subtaskColor,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            if (moveActionsToBadges) chatButton,
+                            if (moveActionsToBadges && actionsMenu != null)
+                              actionsMenu,
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!moveActionsToBadges) ...[
+                    const SizedBox(width: 8),
+                    // Botão de chat
+                    chatButton,
+                    if (actionsMenu != null) actionsMenu,
+                  ],
+                ],
+              ),
+
+              // Mini Gantt / Linha do Tempo da Programação
+              _buildMiniGanttTimeline(
+                task,
+                selectedDate,
+                isClaroCompact: isClaroCompact,
+              ),
+
+              const SizedBox(height: 14),
+
+              // Seção de Recursos e Localização em Chips
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (task.locais.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.location_on_outlined,
+                      label: 'Local',
+                      value: task.locais.join(', '),
+                      color: isDark ? const Color(0xFF94A3B8) : Colors.blueGrey,
+                    ),
+                  if (task.equipes.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.groups_outlined,
+                      label: 'Equipe',
+                      value: task.equipes.join(', '),
+                      color: isDark ? const Color(0xFF818CF8) : Colors.indigo,
+                    ),
+                  if (task.executores.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.person_outline,
+                      label: 'Executores',
+                      value: task.executores.join(', '),
+                      color: isDark ? const Color(0xFF2DD4BF) : Colors.teal,
+                    )
+                  else if (task.executor.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.person_outline,
+                      label: 'Executor',
+                      value: task.executor,
+                      color: isDark ? const Color(0xFF2DD4BF) : Colors.teal,
+                    ),
+                  if (task.frota.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.directions_car_outlined,
+                      label: 'Frota',
+                      value: task.frota,
+                      color: isDark ? const Color(0xFFFBBF24) : Colors.amber[900],
+                    ),
+                  if (task.coordenador.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.badge_outlined,
+                      label: 'Coord.',
+                      value: task.coordenador,
+                      color: isDark ? const Color(0xFFC084FC) : Colors.purple,
+                    ),
+                  if (task.regional.isNotEmpty || task.divisao.isNotEmpty)
+                    _buildResourceChip(
+                      icon: Icons.domain_outlined,
+                      label: 'Regional/Divisão',
+                      value: [task.regional, task.divisao].where((s) => s.isNotEmpty).join(' • '),
+                      color: isDark ? colors.textSecondary : Colors.grey[700],
+                    ),
+                ],
+              ),
+
+              // Carrossel de anexos (imagens)
+              if (imagens != null && imagens.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                StatefulBuilder(
+                  builder: (context, setCarouselState) {
+                    final controller = imagePageControllers?[task.id];
+                    final currentIdx = currentImageIndex?[task.id] ?? 0;
+                    return _buildImageCarousel(
+                      task,
+                      imagens,
+                      controller: controller,
+                      currentIndex: currentIdx,
+                      onPageChanged: (index) {
+                        if (currentImageIndex != null) {
+                          currentImageIndex[task.id] = index;
+                        }
+                        setCarouselState(() {});
+                      },
+                    );
+                  },
+                ),
+              ],
+
+              // Observações
+              if (task.observacoes != null && task.observacoes!.trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: obsBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: obsBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.sticky_note_2_outlined, size: 14, color: obsAccent),
+                          const SizedBox(width: 4),
+                          Flexible(
                             child: Text(
-                              task.tipo,
+                              'Observações:',
                               style: typography.labelSmall.copyWith(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: colors.textPrimary,
+                                color: obsLabelColor,
                               ),
                             ),
                           ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: statusColor.withOpacity(isDark ? 0.20 : 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: statusBadgeText.withOpacity(isDark ? 0.55 : 0.45),
-                            ),
-                          ),
-                          child: Text(
-                            task.status,
-                            style: typography.labelSmall.copyWith(
-                              color: statusBadgeText,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                        if (!task.isMainTask)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: subtaskColor.withOpacity(isDark ? 0.18 : 0.10),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: subtaskColor.withOpacity(0.40)),
-                            ),
-                            child: Text(
-                              'Subtarefa',
-                              style: typography.labelSmall.copyWith(
-                                color: subtaskColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 10,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Botão de chat
-              IconButton(
-                icon: Icon(
-                  Icons.chat_bubble_outline_rounded,
-                  size: 20,
-                  color: isDark ? const Color(0xFF60A5FA) : colors.primary,
-                ),
-                padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(),
-                onPressed: () => _abrirChatTarefa(task),
-                tooltip: 'Abrir chat da tarefa',
-              ),
-              if (onEdit != null || onDelete != null || onDuplicate != null || onCreateSubtask != null)
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert_rounded, size: 20, color: colors.textSecondary),
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'edit':
-                        onEdit?.call(task);
-                        break;
-                      case 'delete':
-                        onDelete?.call(task);
-                        break;
-                      case 'duplicate':
-                        onDuplicate?.call(task);
-                        break;
-                      case 'subtask':
-                        onCreateSubtask?.call(task);
-                        break;
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    if (onEdit != null)
-                      const PopupMenuItem(
-                        value: 'edit',
-                        child: Row(
-                          children: [
-                            Icon(Icons.edit, size: 18, color: Colors.blue),
-                            SizedBox(width: 8),
-                            Text('Editar'),
-                          ],
-                        ),
+                        ],
                       ),
-                    if (onDuplicate != null)
-                      const PopupMenuItem(
-                        value: 'duplicate',
-                        child: Row(
-                          children: [
-                            Icon(Icons.copy, size: 18, color: Colors.orange),
-                            SizedBox(width: 8),
-                            Text('Duplicar'),
-                          ],
-                        ),
-                      ),
-                    if (onCreateSubtask != null && task.isMainTask)
-                      const PopupMenuItem(
-                        value: 'subtask',
-                        child: Row(
-                          children: [
-                            Icon(Icons.add_task, size: 18, color: Colors.green),
-                            SizedBox(width: 8),
-                            Text('Inserir Subtarefa'),
-                          ],
-                        ),
-                      ),
-                    if (onDelete != null)
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete, size: 18, color: Colors.red),
-                            SizedBox(width: 8),
-                            Text('Excluir'),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-
-          // Mini Gantt / Linha do Tempo da Programação
-          _buildMiniGanttTimeline(task, selectedDate),
-
-          const SizedBox(height: 14),
-
-          // Seção de Recursos e Localização em Chips
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (task.locais.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.location_on_outlined,
-                  label: 'Local',
-                  value: task.locais.join(', '),
-                  color: isDark ? const Color(0xFF94A3B8) : Colors.blueGrey,
-                ),
-              if (task.equipes.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.groups_outlined,
-                  label: 'Equipe',
-                  value: task.equipes.join(', '),
-                  color: isDark ? const Color(0xFF818CF8) : Colors.indigo,
-                ),
-              if (task.executores.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.person_outline,
-                  label: 'Executores',
-                  value: task.executores.join(', '),
-                  color: isDark ? const Color(0xFF2DD4BF) : Colors.teal,
-                )
-              else if (task.executor.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.person_outline,
-                  label: 'Executor',
-                  value: task.executor,
-                  color: isDark ? const Color(0xFF2DD4BF) : Colors.teal,
-                ),
-              if (task.frota.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.directions_car_outlined,
-                  label: 'Frota',
-                  value: task.frota,
-                  color: isDark ? const Color(0xFFFBBF24) : Colors.amber[900],
-                ),
-              if (task.coordenador.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.badge_outlined,
-                  label: 'Coord.',
-                  value: task.coordenador,
-                  color: isDark ? const Color(0xFFC084FC) : Colors.purple,
-                ),
-              if (task.regional.isNotEmpty || task.divisao.isNotEmpty)
-                _buildResourceChip(
-                  icon: Icons.domain_outlined,
-                  label: 'Regional/Divisão',
-                  value: [task.regional, task.divisao].where((s) => s.isNotEmpty).join(' • '),
-                  color: isDark ? colors.textSecondary : Colors.grey[700],
-                ),
-            ],
-          ),
-
-          // Carrossel de anexos (imagens)
-          if (imagens != null && imagens.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            StatefulBuilder(
-              builder: (context, setCarouselState) {
-                final controller = imagePageControllers?[task.id];
-                final currentIdx = currentImageIndex?[task.id] ?? 0;
-                return _buildImageCarousel(
-                  task,
-                  imagens,
-                  controller: controller,
-                  currentIndex: currentIdx,
-                  onPageChanged: (index) {
-                    if (currentImageIndex != null) {
-                      currentImageIndex[task.id] = index;
-                    }
-                    setCarouselState(() {});
-                  },
-                );
-              },
-            ),
-          ],
-
-          // Observações
-          if (task.observacoes != null && task.observacoes!.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: obsBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: obsBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.sticky_note_2_outlined, size: 14, color: obsAccent),
-                      const SizedBox(width: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'Observações:',
-                        style: typography.labelSmall.copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: obsLabelColor,
+                        task.observacoes!.trim(),
+                        style: typography.bodySmall.copyWith(
+                          fontSize: 12,
+                          color: obsBodyColor,
+                          height: 1.35,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    task.observacoes!.trim(),
-                    style: typography.bodySmall.copyWith(
-                      fontSize: 12,
-                      color: obsBodyColor,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
 
-          // Informações SAP
-          const SizedBox(height: 12),
-          _buildSAPActionButton(task),
-        ],
-      ),
+              // Informações SAP
+              const SizedBox(height: 12),
+              _buildSAPActionButton(task),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -886,7 +1248,11 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     );
   }
 
-  Widget _buildMiniGanttTimeline(Task task, DateTime? selectedDate) {
+  Widget _buildMiniGanttTimeline(
+    Task task,
+    DateTime? selectedDate, {
+    bool isClaroCompact = false,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -930,6 +1296,47 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
       }
     }
 
+    final totalDaysBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: isDark ? colors.surfaceSecondary : colors.surface,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: borderColor),
+      ),
+      child: Text(
+        '$totalDays ${totalDays == 1 ? 'dia' : 'dias'}',
+        style: typography.labelSmall.copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: colors.textPrimary,
+        ),
+      ),
+    );
+
+    final selectedDayBadge = selectedDayIndex != null
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: selectedBg,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: selectedBorder),
+            ),
+            child: Text(
+              'Dia $selectedDayIndex de $totalDays',
+              style: typography.labelSmall.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: selectedText,
+              ),
+            ),
+          )
+        : null;
+
+    final textScale = _effectiveTextScale(context);
+    final dayTileWidth = isClaroCompact && textScale > 1.25
+        ? (50 * (textScale > 1.5 ? 1.5 : textScale)).roundToDouble()
+        : 50.0;
+
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(12),
@@ -942,79 +1349,108 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header da Programação
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: selectedAccent.withOpacity(isDark ? 0.18 : 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.calendar_month_outlined, size: 16, color: selectedAccent),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
+          if (isClaroCompact)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Período da Programação',
-                      style: typography.labelSmall.copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textSecondary,
-                        letterSpacing: 0.2,
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: selectedAccent.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.calendar_month_outlined,
+                        size: 16,
+                        color: selectedAccent,
                       ),
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      '${_formatDate(task.dataInicio)} até ${_formatDate(task.dataFim)}',
-                      style: typography.cardTitle.copyWith(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Período da Programação',
+                            style: typography.labelSmall.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textSecondary,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '${_formatDate(task.dataInicio)} até ${_formatDate(task.dataFim)}',
+                            style: typography.cardTitle.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isDark ? colors.surfaceSecondary : colors.surface,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Text(
-                  '$totalDays ${totalDays == 1 ? 'dia' : 'dias'}',
-                  style: typography.labelSmall.copyWith(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              if (selectedDayIndex != null) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: selectedBg,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: selectedBorder),
-                  ),
-                  child: Text(
-                    'Dia $selectedDayIndex de $totalDays',
-                    style: typography.labelSmall.copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: selectedText,
-                    ),
-                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    totalDaysBadge,
+                    if (selectedDayBadge != null) selectedDayBadge,
+                  ],
                 ),
               ],
-            ],
-          ),
+            )
+          else
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: selectedAccent.withOpacity(isDark ? 0.18 : 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(Icons.calendar_month_outlined, size: 16, color: selectedAccent),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Período da Programação',
+                        style: typography.labelSmall.copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textSecondary,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        '${_formatDate(task.dataInicio)} até ${_formatDate(task.dataFim)}',
+                        style: typography.cardTitle.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                totalDaysBadge,
+                if (selectedDayBadge != null) ...[
+                  const SizedBox(width: 6),
+                  selectedDayBadge,
+                ],
+              ],
+            ),
           const SizedBox(height: 12),
           // Régua horizontal de dias (Mini Gantt)
           SingleChildScrollView(
@@ -1034,7 +1470,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                 return Tooltip(
                   message: '${_formatDate(d)} • $segLabel${isSelected ? ' (Dia Selecionado)' : ''}',
                   child: Container(
-                    width: 50,
+                    width: dayTileWidth,
                     margin: const EdgeInsets.only(right: 6),
                     decoration: BoxDecoration(
                       color: isSelected
@@ -1119,62 +1555,128 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
           ),
           const SizedBox(height: 8),
           // Legenda
-          Row(
-            children: [
-              if (tiposPresentes.contains('EXECUCAO'))
-                _buildMiniGanttLegendItem(const Color(0xFF2E7D32), 'Execução'),
-              if (tiposPresentes.contains('DESLOCAMENTO'))
-                _buildMiniGanttLegendItem(const Color(0xFF1976D2), 'Deslocamento'),
-              if (tiposPresentes.contains('PLANEJAMENTO'))
-                _buildMiniGanttLegendItem(const Color(0xFF0097A7), 'Planejamento'),
-              const Spacer(),
-              if (isSelectedWithin)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: selectedAccent,
-                        shape: BoxShape.circle,
+          if (isClaroCompact)
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (tiposPresentes.contains('EXECUCAO'))
+                  _buildMiniGanttLegendItem(
+                    const Color(0xFF2E7D32),
+                    'Execução',
+                    compactWrap: true,
+                  ),
+                if (tiposPresentes.contains('DESLOCAMENTO'))
+                  _buildMiniGanttLegendItem(
+                    const Color(0xFF1976D2),
+                    'Deslocamento',
+                    compactWrap: true,
+                  ),
+                if (tiposPresentes.contains('PLANEJAMENTO'))
+                  _buildMiniGanttLegendItem(
+                    const Color(0xFF0097A7),
+                    'Planejamento',
+                    compactWrap: true,
+                  ),
+                if (isSelectedWithin)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: selectedAccent,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Dia Selecionado (${selectedDate!.day})',
-                      style: typography.labelSmall.copyWith(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: selectedText,
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'Dia Selecionado (${selectedDate!.day})',
+                          style: typography.labelSmall.copyWith(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: selectedText,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
+                    ],
+                  ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                if (tiposPresentes.contains('EXECUCAO'))
+                  _buildMiniGanttLegendItem(const Color(0xFF2E7D32), 'Execução'),
+                if (tiposPresentes.contains('DESLOCAMENTO'))
+                  _buildMiniGanttLegendItem(const Color(0xFF1976D2), 'Deslocamento'),
+                if (tiposPresentes.contains('PLANEJAMENTO'))
+                  _buildMiniGanttLegendItem(const Color(0xFF0097A7), 'Planejamento'),
+                const Spacer(),
+                if (isSelectedWithin)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: selectedAccent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Dia Selecionado (${selectedDate!.day})',
+                        style: typography.labelSmall.copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: selectedText,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildMiniGanttLegendItem(Color color, String label) {
+  Widget _buildMiniGanttLegendItem(
+    Color color,
+    String label, {
+    bool compactWrap = false,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(2),
-            ),
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
           ),
-          const SizedBox(width: 4),
+        ),
+        const SizedBox(width: 4),
+        if (compactWrap)
+          Flexible(
+            child: Text(
+              label,
+              style: typography.labelSmall.copyWith(
+                fontSize: 10,
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          )
+        else
           Text(
             label,
             style: typography.labelSmall.copyWith(
@@ -1183,8 +1685,12 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
               fontWeight: FontWeight.w500,
             ),
           ),
-        ],
-      ),
+      ],
+    );
+    if (compactWrap) return row;
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: row,
     );
   }
 
@@ -2894,117 +3400,299 @@ class _DayTasksModalState extends State<_DayTasksModal> {
     final dateStr =
         '${widget.selectedDate.day} de ${monthNames[widget.selectedDate.month - 1]} de ${widget.selectedDate.year}';
 
-    return ColoredBox(
-      color: colors.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header TFDS: título, data completa, contador e botão fechar
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: isDark ? 0.18 : 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.calendar_today_rounded,
-                    color: accent,
-                    size: 20,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isClaro = _isClaroTheme(context);
+        final isClaroCompact = _isClaroCompactLayout(
+          context,
+          maxWidth: constraints.maxWidth,
+        );
+        final titleNamesRoute =
+            isClaro && Theme.of(context).platform != TargetPlatform.iOS;
+
+        Widget wrapClaroTitle(Widget child) {
+          if (!isClaro) return child;
+          return Semantics(
+            container: true,
+            header: true,
+            namesRoute: titleNamesRoute,
+            child: child,
+          );
+        }
+
+        Widget wrapClaroText(Widget child) {
+          if (!isClaro) return child;
+          return Semantics(
+            container: true,
+            child: child,
+          );
+        }
+
+        Widget wrapClaroDecorative(Widget child) {
+          if (!isClaro) return child;
+          return ExcludeSemantics(child: child);
+        }
+
+        final rawCounterBadge = Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 4,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surfaceSecondary,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: SapTableStyle.enabledBorderColor(context),
+            ),
+          ),
+          child: Text(
+            '${_currentIndex + 1} de ${widget.tasks.length}',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: colors.textPrimary,
+            ),
+          ),
+        );
+        final counterBadge = isClaro
+            ? Semantics(
+                container: true,
+                liveRegion: true,
+                child: rawCounterBadge,
+              )
+            : rawCounterBadge;
+
+        final rawPageIndicator = widget.tasks.length <= 10
+            ? SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(
+                    widget.tasks.length,
+                    (index) => Container(
+                      width: _currentIndex == index ? 18 : 7,
+                      height: 7,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        color: _currentIndex == index
+                            ? accent
+                            : colors.borderStrong,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
+              )
+            : Text(
+                'Página ${_currentIndex + 1} / ${widget.tasks.length}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textSecondary,
+                ),
+              );
+        final pageIndicator = widget.tasks.length <= 10
+            ? wrapClaroDecorative(rawPageIndicator)
+            : wrapClaroText(rawPageIndicator);
+
+        return ColoredBox(
+          color: colors.surface,
+          child: Padding(
+            padding: EdgeInsets.all(isClaroCompact ? 14 : 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Header TFDS: título, data completa, contador e botão fechar
+                if (isClaroCompact)
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        'Atividades do dia ${widget.day}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.sectionTitle.copyWith(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          wrapClaroDecorative(
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.calendar_today_rounded,
+                                color: accent,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: wrapClaroTitle(
+                              Text(
+                                'Atividades do dia ${widget.day}',
+                                style: typography.sectionTitle.copyWith(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.textPrimary,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 22,
+                              color: colors.textPrimary,
+                            ),
+                            padding: const EdgeInsets.all(6),
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            style: IconButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                            tooltip: 'Fechar',
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        dateStr,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colors.textSecondary,
-                          fontWeight: FontWeight.w500,
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            wrapClaroText(
+                              Text(
+                                dateStr,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            if (widget.tasks.length > 1) counterBadge,
+                          ],
                         ),
                       ),
                     ],
+                  )
+                else
+                  Row(
+                    children: [
+                      wrapClaroDecorative(
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: isDark ? 0.18 : 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.calendar_today_rounded,
+                            color: accent,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            wrapClaroTitle(
+                              Text(
+                                'Atividades do dia ${widget.day}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: typography.sectionTitle.copyWith(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            wrapClaroText(
+                              Text(
+                                dateStr,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.tasks.length > 1) counterBadge,
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 22,
+                          color: colors.textPrimary,
+                        ),
+                        padding: const EdgeInsets.all(6),
+                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        onPressed: () => Navigator.of(context).pop(),
+                        tooltip: 'Fechar',
+                      ),
+                    ],
                   ),
+                SizedBox(height: isClaroCompact ? 8 : 12),
+                Divider(
+                  height: 1,
+                  color: SapTableStyle.enabledBorderColor(context),
                 ),
+                SizedBox(height: isClaroCompact ? 8 : 12),
+                // Conteúdo: PageView se houver múltiplas tarefas, ou card simples
                 if (widget.tasks.length > 1)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
+                  Expanded(
+                    child: PageView.builder(
+                      controller: _pageController,
+                      itemCount: widget.tasks.length,
+                      onPageChanged: (index) {
+                        setState(() {
+                          _currentIndex = index;
+                        });
+                      },
+                      itemBuilder: (context, index) {
+                        final task = widget.tasks[index];
+                        final imagens = _imagensPorTarefa[task.id] ?? [];
+                        return SingleChildScrollView(
+                          child: widget.buildTaskCard(
+                            task,
+                            imagens: imagens,
+                            onEdit: widget.onEdit,
+                            onDelete: widget.onDelete,
+                            onDuplicate: widget.onDuplicate,
+                            onCreateSubtask: widget.onCreateSubtask,
+                            imagePageControllers: _imagePageControllers,
+                            currentImageIndex: _currentImageIndex,
+                          ),
+                        );
+                      },
                     ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceSecondary,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: SapTableStyle.enabledBorderColor(context),
-                      ),
-                    ),
-                    child: Text(
-                      '${_currentIndex + 1} de ${widget.tasks.length}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 22,
-                    color: colors.textPrimary,
-                  ),
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                  onPressed: () => Navigator.of(context).pop(),
-                  tooltip: 'Fechar',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Divider(
-              height: 1,
-              color: SapTableStyle.enabledBorderColor(context),
-            ),
-            const SizedBox(height: 12),
-            // Conteúdo: PageView se houver múltiplas tarefas, ou card simples
-            if (widget.tasks.length > 1)
-              Expanded(
-                child: PageView.builder(
-                  controller: _pageController,
-                  itemCount: widget.tasks.length,
-                  onPageChanged: (index) {
-                    setState(() {
-                      _currentIndex = index;
-                    });
-                  },
-                  itemBuilder: (context, index) {
-                    final task = widget.tasks[index];
-                    final imagens = _imagensPorTarefa[task.id] ?? [];
-                    return SingleChildScrollView(
+                  )
+                else
+                  Expanded(
+                    child: SingleChildScrollView(
                       child: widget.buildTaskCard(
-                        task,
-                        imagens: imagens,
+                        widget.tasks.first,
+                        imagens: _imagensPorTarefa[widget.tasks.first.id] ?? [],
                         onEdit: widget.onEdit,
                         onDelete: widget.onDelete,
                         onDuplicate: widget.onDuplicate,
@@ -3012,112 +3700,131 @@ class _DayTasksModalState extends State<_DayTasksModal> {
                         imagePageControllers: _imagePageControllers,
                         currentImageIndex: _currentImageIndex,
                       ),
-                    );
-                  },
-                ),
-              )
-            else
-              Expanded(
-                child: SingleChildScrollView(
-                  child: widget.buildTaskCard(
-                    widget.tasks.first,
-                    imagens: _imagensPorTarefa[widget.tasks.first.id] ?? [],
-                    onEdit: widget.onEdit,
-                    onDelete: widget.onDelete,
-                    onDuplicate: widget.onDuplicate,
-                    onCreateSubtask: widget.onCreateSubtask,
-                    imagePageControllers: _imagePageControllers,
-                    currentImageIndex: _currentImageIndex,
-                  ),
-                ),
-              ),
-            // Indicadores e navegação (apenas se houver múltiplas tarefas)
-            if (widget.tasks.length > 1) ...[
-              const SizedBox(height: 10),
-              Divider(
-                height: 1,
-                color: SapTableStyle.enabledBorderColor(context),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: accent,
-                      disabledForegroundColor: colors.textMuted,
                     ),
-                    icon: const Icon(Icons.chevron_left, size: 18),
-                    label: const Text('Anterior'),
-                    onPressed: _currentIndex > 0
-                        ? () {
-                            _pageController.previousPage(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                            );
-                          }
-                        : null,
                   ),
-                  // Indicador adaptativo: pontos até 10 itens, badge compacto acima de 10
-                  Expanded(
-                    child: Center(
-                      child: widget.tasks.length <= 10
-                          ? SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: List.generate(
-                                  widget.tasks.length,
-                                  (index) => Container(
-                                    width: _currentIndex == index ? 18 : 7,
-                                    height: 7,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(4),
-                                      color: _currentIndex == index
-                                          ? accent
-                                          : colors.borderStrong,
-                                    ),
+                // Indicadores e navegação (apenas se houver múltiplas tarefas)
+                if (widget.tasks.length > 1) ...[
+                  SizedBox(height: isClaroCompact ? 8 : 10),
+                  Divider(
+                    height: 1,
+                    color: SapTableStyle.enabledBorderColor(context),
+                  ),
+                  SizedBox(height: isClaroCompact ? 6 : 8),
+                  if (isClaroCompact)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Center(child: pageIndicator),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: accent,
+                                  disabledForegroundColor: colors.textMuted,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 6,
                                   ),
+                                  minimumSize: const Size(0, 36),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                  textStyle: const TextStyle(fontSize: 13),
                                 ),
+                                icon: const Icon(Icons.chevron_left, size: 18),
+                                label: const Text('Anterior'),
+                                onPressed: _currentIndex > 0
+                                    ? () {
+                                        _pageController.previousPage(
+                                          duration: const Duration(milliseconds: 300),
+                                          curve: Curves.easeInOut,
+                                        );
+                                      }
+                                    : null,
                               ),
-                            )
-                          : Text(
-                              'Página ${_currentIndex + 1} / ${widget.tasks.length}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textSecondary,
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: accent,
+                                  disabledForegroundColor: colors.textMuted,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: const Size(0, 36),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                  textStyle: const TextStyle(fontSize: 13),
+                                ),
+                                label: const Text('Próxima'),
+                                icon: const Icon(Icons.chevron_right, size: 18),
+                                onPressed: _currentIndex < widget.tasks.length - 1
+                                    ? () {
+                                        _pageController.nextPage(
+                                          duration: const Duration(milliseconds: 300),
+                                          curve: Curves.easeInOut,
+                                        );
+                                      }
+                                    : null,
                               ),
-                            ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: accent,
+                            disabledForegroundColor: colors.textMuted,
+                          ),
+                          icon: const Icon(Icons.chevron_left, size: 18),
+                          label: const Text('Anterior'),
+                          onPressed: _currentIndex > 0
+                              ? () {
+                                  _pageController.previousPage(
+                                    duration: const Duration(milliseconds: 300),
+                                    curve: Curves.easeInOut,
+                                  );
+                                }
+                              : null,
+                        ),
+                        // Indicador adaptativo: pontos até 10 itens, badge compacto acima de 10
+                        Expanded(
+                          child: Center(child: pageIndicator),
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: accent,
+                            disabledForegroundColor: colors.textMuted,
+                          ),
+                          label: const Text('Próxima'),
+                          icon: const Icon(Icons.chevron_right, size: 18),
+                          onPressed: _currentIndex < widget.tasks.length - 1
+                              ? () {
+                                  _pageController.nextPage(
+                                    duration: const Duration(milliseconds: 300),
+                                    curve: Curves.easeInOut,
+                                  );
+                                }
+                              : null,
+                        ),
+                      ],
                     ),
-                  ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: accent,
-                      disabledForegroundColor: colors.textMuted,
-                    ),
-                    label: const Text('Próxima'),
-                    icon: const Icon(Icons.chevron_right, size: 18),
-                    onPressed: _currentIndex < widget.tasks.length - 1
-                        ? () {
-                            _pageController.nextPage(
-                              duration: const Duration(milliseconds: 300),
-                              curve: Curves.easeInOut,
-                            );
-                          }
-                        : null,
-                  ),
                 ],
-              ),
-            ],
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

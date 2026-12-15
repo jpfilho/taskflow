@@ -50,6 +50,7 @@ class HeaderBar extends StatefulWidget {
   final VoidCallback? onMenuPressed;
   final VoidCallback? onLogout;
   final Function(String)? onSearch;
+  final TextEditingController? searchController;
   final VoidCallback? onChat;
   final int unreadChatCount;
   final Widget? notificationsButton;
@@ -89,6 +90,7 @@ class HeaderBar extends StatefulWidget {
     this.onMenuPressed,
     this.onLogout,
     this.onSearch,
+    this.searchController,
     this.onChat,
     this.unreadChatCount = 0,
     this.notificationsButton,
@@ -143,6 +145,7 @@ class HeaderBar extends StatefulWidget {
 
 class _HeaderBarState extends State<HeaderBar> {
   String _perfilTexto = '';
+  bool _focoNoPeriodoDesktop = false;
 
   @override
   void initState() {
@@ -253,6 +256,7 @@ class _HeaderBarState extends State<HeaderBar> {
             onCreate: widget.onCreate,
             onMenuPressed: widget.onMenuPressed,
             onSearch: widget.onSearch,
+            searchController: widget.searchController,
             onChat: widget.onChat,
             unreadChatCount: widget.unreadChatCount,
             chatButtonBuilder: (_, minExtent) => _buildChatBadgeButton(
@@ -413,6 +417,16 @@ class _HeaderBarState extends State<HeaderBar> {
     final themeProvider = ThemeProvider();
     final currentTheme = themeProvider.currentTheme;
     final backgroundColor = ThemeService.getBarBackgroundColorSync(currentTheme);
+    final focusStyle = ButtonStyle(
+      side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+        if (!states.contains(WidgetState.focused)) return null;
+        final contraste = ThemeData.estimateBrightnessForColor(backgroundColor) ==
+                Brightness.dark
+            ? Colors.white
+            : TFPrimitiveColors.navy800;
+        return BorderSide(color: contraste, width: 2);
+      }),
+    );
     
     // Verificar tipo de dispositivo
     final isMobile = Responsive.isMobile(context);
@@ -561,13 +575,14 @@ class _HeaderBarState extends State<HeaderBar> {
             icon: Icon(Icons.add_circle_outline, color: iconColor),
             onPressed: widget.canEditTasks ? widget.onCreate : null,
             tooltip: 'Criar',
+            style: focusStyle,
           ),
           if (widget.isConflictFilterActive)
             Padding(
               padding: const EdgeInsets.only(right: 8.0),
               child: _buildClearConflictButton(isMobile: false),
             ),
-          _buildChatBadgeButton(iconColor, isMobile: false),
+          _buildChatBadgeButton(iconColor, isMobile: false, style: focusStyle),
           if (widget.notificationsButton != null)
             widget.notificationsButton!,
           if (widget.canEditTasks)
@@ -702,6 +717,7 @@ class _HeaderBarState extends State<HeaderBar> {
 
   Widget _buildSearchInput() {
     return TextField(
+      controller: widget.searchController,
       onChanged: widget.onSearch,
       decoration: const InputDecoration(
         hintText: 'Buscar...',
@@ -752,6 +768,7 @@ class _HeaderBarState extends State<HeaderBar> {
 
     return InkWell(
       onTap: _openPeriodoPicker,
+      onFocusChange: (focused) => setState(() => _focoNoPeriodoDesktop = focused),
       child: Builder(
         builder: (context) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -760,6 +777,15 @@ class _HeaderBarState extends State<HeaderBar> {
           final pillFg = isDark ? tf.textPrimary : const Color(0xFF111827);
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            foregroundDecoration: _focoNoPeriodoDesktop
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: isDark ? tf.textPrimary : TFPrimitiveColors.navy800,
+                      width: 2,
+                    ),
+                  )
+                : null,
             decoration: BoxDecoration(
               color: pillBg,
               borderRadius: BorderRadius.circular(6),
@@ -928,6 +954,7 @@ class _HeaderBarState extends State<HeaderBar> {
     required bool isMobile,
     bool compact = false,
     double minExtent = 36,
+    ButtonStyle? style,
   }) {
     return ListenableBuilder(
       listenable: UnreadChatManager(),
@@ -963,6 +990,7 @@ class _HeaderBarState extends State<HeaderBar> {
                   ),
                   onPressed: widget.onChat,
                   tooltip: 'Chat',
+                  style: style,
                   padding: isMobile ? const EdgeInsets.symmetric(horizontal: 2) : null,
                   constraints: isMobile
                       ? const BoxConstraints(minWidth: 36, minHeight: 36)
@@ -1137,6 +1165,7 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
   final VoidCallback onCreate;
   final VoidCallback? onMenuPressed;
   final Function(String)? onSearch;
+  final TextEditingController? searchController;
   final VoidCallback? onChat;
   final int unreadChatCount;
   final Widget Function(BuildContext context, double minExtent)?
@@ -1176,6 +1205,7 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
     required this.onCreate,
     this.onMenuPressed,
     this.onSearch,
+    this.searchController,
     this.onChat,
     this.unreadChatCount = 0,
     this.chatButtonBuilder,
@@ -1473,6 +1503,7 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
               borderRadius: BorderRadius.circular(radius),
             ),
             child: TextField(
+              controller: searchController,
               onChanged: onSearch,
               decoration: const InputDecoration(
                 hintText: 'Buscar...',

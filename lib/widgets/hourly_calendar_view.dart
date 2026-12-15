@@ -27,7 +27,7 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
   static const double _headerHeight = 36.0;
   static const double _timeColWidth = 56.0;
 
-  late final List<DateTime> _days;
+  late List<DateTime> _days;
   final ScrollController _scrollController = ScrollController();
   final ScrollController _verticalScrollController = ScrollController();
 
@@ -35,6 +35,19 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
   void initState() {
     super.initState();
     _days = _getDaysInRange(widget.startDate, widget.endDate);
+  }
+
+  @override
+  void didUpdateWidget(covariant HourlyCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isSameDay(oldWidget.startDate, widget.startDate) ||
+        !_isSameDay(oldWidget.endDate, widget.endDate)) {
+      _days = _getDaysInRange(widget.startDate, widget.endDate);
+    }
+  }
+
+  bool _isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
   @override
@@ -51,7 +64,7 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
     var cur = s;
     while (!cur.isAfter(e)) {
       out.add(cur);
-      cur = cur.add(const Duration(days: 1));
+      cur = DateTime(cur.year, cur.month, cur.day + 1);
     }
     return out;
   }
@@ -64,7 +77,7 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
 
   List<GanttSegment> _segmentsForDay(Task t, DateTime day) {
     final startDay = DateTime(day.year, day.month, day.day);
-    final endDay = startDay.add(const Duration(days: 1));
+    final endDay = DateTime(day.year, day.month, day.day + 1);
     final segs = <GanttSegment>[];
     // Prefer executorPeriods if exist, else ganttSegments, else fallback to task range
     if (t.executorPeriods.isNotEmpty) {
@@ -99,30 +112,39 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
         Theme.of(context).brightness == Brightness.light;
   }
 
+  ({double top, double height}) _computeSegmentVerticalBounds(
+    GanttSegment sg,
+    DateTime day,
+  ) {
+    final dayStart = DateTime(day.year, day.month, day.day);
+    final dayEnd = DateTime(day.year, day.month, day.day + 1);
+    final start = sg.dataInicio.isBefore(dayStart) ? dayStart : sg.dataInicio;
+    final end = sg.dataFim.isAfter(dayEnd) ? dayEnd : sg.dataFim;
+    final startHour = start.hour + (start.minute / 60.0);
+    final endHour = !end.isBefore(dayEnd)
+        ? 24.0
+        : end.hour + (end.minute / 60.0);
+    final top = startHour * _hourHeight;
+    final height = ((endHour - startHour).clamp(0.25, 24.0)) * _hourHeight;
+    return (top: top, height: height);
+  }
+
   List<_HourlyTaskPlacement> _computeClaroPlacements(
     List<Task> dayTasks,
     DateTime day,
   ) {
     final raw = <_HourlyTaskPlacement>[];
-    final dayStart = DateTime(day.year, day.month, day.day);
-    final dayEnd = dayStart.add(const Duration(days: 1));
 
     for (final t in dayTasks) {
       final segs = _segmentsForDay(t, day);
       for (final sg in segs) {
-        final start =
-            sg.dataInicio.isBefore(dayStart) ? dayStart : sg.dataInicio;
-        final end = sg.dataFim.isAfter(dayEnd) ? dayEnd : sg.dataFim;
-        final startHour = start.hour + (start.minute / 60.0);
-        final endHour = end.hour + (end.minute / 60.0);
-        final top = startHour * _hourHeight;
-        final height = ((endHour - startHour).clamp(0.25, 24.0)) * _hourHeight;
+        final bounds = _computeSegmentVerticalBounds(sg, day);
         raw.add(
           _HourlyTaskPlacement(
             task: t,
             segment: sg,
-            top: top,
-            height: height,
+            top: bounds.top,
+            height: bounds.height,
             laneIndex: 0,
             laneCount: 1,
           ),
@@ -523,19 +545,12 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
                         ...dayTasks.expand((t) {
                           final segs = _segmentsForDay(t, day);
                           return segs.map((sg) {
-                            final dayStart = DateTime(day.year, day.month, day.day);
-                            final dayEnd = dayStart.add(const Duration(days: 1));
-                            final start = sg.dataInicio.isBefore(dayStart) ? dayStart : sg.dataInicio;
-                            final end = sg.dataFim.isAfter(dayEnd) ? dayEnd : sg.dataFim;
-                            final startHour = start.hour + (start.minute / 60.0);
-                            final endHour = end.hour + (end.minute / 60.0);
-                            final top = startHour * _hourHeight;
-                            final height = ((endHour - startHour).clamp(0.25, 24.0)) * _hourHeight;
+                            final bounds = _computeSegmentVerticalBounds(sg, day);
                             return Positioned(
                               left: 6,
                               right: 6,
-                              top: top,
-                              height: height,
+                              top: bounds.top,
+                              height: bounds.height,
                               child: _TaskBlock(task: t, segment: sg),
                             );
                           });

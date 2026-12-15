@@ -24,7 +24,9 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import '../design_system/taskflow_design_system.dart';
 import 'package:path_provider/path_provider.dart';
 import 'telegram_config_dialog.dart';
 import '../features/chat_feedback/presentation/widgets/chat_feedback_item_picker.dart';
@@ -48,21 +50,63 @@ class ChatScreen extends StatefulWidget {
   final String grupoId;
   final VoidCallback onBack;
   final bool isEmbedded;
+  final ChatService? chatService;
+  final UnreadChatManager? unreadChatManager;
+  final String? currentUserName;
+  final String? initialTaskId;
+  final Task? initialTask;
+  final List<Anexo>? initialAnexosTarefa;
+  final List<Map<String, dynamic>>? initialNotasDisponiveis;
+  final List<Map<String, dynamic>>? initialOrdensDisponiveis;
+  final bool skipRemoteContextLoad;
+  final void Function(NotaSAP nota)? onOpenNotaSapAnalise;
 
   const ChatScreen({
     super.key,
     required this.grupoId,
     required this.onBack,
     this.isEmbedded = false,
+    this.chatService,
+    this.unreadChatManager,
+    this.currentUserName,
+    this.initialTaskId,
+    this.initialTask,
+    this.initialAnexosTarefa,
+    this.initialNotasDisponiveis,
+    this.initialOrdensDisponiveis,
+    this.skipRemoteContextLoad = false,
+    this.onOpenNotaSapAnalise,
   });
+
+  /// Indica se o chat deve usar a experiência padronizada TFDS exclusiva do
+  /// tema Claro, preservando integralmente Escuro e AXIA.
+  static bool shouldUseLightChatLayout(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+
+    const axiaNavy = TFPrimitiveColors.axiaNavy;
+    const axiaBlue = TFPrimitiveColors.axiaBlue;
+    const axiaOffWhite = TFPrimitiveColors.axiaOffWhite;
+    if (theme.appBarTheme.backgroundColor == axiaNavy ||
+        theme.colorScheme.secondary == axiaNavy ||
+        theme.colorScheme.primary == axiaBlue ||
+        theme.scaffoldBackgroundColor == axiaOffWhite) {
+      return false;
+    }
+    return true;
+  }
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final ChatService _chatService = ChatService();
+  late final ChatService _chatService = widget.chatService ?? ChatService();
+  UnreadChatManager get _unreadChatManager =>
+      widget.unreadChatManager ?? UnreadChatManager();
   final TextEditingController _messageController = TextEditingController();
+  final ScrollController _composerScrollController = ScrollController();
+  final ScrollController _contextScrollController = ScrollController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
 
@@ -77,7 +121,9 @@ class _ChatScreenState extends State<ChatScreen> {
   Mensagem? _mensagemRespondendo;
 
   // Para gravação de áudio
-  final AudioRecorder _audioRecorder = AudioRecorder();
+  AudioRecorder? _audioRecorderInstance;
+  AudioRecorder get _audioRecorder =>
+      _audioRecorderInstance ??= AudioRecorder();
   bool _isRecording = false;
   String? _audioPath;
   Timer? _recordingTimer;
@@ -103,9 +149,13 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> _selectedOrdensInfo = [];
   Map<String, Map<String, dynamic>> _itemFeedbacks = {};
   
-  late final ChatFeedbackRepositoryImpl _feedbackRepo = ChatFeedbackRepositoryImpl(LocalDatabaseService());
-  final TaskService _taskService = TaskService();
-  final AnexoService _anexoService = AnexoService();
+  ChatFeedbackRepositoryImpl? _feedbackRepoInstance;
+  ChatFeedbackRepositoryImpl get _feedbackRepo =>
+      _feedbackRepoInstance ??= ChatFeedbackRepositoryImpl(LocalDatabaseService());
+  TaskService? _taskServiceInstance;
+  TaskService get _taskService => _taskServiceInstance ??= TaskService();
+  AnexoService? _anexoServiceInstance;
+  AnexoService get _anexoService => _anexoServiceInstance ??= AnexoService();
 
   // Contexto da Tarefa (Observações e Anexos)
   Task? _tarefaAssociada;
@@ -118,27 +168,58 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> _ordensDisponiveis = [];
   String? _taskId; // ID da tarefa (obtido do grupo)
 
-  final SupabaseClient _supabase = SupabaseConfig.client;
+  SupabaseClient get _supabase => SupabaseConfig.client;
+
+  String _obterNomeUsuarioAtual() {
+    if (widget.currentUserName != null &&
+        widget.currentUserName!.trim().isNotEmpty) {
+      return widget.currentUserName!;
+    }
+    try {
+      return AuthServiceSimples().getUserName() ?? 'Você';
+    } catch (_) {
+      return 'Você';
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    UnreadChatManager().setActiveChat(widget.grupoId);
+    _taskId = widget.initialTaskId;
+    _tarefaAssociada = widget.initialTask;
+    if (widget.initialAnexosTarefa != null) {
+      _anexosTarefa = List<Anexo>.from(widget.initialAnexosTarefa!);
+    }
+    if (widget.initialNotasDisponiveis != null) {
+      _notasDisponiveis = widget.initialNotasDisponiveis!
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    if (widget.initialOrdensDisponiveis != null) {
+      _ordensDisponiveis = widget.initialOrdensDisponiveis!
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    _unreadChatManager.setActiveChat(widget.grupoId);
     _loadMensagens();
     _setupRealtimeSubscription();
-    _carregarNotasEOrdens();
+    if (!widget.skipRemoteContextLoad) {
+      _carregarNotasEOrdens();
+    }
   }
 
   @override
   void dispose() {
     _mensagensSubscription?.cancel();
     _messageController.dispose();
+    _composerScrollController.dispose();
+    _contextScrollController.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
     _editController.dispose();
     _recordingTimer?.cancel();
-    _audioRecorder.dispose();
-    final manager = UnreadChatManager();
+    _audioRecorderInstance?.dispose();
+    final manager = _unreadChatManager;
     if (manager.activeChatGrupoId == widget.grupoId) {
       manager.clearActiveChat();
     }
@@ -148,10 +229,10 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _marcarMensagensComoLidas() async {
     try {
       await _chatService.marcarMensagensComoLidasPorGrupo(widget.grupoId);
-      UnreadChatManager().markGroupAsReadLocal(widget.grupoId);
+      _unreadChatManager.markGroupAsReadLocal(widget.grupoId);
     } catch (e) {
       debugPrint('⚠️ [ChatScreen] Erro ao persistir leitura: $e. Reconciliando com o Supabase...');
-      UnreadChatManager().refreshAll(force: true);
+      _unreadChatManager.refreshAll(force: true);
     }
   }
 
@@ -202,6 +283,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _mensagensSubscription = _chatService
         .streamMensagens(widget.grupoId)
         .listen((mensagens) {
+          if (!mounted) return;
           // Evitar duplicações: mesclar mensagens existentes com novas
           setState(() {
             // Criar um mapa de IDs para evitar duplicações
@@ -472,8 +554,58 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Widget _buildActivityContextBanner(BuildContext context) {
+  void _abrirNotaSapAnalise(NotaSAP notaObj) {
+    if (widget.onOpenNotaSapAnalise != null) {
+      widget.onOpenNotaSapAnalise!(notaObj);
+      return;
+    }
+    NotaAnaliseWorkspace.abrir(context, nota: notaObj, readOnly: true);
+  }
+
+  Widget _buildActivityContextBanner(
+    BuildContext context, {
+    double? availableHeight,
+    bool isKeyboardVisible = false,
+  }) {
+    final isLightTheme = ChatScreen.shouldUseLightChatLayout(context);
     if (_carregandoContextoTarefa && _tarefaAssociada == null) {
+      if (isLightTheme) {
+        final colors = context.tfColors;
+        final typography = context.tfTypography;
+        return Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TFSpacing.s12,
+            vertical: TFSpacing.s8,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surfaceSecondary,
+            border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: TFPrimitiveColors.navy800,
+                ),
+              ),
+              const SizedBox(width: TFSpacing.s8),
+              Expanded(
+                child: Text(
+                  'Carregando contexto da atividade...',
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         color: Colors.blue.withOpacity(0.06),
@@ -502,6 +634,17 @@ class _ChatScreenState extends State<ChatScreen> {
     final hasNotas = _notasDisponiveis.isNotEmpty;
 
     if (!hasObservacoes && !hasAnexos && !hasNotas) return const SizedBox.shrink();
+
+    if (isLightTheme) {
+      return _buildLightActivityContextBanner(
+        context,
+        hasObservacoes: hasObservacoes,
+        hasAnexos: hasAnexos,
+        hasNotas: hasNotas,
+        availableHeight: availableHeight,
+        isKeyboardVisible: isKeyboardVisible,
+      );
+    }
 
     final observacoesTexto = _tarefaAssociada!.observacoes?.trim() ?? '';
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -847,7 +990,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     descricao: notaMap['descricao']?.toString(),
                                     sala: notaMap['sala']?.toString(),
                                   );
-                                  NotaAnaliseWorkspace.abrir(context, nota: notaObj, readOnly: true);
+                                  _abrirNotaSapAnalise(notaObj);
                                 },
                                 child: const Text(
                                   'Ver análise técnica',
@@ -869,6 +1012,513 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLightActivityContextBanner(
+    BuildContext context, {
+    required bool hasObservacoes,
+    required bool hasAnexos,
+    required bool hasNotas,
+    double? availableHeight,
+    bool isKeyboardVisible = false,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final observacoesTexto = _tarefaAssociada!.observacoes?.trim() ?? '';
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final isNarrowLargeText = screenWidth <= 400 && textScale >= 1.75;
+    final isCompactHeight = availableHeight != null && availableHeight < 420;
+    final baseExpandedMaxHeight = isCompactHeight && isKeyboardVisible
+        ? 110.0
+        : (isCompactHeight ? 150.0 : 220.0);
+    final expandedMaxHeight = isNarrowLargeText && availableHeight != null
+        ? math.max(
+            48.0,
+            math.min(
+              baseExpandedMaxHeight,
+              availableHeight * (isKeyboardVisible ? 0.15 : 0.20),
+            ),
+          )
+        : baseExpandedMaxHeight;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeInOut,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle, width: 1),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            key: const Key('chat_activity_context_toggle'),
+            onTap: () =>
+                setState(() => _contextoExpandido = !_contextoExpandido),
+            focusColor: colors.focus,
+            hoverColor: colors.hover,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: TFSpacing.s12,
+                vertical: isCompactHeight && isKeyboardVisible
+                    ? TFSpacing.s4
+                    : TFSpacing.s8,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(TFSpacing.s4),
+                    decoration: BoxDecoration(
+                      color: TFPrimitiveColors.navy50,
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
+                      border: Border.all(color: TFPrimitiveColors.blue200),
+                    ),
+                    child: const Icon(
+                      Icons.assignment_outlined,
+                      size: 16,
+                      color: TFPrimitiveColors.navy800,
+                    ),
+                  ),
+                  const SizedBox(width: TFSpacing.s8),
+                  Expanded(
+                    child: Wrap(
+                      spacing: TFSpacing.s8,
+                      runSpacing: TFSpacing.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Contexto da Atividade',
+                          style: typography.labelMedium.copyWith(
+                            color: TFPrimitiveColors.navy800,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (hasObservacoes && !(isCompactHeight && isKeyboardVisible))
+                          Container(
+                            key: const Key(
+                              'chat_activity_context_observacoes_chip',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TFSpacing.s8,
+                              vertical: TFSpacing.s2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.warningBackground,
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.notes,
+                                  size: 12,
+                                  color: colors.warning,
+                                ),
+                                const SizedBox(width: TFSpacing.s4),
+                                Flexible(
+                                  child: Text(
+                                    'Observações',
+                                    softWrap: true,
+                                    style: typography.micro.copyWith(
+                                      color: colors.warningForeground,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (hasAnexos && !(isCompactHeight && isKeyboardVisible))
+                          Container(
+                            key: const Key(
+                              'chat_activity_context_anexos_chip',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TFSpacing.s8,
+                              vertical: TFSpacing.s2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.infoBackground,
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.attach_file,
+                                  size: 12,
+                                  color: colors.info,
+                                ),
+                                const SizedBox(width: TFSpacing.s2),
+                                Flexible(
+                                  child: Text(
+                                    '${_anexosTarefa.length}',
+                                    softWrap: true,
+                                    style: typography.micro.copyWith(
+                                      color: TFPrimitiveColors.navy800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (hasNotas)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TFSpacing.s8,
+                              vertical: TFSpacing.s2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: TFPrimitiveColors.navy50,
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                              border: Border.all(
+                                color: TFPrimitiveColors.blue200,
+                              ),
+                            ),
+                            child: Text(
+                              'SAP ${_notasDisponiveis.length}',
+                              style: typography.micro.copyWith(
+                                color: TFPrimitiveColors.navy800,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (!widget.skipRemoteContextLoad)
+                    IconButton(
+                      icon: Icon(
+                        Icons.refresh,
+                        size: 16,
+                        color: colors.textSecondary,
+                      ),
+                      tooltip: 'Atualizar Observações e Anexos',
+                      padding: const EdgeInsets.all(TFSpacing.s4),
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _carregarContextoTarefa,
+                    ),
+                  Icon(
+                    _contextoExpandido
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 20,
+                    color: colors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (!_contextoExpandido && !(isCompactHeight && isKeyboardVisible))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                TFSpacing.s12,
+                0,
+                TFSpacing.s12,
+                TFSpacing.s8,
+              ),
+              child: Row(
+                children: [
+                  if (hasObservacoes)
+                    Expanded(
+                      child: Text(
+                        observacoesTexto,
+                        style: typography.bodySmall.copyWith(
+                          color: colors.textSecondary,
+                          fontStyle: FontStyle.italic,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  else if (hasAnexos)
+                    Expanded(
+                      child: Text(
+                        '${_anexosTarefa.length} anexo(s) disponível(is)',
+                        style: typography.bodySmall.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  else if (hasNotas)
+                    Expanded(
+                      child: Text(
+                        'Nota SAP vinculada: ${_notasDisponiveis.first['nota'] ?? ''}',
+                        style: typography.bodySmall.copyWith(
+                          color: TFPrimitiveColors.navy800,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  const SizedBox(width: TFSpacing.s8),
+                  TextButton(
+                    onPressed: () => _mostrarBottomSheetContextoTarefa(context),
+                    style: TextButton.styleFrom(
+                      foregroundColor: TFPrimitiveColors.navy800,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TFSpacing.s8,
+                        vertical: TFSpacing.s2,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      'Ver tudo',
+                      style: typography.labelSmall.copyWith(
+                        color: TFPrimitiveColors.navy800,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_contextoExpandido)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: expandedMaxHeight),
+              child: SingleChildScrollView(
+                key: const Key('chat_activity_context_expanded_scroll'),
+                controller: _contextScrollController,
+                padding: EdgeInsets.fromLTRB(
+                  TFSpacing.s12,
+                  0,
+                  TFSpacing.s12,
+                  isCompactHeight && isKeyboardVisible
+                      ? TFSpacing.s4
+                      : TFSpacing.s8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (hasObservacoes) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(TFSpacing.s8),
+                        decoration: BoxDecoration(
+                          color: colors.background,
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                          border: Border.all(color: colors.borderSubtle),
+                        ),
+                        child: SelectableText(
+                          observacoesTexto,
+                          style: typography.bodyMedium.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: TFSpacing.s8),
+                    ],
+                    if (hasAnexos) ...[
+                      Wrap(
+                        spacing: TFSpacing.s8,
+                        runSpacing: TFSpacing.s4,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Anexos da Atividade (${_anexosTarefa.length})',
+                            style: typography.labelMedium.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () =>
+                                _mostrarBottomSheetContextoTarefa(context),
+                            child: Text(
+                              'Abrir galeria',
+                              style: typography.labelSmall.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: TFSpacing.s4),
+                      SizedBox(
+                        height: 68,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _anexosTarefa.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: TFSpacing.s8),
+                          itemBuilder: (context, index) {
+                            final anexo = _anexosTarefa[index];
+                            final url = _anexoService.getPublicUrl(anexo);
+                            final isImagem = anexo.tipoArquivo == 'imagem';
+
+                            return InkWell(
+                              onTap: () => _abrirAnexoArquivo(anexo),
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                              child: Container(
+                                width: 68,
+                                height: 68,
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  borderRadius:
+                                      BorderRadius.circular(TFRadius.r8),
+                                  border: Border.all(
+                                    color: colors.borderDefault,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: isImagem
+                                    ? CachedNetworkImage(
+                                        imageUrl: url,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) => const Center(
+                                          child: SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        ),
+                                        errorWidget: (_, __, ___) => Icon(
+                                          Icons.broken_image,
+                                          size: 22,
+                                          color: colors.textMuted,
+                                        ),
+                                      )
+                                    : Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            anexo.tipoArquivo == 'pdf'
+                                                ? Icons.picture_as_pdf
+                                                : Icons.insert_drive_file,
+                                            color: anexo.tipoArquivo == 'pdf'
+                                                ? colors.danger
+                                                : TFPrimitiveColors.navy800,
+                                            size: 24,
+                                          ),
+                                          const SizedBox(height: TFSpacing.s2),
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: TFSpacing.s4,
+                                            ),
+                                            child: Text(
+                                              anexo.nomeArquivo,
+                                              style: typography.micro.copyWith(
+                                                color: colors.textSecondary,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: TextAlign.center,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    if (hasNotas) ...[
+                      const SizedBox(height: TFSpacing.s8),
+                      Wrap(
+                        spacing: TFSpacing.s8,
+                        runSpacing: TFSpacing.s8,
+                        children: _notasDisponiveis.map((notaMap) {
+                          final numeroNota = notaMap['nota']?.toString() ?? '';
+                          return Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isCompactHeight && isKeyboardVisible
+                                  ? TFSpacing.s8
+                                  : TFSpacing.s12,
+                              vertical: isCompactHeight && isKeyboardVisible
+                                  ? TFSpacing.s4
+                                  : TFSpacing.s8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: TFPrimitiveColors.navy50,
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                              border: Border.all(
+                                color: TFPrimitiveColors.blue200,
+                              ),
+                            ),
+                            child: Wrap(
+                              spacing: TFSpacing.s8,
+                              runSpacing: TFSpacing.s4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.assignment_outlined,
+                                      size: 14,
+                                      color: TFPrimitiveColors.navy800,
+                                    ),
+                                    const SizedBox(width: TFSpacing.s4),
+                                    Flexible(
+                                      child: Text(
+                                        'Nota SAP vinculada: $numeroNota',
+                                        style: typography.labelMedium.copyWith(
+                                          color: TFPrimitiveColors.navy800,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                InkWell(
+                                  key: Key('chat_sap_nota_analise_$numeroNota'),
+                                  borderRadius:
+                                      BorderRadius.circular(TFRadius.r4),
+                                  onTap: () {
+                                    final notaObj = NotaSAP(
+                                      id: notaMap['id']?.toString() ?? '',
+                                      nota: numeroNota,
+                                      descricao:
+                                          notaMap['descricao']?.toString(),
+                                      sala: notaMap['sala']?.toString(),
+                                    );
+                                    _abrirNotaSapAnalise(notaObj);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: TFSpacing.s4,
+                                      vertical: TFSpacing.s2,
+                                    ),
+                                    child: Text(
+                                      'Ver análise técnica',
+                                      style: typography.labelSmall.copyWith(
+                                        color: colors.primary,
+                                        fontWeight: FontWeight.w700,
+                                        decoration: TextDecoration.underline,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1082,10 +1732,85 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // ========== WIDGETS DE TAG ==========
 
-  Widget _buildCurrentTagIndicator() {
+  Widget _buildCurrentTagIndicator({bool compactInline = false}) {
+    final isLightTheme = ChatScreen.shouldUseLightChatLayout(context);
     int totalSelected = _selectedNotaIds.length + _selectedOrdemIds.length;
     String label = _isGeralSelected ? 'GERAL' : (totalSelected == 1 ? (_selectedNotasInfo.isNotEmpty ? 'NOTA ${_selectedNotasInfo.first['nota']}' : 'ORDEM ${_selectedOrdensInfo.first['ordem']}') : '$totalSelected Itens Vinculados');
-    
+
+    if (isLightTheme) {
+      final colors = context.tfColors;
+      final typography = context.tfTypography;
+      final Color bgColor;
+      final Color fgColor;
+      final Color borderColor;
+      if (_isGeralSelected) {
+        bgColor = colors.surfaceSecondary;
+        fgColor = TFPrimitiveColors.navy800;
+        borderColor = colors.borderDefault;
+      } else if (_selectedNotaIds.isNotEmpty && _selectedOrdemIds.isNotEmpty) {
+        bgColor = TFPrimitiveColors.navy800;
+        fgColor = Colors.white;
+        borderColor = TFPrimitiveColors.navy800;
+      } else if (_selectedNotaIds.isNotEmpty) {
+        bgColor = colors.infoBackground;
+        fgColor = TFPrimitiveColors.navy800;
+        borderColor = TFPrimitiveColors.blue200;
+      } else if (_selectedOrdemIds.isNotEmpty) {
+        bgColor = colors.warningBackground;
+        fgColor = colors.warningForeground;
+        borderColor = colors.warning;
+      } else {
+        bgColor = colors.surfaceSecondary;
+        fgColor = TFPrimitiveColors.navy800;
+        borderColor = colors.borderDefault;
+      }
+
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const Key('chat_tag_selector_chip'),
+          onTap: _mostrarSeletorTag,
+          borderRadius: BorderRadius.circular(TFRadius.rFull),
+          focusColor: colors.focus,
+          hoverColor: colors.hover,
+          child: Container(
+            margin: compactInline
+                ? EdgeInsets.zero
+                : const EdgeInsets.only(bottom: TFSpacing.s8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: TFSpacing.s12,
+              vertical: TFSpacing.s4,
+            ),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(TFRadius.rFull),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_getTagIcon(), size: 14, color: fgColor),
+                const SizedBox(width: TFSpacing.s4),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typography.labelSmall.copyWith(
+                      color: fgColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: TFSpacing.s2),
+                Icon(Icons.arrow_drop_down, size: 16, color: fgColor),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return GestureDetector(
       onTap: _mostrarSeletorTag,
       child: Container(
@@ -1262,6 +1987,23 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _limparRascunho() async {
     if (_taskId == null) return;
+    if (widget.skipRemoteContextLoad) {
+      if (mounted) {
+        setState(() {
+          _isGeralSelected = true;
+          _selectedNotaIds = [];
+          _selectedOrdemIds = [];
+          _selectedNotasInfo = [];
+          _selectedOrdensInfo = [];
+          _itemFeedbacks = {};
+
+          _selectedRefType = 'GERAL';
+          _selectedRefId = null;
+          _selectedRefLabel = null;
+        });
+      }
+      return;
+    }
     try {
       final db = await LocalDatabaseService().database;
       await db.delete(
@@ -1291,6 +2033,175 @@ class _ChatScreenState extends State<ChatScreen> {
 
 
   Future<void> _mostrarOpcoesAnexo() async {
+    final isLightTheme = ChatScreen.shouldUseLightChatLayout(context);
+    if (isLightTheme) {
+      final colors = context.tfColors;
+      final typography = context.tfTypography;
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) {
+          final sheetHeight = MediaQuery.sizeOf(sheetContext).height;
+          return SafeArea(
+            top: false,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 480,
+                  maxHeight: sheetHeight * 0.8,
+                ),
+                child: Material(
+                  color: colors.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(TFRadius.r16),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: TFSpacing.s8),
+                      Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: colors.borderDefault,
+                          borderRadius: BorderRadius.circular(TFRadius.rFull),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          TFSpacing.s16,
+                          TFSpacing.s12,
+                          TFSpacing.s16,
+                          TFSpacing.s8,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Anexar à conversa',
+                                style: typography.cardTitle.copyWith(
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: Icon(
+                                Icons.close,
+                                size: 20,
+                                color: colors.textSecondary,
+                              ),
+                              tooltip: 'Fechar',
+                              onPressed: () => Navigator.pop(sheetContext),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: colors.borderSubtle),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.only(bottom: TFSpacing.s8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.camera_alt,
+                                  color: TFPrimitiveColors.navy800,
+                                ),
+                                title: Text(
+                                  'Tirar foto',
+                                  style: typography.bodyLarge.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _tirarFoto();
+                                },
+                              ),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.photo_library,
+                                  color: TFPrimitiveColors.navy800,
+                                ),
+                                title: Text(
+                                  'Galeria',
+                                  style: typography.bodyLarge.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _escolherDaGaleria();
+                                },
+                              ),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.attach_file,
+                                  color: TFPrimitiveColors.navy800,
+                                ),
+                                title: Text(
+                                  'Documentos',
+                                  style: typography.bodyLarge.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _enviarAnexo();
+                                },
+                              ),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.mic,
+                                  color: TFPrimitiveColors.navy800,
+                                ),
+                                title: Text(
+                                  'Áudio',
+                                  style: typography.bodyLarge.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _iniciarGravacaoAudio();
+                                },
+                              ),
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.location_on,
+                                  color: TFPrimitiveColors.navy800,
+                                ),
+                                title: Text(
+                                  'Localização',
+                                  style: typography.bodyLarge.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _enviarLocalizacao();
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1633,8 +2544,7 @@ class _ChatScreenState extends State<ChatScreen> {
     required String arquivoUrl,
   }) async {
     // Obter nome do usuário atual
-    final authService = AuthServiceSimples();
-    final nomeUsuario = authService.getUserName() ?? 'Você';
+    final nomeUsuario = _obterNomeUsuarioAtual();
     final userId = _chatService.currentUserId ?? 'anonymous';
 
     // Criar mensagem temporária
@@ -1742,8 +2652,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (texto.isEmpty) return;
 
     // Obter nome do usuário atual
-    final authService = AuthServiceSimples();
-    final nomeUsuario = authService.getUserName() ?? 'Você';
+    final nomeUsuario = _obterNomeUsuarioAtual();
     final userId = _chatService.currentUserId ?? 'anonymous';
 
     // Processar menções no texto (detectar @menções)
@@ -1839,6 +2748,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
 
       // Atualizar a mensagem temporária com os dados reais do servidor
+      if (!mounted) return;
       setState(() {
         final index = _mensagens.indexWhere(
           (m) =>
@@ -2223,8 +3133,7 @@ class _ChatScreenState extends State<ChatScreen> {
       String? endereco =
           '${position.latitude.toStringAsFixed(6)}, ${position.longitude.toStringAsFixed(6)}';
 
-      final authService = AuthServiceSimples();
-      final nomeUsuario = authService.getUserName() ?? 'Você';
+      final nomeUsuario = _obterNomeUsuarioAtual();
       final userId = _chatService.currentUserId ?? 'anonymous';
 
       final mensagemTemporaria = Mensagem(
@@ -2347,7 +3256,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // ========== WIDGETS DE EXIBIÇÃO ==========
 
-  Widget _buildMensagemRespondida(Mensagem mensagem) {
+  Widget _buildMensagemRespondida(
+    Mensagem mensagem, {
+    bool isMinhaMensagem = false,
+  }) {
     Mensagem? msgRespondida = mensagem.mensagemRespondida;
 
     // Se não temos a mensagem completa, buscar pelo ID
@@ -2365,43 +3277,101 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (msgRespondida == null) return const SizedBox.shrink();
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.grey[200],
-        borderRadius: BorderRadius.circular(4),
-        border: Border(left: BorderSide(color: Colors.blue[700]!, width: 3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            msgRespondida.usuarioNome ?? 'Usuário',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: Colors.blue[700],
+    final previewText = msgRespondida.conteudo.isNotEmpty
+        ? msgRespondida.conteudo
+        : (msgRespondida.tipo == 'imagem'
+              ? '📷 Imagem'
+              : msgRespondida.tipo == 'video'
+              ? '🎥 Vídeo'
+              : msgRespondida.tipo == 'audio'
+              ? '🎤 Áudio'
+              : msgRespondida.tipo == 'localizacao'
+              ? '📍 Localização'
+              : 'Arquivo');
+
+    if (ChatScreen.shouldUseLightChatLayout(context)) {
+      final colors = context.tfColors;
+      final typography = context.tfTypography;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: TFSpacing.s8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: TFSpacing.s8,
+              vertical: TFSpacing.s8,
+            ),
+            decoration: BoxDecoration(
+              color: isMinhaMensagem
+                  ? colors.surface.withValues(alpha: 0.9)
+                  : colors.surfaceSecondary,
+              border: const Border(
+                left: BorderSide(
+                  color: TFPrimitiveColors.navy800,
+                  width: 3,
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  msgRespondida.usuarioNome ?? 'Usuário',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.labelSmall.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: TFPrimitiveColors.navy800,
+                  ),
+                ),
+                const SizedBox(height: TFSpacing.s2),
+                Text(
+                  previewText,
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            msgRespondida.conteudo.isNotEmpty
-                ? msgRespondida.conteudo
-                : (msgRespondida.tipo == 'imagem'
-                      ? '📷 Imagem'
-                      : msgRespondida.tipo == 'video'
-                      ? '🎥 Vídeo'
-                      : msgRespondida.tipo == 'audio'
-                      ? '🎤 Áudio'
-                      : msgRespondida.tipo == 'localizacao'
-                      ? '📍 Localização'
-                      : 'Arquivo'),
-            style: TextStyle(fontSize: 12, color: Colors.grey[700]),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.grey[200],
+            border: Border(left: BorderSide(color: Colors.blue[700]!, width: 3)),
           ),
-        ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                msgRespondida.usuarioNome ?? 'Usuário',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.blue[700],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                previewText,
+                style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2477,8 +3447,33 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildConteudoComMencoes(Mensagem mensagem) {
     final conteudo = mensagem.conteudo;
+    final isLightTheme = ChatScreen.shouldUseLightChatLayout(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final baseStyle = isLightTheme
+        ? context.tfTypography.bodyLarge.copyWith(
+            color: context.tfColors.textPrimary,
+          )
+        : TextStyle(fontSize: 14, color: isDark ? Colors.white : Colors.black87);
+    final mentionStyle = isLightTheme
+        ? context.tfTypography.bodyLarge.copyWith(
+            fontWeight: FontWeight.w700,
+            color: TFPrimitiveColors.navy800,
+          )
+        : const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: Colors.blue,
+          );
+    final linkStyle = isLightTheme
+        ? context.tfTypography.bodyLarge.copyWith(
+            color: context.tfColors.primary,
+            decoration: TextDecoration.underline,
+          )
+        : const TextStyle(
+            fontSize: 14,
+            color: Colors.blue,
+            decoration: TextDecoration.underline,
+          );
 
     // Destacar menções e links no texto
     final spans = <TextSpan>[];
@@ -2491,7 +3486,7 @@ class _ChatScreenState extends State<ChatScreen> {
         spans.add(
           TextSpan(
             text: conteudo.substring(lastIndex, match.start),
-            style: TextStyle(fontSize: 14, color: textColor),
+            style: baseStyle,
           ),
         );
       }
@@ -2502,11 +3497,7 @@ class _ChatScreenState extends State<ChatScreen> {
         spans.add(
           TextSpan(
             text: textOrig,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: Colors.blue,
-            ),
+            style: mentionStyle,
           ),
         );
       } else {
@@ -2514,11 +3505,7 @@ class _ChatScreenState extends State<ChatScreen> {
         spans.add(
           TextSpan(
             text: textOrig,
-            style: const TextStyle(
-              fontSize: 14,
-              color: Colors.blue,
-              decoration: TextDecoration.underline,
-            ),
+            style: linkStyle,
             recognizer: TapGestureRecognizer()
               ..onTap = () async {
                 String url = textOrig;
@@ -2542,13 +3529,13 @@ class _ChatScreenState extends State<ChatScreen> {
       spans.add(
         TextSpan(
           text: conteudo.substring(lastIndex),
-          style: TextStyle(fontSize: 14, color: textColor),
+          style: baseStyle,
         ),
       );
     }
 
     if (spans.isEmpty) {
-      return Text(conteudo, style: TextStyle(fontSize: 14, color: textColor));
+      return SelectableText(conteudo, style: baseStyle);
     }
 
     return SelectableText.rich(TextSpan(children: spans));
@@ -3241,6 +4228,7 @@ class _ChatScreenState extends State<ChatScreen> {
         novoConteudo,
       );
 
+      if (!mounted) return;
       setState(() {
         final index = _mensagens.indexWhere((m) => m.id == mensagem.id);
         if (index != -1) {
@@ -3264,6 +4252,15 @@ class _ChatScreenState extends State<ChatScreen> {
   void _mostrarMenuMensagem(BuildContext context, Mensagem mensagem) {
     final isMinhaMensagem =
         mensagem.usuarioId == (_chatService.currentUserId ?? 'anonymous');
+
+    if (ChatScreen.shouldUseLightChatLayout(context)) {
+      _mostrarMenuMensagemLight(
+        context,
+        mensagem,
+        isMinhaMensagem: isMinhaMensagem,
+      );
+      return;
+    }
 
     showModalBottomSheet(
       context: context,
@@ -3361,6 +4358,260 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  void _mostrarMenuMensagemLight(
+    BuildContext context,
+    Mensagem mensagem, {
+    required bool isMinhaMensagem,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final hasLink = mensagem.refType != null && mensagem.refType != 'GERAL';
+    final autorLabel = isMinhaMensagem
+        ? 'Sua mensagem'
+        : (mensagem.usuarioNome ?? 'Usuário');
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final mediaSize = MediaQuery.sizeOf(sheetContext);
+        final isCompactWidth = mediaSize.width < 420;
+        final maxSheetHeight = math.max(220.0, mediaSize.height * 0.82);
+
+        Widget buildActionTile({
+          required Key key,
+          required IconData icon,
+          required Color iconColor,
+          required String title,
+          String? subtitle,
+          Color? titleColor,
+          Color? subtitleColor,
+          required VoidCallback onTap,
+        }) {
+          return ListTile(
+            key: key,
+            dense: isCompactWidth,
+            visualDensity:
+                isCompactWidth ? VisualDensity.compact : VisualDensity.standard,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: isCompactWidth ? TFSpacing.s12 : TFSpacing.s16,
+              vertical: TFSpacing.s2,
+            ),
+            minLeadingWidth: 24,
+            leading: Icon(icon, color: iconColor, size: 20),
+            title: Text(
+              title,
+              style: typography.bodyLarge.copyWith(
+                color: titleColor ?? colors.textPrimary,
+                fontWeight: FontWeight.w500,
+              ),
+              softWrap: true,
+            ),
+            subtitle: subtitle != null
+                ? Text(
+                    subtitle,
+                    style: typography.bodySmall.copyWith(
+                      color: subtitleColor ?? colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                : null,
+            hoverColor: colors.hover,
+            focusColor: colors.focus,
+            onTap: onTap,
+          );
+        }
+
+        return SafeArea(
+          top: false,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: math.min(mediaSize.width, 480.0),
+                maxHeight: maxSheetHeight,
+              ),
+              child: Material(
+                key: const Key('chat_message_menu_sheet'),
+                color: colors.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(TFRadius.r16),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: TFSpacing.s8),
+                    Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: colors.borderDefault,
+                        borderRadius: BorderRadius.circular(TFRadius.rFull),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        isCompactWidth ? TFSpacing.s12 : TFSpacing.s16,
+                        TFSpacing.s8,
+                        TFSpacing.s8,
+                        TFSpacing.s8,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Ações da mensagem',
+                                  style: typography.cardTitle.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  autorLabel,
+                                  style: typography.caption.copyWith(
+                                    color: colors.textSecondary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.close,
+                              size: 20,
+                              color: colors.textSecondary,
+                            ),
+                            tooltip: 'Fechar menu',
+                            padding: const EdgeInsets.all(TFSpacing.s4),
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => Navigator.pop(sheetContext),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: colors.borderSubtle),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        key: const Key('chat_message_menu_scroll'),
+                        padding: const EdgeInsets.only(
+                          top: TFSpacing.s4,
+                          bottom: TFSpacing.s8,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            buildActionTile(
+                              key: const Key('chat_menu_action_reply'),
+                              icon: Icons.reply,
+                              iconColor: TFPrimitiveColors.navy800,
+                              title: 'Responder',
+                              onTap: () {
+                                Navigator.pop(sheetContext);
+                                _responderMensagem(mensagem);
+                              },
+                            ),
+                            buildActionTile(
+                              key: const Key('chat_menu_action_link'),
+                              icon: hasLink
+                                  ? Icons.label
+                                  : Icons.label_outline,
+                              iconColor: mensagem.refType == 'NOTA'
+                                  ? colors.info
+                                  : mensagem.refType == 'ORDEM'
+                                  ? colors.success
+                                  : TFPrimitiveColors.navy800,
+                              title: hasLink
+                                  ? 'Alterar vínculo'
+                                  : 'Vincular a Nota/Ordem',
+                              subtitle: hasLink
+                                  ? (mensagem.refLabel ?? mensagem.refType!)
+                                  : null,
+                              subtitleColor: mensagem.refType == 'NOTA'
+                                  ? colors.info
+                                  : colors.success,
+                              onTap: () {
+                                Navigator.pop(sheetContext);
+                                _vincularMensagem(mensagem);
+                              },
+                            ),
+                            if (isMinhaMensagem && mensagem.tipo == 'texto')
+                              buildActionTile(
+                                key: const Key('chat_menu_action_edit'),
+                                icon: Icons.edit_outlined,
+                                iconColor: TFPrimitiveColors.navy800,
+                                title: 'Editar',
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _iniciarEdicao(mensagem);
+                                },
+                              ),
+                            buildActionTile(
+                              key: const Key('chat_menu_action_share'),
+                              icon: Icons.share_outlined,
+                              iconColor: colors.textSecondary,
+                              title: 'Compartilhar',
+                              onTap: () {
+                                Navigator.pop(sheetContext);
+                                _compartilharMensagem(mensagem);
+                              },
+                            ),
+                            buildActionTile(
+                              key: const Key('chat_menu_action_forward'),
+                              icon: Icons.forward,
+                              iconColor: colors.textSecondary,
+                              title: 'Encaminhar',
+                              onTap: () {
+                                Navigator.pop(sheetContext);
+                                _encaminharMensagem(mensagem);
+                              },
+                            ),
+                            if (isMinhaMensagem) ...[
+                              Divider(
+                                height: TFSpacing.s8,
+                                color: colors.borderSubtle,
+                              ),
+                              buildActionTile(
+                                key: const Key('chat_menu_action_delete'),
+                                icon: Icons.delete_outline,
+                                iconColor: colors.danger,
+                                title: 'Excluir',
+                                titleColor: colors.danger,
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  _confirmarExclusao(mensagem);
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -3546,8 +4797,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (grupoSelecionado != null && grupoSelecionado.isNotEmpty) {
         // Obter nome do usuário atual
-        final authService = AuthServiceSimples();
-        final nomeUsuario = authService.getUserName() ?? 'Você';
+        final nomeUsuario = _obterNomeUsuarioAtual();
 
         // Criar mensagem encaminhada
         String conteudoEncaminhado = mensagem.conteudo;
@@ -3643,6 +4893,67 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildCampoEdicao(Mensagem mensagem) {
+    if (ChatScreen.shouldUseLightChatLayout(context)) {
+      final colors = context.tfColors;
+      final typography = context.tfTypography;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: TextField(
+              key: const Key('chat_inline_edit_field'),
+              controller: _editController,
+              autofocus: true,
+              maxLines: 3,
+              minLines: 1,
+              style: typography.bodyLarge.copyWith(color: colors.textPrimary),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: colors.surface,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: TFSpacing.s8,
+                  vertical: TFSpacing.s8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderDefault),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderDefault),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderFocus, width: 2),
+                ),
+              ),
+              onSubmitted: (_) => _salvarEdicao(mensagem),
+            ),
+          ),
+          const SizedBox(width: TFSpacing.s4),
+          IconButton(
+            key: const Key('chat_inline_edit_save'),
+            icon: Icon(Icons.check, color: colors.success, size: 20),
+            tooltip: 'Salvar edição',
+            onPressed: () => _salvarEdicao(mensagem),
+            padding: const EdgeInsets.all(TFSpacing.s4),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            visualDensity: VisualDensity.compact,
+          ),
+          IconButton(
+            key: const Key('chat_inline_edit_cancel'),
+            icon: Icon(Icons.close, color: colors.danger, size: 20),
+            tooltip: 'Cancelar edição',
+            onPressed: _cancelarEdicao,
+            padding: const EdgeInsets.all(TFSpacing.s4),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      );
+    }
+
     return Row(
       children: [
         Expanded(
@@ -3709,10 +5020,733 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  double _computeLightComposerInputMaxHeight({
+    required double bodyHeight,
+    required bool hasReplyPreview,
+  }) {
+    if (bodyHeight <= 360) {
+      return hasReplyPreview ? 64.0 : 80.0;
+    }
+    if (bodyHeight <= 440) {
+      return hasReplyPreview ? 72.0 : 88.0;
+    }
+    if (bodyHeight <= 600) {
+      return hasReplyPreview ? 96.0 : 112.0;
+    }
+    return 152.0;
+  }
+
+  Widget _buildLightMessageMenuTrigger(
+    BuildContext context,
+    Mensagem mensagem,
+    int index,
+  ) {
+    final colors = context.tfColors;
+    return Semantics(
+      button: true,
+      label: 'Ações da mensagem',
+      child: Tooltip(
+        message: 'Ações da mensagem',
+        child: IconButton(
+          key: Key('chat_message_menu_btn_${mensagem.id ?? index}'),
+          icon: Icon(
+            Icons.more_horiz,
+            size: 18,
+            color: colors.textSecondary,
+          ),
+          onPressed: () => _mostrarMenuMensagem(context, mensagem),
+          padding: const EdgeInsets.all(TFSpacing.s4),
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          visualDensity: VisualDensity.compact,
+          splashRadius: 16,
+          style: IconButton.styleFrom(
+            foregroundColor: TFPrimitiveColors.navy800,
+            hoverColor: colors.hover,
+            focusColor: colors.focus,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLightMessageBubble(
+    BuildContext context, {
+    required List<Mensagem> grupo,
+    required int index,
+    required double bodyWidth,
+    required bool isMinhaMensagem,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final mensagem = grupo.first;
+    final ultimaMensagem = grupo.last;
+    final isCarousel = grupo.length > 1;
+    final isCompactWidth = bodyWidth < 420;
+    final isMediumWidth = bodyWidth < 800;
+
+    final horizontalMarginNear = isCompactWidth
+        ? TFSpacing.s8
+        : (isMediumWidth ? TFSpacing.s12 : TFSpacing.s16);
+    final horizontalMarginFar = isCompactWidth
+        ? 28.0
+        : (isMediumWidth ? 56.0 : 64.0);
+    final maxBubbleWidth = isCompactWidth
+        ? math.max(180.0, bodyWidth - horizontalMarginNear - horizontalMarginFar)
+        : (isMediumWidth
+            ? math.min(bodyWidth * 0.78, 560.0)
+            : math.min(bodyWidth * 0.62, 680.0));
+
+    final bubbleFillColor =
+        isMinhaMensagem ? TFPrimitiveColors.navy50 : colors.surface;
+    final bubbleBorderColor =
+        isMinhaMensagem ? TFPrimitiveColors.blue200 : colors.borderSubtle;
+    final authorLabel =
+        isMinhaMensagem ? 'Você' : (mensagem.usuarioNome ?? 'Usuário');
+
+    return Align(
+      alignment:
+          isMinhaMensagem ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onLongPress: isCarousel
+            ? null
+            : () => _mostrarMenuMensagem(context, mensagem),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+          child: Container(
+            key: Key('chat_message_bubble_${mensagem.id ?? index}'),
+            margin: EdgeInsets.only(
+              left: isMinhaMensagem
+                  ? horizontalMarginFar
+                  : horizontalMarginNear,
+              right: isMinhaMensagem
+                  ? horizontalMarginNear
+                  : horizontalMarginFar,
+              bottom: TFSpacing.s8,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompactWidth ? TFSpacing.s12 : TFSpacing.s12,
+              vertical: TFSpacing.s8,
+            ),
+            decoration: BoxDecoration(
+              color: bubbleFillColor,
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(TFRadius.r12),
+                topRight: const Radius.circular(TFRadius.r12),
+                bottomLeft: Radius.circular(
+                  isMinhaMensagem ? TFRadius.r12 : TFRadius.r4,
+                ),
+                bottomRight: Radius.circular(
+                  isMinhaMensagem ? TFRadius.r4 : TFRadius.r12,
+                ),
+              ),
+              border: Border.all(color: bubbleBorderColor, width: 1),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0D0F172A),
+                  blurRadius: 3,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Cabeçalho de autoria + acesso explícito ao menu
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        authorLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.labelMedium.copyWith(
+                          color: isMinhaMensagem
+                              ? TFPrimitiveColors.navy800
+                              : colors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (_mensagemEditandoId != mensagem.id) ...[
+                      const SizedBox(width: TFSpacing.s8),
+                      _buildLightMessageMenuTrigger(context, mensagem, index),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: TFSpacing.s4),
+                // Exibir payload de feedback estruturado (novo)
+                if (mensagem.structuredPayload != null &&
+                    mensagem.structuredPayload!['items'] != null)
+                  _buildFeedbackCard(mensagem)
+                // Exibir badge de tag legado se houver
+                else if (mensagem.refType != null &&
+                    mensagem.refType != 'GERAL')
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: TFSpacing.s4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TFSpacing.s8,
+                        vertical: TFSpacing.s2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: mensagem.refType == 'NOTA'
+                            ? colors.infoBackground
+                            : colors.successBackground,
+                        borderRadius: BorderRadius.circular(TFRadius.rFull),
+                        border: Border.all(
+                          color: mensagem.refType == 'NOTA'
+                              ? TFPrimitiveColors.blue200
+                              : colors.success.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        mensagem.refLabel ?? mensagem.refType!,
+                        style: typography.micro.copyWith(
+                          color: mensagem.refType == 'NOTA'
+                              ? TFPrimitiveColors.navy800
+                              : colors.success,
+                        ),
+                      ),
+                    ),
+                  ),
+                // Exibir mensagem respondida se houver
+                if (mensagem.mensagemRespondidaId != null ||
+                    mensagem.mensagemRespondida != null)
+                  _buildMensagemRespondida(
+                    mensagem,
+                    isMinhaMensagem: isMinhaMensagem,
+                  ),
+                if (isCarousel)
+                  _ChatMediaCarousel(
+                    mensagens: grupo,
+                    maxWidth: math.max(150.0, maxBubbleWidth - 24.0),
+                    resolvePublicUrl: _obterUrlPublicaDireto,
+                    imageBuilder: (url, fallbackUrl) =>
+                        _buildNetworkImageWithFallback(
+                      url,
+                      fallbackUrl: fallbackUrl,
+                    ),
+                    onOpenImageCarousel: (urls, idx) =>
+                        _mostrarCarrosselFullScreen(
+                      urls,
+                      initialIndex: idx,
+                    ),
+                    onLongPressMessage: (m) =>
+                        _mostrarMenuMensagem(context, m),
+                  )
+                else ...[
+                  if (mensagem.tipo == 'localizacao' &&
+                      mensagem.localizacao != null)
+                    _buildLocalizacaoWidget(mensagem),
+                  if (mensagem.arquivoUrl != null &&
+                      mensagem.arquivoUrl!.isNotEmpty)
+                    _buildAnexoWidget(mensagem),
+                  if (_mensagemEditandoId == mensagem.id)
+                    _buildCampoEdicao(mensagem)
+                  else if (mensagem.conteudo.isNotEmpty)
+                    _buildConteudoComMencoes(mensagem),
+                ],
+                const SizedBox(height: TFSpacing.s4),
+                Wrap(
+                  spacing: TFSpacing.s4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (!isCarousel &&
+                        mensagem.updatedAt != null &&
+                        mensagem.updatedAt!.isAfter(mensagem.createdAt))
+                      Text(
+                        'editado',
+                        style: typography.caption.copyWith(
+                          fontStyle: FontStyle.italic,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    Text(
+                      _formatarHora(ultimaMensagem.createdAt),
+                      style: typography.caption.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLightReplyPreview(
+    BuildContext context, {
+    required bool isCompactHeight,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final reply = _mensagemRespondendo!;
+    final previewText = reply.conteudo.isNotEmpty
+        ? reply.conteudo
+        : (reply.tipo == 'imagem'
+              ? '📷 Imagem'
+              : reply.tipo == 'video'
+              ? '🎥 Vídeo'
+              : reply.tipo == 'audio'
+              ? '🎤 Áudio'
+              : reply.tipo == 'localizacao'
+              ? '📍 Localização'
+              : 'Arquivo');
+
+    return Container(
+      key: const Key('chat_reply_preview_banner'),
+      padding: EdgeInsets.symmetric(
+        horizontal: TFSpacing.s12,
+        vertical: isCompactHeight ? TFSpacing.s4 : TFSpacing.s8,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(
+          top: BorderSide(color: colors.borderSubtle, width: 1),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 3,
+            height: isCompactHeight ? 30 : 36,
+            decoration: BoxDecoration(
+              color: TFPrimitiveColors.navy800,
+              borderRadius: BorderRadius.circular(TFRadius.r4),
+            ),
+          ),
+          const SizedBox(width: TFSpacing.s8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  reply.usuarioNome ?? 'Usuário',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.labelSmall.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: TFPrimitiveColors.navy800,
+                  ),
+                ),
+                const SizedBox(height: TFSpacing.s2),
+                Text(
+                  previewText,
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: TFSpacing.s4),
+          IconButton(
+            key: const Key('chat_reply_preview_close'),
+            icon: Icon(Icons.close, size: 18, color: colors.textSecondary),
+            tooltip: 'Cancelar resposta',
+            onPressed: _cancelarResposta,
+            padding: const EdgeInsets.all(TFSpacing.s4),
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLightComposerTextField(
+    BuildContext context, {
+    required double maxInputHeight,
+    required bool isCompactWidth,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+
+    return ConstrainedBox(
+      key: const Key('chat_composer_input_bounds'),
+      constraints: BoxConstraints(
+        minHeight: isCompactWidth ? 40.0 : 44.0,
+        maxHeight: maxInputHeight,
+      ),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (node, event) {
+          // Detectar Enter pressionado sem Shift
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.enter) {
+            final isShiftPressed = HardwareKeyboard.instance.isShiftPressed;
+            if (!isShiftPressed &&
+                _messageController.text.trim().isNotEmpty) {
+              _enviarMensagem();
+              return KeyEventResult.handled;
+            }
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TextField(
+          key: const Key('chat_composer_text_field'),
+          controller: _messageController,
+          focusNode: _focusNode,
+          scrollController: _composerScrollController,
+          scrollPhysics: const ClampingScrollPhysics(),
+          style: typography.bodyLarge.copyWith(color: colors.textPrimary),
+          onTap: () {
+            if (_mostrarEmojiPicker) {
+              setState(() {
+                _mostrarEmojiPicker = false;
+              });
+            }
+          },
+          decoration: InputDecoration(
+            hintText: _mensagemRespondendo != null
+                ? 'Digite sua resposta...'
+                : 'Digite uma mensagem...',
+            hintStyle: typography.bodyLarge.copyWith(color: colors.textMuted),
+            isDense: isCompactWidth,
+            filled: true,
+            fillColor: colors.background,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: isCompactWidth ? TFSpacing.s12 : TFSpacing.s16,
+              vertical: isCompactWidth ? TFSpacing.s8 : 10.0,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r12),
+              borderSide: BorderSide(color: colors.borderDefault),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r12),
+              borderSide: BorderSide(color: colors.borderDefault),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(TFRadius.r12),
+              borderSide: BorderSide(color: colors.borderFocus, width: 2),
+            ),
+          ),
+          maxLines: null,
+          minLines: 1,
+          keyboardType: TextInputType.multiline,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.newline,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLightSendOrMicButton(
+    BuildContext context, {
+    required bool isCompactWidth,
+  }) {
+    final colors = context.tfColors;
+    final buttonSize = isCompactWidth ? 36.0 : 42.0;
+
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _messageController,
+      builder: (context, value, child) {
+        final temTexto = value.text.trim().isNotEmpty;
+        final label = temTexto ? 'Enviar' : 'Gravar áudio';
+        return Semantics(
+          button: true,
+          label: label,
+          child: Tooltip(
+            message: label,
+            child: IconButton(
+              key: const Key('chat_composer_send_button'),
+              icon: Icon(
+                temTexto ? Icons.send : Icons.mic,
+                size: isCompactWidth ? 18 : 20,
+              ),
+              onPressed: temTexto ? _enviarMensagem : _iniciarGravacaoAudio,
+              constraints: BoxConstraints(
+                minWidth: buttonSize,
+                minHeight: buttonSize,
+              ),
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: temTexto
+                    ? TFPrimitiveColors.navy800
+                    : colors.surfaceSecondary,
+                foregroundColor:
+                    temTexto ? Colors.white : TFPrimitiveColors.navy800,
+                hoverColor: temTexto
+                    ? TFPrimitiveColors.navy900
+                    : colors.hover,
+                focusColor: colors.focus,
+                side: temTexto
+                    ? null
+                    : BorderSide(color: colors.borderDefault),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r12),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLightComposer(
+    BuildContext context, {
+    required double bodyWidth,
+    required double bodyHeight,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isCompactWidth = bodyWidth < 600;
+    final maxInputHeight = _computeLightComposerInputMaxHeight(
+      bodyHeight: bodyHeight,
+      hasReplyPreview: _mensagemRespondendo != null,
+    );
+    final emojiHeight = math.min(250.0, math.max(140.0, bodyHeight * 0.4));
+
+    final attachButton = IconButton(
+      key: const Key('chat_composer_attach_button'),
+      icon: Icon(
+        Icons.attach_file,
+        size: isCompactWidth ? 20 : 22,
+        color: colors.textSecondary,
+      ),
+      tooltip: 'Anexar',
+      onPressed: _mostrarOpcoesAnexo,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints(
+        minWidth: isCompactWidth ? 36 : 40,
+        minHeight: isCompactWidth ? 36 : 40,
+      ),
+      style: IconButton.styleFrom(
+        hoverColor: colors.hover,
+        focusColor: colors.focus,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+        ),
+      ),
+    );
+
+    final emojiButton = IconButton(
+      key: const Key('chat_composer_emoji_button'),
+      icon: Icon(
+        _mostrarEmojiPicker ? Icons.keyboard : Icons.emoji_emotions_outlined,
+        size: isCompactWidth ? 20 : 22,
+        color: _mostrarEmojiPicker
+            ? TFPrimitiveColors.navy800
+            : colors.textSecondary,
+      ),
+      tooltip: _mostrarEmojiPicker ? 'Mostrar teclado' : 'Inserir emoji',
+      onPressed: () {
+        setState(() {
+          _mostrarEmojiPicker = !_mostrarEmojiPicker;
+        });
+        if (_mostrarEmojiPicker) {
+          _focusNode.unfocus();
+        } else {
+          _focusNode.requestFocus();
+        }
+      },
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints(
+        minWidth: isCompactWidth ? 36 : 40,
+        minHeight: isCompactWidth ? 36 : 40,
+      ),
+      style: IconButton.styleFrom(
+        hoverColor: colors.hover,
+        focusColor: colors.focus,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+        ),
+      ),
+    );
+
+    return Container(
+      key: const Key('chat_composer_container'),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.borderSubtle, width: 1)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0F0F172A),
+            blurRadius: 8,
+            offset: Offset(0, -2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompactWidth ? TFSpacing.s8 : TFSpacing.s12,
+            vertical: isCompactWidth ? 6.0 : TFSpacing.s8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!isCompactWidth && _taskId != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _buildCurrentTagIndicator(),
+                ),
+              if (_isRecording)
+                Row(
+                  children: [
+                    const SizedBox(width: TFSpacing.s8),
+                    const _PulsingRecordIcon(),
+                    const SizedBox(width: TFSpacing.s8),
+                    Expanded(
+                      child: Text(
+                        'Gravando... ${_formatarDuracao(_recordingDuration)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.labelLarge.copyWith(
+                          color: colors.danger,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.delete_outline, color: colors.danger),
+                      onPressed: _cancelarGravacao,
+                      tooltip: 'Cancelar gravação',
+                    ),
+                    const SizedBox(width: TFSpacing.s4),
+                    IconButton(
+                      icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                      onPressed: _pararGravacao,
+                      tooltip: 'Enviar áudio',
+                      style: IconButton.styleFrom(
+                        backgroundColor: TFPrimitiveColors.navy800,
+                        shape: const CircleBorder(),
+                      ),
+                    ),
+                  ],
+                )
+              else if (isCompactWidth)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildLightComposerTextField(
+                      context,
+                      maxInputHeight: maxInputHeight,
+                      isCompactWidth: true,
+                    ),
+                    const SizedBox(height: TFSpacing.s4),
+                    Row(
+                      children: [
+                        attachButton,
+                        emojiButton,
+                        if (_taskId != null) ...[
+                          const SizedBox(width: TFSpacing.s4),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _buildCurrentTagIndicator(
+                                compactInline: true,
+                              ),
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        const SizedBox(width: TFSpacing.s4),
+                        _buildLightSendOrMicButton(
+                          context,
+                          isCompactWidth: true,
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    attachButton,
+                    const SizedBox(width: TFSpacing.s4),
+                    Expanded(
+                      child: _buildLightComposerTextField(
+                        context,
+                        maxInputHeight: maxInputHeight,
+                        isCompactWidth: false,
+                      ),
+                    ),
+                    const SizedBox(width: TFSpacing.s4),
+                    emojiButton,
+                    const SizedBox(width: TFSpacing.s8),
+                    _buildLightSendOrMicButton(
+                      context,
+                      isCompactWidth: false,
+                    ),
+                  ],
+                ),
+              if (_mostrarEmojiPicker)
+                SizedBox(
+                  height: emojiHeight,
+                  child: EmojiPicker(
+                    onEmojiSelected: (category, emoji) {
+                      final text = _messageController.text;
+                      final selection = _messageController.selection;
+                      final start = selection.start >= 0
+                          ? selection.start
+                          : text.length;
+                      final end = selection.end >= 0
+                          ? selection.end
+                          : text.length;
+                      final newText = text.replaceRange(
+                        start,
+                        end,
+                        emoji.emoji,
+                      );
+                      _messageController.value = TextEditingValue(
+                        text: newText,
+                        selection: TextSelection.collapsed(
+                          offset: start + emoji.emoji.length,
+                        ),
+                      );
+                    },
+                    config: Config(
+                      height: emojiHeight,
+                      checkPlatformCompatibility: true,
+                      emojiViewConfig: EmojiViewConfig(
+                        emojiSizeMax:
+                            28 *
+                            (kIsWeb
+                                ? 1.0
+                                : (Platform.isIOS ? 1.20 : 1.0)),
+                        backgroundColor: colors.surface,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isLightTheme = ChatScreen.shouldUseLightChatLayout(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark ? const Color(0xFF0B141A) : const Color(0xFFECE5DD);
+    final backgroundColor = isLightTheme
+        ? context.tfColors.background
+        : (isDark ? const Color(0xFF0B141A) : const Color(0xFFECE5DD));
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isCompactScreen = screenWidth < 420;
+    final isKeyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+
     return DropTarget(
       onDragDone: (details) async {
         for (final file in details.files) {
@@ -3722,49 +5756,290 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(_grupoNome ?? 'Chat'),
-          backgroundColor: const Color(0xFF075E54),
-          foregroundColor: Colors.white,
-          leading: widget.isEmbedded
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: widget.onBack,
-                ),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.telegram),
-              tooltip: 'Configurar Telegram',
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  builder: (context) => TelegramConfigDialog(
-                    grupoId: widget.grupoId,
-                    grupoNome: _grupoNome ?? 'Grupo',
+        backgroundColor: isLightTheme ? context.tfColors.background : null,
+        appBar: isLightTheme
+            ? AppBar(
+                title: Text(
+                  _grupoNome ?? 'Chat',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.tfTypography.sectionTitle.copyWith(
+                    color: Colors.white,
                   ),
-                );
-              },
-            ),
-            if (_taskId != null)
-              IconButton(
-                icon: Badge(
-                  isLabelVisible: _anexosTarefa.isNotEmpty,
-                  label: Text('${_anexosTarefa.length}'),
-                  child: const Icon(Icons.assignment_outlined),
                 ),
-                tooltip: 'Observações & Anexos da Atividade',
-                onPressed: () => _mostrarBottomSheetContextoTarefa(context),
+                titleSpacing: isCompactScreen ? TFSpacing.s4 : null,
+                backgroundColor: TFPrimitiveColors.navy800,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                leading: widget.isEmbedded
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: 'Voltar',
+                        onPressed: widget.onBack,
+                      ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.telegram),
+                    tooltip: 'Configurar Telegram',
+                    visualDensity: isCompactScreen
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
+                    constraints: isCompactScreen
+                        ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                        : null,
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (context) => TelegramConfigDialog(
+                          grupoId: widget.grupoId,
+                          grupoNome: _grupoNome ?? 'Grupo',
+                        ),
+                      );
+                    },
+                  ),
+                  if (_taskId != null)
+                    IconButton(
+                      icon: Badge(
+                        isLabelVisible: _anexosTarefa.isNotEmpty,
+                        label: Text('${_anexosTarefa.length}'),
+                        child: const Icon(Icons.assignment_outlined),
+                      ),
+                      tooltip: 'Observações & Anexos da Atividade',
+                      visualDensity: isCompactScreen
+                          ? VisualDensity.compact
+                          : VisualDensity.standard,
+                      constraints: isCompactScreen
+                          ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                          : null,
+                      onPressed: () =>
+                          _mostrarBottomSheetContextoTarefa(context),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.more_vert),
+                    tooltip: 'Opções da conversa',
+                    visualDensity: isCompactScreen
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
+                    constraints: isCompactScreen
+                        ? const BoxConstraints(minWidth: 36, minHeight: 36)
+                        : null,
+                    onPressed: () {
+                      // Menu de opções do grupo
+                    },
+                  ),
+                ],
+              )
+            : AppBar(
+                title: Text(_grupoNome ?? 'Chat'),
+                backgroundColor: const Color(0xFF075E54),
+                foregroundColor: Colors.white,
+                leading: widget.isEmbedded
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: widget.onBack,
+                      ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.telegram),
+                    tooltip: 'Configurar Telegram',
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (context) => TelegramConfigDialog(
+                          grupoId: widget.grupoId,
+                          grupoNome: _grupoNome ?? 'Grupo',
+                        ),
+                      );
+                    },
+                  ),
+                  if (_taskId != null)
+                    IconButton(
+                      icon: Badge(
+                        isLabelVisible: _anexosTarefa.isNotEmpty,
+                        label: Text('${_anexosTarefa.length}'),
+                        child: const Icon(Icons.assignment_outlined),
+                      ),
+                      tooltip: 'Observações & Anexos da Atividade',
+                      onPressed: () =>
+                          _mostrarBottomSheetContextoTarefa(context),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: () {
+                      // Menu de opções do grupo
+                    },
+                  ),
+                ],
               ),
-            IconButton(
-              icon: const Icon(Icons.more_vert),
-              onPressed: () {
-                // Menu de opções do grupo
-              },
-            ),
-          ],
-        ),
-        body: Column(
+        body: isLightTheme
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final bodyWidth = constraints.maxWidth;
+                  final bodyHeight = constraints.maxHeight;
+                  final colors = context.tfColors;
+                  final typography = context.tfTypography;
+
+                  return Column(
+                    children: [
+                      if (_taskId != null)
+                        _buildActivityContextBanner(
+                          context,
+                          availableHeight: bodyHeight,
+                          isKeyboardVisible: isKeyboardVisible,
+                        ),
+                      Expanded(
+                        child: Container(
+                          key: const Key('chat_messages_viewport'),
+                          color: backgroundColor,
+                          child: _isLoading
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                    color: TFPrimitiveColors.navy800,
+                                  ),
+                                )
+                              : _mensagens.isEmpty
+                              ? Center(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.all(TFSpacing.s16),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(
+                                            TFSpacing.s12,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: TFPrimitiveColors.navy50,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: TFPrimitiveColors.blue200,
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.chat_bubble_outline,
+                                            size: 36,
+                                            color: TFPrimitiveColors.navy800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: TFSpacing.s12),
+                                        Text(
+                                          'Nenhuma mensagem ainda',
+                                          textAlign: TextAlign.center,
+                                          style: typography.cardTitle.copyWith(
+                                            color: colors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: TFSpacing.s4),
+                                        Text(
+                                          'Envie a primeira mensagem!',
+                                          textAlign: TextAlign.center,
+                                          style: typography.bodySmall.copyWith(
+                                            color: colors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : Builder(
+                                  builder: (context) {
+                                    final grupos =
+                                        _agruparMensagensParaExibicao(
+                                          _mensagens,
+                                        );
+                                    return ListView.builder(
+                                      key: const Key('chat_messages_list'),
+                                      controller: _scrollController,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: TFSpacing.s8,
+                                      ),
+                                      itemCount: grupos.length,
+                                      itemBuilder: (context, index) {
+                                        final grupo = grupos[index];
+                                        final mensagem = grupo.first;
+                                        final isMinhaMensagem =
+                                            mensagem.usuarioId ==
+                                            (_chatService.currentUserId ??
+                                                'anonymous');
+                                        final mostrarData =
+                                            index == 0 ||
+                                            !_isMesmoDia(
+                                              mensagem.createdAt,
+                                              grupos[index - 1]
+                                                  .first
+                                                  .createdAt,
+                                            );
+
+                                        return Column(
+                                          children: [
+                                            if (mostrarData)
+                                              Container(
+                                                margin:
+                                                    const EdgeInsets.symmetric(
+                                                      vertical: TFSpacing.s8,
+                                                    ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: TFSpacing.s12,
+                                                      vertical: TFSpacing.s4,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      colors.surfaceSecondary,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        TFRadius.rFull,
+                                                      ),
+                                                  border: Border.all(
+                                                    color: colors.borderSubtle,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  _formatarData(
+                                                    mensagem.createdAt,
+                                                  ),
+                                                  style: typography.labelSmall
+                                                      .copyWith(
+                                                        color: colors
+                                                            .textSecondary,
+                                                      ),
+                                                ),
+                                              ),
+                                            _buildLightMessageBubble(
+                                              context,
+                                              grupo: grupo,
+                                              index: index,
+                                              bodyWidth: bodyWidth,
+                                              isMinhaMensagem: isMinhaMensagem,
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                        ),
+                      ),
+                      if (_mensagemRespondendo != null)
+                        _buildLightReplyPreview(
+                          context,
+                          isCompactHeight: bodyHeight < 420,
+                        ),
+                      _buildLightComposer(
+                        context,
+                        bodyWidth: bodyWidth,
+                        bodyHeight: bodyHeight,
+                      ),
+                    ],
+                  );
+                },
+              )
+            : Column(
           children: [
             // Contexto da Atividade (Observações e Anexos)
             if (_taskId != null)
@@ -4284,7 +6559,158 @@ class _ChatScreenState extends State<ChatScreen> {
     final items = mensagem.structuredPayload!['items'] as List;
     if (items.isEmpty) return const SizedBox.shrink();
 
+    final isLightTheme = ChatScreen.shouldUseLightChatLayout(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (isLightTheme) {
+      final colors = context.tfColors;
+      final typography = context.tfTypography;
+      return Container(
+        margin: const EdgeInsets.only(bottom: TFSpacing.s8, top: TFSpacing.s4),
+        decoration: BoxDecoration(
+          color: colors.surfaceSecondary,
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          border: Border.all(color: colors.borderSubtle, width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TFSpacing.s12,
+                vertical: TFSpacing.s8,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.assignment_turned_in,
+                    size: 16,
+                    color: TFPrimitiveColors.navy800,
+                  ),
+                  const SizedBox(width: TFSpacing.s4),
+                  Expanded(
+                    child: Text(
+                      'Feedbacks de Execução',
+                      style: typography.labelMedium.copyWith(
+                        color: TFPrimitiveColors.navy800,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+            ...items.map((item) {
+              final tipo = item['tipo'] ?? '';
+              final numero = item['numero'] ?? '';
+              final status = item['status'] ?? 'pendente';
+
+              Color statusColor;
+              IconData statusIcon;
+              String statusText;
+
+              switch (status) {
+                case 'executado':
+                  statusColor = colors.success;
+                  statusIcon = Icons.check_circle;
+                  statusText = 'Executado';
+                  break;
+                case 'parcial':
+                  statusColor = colors.warning;
+                  statusIcon = Icons.timelapse;
+                  statusText = 'Parcial';
+                  break;
+                case 'nao_executado':
+                  statusColor = colors.danger;
+                  statusIcon = Icons.cancel;
+                  statusText = 'Não Executado';
+                  break;
+                case 'nao_aplicavel':
+                  statusColor = colors.textMuted;
+                  statusIcon = Icons.block;
+                  statusText = 'Não Aplicável';
+                  break;
+                default:
+                  statusColor = colors.textSecondary;
+                  statusIcon = Icons.pending;
+                  statusText = 'Pendente';
+              }
+
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TFSpacing.s12,
+                  vertical: TFSpacing.s8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: TFSpacing.s8,
+                      runSpacing: TFSpacing.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TFSpacing.s8,
+                            vertical: TFSpacing.s2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tipo == 'NOTA'
+                                ? colors.infoBackground
+                                : colors.successBackground,
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                            border: Border.all(
+                              color: tipo == 'NOTA'
+                                  ? TFPrimitiveColors.blue200
+                                  : colors.success.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            '$tipo $numero',
+                            style: typography.micro.copyWith(
+                              color: tipo == 'NOTA'
+                                  ? TFPrimitiveColors.navy800
+                                  : colors.success,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(statusIcon, size: 14, color: statusColor),
+                            const SizedBox(width: TFSpacing.s4),
+                            Text(
+                              statusText,
+                              style: typography.labelSmall.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: statusColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    if (item['comentario'] != null &&
+                        item['comentario'].toString().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: TFSpacing.s4),
+                        child: Text(
+                          '"${item['comentario']}"',
+                          style: typography.bodySmall.copyWith(
+                            fontStyle: FontStyle.italic,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+      );
+    }
     
     return Container(
       margin: const EdgeInsets.only(bottom: 8, top: 4),
@@ -4458,6 +6884,7 @@ class _PulsingRecordIconState extends State<_PulsingRecordIcon>
 
 class _ChatMediaCarousel extends StatefulWidget {
   final List<Mensagem> mensagens;
+  final double? maxWidth;
   final String Function(String url) resolvePublicUrl;
   final Widget Function(String url, String? fallbackUrl) imageBuilder;
   final void Function(List<String> imageUrls, int initialIndex)
@@ -4466,6 +6893,7 @@ class _ChatMediaCarousel extends StatefulWidget {
 
   const _ChatMediaCarousel({
     required this.mensagens,
+    this.maxWidth,
     required this.resolvePublicUrl,
     required this.imageBuilder,
     required this.onOpenImageCarousel,
@@ -4527,7 +6955,9 @@ class _ChatMediaCarouselState extends State<_ChatMediaCarousel> {
         GestureDetector(
           onLongPress: () => widget.onLongPressMessage(currentMsg),
           child: SizedBox(
-            width: 320,
+            width: widget.maxWidth != null
+                ? math.min(320.0, widget.maxWidth!)
+                : 320,
             height: 250,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),

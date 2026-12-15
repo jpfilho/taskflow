@@ -27,9 +27,16 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
     this.onRefresh,
   });
 
+  double _effectiveTextScale(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+    return scale < 1.0 ? 1.0 : scale;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isMobile = Responsive.isMobile(context);
+    final textScale = _effectiveTextScale(context);
+    final isCompactHeader = isMobile || textScale > 1.2;
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
@@ -38,8 +45,8 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
       children: [
         // Cabeçalho da Seção com Banner Informativo
         Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: TFSpacing.s16,
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? TFSpacing.s12 : TFSpacing.s16,
             vertical: TFSpacing.s12,
           ),
           decoration: BoxDecoration(
@@ -50,6 +57,9 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
             ),
           ),
           child: Row(
+            crossAxisAlignment: isCompactHeader
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.all(TFSpacing.s8),
@@ -68,7 +78,10 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: TFSpacing.s8,
+                      runSpacing: TFSpacing.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           'ANÁLISE TÉCNICA DAS NOTAS SAP',
@@ -77,8 +90,8 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.5,
                           ),
+                          softWrap: true,
                         ),
-                        const SizedBox(width: TFSpacing.s8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: TFSpacing.s8,
@@ -95,6 +108,7 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                               fontWeight: FontWeight.bold,
                               color: colors.info,
                             ),
+                            softWrap: true,
                           ),
                         ),
                       ],
@@ -106,6 +120,7 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                         color: colors.textSecondary,
                         fontSize: isMobile ? 11 : 12,
                       ),
+                      softWrap: true,
                     ),
                   ],
                 ),
@@ -251,20 +266,63 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth < TFBreakpoints.sm
-            ? 2
-            : (constraints.maxWidth < TFBreakpoints.lg ? 3 : 6);
+        final textScale = _effectiveTextScale(context);
+        final effectiveWidth = constraints.maxWidth / textScale;
+        final crossAxisCount = effectiveWidth < 200
+            ? 1
+            : (effectiveWidth < 420
+                ? 2
+                : (effectiveWidth < TFBreakpoints.lg ? 3 : 6));
 
-        return GridView.count(
+        return _buildResponsiveCardGrid(
+          cards: cards,
           crossAxisCount: crossAxisCount,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: TFSpacing.s8,
-          crossAxisSpacing: TFSpacing.s8,
-          childAspectRatio: isMobile ? 1.3 : 1.5,
-          children: cards,
         );
       },
+    );
+  }
+
+  Widget _buildResponsiveCardGrid({
+    required List<Widget> cards,
+    required int crossAxisCount,
+  }) {
+    final rows = <Widget>[];
+    for (var i = 0; i < cards.length; i += crossAxisCount) {
+      final end = (i + crossAxisCount) > cards.length
+          ? cards.length
+          : (i + crossAxisCount);
+      final rowCards = cards.sublist(i, end);
+      if (rows.isNotEmpty) {
+        rows.add(const SizedBox(height: TFSpacing.s8));
+      }
+      if (crossAxisCount == 1) {
+        rows.add(rowCards.first);
+      } else {
+        final rowChildren = <Widget>[];
+        for (var j = 0; j < crossAxisCount; j++) {
+          if (j > 0) {
+            rowChildren.add(const SizedBox(width: TFSpacing.s8));
+          }
+          rowChildren.add(
+            Expanded(
+              child: j < rowCards.length ? rowCards[j] : const SizedBox.shrink(),
+            ),
+          );
+        }
+        rows.add(
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rowChildren,
+            ),
+          ),
+        );
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: rows,
     );
   }
 
@@ -289,13 +347,15 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: isMobile ? TFSpacing.s8 : TFSpacing.s12,
-            vertical: isMobile ? TFSpacing.s4 : TFSpacing.s8,
+            vertical: TFSpacing.s8,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
@@ -306,9 +366,10 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                         fontSize: isMobile ? 11 : 12,
                       ),
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                     ),
                   ),
+                  const SizedBox(width: TFSpacing.s4),
                   Container(
                     padding: const EdgeInsets.all(TFSpacing.s4),
                     decoration: BoxDecoration(
@@ -319,8 +380,10 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: TFSpacing.s8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     value,
@@ -329,6 +392,7 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                       color: color,
                     ),
+                    softWrap: true,
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -337,7 +401,7 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
                       color: colors.textSecondary,
                       fontSize: isMobile ? 10 : 11,
                     ),
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
                   ),
                 ],
               ),
@@ -376,125 +440,165 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
 
     return TFCard(
       padding: const EdgeInsets.all(TFSpacing.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.donut_large, color: colors.primary, size: 20),
-              const SizedBox(width: TFSpacing.s8),
-              Text(
-                'Distribuição por Status',
-                style: typography.cardTitle.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: TFSpacing.s16),
-          SizedBox(
-            height: isMobile ? 180 : 200,
-            child: total == 0
-                ? Center(
-                    child: Text(
-                      'Nenhuma nota no período',
-                      style: typography.caption.copyWith(color: colors.textSecondary),
-                    ),
-                  )
-                : Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = _effectiveTextScale(context);
+          final stackVertically = (constraints.maxWidth / textScale) < 340;
+
+          final pieWidget = PieChart(
+            PieChartData(
+              sectionsSpace: 2,
+              centerSpaceRadius: isMobile ? 35 : 45,
+              sections: items.map((item) {
+                final cor = statusColors[item.key] ?? colors.primary;
+                final val = item.value.toDouble();
+                return PieChartSectionData(
+                  value: val > 0 ? val : 0.01,
+                  title: val > 0 ? '${val.toInt()}' : '',
+                  color: cor,
+                  radius: isMobile ? 40 : 50,
+                  titleStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                );
+              }).toList(),
+            ),
+          );
+
+          final legendWidget = Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: items.map((item) {
+              final cor = statusColors[item.key] ?? colors.primary;
+              final pct = total > 0 ? (item.value / total) * 100 : 0.0;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2.0),
+                child: InkWell(
+                  onTap: () {
+                    if (item.key == 'Sem análise') {
+                      onDrillDown?.call(statusAnalise: 'nao_iniciada');
+                    } else if (item.key == 'Em análise') {
+                      onDrillDown?.call(statusAnalise: 'em_analise');
+                    } else if (item.key == 'Concluídas') {
+                      onDrillDown?.call(statusAnalise: 'concluida');
+                    } else if (item.key == 'Aguardando info') {
+                      onDrillDown?.call(statusAnalise: 'aguardando_informacao');
+                    } else if (item.key == 'Canceladas') {
+                      onDrillDown?.call(statusAnalise: 'cancelada');
+                    }
+                  },
+                  child: Row(
+                    crossAxisAlignment: stackVertically
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
                     children: [
-                      Expanded(
-                        flex: 5,
-                        child: PieChart(
-                          PieChartData(
-                            sectionsSpace: 2,
-                            centerSpaceRadius: isMobile ? 35 : 45,
-                            sections: items.map((item) {
-                              final cor = statusColors[item.key] ?? colors.primary;
-                              final val = item.value.toDouble();
-                              return PieChartSectionData(
-                                value: val > 0 ? val : 0.01,
-                                title: val > 0 ? '${val.toInt()}' : '',
-                                color: cor,
-                                radius: isMobile ? 40 : 50,
-                                titleStyle: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              );
-                            }).toList(),
+                      Padding(
+                        padding: EdgeInsets.only(top: stackVertically ? 5.0 : 0.0),
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: cor,
+                            shape: BoxShape.circle,
                           ),
                         ),
                       ),
-                      const SizedBox(width: TFSpacing.s12),
+                      const SizedBox(width: TFSpacing.s4),
                       Expanded(
-                        flex: 6,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: items.map((item) {
-                            final cor = statusColors[item.key] ?? colors.primary;
-                            final pct =
-                                total > 0 ? (item.value / total) * 100 : 0.0;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2.0),
-                              child: InkWell(
-                                onTap: () {
-                                  if (item.key == 'Sem análise') {
-                                    onDrillDown?.call(statusAnalise: 'nao_iniciada');
-                                  } else if (item.key == 'Em análise') {
-                                    onDrillDown?.call(statusAnalise: 'em_analise');
-                                  } else if (item.key == 'Concluídas') {
-                                    onDrillDown?.call(statusAnalise: 'concluida');
-                                  } else if (item.key == 'Aguardando info') {
-                                    onDrillDown?.call(
-                                        statusAnalise: 'aguardando_informacao');
-                                  } else if (item.key == 'Canceladas') {
-                                    onDrillDown?.call(statusAnalise: 'cancelada');
-                                  }
-                                },
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 10,
-                                      height: 10,
-                                      decoration: BoxDecoration(
-                                        color: cor,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: TFSpacing.s4),
-                                    Expanded(
-                                      child: Text(
-                                        item.key,
-                                        style: typography.caption.copyWith(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${item.value} (${pct.toStringAsFixed(0)}%)',
-                                      style: typography.caption.copyWith(
-                                        fontSize: 11,
-                                        color: colors.textSecondary,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }).toList(),
+                        child: Text(
+                          item.key,
+                          style: typography.caption.copyWith(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          softWrap: true,
+                          overflow: stackVertically ? null : TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: TFSpacing.s8),
+                      Text(
+                        '${item.value} (${pct.toStringAsFixed(0)}%)',
+                        style: typography.caption.copyWith(
+                          fontSize: 11,
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
                   ),
-          ),
-        ],
+                ),
+              );
+            }).toList(),
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.donut_large, color: colors.primary, size: 20),
+                  const SizedBox(width: TFSpacing.s8),
+                  Expanded(
+                    child: Text(
+                      'Distribuição por Status',
+                      style: typography.cardTitle.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      softWrap: true,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TFSpacing.s16),
+              if (total == 0)
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: isMobile ? 160 : 200),
+                  child: Center(
+                    child: Text(
+                      'Nenhuma nota no período',
+                      style: typography.caption.copyWith(color: colors.textSecondary),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              else if (stackVertically)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: isMobile ? 160 : 180,
+                      child: pieWidget,
+                    ),
+                    const SizedBox(height: TFSpacing.s12),
+                    legendWidget,
+                  ],
+                )
+              else
+                SizedBox(
+                  height: isMobile ? 180 : 200,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: pieWidget,
+                      ),
+                      const SizedBox(width: TFSpacing.s12),
+                      Expanded(
+                        flex: 6,
+                        child: legendWidget,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -541,99 +645,138 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
 
     return TFCard(
       padding: const EdgeInsets.all(TFSpacing.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.layers_outlined, color: colors.primary, size: 20),
-              const SizedBox(width: TFSpacing.s8),
-              Expanded(
-                child: Text(
-                  'Maturidade Técnica da Informação',
-                  style: typography.cardTitle.copyWith(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = (constraints.maxWidth / _effectiveTextScale(context)) < 340;
+          final badge = Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(TFRadius.r4),
+            ),
+            child: Text(
+              'Não-bloqueante',
+              style: typography.caption.copyWith(
+                fontSize: 10,
+                color: colors.primary,
+                fontWeight: FontWeight.bold,
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(TFRadius.r4),
-                ),
-                child: Text(
-                  'Não-bloqueante',
-                  style: typography.caption.copyWith(
-                    fontSize: 10,
-                    color: colors.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: TFSpacing.s16),
-          Column(
-            children: niveis.map((lvl) {
-              final qtd = lvl['qtd'] as int;
-              final cor = lvl['color'] as Color;
-              final pct = indicadores.totalNotas > 0
-                  ? (qtd / indicadores.totalNotas)
-                  : 0.0;
-              final larguraPct = maxQtd > 0 ? (qtd / maxQtd) : 0.0;
+              softWrap: true,
+            ),
+          );
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: TFSpacing.s4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${lvl['nivel']} • ${lvl['desc']}',
-                            style: typography.caption.copyWith(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 11,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: compact
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                children: [
+                  Icon(Icons.layers_outlined, color: colors.primary, size: 20),
+                  const SizedBox(width: TFSpacing.s8),
+                  if (compact)
+                    Expanded(
+                      child: Wrap(
+                        spacing: TFSpacing.s8,
+                        runSpacing: TFSpacing.s4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Maturidade Técnica da Informação',
+                            style: typography.cardTitle.copyWith(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
                             ),
-                            overflow: TextOverflow.ellipsis,
+                            softWrap: true,
                           ),
+                          badge,
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Expanded(
+                      child: Text(
+                        'Maturidade Técnica da Informação',
+                        style: typography.cardTitle.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '$qtd notas (${(pct * 100).toStringAsFixed(1)}%)',
-                          style: typography.caption.copyWith(
-                            color: colors.textSecondary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: TFSpacing.s8),
+                    badge,
+                  ],
+                ],
+              ),
+              const SizedBox(height: TFSpacing.s16),
+              Column(
+                children: niveis.map((lvl) {
+                  final qtd = lvl['qtd'] as int;
+                  final cor = lvl['color'] as Color;
+                  final pct = indicadores.totalNotas > 0
+                      ? (qtd / indicadores.totalNotas)
+                      : 0.0;
+                  final larguraPct = maxQtd > 0 ? (qtd / maxQtd) : 0.0;
+                  final labelWidget = Text(
+                    '${lvl['nivel']} • ${lvl['desc']}',
+                    style: typography.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                    ),
+                    softWrap: true,
+                    overflow: compact ? null : TextOverflow.ellipsis,
+                  );
+                  final countWidget = Text(
+                    '$qtd notas (${(pct * 100).toStringAsFixed(1)}%)',
+                    style: typography.caption.copyWith(
+                      color: colors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  );
+
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: TFSpacing.s4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (compact) ...[
+                          labelWidget,
+                          const SizedBox(height: 2),
+                          countWidget,
+                        ] else
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(child: labelWidget),
+                              const SizedBox(width: 8),
+                              countWidget,
+                            ],
+                          ),
+                        const SizedBox(height: 4),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(TFRadius.r4),
+                          child: Container(
+                            height: 8,
+                            color: colors.surface,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: larguraPct.clamp(0.02, 1.0),
+                                child: Container(color: cor),
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(TFRadius.r4),
-                      child: Container(
-                        height: 8,
-                        color: colors.surface,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FractionallySizedBox(
-                            widthFactor: larguraPct.clamp(0.02, 1.0),
-                            child: Container(color: cor),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
-          ),
-        ],
+                  );
+                }).toList(),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -653,96 +796,116 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
 
     return TFCard(
       padding: const EdgeInsets.all(TFSpacing.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final effectiveWidth = constraints.maxWidth / _effectiveTextScale(context);
+          final stackRow = effectiveWidth < 220;
+          final allowWrap = effectiveWidth < 340;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.business_outlined, color: colors.primary, size: 20),
-              const SizedBox(width: TFSpacing.s8),
-              Expanded(
-                child: Text(
-                  'Cobertura por Centro de Trabalho',
-                  style: typography.cardTitle.copyWith(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.business_outlined, color: colors.primary, size: 20),
+                  const SizedBox(width: TFSpacing.s8),
+                  Expanded(
+                    child: Text(
+                      'Cobertura por Centro de Trabalho',
+                      style: typography.cardTitle.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      softWrap: true,
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: TFSpacing.s16),
-          if (topCTs.isEmpty)
-            SizedBox(
-              height: 140,
-              child: Center(
-                child: Text(
-                  'Nenhum dado por Centro de Trabalho',
-                  style: typography.caption.copyWith(color: colors.textSecondary),
-                ),
-              ),
-            )
-          else
-            Column(
-              children: topCTs.map((ct) {
-                final pct = ct.taxaCobertura;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: TFSpacing.s4),
-                  child: InkWell(
-                    onTap: () => onDrillDown?.call(centroTrabalho: ct.centroTrabalho),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const SizedBox(height: TFSpacing.s16),
+              if (topCTs.isEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 140),
+                  child: Center(
+                    child: Text(
+                      'Nenhum dado por Centro de Trabalho',
+                      style: typography.caption.copyWith(color: colors.textSecondary),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              else
+                Column(
+                  children: topCTs.map((ct) {
+                    final pct = ct.taxaCobertura;
+                    final ctLabel = Text(
+                      ct.centroTrabalho,
+                      style: typography.caption.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
+                      softWrap: true,
+                      overflow: allowWrap ? null : TextOverflow.ellipsis,
+                    );
+                    final ctCount = Text(
+                      '${ct.comAnalise}/${ct.totalNotas} (${pct.toStringAsFixed(0)}%)',
+                      style: typography.caption.copyWith(
+                        color: colors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: TFSpacing.s4),
+                      child: InkWell(
+                        onTap: () => onDrillDown?.call(centroTrabalho: ct.centroTrabalho),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                ct.centroTrabalho,
-                                style: typography.caption.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                ),
-                                overflow: TextOverflow.ellipsis,
+                            if (stackRow) ...[
+                              ctLabel,
+                              const SizedBox(height: 2),
+                              ctCount,
+                            ] else
+                              Row(
+                                crossAxisAlignment: allowWrap
+                                    ? CrossAxisAlignment.start
+                                    : CrossAxisAlignment.center,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(child: ctLabel),
+                                  const SizedBox(width: 8),
+                                  ctCount,
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${ct.comAnalise}/${ct.totalNotas} (${pct.toStringAsFixed(0)}%)',
-                              style: typography.caption.copyWith(
-                                color: colors.primary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(TFRadius.r4),
+                              child: Container(
+                                height: 8,
+                                color: colors.surface,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FractionallySizedBox(
+                                    widthFactor: (pct / 100).clamp(0.02, 1.0),
+                                    child: Container(
+                                      color: pct >= 70
+                                          ? colors.success
+                                          : (pct >= 40 ? colors.warning : colors.info),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(TFRadius.r4),
-                          child: Container(
-                            height: 8,
-                            color: colors.surface,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: FractionallySizedBox(
-                                widthFactor: (pct / 100).clamp(0.02, 1.0),
-                                child: Container(
-                                  color: pct >= 70
-                                      ? colors.success
-                                      : (pct >= 40 ? colors.warning : colors.info),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -762,88 +925,126 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
 
     return TFCard(
       padding: const EdgeInsets.all(TFSpacing.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = (constraints.maxWidth / _effectiveTextScale(context)) < 340;
+          final badge = Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.info.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(TFRadius.r4),
+            ),
+            child: Text(
+              'Validação Temporal',
+              style: typography.caption.copyWith(
+                fontSize: 10,
+                color: colors.info,
+                fontWeight: FontWeight.bold,
+              ),
+              softWrap: true,
+            ),
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.calendar_today_outlined,
-                  color: colors.primary, size: 20),
-              const SizedBox(width: TFSpacing.s8),
-              Expanded(
-                child: Text(
-                  'Uso da Análise na Programação',
-                  style: typography.cardTitle.copyWith(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+              Row(
+                crossAxisAlignment: compact
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                children: [
+                  Icon(Icons.calendar_today_outlined,
+                      color: colors.primary, size: 20),
+                  const SizedBox(width: TFSpacing.s8),
+                  if (compact)
+                    Expanded(
+                      child: Wrap(
+                        spacing: TFSpacing.s8,
+                        runSpacing: TFSpacing.s4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Uso da Análise na Programação',
+                            style: typography.cardTitle.copyWith(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            softWrap: true,
+                          ),
+                          badge,
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Expanded(
+                      child: Text(
+                        'Uso da Análise na Programação',
+                        style: typography.cardTitle.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: TFSpacing.s8),
+                    badge,
+                  ],
+                ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.info.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(TFRadius.r4),
+              const SizedBox(height: TFSpacing.s12),
+              Text(
+                'Compara se a análise técnica já existia no momento da criação da tarefa (analise.created_at <= task.created_at).',
+                style: typography.caption.copyWith(
+                  color: colors.textSecondary,
+                  fontSize: 11,
                 ),
-                child: Text(
-                  'Validação Temporal',
-                  style: typography.caption.copyWith(
-                    fontSize: 10,
-                    color: colors.info,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                softWrap: true,
               ),
+              const SizedBox(height: TFSpacing.s16),
+              if (totalTarefas == 0)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 120),
+                  child: Center(
+                    child: Text(
+                      'Nenhuma tarefa vinculada a estas notas no período',
+                      style: typography.caption.copyWith(color: colors.textSecondary),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              else
+                Column(
+                  children: [
+                    _buildProgRow(
+                      context: context,
+                      label: 'Tarefas com análise prévia disponível',
+                      qtd: comPrevia,
+                      total: totalTarefas,
+                      cor: colors.success,
+                      compact: compact,
+                    ),
+                    const SizedBox(height: TFSpacing.s8),
+                    _buildProgRow(
+                      context: context,
+                      label: 'Tarefas com análise posterior/atual',
+                      qtd: comPosterior,
+                      total: totalTarefas,
+                      cor: colors.warning,
+                      compact: compact,
+                    ),
+                    const SizedBox(height: TFSpacing.s8),
+                    _buildProgRow(
+                      context: context,
+                      label: 'Tarefas programadas sem análise',
+                      qtd: semAnalise,
+                      total: totalTarefas,
+                      cor: colors.textSecondary.withValues(alpha: 0.4),
+                      compact: compact,
+                    ),
+                  ],
+                ),
             ],
-          ),
-          const SizedBox(height: TFSpacing.s12),
-          Text(
-            'Compara se a análise técnica já existia no momento da criação da tarefa (analise.created_at <= task.created_at).',
-            style: typography.caption.copyWith(
-              color: colors.textSecondary,
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: TFSpacing.s16),
-          if (totalTarefas == 0)
-            SizedBox(
-              height: 120,
-              child: Center(
-                child: Text(
-                  'Nenhuma tarefa vinculada a estas notas no período',
-                  style: typography.caption.copyWith(color: colors.textSecondary),
-                ),
-              ),
-            )
-          else
-            Column(
-              children: [
-                _buildProgRow(
-                  context: context,
-                  label: 'Tarefas com análise prévia disponível',
-                  qtd: comPrevia,
-                  total: totalTarefas,
-                  cor: colors.success,
-                ),
-                const SizedBox(height: TFSpacing.s8),
-                _buildProgRow(
-                  context: context,
-                  label: 'Tarefas com análise posterior/atual',
-                  qtd: comPosterior,
-                  total: totalTarefas,
-                  cor: colors.warning,
-                ),
-                const SizedBox(height: TFSpacing.s8),
-                _buildProgRow(
-                  context: context,
-                  label: 'Tarefas programadas sem análise',
-                  qtd: semAnalise,
-                  total: totalTarefas,
-                  cor: colors.textSecondary.withValues(alpha: 0.4),
-                ),
-              ],
-            ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -854,36 +1055,44 @@ class NotasSapAnaliseDashboardSection extends StatelessWidget {
     required int qtd,
     required int total,
     required Color cor,
+    bool compact = false,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final pct = total > 0 ? (qtd / total) * 100 : 0.0;
+    final labelWidget = Text(
+      label,
+      style: typography.caption.copyWith(
+        fontWeight: FontWeight.w600,
+        fontSize: 11,
+      ),
+      softWrap: true,
+    );
+    final valueWidget = Text(
+      '$qtd tarefas (${pct.toStringAsFixed(1)}%)',
+      style: typography.caption.copyWith(
+        fontWeight: FontWeight.bold,
+        fontSize: 11,
+        color: cor,
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: typography.caption.copyWith(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-            Text(
-              '$qtd tarefas (${pct.toStringAsFixed(1)}%)',
-              style: typography.caption.copyWith(
-                fontWeight: FontWeight.bold,
-                fontSize: 11,
-                color: cor,
-              ),
-            ),
-          ],
-        ),
+        if (compact) ...[
+          labelWidget,
+          const SizedBox(height: 2),
+          valueWidget,
+        ] else
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(child: labelWidget),
+              const SizedBox(width: 8),
+              valueWidget,
+            ],
+          ),
         const SizedBox(height: 4),
         ClipRRect(
           borderRadius: BorderRadius.circular(TFRadius.r4),

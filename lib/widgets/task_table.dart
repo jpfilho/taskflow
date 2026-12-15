@@ -141,6 +141,37 @@ class _TaskTableState extends State<TaskTable> {
   late ScrollController _bodyHorizontalController;
   late ScrollController _headerHorizontalController;
   bool _ownsBodyController = true;
+  bool _isSyncingHorizontal = false;
+
+  void _syncHeaderHorizontalScroll() {
+    if (_isSyncingHorizontal || !_headerHorizontalController.hasClients) return;
+    _isSyncingHorizontal = true;
+    try {
+      final max = _headerHorizontalController.position.maxScrollExtent;
+      final target = _bodyHorizontalController.offset.clamp(0.0, max);
+      if (_headerHorizontalController.offset != target) {
+        _headerHorizontalController.jumpTo(target);
+      }
+    } catch (_) {
+    } finally {
+      _isSyncingHorizontal = false;
+    }
+  }
+
+  void _syncBodyHorizontalScroll() {
+    if (_isSyncingHorizontal || !_bodyHorizontalController.hasClients) return;
+    _isSyncingHorizontal = true;
+    try {
+      final max = _bodyHorizontalController.position.maxScrollExtent;
+      final target = _headerHorizontalController.offset.clamp(0.0, max);
+      if (_bodyHorizontalController.offset != target) {
+        _bodyHorizontalController.jumpTo(target);
+      }
+    } catch (_) {
+    } finally {
+      _isSyncingHorizontal = false;
+    }
+  }
 
   @override
   void initState() {
@@ -152,15 +183,9 @@ class _TaskTableState extends State<TaskTable> {
     _headerHorizontalController = ScrollController();
     TaskTableColumnService.instance.columnsNotifier.addListener(_onColumnsChanged);
     unawaited(TaskTableColumnService.instance.loadColumns());
-    // Corpo dirige o cabeçalho
-    _bodyHorizontalController.addListener(() {
-      if (!_headerHorizontalController.hasClients) return;
-      try {
-        final max = _headerHorizontalController.position.maxScrollExtent;
-        final target = _bodyHorizontalController.offset.clamp(0.0, max);
-        _headerHorizontalController.jumpTo(target);
-      } catch (_) {}
-    });
+    // Sincronização bidirecional entre corpo e cabeçalho
+    _bodyHorizontalController.addListener(_syncHeaderHorizontalScroll);
+    _headerHorizontalController.addListener(_syncBodyHorizontalScroll);
     _loadStatus();
     _loadCounts();
     _loadAllSubtasks();
@@ -179,6 +204,8 @@ class _TaskTableState extends State<TaskTable> {
     _emptyTimer?.cancel();
     _statusChangeSubscription?.cancel();
     TaskTableColumnService.instance.columnsNotifier.removeListener(_onColumnsChanged);
+    _bodyHorizontalController.removeListener(_syncHeaderHorizontalScroll);
+    _headerHorizontalController.removeListener(_syncBodyHorizontalScroll);
     if (_ownsBodyController) {
       _bodyHorizontalController.dispose();
     }
@@ -270,6 +297,17 @@ class _TaskTableState extends State<TaskTable> {
         setState(() {
           // O estado já está sincronizado através do getter _expandedTasks
         });
+      }
+    }
+
+    // Sincronizar estado vazio/carregamento quando isLoading mudar
+    if (oldWidget.isLoading != widget.isLoading) {
+      if (widget.isLoading) {
+        _emptyTimer?.cancel();
+        _showEmptyMessage = false;
+      } else if (widget.tasks.isEmpty) {
+        _emptyTimer?.cancel();
+        _showEmptyMessage = true;
       }
     }
 
@@ -1053,8 +1091,28 @@ class _TaskTableState extends State<TaskTable> {
     );
   }
 
+  double _resolveColumnWidth(TaskTableColumn column, bool isMobile) {
+    if (column == TaskTableColumn.tarefa) {
+      return TaskTableHierarchyTitle.resolveColumnWidth(
+        context,
+        isMobile: isMobile,
+      );
+    }
+    return column.width(isMobile);
+  }
+
   double _calculateTotalTableWidth(bool isMobile) {
-    return TaskTableColumnService.instance.calculateTotalWidth(isMobile);
+    final baseWidth = TaskTableColumnService.instance.calculateTotalWidth(
+      isMobile,
+    );
+    final visibleCols = TaskTableColumnService.instance.visibleColumns;
+    if (!visibleCols.contains(TaskTableColumn.tarefa)) {
+      return baseWidth;
+    }
+    final extraTarefaWidth =
+        _resolveColumnWidth(TaskTableColumn.tarefa, isMobile) -
+        TaskTableColumn.tarefa.width(isMobile);
+    return baseWidth + extraTarefaWidth;
   }
 
   Widget _buildHeaderRow(bool isMobile) {
@@ -1071,7 +1129,11 @@ class _TaskTableState extends State<TaskTable> {
         if (visibleCols.contains(TaskTableColumn.tipo))
           _buildHeaderCell('TIPO', TaskTableColumn.tipo.width(isMobile), isMobile),
         if (visibleCols.contains(TaskTableColumn.tarefa))
-          _buildHeaderCell('TAREFA', TaskTableColumn.tarefa.width(isMobile), isMobile),
+          _buildHeaderCell(
+            'TAREFA',
+            _resolveColumnWidth(TaskTableColumn.tarefa, isMobile),
+            isMobile,
+          ),
         if (visibleCols.contains(TaskTableColumn.executor))
           _buildHeaderCell('EXECUTOR', TaskTableColumn.executor.width(isMobile), isMobile),
         if (visibleCols.contains(TaskTableColumn.coordenador))
@@ -1169,7 +1231,7 @@ class _TaskTableState extends State<TaskTable> {
     final statusWidth = TaskTableColumn.status.width(isMobile);
     final localWidth = TaskTableColumn.local.width(isMobile);
     final tipoWidth = TaskTableColumn.tipo.width(isMobile);
-    final tarefaWidth = TaskTableColumn.tarefa.width(isMobile);
+    final tarefaWidth = _resolveColumnWidth(TaskTableColumn.tarefa, isMobile);
     final executorWidth = TaskTableColumn.executor.width(isMobile);
     final coordenadorWidth = TaskTableColumn.coordenador.width(isMobile);
     final frotaWidth = TaskTableColumn.frota.width(isMobile);
@@ -1514,7 +1576,12 @@ class _TaskTableState extends State<TaskTable> {
                   children: [
                     Icon(Icons.visibility, size: 18, color: menuColors.info),
                     const SizedBox(width: 8),
-                    const Text('Visualizar'),
+                    const Flexible(
+                      child: Text(
+                        'Visualizar',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1524,7 +1591,12 @@ class _TaskTableState extends State<TaskTable> {
                   children: [
                     Icon(Icons.edit, size: 18, color: menuColors.info),
                     const SizedBox(width: 8),
-                    const Text('Editar'),
+                    const Flexible(
+                      child: Text(
+                        'Editar',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1534,7 +1606,12 @@ class _TaskTableState extends State<TaskTable> {
                   children: [
                     Icon(Icons.copy, size: 18, color: menuColors.warning),
                     const SizedBox(width: 8),
-                    const Text('Duplicar'),
+                    const Flexible(
+                      child: Text(
+                        'Duplicar',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1545,7 +1622,12 @@ class _TaskTableState extends State<TaskTable> {
                     children: [
                       Icon(Icons.add_task, size: 18, color: menuColors.success),
                       const SizedBox(width: 8),
-                      const Text('Inserir Subtarefa'),
+                      const Flexible(
+                        child: Text(
+                          'Inserir Subtarefa',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1555,7 +1637,12 @@ class _TaskTableState extends State<TaskTable> {
                   children: [
                     Icon(Icons.delete, size: 18, color: menuColors.danger),
                     const SizedBox(width: 8),
-                    const Text('Excluir'),
+                    const Flexible(
+                      child: Text(
+                        'Excluir',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1567,6 +1654,9 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Widget _buildHeaderCell(String text, double width, bool isMobile) {
+    final bool scaleDownMobileHeader =
+        isMobile && TaskTableFrotaDialog.isClaroTheme(context);
+    final Widget headerLabel = ActivityTableStyle.headerLabel(text, isMobile);
     final cellWidget = Container(
       padding: ActivityTableStyle.headerCellPadding(isMobile),
       decoration: BoxDecoration(
@@ -1574,7 +1664,16 @@ class _TaskTableState extends State<TaskTable> {
           right: BorderSide(color: Colors.white.withOpacity(0.2), width: 1),
         ),
       ),
-      child: ActivityTableStyle.headerLabel(text, isMobile),
+      child: scaleDownMobileHeader
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: headerLabel,
+              ),
+            )
+          : headerLabel,
     );
 
     if (width > 0) {
@@ -1626,8 +1725,12 @@ class _TaskTableState extends State<TaskTable> {
                 size: isMobile ? 16 : 18,
                 color: expandColor,
               ),
+              tooltip: isExpanded ? 'Recolher subtarefas' : 'Expandir subtarefas',
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
+              style: const ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: () => _toggleExpand(task.id),
             )
           else if (isChildRow)
@@ -3753,11 +3856,15 @@ class _TaskTableState extends State<TaskTable> {
     bool secondary = false,
   }) {
     final colors = context.tfColors;
+    final bool compactScaledMultiLine =
+        maxLines > 1 &&
+        TaskTableFrotaDialog.isClaroTheme(context) &&
+        MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
 
     final cellWidget = Container(
       padding: EdgeInsets.symmetric(
         horizontal: isMobile ? 3 : 6,
-        vertical: isMobile ? 4 : 8,
+        vertical: compactScaledMultiLine ? 2 : (isMobile ? 4 : 8),
       ),
       decoration: BoxDecoration(
         border: Border(right: BorderSide(color: colors.borderSubtle, width: 0.5)),
@@ -3784,6 +3891,7 @@ class _TaskTableState extends State<TaskTable> {
                     : (isSubtask ? colors.textSecondary : colors.textPrimary),
                 fontStyle: isSubtask ? FontStyle.italic : FontStyle.normal,
                 fontWeight: fontWeight,
+                height: compactScaledMultiLine ? 1.1 : null,
               ),
               overflow: overflow,
               maxLines: maxLines, // permitir quebra controlada quando pedido
@@ -4101,50 +4209,75 @@ class _TaskTableRowSurfaceState extends State<TaskTableRowSurface> {
             width: double.infinity,
             color: colors.borderStrong,
           ),
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            focusNode: widget.focusNode,
-            onTap: widget.onTap,
-            onHover: (hovered) {
-              if (_isHovered != hovered) {
-                setState(() => _isHovered = hovered);
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (node, event) {
+            if (_isFocused &&
+                event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              _CompactTitleTooltipWrapperState.clearActiveKeyboardTooltip();
+              if (Tooltip.dismissAllToolTips()) {
+                return KeyEventResult.handled;
               }
-            },
-            onFocusChange: (focused) {
-              if (_isFocused != focused) {
-                setState(() => _isFocused = focused);
-              }
-            },
-            onHighlightChanged: (pressed) {
-              if (_isPressed != pressed) {
-                setState(() => _isPressed = pressed);
-              }
-            },
-            hoverColor: Colors.transparent,
-            focusColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-            splashColor: colors.selected,
-            child: Container(
-              height: TaskTableRowSurface.rowHeight,
-              decoration: BoxDecoration(
-                color: effectiveBackground,
-                border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle, width: 0.5),
-                  left: accentColor != null
-                      ? BorderSide(color: accentColor, width: 4)
-                      : BorderSide.none,
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              focusNode: widget.focusNode,
+              onTap: widget.onTap == null
+                  ? null
+                  : () {
+                      _CompactTitleTooltipWrapperState
+                          .clearActiveKeyboardTooltip();
+                      Tooltip.dismissAllToolTips();
+                      widget.onTap!();
+                    },
+              onHover: (hovered) {
+                if (_isHovered != hovered) {
+                  setState(() => _isHovered = hovered);
+                }
+              },
+              onFocusChange: (focused) {
+                if (_isFocused != focused) {
+                  setState(() => _isFocused = focused);
+                }
+              },
+              onHighlightChanged: (pressed) {
+                if (_isPressed != pressed) {
+                  setState(() => _isPressed = pressed);
+                }
+              },
+              hoverColor: Colors.transparent,
+              focusColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              splashColor: colors.selected,
+              child: Container(
+                height: TaskTableRowSurface.rowHeight,
+                decoration: BoxDecoration(
+                  color: effectiveBackground,
+                  border: Border(
+                    bottom: BorderSide(color: colors.borderSubtle, width: 0.5),
+                    left: accentColor != null
+                        ? BorderSide(color: accentColor, width: 4)
+                        : BorderSide.none,
+                  ),
+                ),
+                foregroundDecoration: _isFocused
+                    ? BoxDecoration(
+                        border: Border.all(
+                          color: colors.borderFocus,
+                          width: borders.widthDefault,
+                        ),
+                      )
+                    : null,
+                child: _TaskTableRowFocusScope(
+                  isFocused: _isFocused,
+                  child: widget.child,
                 ),
               ),
-              foregroundDecoration: _isFocused
-                  ? BoxDecoration(
-                      border: Border.all(
-                        color: colors.borderFocus,
-                        width: borders.widthDefault,
-                      ),
-                    )
-                  : null,
-              child: widget.child,
             ),
           ),
         ),
@@ -4153,9 +4286,141 @@ class _TaskTableRowSurfaceState extends State<TaskTableRowSurface> {
   }
 }
 
+class _TaskTableRowFocusScope extends InheritedWidget {
+  final bool isFocused;
+
+  const _TaskTableRowFocusScope({
+    required this.isFocused,
+    required super.child,
+  });
+
+  static bool of(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<_TaskTableRowFocusScope>()
+            ?.isFocused ??
+        false;
+  }
+
+  @override
+  bool updateShouldNotify(_TaskTableRowFocusScope oldWidget) =>
+      isFocused != oldWidget.isFocused;
+}
+
+class _CompactTitleTooltipWrapper extends StatefulWidget {
+  final String fullTitle;
+  final Widget child;
+
+  const _CompactTitleTooltipWrapper({
+    required this.fullTitle,
+    required this.child,
+  });
+
+  @override
+  State<_CompactTitleTooltipWrapper> createState() =>
+      _CompactTitleTooltipWrapperState();
+}
+
+class _CompactTitleTooltipWrapperState
+    extends State<_CompactTitleTooltipWrapper> {
+  static _CompactTitleTooltipWrapperState? _activeKeyboardTooltip;
+
+  static void clearActiveKeyboardTooltip() {
+    _activeKeyboardTooltip = null;
+  }
+
+  final GlobalKey<TooltipState> _tooltipKey = GlobalKey<TooltipState>();
+  bool _wasRowFocused = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isRowFocused = _TaskTableRowFocusScope.of(context);
+    if (isRowFocused != _wasRowFocused) {
+      _wasRowFocused = isRowFocused;
+      if (isRowFocused) {
+        _activeKeyboardTooltip = this;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _wasRowFocused && _activeKeyboardTooltip == this) {
+            _tooltipKey.currentState?.ensureTooltipVisible();
+          }
+        });
+      } else if (_activeKeyboardTooltip == this) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_activeKeyboardTooltip == this) {
+            _activeKeyboardTooltip = null;
+            Tooltip.dismissAllToolTips();
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_activeKeyboardTooltip == this) {
+      _activeKeyboardTooltip = null;
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+
+    return Tooltip(
+      key: _tooltipKey,
+      message: widget.fullTitle,
+      excludeFromSemantics: true,
+      triggerMode: TooltipTriggerMode.longPress,
+      waitDuration: TaskTableHierarchyTitle.fullTitleTooltipWaitDuration,
+      showDuration: TaskTableHierarchyTitle.fullTitleTooltipShowDuration,
+      preferBelow: true,
+      verticalOffset: 18,
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: TFPrimitiveColors.navy800,
+        borderRadius: radius.borderSm,
+        border: Border.all(
+          color: colors.borderStrong.withValues(alpha: 0.35),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      textStyle: TextStyle(
+        color: colors.textInverse,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w500,
+        height: 1.3,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
 /// Apresentação da célula `TAREFA` com diferenciação hierárquica
 /// (principal, subtarefa, período por executor e período por frota) usando tokens TFDS.
 class TaskTableHierarchyTitle extends StatelessWidget {
+  /// Largura compacta ampliada da coluna `TAREFA` na [TaskTable] no tema Claro
+  /// sob ampliação de texto em celular (`320×640 @ 200%` e `390×844 @ 160%`),
+  /// preservando a coluna integralmente visível dentro de 320 px e sincronizada
+  /// entre cabeçalho e corpo, sem alterar desktop nem demais temas.
+  static const double compactScaledMobileWidth = 260.0;
+
+  /// Tempo de espera do tooltip no ponteiro (alinhado ao Gantt).
+  static const Duration fullTitleTooltipWaitDuration = Duration(
+    milliseconds: 550,
+  );
+
+  /// Duração de exibição do tooltip de título integral após toque longo ou foco.
+  static const Duration fullTitleTooltipShowDuration = Duration(seconds: 4);
+
   final String title;
   final String status;
   final TaskTableRowKind kind;
@@ -4172,6 +4437,224 @@ class TaskTableHierarchyTitle extends StatelessWidget {
     this.width,
     this.periodText,
   });
+
+  /// Indica o escopo compacto escalado no tema Claro em celular
+  /// (`320×640 @ 200%` e `390×844 @ 160%`), sem afetar desktop ou demais temas.
+  static bool isCompactScaledClaroMobile(
+    BuildContext context, {
+    required bool isMobile,
+  }) {
+    return isMobile &&
+        TaskTableFrotaDialog.isClaroTheme(context) &&
+        MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
+  }
+
+  /// Resolve a largura sincronizada da coluna `TAREFA` na [TaskTable].
+  ///
+  /// Amplia para [compactScaledMobileWidth] exclusivamente no escopo compacto
+  /// escalado do tema Claro em celular, preservando `184 px` no desktop e
+  /// `150 px` nos demais contextos.
+  static double resolveColumnWidth(
+    BuildContext context, {
+    required bool isMobile,
+  }) {
+    if (isCompactScaledClaroMobile(context, isMobile: isMobile)) {
+      return compactScaledMobileWidth;
+    }
+    return TaskTableColumn.tarefa.width(isMobile);
+  }
+
+  /// Formata [title] para leitura compacta escalada preservando início e sufixo
+  /// distintivo (`início … fim`) somente quando o texto excede [maxLines].
+  ///
+  /// Nomes curtos que cabem integralmente em [maxLines] são preservados sem
+  /// alteração (`isTruncated: false`).
+  static ({String text, bool isTruncated}) formatCompactDisplayTitle({
+    required String title,
+    required TextStyle style,
+    required double maxWidth,
+    required int maxLines,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+  }) {
+    if (title.isEmpty ||
+        maxWidth <= 0 ||
+        !maxWidth.isFinite ||
+        maxLines <= 0) {
+      return (text: title, isTruncated: false);
+    }
+
+    bool fits(String candidate, {int? lines}) {
+      final painter = TextPainter(
+        text: TextSpan(text: candidate, style: style),
+        maxLines: lines ?? maxLines,
+        textDirection: textDirection,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      return !painter.didExceedMaxLines;
+    }
+
+    if (fits(title)) {
+      return (text: title, isTruncated: false);
+    }
+
+    final clean = title.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (clean.isEmpty || fits(clean)) {
+      return (text: clean.isEmpty ? title : clean, isTruncated: false);
+    }
+
+    final runes = clean.runes.toList(growable: false);
+    final totalRunes = runes.length;
+    if (totalRunes <= 3) {
+      return (text: clean, isTruncated: true);
+    }
+
+    String slice(int start, int end) =>
+        String.fromCharCodes(runes.sublist(start, end));
+
+    const String ellipsis = '…';
+    final bool hasSpaces = clean.contains(' ');
+
+    String normalizeHead(String raw) {
+      final trimmed = raw.trimRight();
+      if (!hasSpaces) return trimmed;
+      final cleaned = trimmed.replaceFirst(RegExp(r'[\s\-—–:,;/]+$'), '');
+      return cleaned.isNotEmpty ? cleaned : trimmed;
+    }
+
+    String normalizeTail(String raw) {
+      final trimmed = raw.trimLeft();
+      if (!hasSpaces) return trimmed;
+      final cleaned = trimmed.replaceFirst(RegExp(r'^[\s\-—–:,;/]+'), '');
+      return cleaned.isNotEmpty ? cleaned : trimmed;
+    }
+
+    // 1) Máximo de code points que cabem em 1 linha com '…'.
+    int singleLineMax = 1;
+    {
+      int low = 1;
+      int high = totalRunes - 1;
+      while (low <= high) {
+        final mid = (low + high) >> 1;
+        if (fits('${slice(0, mid)}$ellipsis', lines: 1)) {
+          singleLineMax = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+    }
+
+    final String sep =
+        hasSpaces && maxLines >= 2 && singleLineMax >= 16
+            ? ' $ellipsis '
+            : ellipsis;
+
+    String compose(String head, String tail) {
+      if (head.isEmpty) return '$ellipsis$tail';
+      if (tail.isEmpty) return '$head$ellipsis';
+      return '$head$sep$tail';
+    }
+
+    // 2) Orçamento alvo do início: ~85% de 1 linha em 2 linhas (deixa a 2ª linha
+    // inteira para o sufixo distintivo) e ~42% em 1 linha.
+    int headLen = maxLines >= 2
+        ? (singleLineMax * 0.85).floor()
+        : (singleLineMax * 0.42).floor();
+    headLen = headLen.clamp(1, totalRunes - 2);
+    headLen = _snapHeadToWordBoundary(
+      runes,
+      headLen,
+      minLen: (headLen * 0.55).floor().clamp(1, headLen),
+    );
+
+    int findMaxTailLen(int effectiveHeadLen) {
+      final headPart = normalizeHead(slice(0, effectiveHeadLen));
+      int best = 0;
+      int low = 1;
+      int high = totalRunes - effectiveHeadLen;
+      while (low <= high) {
+        final mid = (low + high) >> 1;
+        final tailPart = normalizeTail(slice(totalRunes - mid, totalRunes));
+        if (tailPart.isNotEmpty && fits(compose(headPart, tailPart))) {
+          best = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      return best;
+    }
+
+    // 3) Busca binária pelo maior sufixo que cabe em [maxLines] junto com o início.
+    int bestTailLen = findMaxTailLen(headLen);
+
+    if (bestTailLen == 0) {
+      final reducedHead = (headLen * 0.6).floor().clamp(1, headLen);
+      final retryTail = findMaxTailLen(reducedHead);
+      if (retryTail > 0) {
+        headLen = reducedHead;
+        bestTailLen = retryTail;
+      }
+    }
+
+    if (bestTailLen <= 0) {
+      return (
+        text: '${normalizeHead(slice(0, singleLineMax))}$ellipsis',
+        isTruncated: true,
+      );
+    }
+
+    final int rawTailStart = totalRunes - bestTailLen;
+    final int snappedTailStart = _snapTailToWordBoundary(
+      runes,
+      rawTailStart,
+      maxStart: totalRunes - (bestTailLen * 0.6).floor().clamp(1, bestTailLen),
+    );
+
+    final String finalHead = normalizeHead(slice(0, headLen));
+    final String finalTail = normalizeTail(slice(snappedTailStart, totalRunes));
+    final String candidate = compose(finalHead, finalTail);
+
+    if (finalTail.isNotEmpty && fits(candidate)) {
+      return (text: candidate, isTruncated: true);
+    }
+
+    final String fallbackTail = normalizeTail(slice(rawTailStart, totalRunes));
+    return (text: compose(finalHead, fallbackTail), isTruncated: true);
+  }
+
+  static int _snapHeadToWordBoundary(
+    List<int> runes,
+    int targetLen, {
+    required int minLen,
+  }) {
+    if (targetLen >= runes.length || runes[targetLen] == 0x20) {
+      return targetLen;
+    }
+    for (int i = targetLen - 1; i >= minLen; i--) {
+      if (runes[i] == 0x20) {
+        return i;
+      }
+    }
+    return targetLen;
+  }
+
+  static int _snapTailToWordBoundary(
+    List<int> runes,
+    int targetStart, {
+    required int maxStart,
+  }) {
+    if (targetStart <= 0 || runes[targetStart - 1] == 0x20) {
+      return targetStart;
+    }
+    for (int i = targetStart; i <= maxStart; i++) {
+      if (runes[i] == 0x20 && i + 1 < runes.length) {
+        return i + 1;
+      }
+    }
+    return targetStart;
+  }
 
   /// Resolve as cores do badge lateral de hierarquia garantindo contraste nos 3 temas TFDS.
   static ({Color background, Color border, Color icon}) resolveBadgeColors(
@@ -4212,16 +4695,86 @@ class TaskTableHierarchyTitle extends StatelessWidget {
     }
   }
 
+  Widget _buildCompactReadableText(
+    BuildContext context, {
+    required TextStyle style,
+    required int maxLines,
+    required bool softWrap,
+    required bool expandHitArea,
+  }) {
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final hasAncestorTooltip =
+        context.findAncestorWidgetOfExactType<Tooltip>() != null;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final formatted = formatCompactDisplayTitle(
+          title: title,
+          style: style,
+          maxWidth: constraints.maxWidth,
+          maxLines: maxLines,
+          textDirection: textDirection,
+          textScaler: textScaler,
+        );
+
+        final textWidget = Text(
+          formatted.text,
+          semanticsLabel: formatted.isTruncated ? title : null,
+          style: style,
+          maxLines: maxLines,
+          softWrap: softWrap,
+          overflow: TextOverflow.ellipsis,
+        );
+
+        if (!formatted.isTruncated || hasAncestorTooltip) {
+          return textWidget;
+        }
+
+        final bool fillHeight = expandHitArea && constraints.hasBoundedHeight;
+        return _CompactTitleTooltipWrapper(
+          fullTitle: title,
+          child: Container(
+            color: Colors.transparent,
+            width: double.infinity,
+            height: fillHeight ? double.infinity : null,
+            alignment: Alignment.centerLeft,
+            child: textWidget,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
     final radius = context.tfRadius;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final bool isClaro = TaskTableFrotaDialog.isClaroTheme(context);
+    final bool compactScaledTitle = isClaro && textScale >= 1.5;
+    final bool compactScaledClaroMobile = isCompactScaledClaroMobile(
+      context,
+      isMobile: isMobile,
+    );
+    final bool compactScaledHierarchy =
+        isClaro &&
+        (kind == TaskTableRowKind.executor || kind == TaskTableRowKind.frota) &&
+        textScale > 1.6;
+    final double hierarchyLineHeight = compactScaledHierarchy ? 1.05 : 1.15;
+    final double twoLineTitleHeight = textScale > 1.6 ? 1.05 : 1.10;
 
     Widget content;
 
     if (kind == TaskTableRowKind.executor || kind == TaskTableRowKind.frota) {
       final badgeColors = resolveBadgeColors(context, kind);
       final isExecutor = kind == TaskTableRowKind.executor;
+      final hierarchyTitleStyle = TextStyle(
+        fontSize: isMobile ? 10 : 11.5,
+        fontWeight: FontWeight.w600,
+        color: colors.textPrimary,
+        height: hierarchyLineHeight,
+      );
       content = Row(
         children: [
           Container(
@@ -4247,24 +4800,28 @@ class TaskTableHierarchyTitle extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: isMobile ? 10 : 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
-                    height: 1.15,
+                if (compactScaledClaroMobile)
+                  _buildCompactReadableText(
+                    context,
+                    style: hierarchyTitleStyle,
+                    maxLines: 1,
+                    softWrap: false,
+                    expandHitArea: false,
+                  )
+                else
+                  Text(
+                    title,
+                    style: hierarchyTitleStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
                 if (periodText != null && periodText!.isNotEmpty)
                   Text(
                     'Período: $periodText',
                     style: TextStyle(
                       fontSize: isMobile ? 8.5 : 9.5,
                       color: colors.textSecondary,
-                      height: 1.15,
+                      height: hierarchyLineHeight,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -4276,6 +4833,12 @@ class TaskTableHierarchyTitle extends StatelessWidget {
       );
     } else if (kind == TaskTableRowKind.subtask) {
       final badgeColors = resolveBadgeColors(context, kind);
+      final subtaskTitleStyle = TextStyle(
+        fontSize: isMobile ? 10.5 : 11.5,
+        fontWeight: FontWeight.w500,
+        color: colors.textPrimary,
+        height: compactScaledTitle ? twoLineTitleHeight : 1.15,
+      );
       content = Row(
         children: [
           Container(
@@ -4296,32 +4859,47 @@ class TaskTableHierarchyTitle extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: isMobile ? 10.5 : 11.5,
-                fontWeight: FontWeight.w500,
-                color: colors.textPrimary,
-                height: 1.15,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: compactScaledClaroMobile
+                ? _buildCompactReadableText(
+                    context,
+                    style: subtaskTitleStyle,
+                    maxLines: 2,
+                    softWrap: true,
+                    expandHitArea: true,
+                  )
+                : Text(
+                    title,
+                    style: subtaskTitleStyle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
           ),
         ],
       );
     } else {
-      content = Text(
-        title,
-        style: ActivityTableStyle.taskTitleStyle(
-          context,
-          isMobile: isMobile,
-          status: status,
-        ),
-        maxLines: 2,
-        softWrap: true,
-        overflow: ActivityTableStyle.taskTitleOverflow,
+      final baseStyle = ActivityTableStyle.taskTitleStyle(
+        context,
+        isMobile: isMobile,
+        status: status,
       );
+      final mainTitleStyle = compactScaledTitle
+          ? baseStyle.copyWith(height: twoLineTitleHeight)
+          : baseStyle;
+      content = compactScaledClaroMobile
+          ? _buildCompactReadableText(
+              context,
+              style: mainTitleStyle,
+              maxLines: 2,
+              softWrap: true,
+              expandHitArea: true,
+            )
+          : Text(
+              title,
+              style: mainTitleStyle,
+              maxLines: 2,
+              softWrap: true,
+              overflow: ActivityTableStyle.taskTitleOverflow,
+            );
     }
 
     return Container(
@@ -4332,8 +4910,8 @@ class TaskTableHierarchyTitle extends StatelessWidget {
             ? (isMobile ? 10 : 14)
             : (isMobile ? 4 : 6),
         right: isMobile ? 4 : 6,
-        top: 4,
-        bottom: 4,
+        top: compactScaledTitle ? 2 : 4,
+        bottom: compactScaledTitle ? 2 : 4,
       ),
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(

@@ -72,12 +72,195 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
   TimeOfDay? _horaFim;
   DateTime? _dataLancamento;
 
-  // Operações carregadas da ordem (confirmacao_sap)
-  List<ConfirmacaoSap> _operacoesDaOrdem = [];
+  // Operações carregadas da ordem (confirmacao_sap), agrupadas por operacao|sub_operacao
+  List<_OperacaoSapOption> _operacoesDaOrdem = const [];
   String? _operacaoKeySelecionada; // chave única: operacao|sub_operacao
+  int _sapRequestSeq = 0;
+  String _lastObservedOrdemText = '';
+  bool _dataLancamentoManual = false;
+  bool _sapLoadedOnce = false;
+
+  String _normalizeCode(String? value) => (value ?? '').trim();
+
+  String _opKeyFromParts(String? operacao, String? subOperacao) =>
+      '${_normalizeCode(operacao)}|${_normalizeCode(subOperacao)}';
 
   String _opKey(ConfirmacaoSap it) =>
-      '${it.operacao ?? ''}|${it.subOperacao ?? ''}';
+      _opKeyFromParts(it.operacao, it.subOperacao);
+
+  String _formatOperacaoLabel(ConfirmacaoSap it) {
+    final op = _normalizeCode(it.operacao);
+    final sub = _normalizeCode(it.subOperacao);
+    final code = sub.isNotEmpty ? '$op/$sub' : op;
+    final desc = (it.textoBreveOperacao ?? '').trim();
+    if (desc.isEmpty) return code;
+    return '$code — $desc';
+  }
+
+  String? get _validSelectedOperacaoKey {
+    final current = _operacaoKeySelecionada;
+    if (current == null) return null;
+    final matches = _operacoesDaOrdem.where((o) => o.key == current).length;
+    return matches == 1 ? current : null;
+  }
+
+  String get _disabledOperacaoHint =>
+      _ordemController.text.trim().isNotEmpty && _sapLoadedOnce
+      ? 'Nenhuma operação disponível para a ordem'
+      : 'Informe a ordem para carregar operações';
+
+  int _compareConfirmacoesSap(ConfirmacaoSap a, ConfirmacaoSap b) {
+    var cmp = _normalizeCode(
+      a.confirmacao,
+    ).compareTo(_normalizeCode(b.confirmacao));
+    if (cmp != 0) return cmp;
+    cmp = (a.dataConfirmacao?.millisecondsSinceEpoch ?? -1).compareTo(
+      b.dataConfirmacao?.millisecondsSinceEpoch ?? -1,
+    );
+    if (cmp != 0) return cmp;
+    cmp = _normalizeCode(
+      a.centroTrabalho,
+    ).compareTo(_normalizeCode(b.centroTrabalho));
+    if (cmp != 0) return cmp;
+    cmp = _normalizeCode(a.centroCusto).compareTo(_normalizeCode(b.centroCusto));
+    if (cmp != 0) return cmp;
+    cmp = (a.trabalhoReal ?? -1).compareTo(b.trabalhoReal ?? -1);
+    if (cmp != 0) return cmp;
+    cmp = (a.restricaoInicio?.millisecondsSinceEpoch ?? -1).compareTo(
+      b.restricaoInicio?.millisecondsSinceEpoch ?? -1,
+    );
+    if (cmp != 0) return cmp;
+    cmp = _normalizeCode(a.resHorIn).compareTo(_normalizeCode(b.resHorIn));
+    if (cmp != 0) return cmp;
+    cmp = (a.fimRestricao?.millisecondsSinceEpoch ?? -1).compareTo(
+      b.fimRestricao?.millisecondsSinceEpoch ?? -1,
+    );
+    if (cmp != 0) return cmp;
+    cmp = _normalizeCode(a.resHoraF).compareTo(_normalizeCode(b.resHoraF));
+    if (cmp != 0) return cmp;
+    return _normalizeCode(
+      a.textoBreveOperacao,
+    ).compareTo(_normalizeCode(b.textoBreveOperacao));
+  }
+
+  ConfirmacaoSap _selectGroupRepresentative(
+    String key,
+    List<ConfirmacaoSap> candidates, {
+    ConfirmacaoSap? preferredSap,
+    Confirmacao? editingConfirmacao,
+  }) {
+    if (preferredSap != null && _opKey(preferredSap) == key) {
+      return preferredSap;
+    }
+
+    final sorted = List<ConfirmacaoSap>.of(candidates)
+      ..sort(_compareConfirmacoesSap);
+
+    if (editingConfirmacao != null &&
+        _opKeyFromParts(
+              editingConfirmacao.operacao2,
+              editingConfirmacao.subOper,
+            ) ==
+            key) {
+      final savedCt = _normalizeCode(editingConfirmacao.centroDeTrabalho);
+      final savedCentro = _normalizeCode(editingConfirmacao.centro);
+      if (savedCt.isNotEmpty || savedCentro.isNotEmpty) {
+        for (final candidate in sorted) {
+          final ctMatches =
+              savedCt.isEmpty ||
+              _normalizeCode(candidate.centroTrabalho) == savedCt;
+          final centroMatches =
+              savedCentro.isEmpty ||
+              _normalizeCode(candidate.centroCusto) == savedCentro;
+          if (ctMatches && centroMatches) {
+            return candidate;
+          }
+        }
+      }
+    }
+
+    return sorted.first;
+  }
+
+  List<_OperacaoSapOption> _buildOperacaoOptions(
+    List<ConfirmacaoSap> results, {
+    ConfirmacaoSap? preferredSap,
+    Confirmacao? editingConfirmacao,
+  }) {
+    final groupsByKey = <String, List<ConfirmacaoSap>>{};
+    for (final item in results) {
+      if (_normalizeCode(item.operacao).isEmpty) continue;
+      final key = _opKey(item);
+      groupsByKey.putIfAbsent(key, () => <ConfirmacaoSap>[]).add(item);
+    }
+
+    if (preferredSap != null && _normalizeCode(preferredSap.operacao).isNotEmpty) {
+      final preferredKey = _opKey(preferredSap);
+      groupsByKey
+          .putIfAbsent(preferredKey, () => <ConfirmacaoSap>[])
+          .add(preferredSap);
+    }
+
+    final sortedKeys = groupsByKey.keys.toList()
+      ..sort((keyA, keyB) {
+        final partsA = keyA.split('|');
+        final partsB = keyB.split('|');
+        final opCmp = partsA[0].compareTo(partsB[0]);
+        if (opCmp != 0) return opCmp;
+        return partsA[1].compareTo(partsB[1]);
+      });
+
+    final options = sortedKeys.map((key) {
+      final representative = _selectGroupRepresentative(
+        key,
+        groupsByKey[key]!,
+        preferredSap: preferredSap,
+        editingConfirmacao: editingConfirmacao,
+      );
+      return _OperacaoSapOption(
+        key: key,
+        sap: representative,
+        label: _formatOperacaoLabel(representative),
+      );
+    }).toList();
+
+    if (editingConfirmacao != null &&
+        _normalizeCode(editingConfirmacao.operacao2).isNotEmpty) {
+      final editingKey = _opKeyFromParts(
+        editingConfirmacao.operacao2,
+        editingConfirmacao.subOper,
+      );
+      final hasEditingOption = options.any((o) => o.key == editingKey);
+      if (!hasEditingOption) {
+        final normalizedSub = _normalizeCode(editingConfirmacao.subOper);
+        final legacySap = ConfirmacaoSap(
+          confirmacao: '',
+          ordem: editingConfirmacao.ordem,
+          operacao: _normalizeCode(editingConfirmacao.operacao2),
+          subOperacao: normalizedSub.isEmpty ? null : normalizedSub,
+          centroTrabalho: editingConfirmacao.centroDeTrabalho,
+          centroCusto: editingConfirmacao.centro,
+          criadoPor: editingConfirmacao.nomes,
+          trabalhoReal: editingConfirmacao.trabReal,
+          dataConfirmacao: editingConfirmacao.dataLancamento,
+          restricaoInicio: editingConfirmacao.datInicioExec,
+          resHorIn: editingConfirmacao.horaInicio,
+          fimRestricao: editingConfirmacao.datFimExec,
+          resHoraF: editingConfirmacao.horaFim,
+        );
+        options.insert(
+          0,
+          _OperacaoSapOption(
+            key: editingKey,
+            sap: legacySap,
+            label: _formatOperacaoLabel(legacySap),
+          ),
+        );
+      }
+    }
+
+    return options;
+  }
 
   TimeOfDay? _parseTime(String? timeStr) {
     if (timeStr == null || timeStr.isEmpty) return null;
@@ -90,34 +273,80 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
     return null;
   }
 
+  void _aplicarDadosSapNosCampos(
+    ConfirmacaoSap chosen, {
+    bool atualizarChaveOperacao = true,
+  }) {
+    final op = _normalizeCode(chosen.operacao);
+    final sub = _normalizeCode(chosen.subOperacao);
+    if (atualizarChaveOperacao) {
+      _operacaoKeySelecionada = op.isNotEmpty ? _opKey(chosen) : null;
+    }
+    _operacao2Controller.text = op;
+    _subOperController.text = sub;
+    _centroDeTrabalhoController.text = chosen.centroTrabalho ?? '';
+    _centroController.text = chosen.centroCusto ?? '';
+    _textoBreveOperacaoController.text = chosen.textoBreveOperacao ?? '';
+    if (_nomesController.text.trim().isEmpty) {
+      _nomesController.text = chosen.criadoPor ?? '';
+    }
+    if (chosen.trabalhoReal != null) {
+      _trabRealController.text = chosen.trabalhoReal!.toStringAsFixed(2);
+    }
+    if (!_dataLancamentoManual && chosen.dataConfirmacao != null) {
+      _dataLancamento = chosen.dataConfirmacao;
+    }
+    // Datas/horas do formulário a partir da tabela SAP
+    if (chosen.restricaoInicio != null) {
+      _datInicioExec = chosen.restricaoInicio;
+    }
+    final ti = _parseTime(chosen.resHorIn);
+    if (ti != null) _horaInicio = ti;
+    if (chosen.fimRestricao != null) {
+      _datFimExec = chosen.fimRestricao;
+    }
+    final tf = _parseTime(chosen.resHoraF);
+    if (tf != null) _horaFim = tf;
+  }
+
   void _aplicarSelecaoSap(ConfirmacaoSap chosen) {
     setState(() {
-      _operacaoKeySelecionada = _opKey(chosen);
-      _operacao2Controller.text = chosen.operacao ?? '';
-      _subOperController.text = chosen.subOperacao ?? '';
-      _centroDeTrabalhoController.text = chosen.centroTrabalho ?? '';
-      _centroController.text = chosen.centroCusto ?? '';
-      _textoBreveOperacaoController.text = chosen.textoBreveOperacao ?? '';
-      if ((_nomesController.text).trim().isEmpty) {
-        _nomesController.text = chosen.criadoPor ?? '';
+      _aplicarDadosSapNosCampos(chosen);
+    });
+  }
+
+  void _onOperacaoSelected(String? value) {
+    if (value == null) return;
+    final match = _operacoesDaOrdem.where((e) => e.key == value);
+    if (match.isEmpty) return;
+    _aplicarSelecaoSap(match.first.sap);
+  }
+
+  void _onOrdemChanged() {
+    final ordem = _ordemController.text.trim();
+    if (ordem == _lastObservedOrdemText) return;
+    _lastObservedOrdemText = ordem;
+    _ordemDebounce?.cancel();
+    if (ordem.isEmpty) {
+      _sapRequestSeq++;
+      if (mounted) {
+        setState(() {
+          _sapLoadedOnce = false;
+          _operacoesDaOrdem = const [];
+          _operacaoKeySelecionada = null;
+          _operacao2Controller.clear();
+          _subOperController.clear();
+          _textoBreveOperacaoController.clear();
+        });
       }
-      if (chosen.trabalhoReal != null) {
-        _trabRealController.text = chosen.trabalhoReal!.toStringAsFixed(2);
+      return;
+    }
+    _ordemDebounce = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted) return;
+      final currentOrdem = _ordemController.text.trim();
+      if (currentOrdem.isNotEmpty) {
+        _populateFromSap(currentOrdem);
       }
-      if (_dataLancamento == null && chosen.dataConfirmacao != null) {
-        _dataLancamento = chosen.dataConfirmacao;
-      }
-      // Datas/horas do formulário a partir da tabela SAP
-      if (chosen.restricaoInicio != null) {
-        _datInicioExec = chosen.restricaoInicio;
-      }
-      final ti = _parseTime(chosen.resHorIn);
-      if (ti != null) _horaInicio = ti;
-      if (chosen.fimRestricao != null) {
-        _datFimExec = chosen.fimRestricao;
-      }
-      final tf = _parseTime(chosen.resHoraF);
-      if (tf != null) _horaFim = tf;
     });
   }
 
@@ -126,37 +355,14 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
     super.initState();
     _service = widget.service ?? ConfirmacaoService();
     _sapService = widget.sapService ?? ConfirmacaoSapService();
-    if (widget.confirmacao != null) _loadConfirmacao(widget.confirmacao!);
-    _dataLancamento ??= DateTime.now();
 
-    _ordemController.addListener(() {
-      _ordemDebounce?.cancel();
-      _ordemDebounce = Timer(const Duration(milliseconds: 700), () {
-        final ordem = _ordemController.text.trim();
-        if (ordem.isNotEmpty) _populateFromSap(ordem);
-      });
-    });
-
-    // Se veio uma seleção do passo anterior (SAP), pré-carrega a ordem e apresenta as operações disponíveis
-    if (widget.sapData != null && (widget.sapData!.ordem ?? '').isNotEmpty) {
-      _ordemController.text = widget.sapData!.ordem!;
-      // Executa após o primeiro frame para garantir contexto pronto
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _populateFromSap(widget.sapData!.ordem!);
-      });
+    final isEditing = widget.confirmacao != null;
+    if (isEditing) {
+      _loadConfirmacao(widget.confirmacao!);
+      _dataLancamentoManual = widget.confirmacao!.dataLancamento != null;
     }
 
-    // Ou, se vier apenas a ordem inicial
-    if ((widget.sapData == null) &&
-        (widget.initialOrdem != null) &&
-        widget.initialOrdem!.isNotEmpty) {
-      _ordemController.text = widget.initialOrdem!;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _populateFromSap(widget.initialOrdem!);
-      });
-    }
-
-    // Pré-preencher matrícula caso tenha sido informada pela origem
+    // Pré-preencher matrícula e nomes caso tenham sido informados pela origem
     if ((widget.initialNPessoal ?? '').isNotEmpty &&
         _nPessoalController.text.isEmpty) {
       _nPessoalController.text = widget.initialNPessoal!;
@@ -167,15 +373,42 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
       _nomesController.text = widget.initialNomes!;
     }
 
+    // Se veio uma seleção do passo anterior (SAP), pré-carrega a ordem e preserva a referência SAP
+    if (!isEditing &&
+        widget.sapData != null &&
+        _normalizeCode(widget.sapData!.ordem).isNotEmpty) {
+      _ordemController.text = _normalizeCode(widget.sapData!.ordem);
+      _aplicarDadosSapNosCampos(
+        widget.sapData!,
+        atualizarChaveOperacao: false,
+      );
+    } else if (!isEditing &&
+        widget.sapData == null &&
+        _normalizeCode(widget.initialOrdem).isNotEmpty) {
+      _ordemController.text = _normalizeCode(widget.initialOrdem);
+    } else if (_ordemController.text.trim().isEmpty &&
+        _normalizeCode(widget.sapData?.ordem).isNotEmpty) {
+      _ordemController.text = _normalizeCode(widget.sapData!.ordem);
+    }
+
+    _dataLancamento ??= DateTime.now();
+
     // Valor padrão para Tipo de Atividade, se não vier preenchido
     if (_tipoAtividadeController.text.trim().isEmpty) {
       _tipoAtividadeController.text = 'HCOOM';
     }
 
-    // Ao editar (ou abrir sem initialOrdem), se já existe ordem no campo, carregar operações
-    if (_ordemController.text.trim().isNotEmpty) {
+    _lastObservedOrdemText = _ordemController.text.trim();
+    _ordemController.addListener(_onOrdemChanged);
+
+    if (_lastObservedOrdemText.isNotEmpty) {
+      final initialOrderToLoad = _lastObservedOrdemText;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _populateFromSap(_ordemController.text.trim());
+        if (!mounted) return;
+        _populateFromSap(
+          initialOrderToLoad,
+          preserveExistingFormValues: isEditing,
+        );
       });
     }
   }
@@ -238,34 +471,139 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
     super.dispose();
   }
 
-  Future<void> _populateFromSap(String ordem) async {
-    try {
-      var results = await _sapService.list(
-        filters: {'ordem': ordem},
-        pageSize: 200,
-      );
-      if (results.isEmpty) {
-        results = await _sapService.list(search: ordem, pageSize: 200);
-      }
+  Future<void> _populateFromSap(
+    String ordem, {
+    bool preserveExistingFormValues = false,
+  }) async {
+    final normalizedOrdem = ordem.trim();
+    final requestSeq = ++_sapRequestSeq;
+    if (normalizedOrdem.isEmpty) {
       if (!mounted) return;
       setState(() {
-        _operacoesDaOrdem = results;
+        _sapLoadedOnce = false;
+        _operacoesDaOrdem = const [];
+        _operacaoKeySelecionada = null;
+        if (!preserveExistingFormValues) {
+          _operacao2Controller.clear();
+          _subOperController.clear();
+          _textoBreveOperacaoController.clear();
+        }
       });
-      if (results.isEmpty) return;
+      return;
+    }
 
-      // Preferir operação já preenchida (edição) senão a primeira opção
-      ConfirmacaoSap? chosen;
-      if (_operacao2Controller.text.trim().isNotEmpty) {
-        chosen = results.firstWhere(
-          (e) =>
-              (e.operacao ?? '') == _operacao2Controller.text.trim() &&
-              (e.subOperacao ?? '') == _subOperController.text.trim(),
-          orElse: () => results.first,
-        );
-      } else {
-        chosen = results.first;
+    try {
+      var results = await _sapService.list(
+        filters: {'ordem': normalizedOrdem},
+        pageSize: 200,
+      );
+      if (!mounted ||
+          requestSeq != _sapRequestSeq ||
+          _ordemController.text.trim() != normalizedOrdem) {
+        return;
       }
-      _aplicarSelecaoSap(chosen);
+      if (results.isEmpty) {
+        results = await _sapService.list(search: normalizedOrdem, pageSize: 200);
+        if (!mounted ||
+            requestSeq != _sapRequestSeq ||
+            _ordemController.text.trim() != normalizedOrdem) {
+          return;
+        }
+      }
+
+      final preferredSap =
+          widget.sapData != null &&
+              _normalizeCode(widget.sapData!.ordem) == normalizedOrdem
+          ? widget.sapData
+          : null;
+
+      final editingConfirmacao =
+          preserveExistingFormValues &&
+              widget.confirmacao != null &&
+              _normalizeCode(widget.confirmacao!.ordem) == normalizedOrdem
+          ? widget.confirmacao
+          : null;
+
+      final options = _buildOperacaoOptions(
+        results,
+        preferredSap: preferredSap,
+        editingConfirmacao: editingConfirmacao,
+      );
+
+      if (preserveExistingFormValues) {
+        final existingOp = _normalizeCode(_operacao2Controller.text);
+        final existingKey = existingOp.isNotEmpty
+            ? _opKeyFromParts(existingOp, _subOperController.text)
+            : null;
+        _OperacaoSapOption? matched;
+        if (existingKey != null) {
+          for (final opt in options) {
+            if (opt.key == existingKey) {
+              matched = opt;
+              break;
+            }
+          }
+        }
+        setState(() {
+          _sapLoadedOnce = true;
+          _operacoesDaOrdem = options;
+          _operacaoKeySelecionada = matched?.key;
+          if (matched != null &&
+              _textoBreveOperacaoController.text.trim().isEmpty &&
+              (matched.sap.textoBreveOperacao ?? '').trim().isNotEmpty) {
+            _textoBreveOperacaoController.text = matched
+                .sap
+                .textoBreveOperacao!
+                .trim();
+          }
+        });
+        return;
+      }
+
+      if (preferredSap != null) {
+        final preferredOp = _normalizeCode(preferredSap.operacao);
+        if (preferredOp.isNotEmpty) {
+          final preferredKey = _opKey(preferredSap);
+          final chosen = options.firstWhere(
+            (o) => o.key == preferredKey,
+            orElse: () => options.first,
+          );
+          setState(() {
+            _sapLoadedOnce = true;
+            _operacoesDaOrdem = options;
+            _aplicarDadosSapNosCampos(chosen.sap);
+          });
+        } else {
+          setState(() {
+            _sapLoadedOnce = true;
+            _operacoesDaOrdem = options;
+            _aplicarDadosSapNosCampos(
+              preferredSap,
+              atualizarChaveOperacao: false,
+            );
+            _operacaoKeySelecionada = null;
+          });
+        }
+        return;
+      }
+
+      if (options.isEmpty) {
+        setState(() {
+          _sapLoadedOnce = true;
+          _operacoesDaOrdem = const [];
+          _operacaoKeySelecionada = null;
+          _operacao2Controller.clear();
+          _subOperController.clear();
+          _textoBreveOperacaoController.clear();
+        });
+        return;
+      }
+
+      setState(() {
+        _sapLoadedOnce = true;
+        _operacoesDaOrdem = options;
+        _aplicarDadosSapNosCampos(options.first.sap);
+      });
     } catch (e) {
       if (kDebugMode) print('Erro ao buscar SAP: $e');
     }
@@ -758,7 +1096,10 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
             onPressed: () => _selectDate(
               context,
               _dataLancamento,
-              (d) => setState(() => _dataLancamento = d),
+              (d) => setState(() {
+                _dataLancamento = d;
+                _dataLancamentoManual = true;
+              }),
             ),
             icon: const Icon(Icons.calendar_today),
             label: Text('Data Lançamento *: ${_formatDate(_dataLancamento)}'),
@@ -786,35 +1127,27 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
           const SizedBox(height: 16),
 
           DropdownButtonFormField<String>(
+            key: const ValueKey('confirmacao_form_operacao_dropdown'),
             isExpanded: true,
-            initialValue: _operacaoKeySelecionada,
+            initialValue: _validSelectedOperacaoKey,
             items: _operacoesDaOrdem
                 .map(
-                  (it) => DropdownMenuItem<String>(
-                    value: _opKey(it),
+                  (option) => DropdownMenuItem<String>(
+                    value: option.key,
                     child: Text(
-                      '${it.operacao ?? ''} — ${it.textoBreveOperacao ?? ''}',
+                      option.label,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 )
                 .toList(),
-            onChanged: _operacoesDaOrdem.isEmpty
-                ? null
-                : (v) {
-                    if (v == null) return;
-                    final sel = _operacoesDaOrdem.firstWhere(
-                      (e) => _opKey(e) == v,
-                      orElse: () => _operacoesDaOrdem.first,
-                    );
-                    _aplicarSelecaoSap(sel);
-                  },
+            onChanged: _operacoesDaOrdem.isEmpty ? null : _onOperacaoSelected,
             decoration: const InputDecoration(
               labelText: 'Operação',
               border: OutlineInputBorder(),
             ),
             hint: const Text('Selecione uma operação'),
-            disabledHint: const Text('Informe a ordem para carregar operações'),
+            disabledHint: Text(_disabledOperacaoHint),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -1187,7 +1520,10 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
                   onPressed: () => _selectDate(
                     context,
                     _dataLancamento,
-                    (d) => setState(() => _dataLancamento = d),
+                    (d) => setState(() {
+                      _dataLancamento = d;
+                      _dataLancamentoManual = true;
+                    }),
                   ),
                 ),
                 if (_dataLancamento == null)
@@ -1211,16 +1547,17 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
                 SizedBox(height: spacing.lg),
 
                 DropdownButtonFormField<String>(
+                  key: const ValueKey('confirmacao_form_operacao_dropdown'),
                   isExpanded: true,
                   isDense: false,
                   itemHeight: null,
-                  initialValue: _operacaoKeySelecionada,
+                  initialValue: _validSelectedOperacaoKey,
                   items: _operacoesDaOrdem
                       .map(
-                        (it) => DropdownMenuItem<String>(
-                          value: _opKey(it),
+                        (option) => DropdownMenuItem<String>(
+                          value: option.key,
                           child: Text(
-                            '${it.operacao ?? ''} — ${it.textoBreveOperacao ?? ''}',
+                            option.label,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1229,22 +1566,15 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
                       .toList(),
                   onChanged: _operacoesDaOrdem.isEmpty
                       ? null
-                      : (v) {
-                          if (v == null) return;
-                          final sel = _operacoesDaOrdem.firstWhere(
-                            (e) => _opKey(e) == v,
-                            orElse: () => _operacoesDaOrdem.first,
-                          );
-                          _aplicarSelecaoSap(sel);
-                        },
+                      : _onOperacaoSelected,
                   decoration: _fieldDecoration(context, 'Operação'),
                   hint: const Text(
                     'Selecione uma operação',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  disabledHint: const Text(
-                    'Informe a ordem para carregar operações',
+                  disabledHint: Text(
+                    _disabledOperacaoHint,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1449,12 +1779,14 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
         ),
         body: SafeArea(
           top: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: formContent),
-              actionFooter,
-            ],
+          bottom: false,
+          child: SizedBox.expand(child: formContent),
+        ),
+        bottomNavigationBar: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: ColoredBox(
+            color: colors.surface,
+            child: SafeArea(top: false, child: actionFooter),
           ),
         ),
       );
@@ -1488,4 +1820,16 @@ class _ConfirmacaoFormDialogState extends State<ConfirmacaoFormDialog> {
       ),
     );
   }
+}
+
+class _OperacaoSapOption {
+  final String key;
+  final ConfirmacaoSap sap;
+  final String label;
+
+  const _OperacaoSapOption({
+    required this.key,
+    required this.sap,
+    required this.label,
+  });
 }

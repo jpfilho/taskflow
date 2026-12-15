@@ -170,7 +170,12 @@ class MediaImage {
   }
 
   /// URL para exibição: preferir imagem com anotações quando existir.
-  String? get displayUrl => annotatedFileUrl ?? fileUrl;
+  String? get displayUrl {
+    final anotada = annotatedFileUrl?.trim();
+    if (anotada != null && anotada.isNotEmpty) return anotada;
+    final original = fileUrl?.trim();
+    return original != null && original.isNotEmpty ? original : null;
+  }
 
   Map<String, dynamic> toMap() {
     return {

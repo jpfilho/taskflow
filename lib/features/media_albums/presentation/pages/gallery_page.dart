@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import '../../../../design_system/components/buttons/tf_button.dart';
 import '../../../../design_system/components/buttons/tf_icon_button.dart';
 import '../../../../design_system/components/dialogs/tf_modal_dialog.dart';
 import '../../../../design_system/components/feedback/tf_empty_state.dart';
 import '../../../../design_system/components/feedback/tf_loading.dart';
 import '../../../../design_system/components/layout/tf_page_header.dart';
+import '../../../../design_system/foundations/tf_breakpoints.dart';
 import '../../../../design_system/foundations/tf_icons.dart';
 import '../../../../design_system/theme/taskflow_theme_extension.dart';
 import '../../../../services/auth_service_simples.dart';
@@ -36,6 +38,7 @@ class MediaAlbumsGalleryPage extends StatefulWidget {
 
 class _MediaAlbumsGalleryPageState extends State<MediaAlbumsGalleryPage> {
   late final GalleryController _controller;
+  final ScrollController _pageScrollController = ScrollController();
   final ScrollController _scrollController = ScrollController();
   late final TextEditingController _searchController;
   final ConnectivityService _connectivity = ConnectivityService();
@@ -76,6 +79,7 @@ class _MediaAlbumsGalleryPageState extends State<MediaAlbumsGalleryPage> {
   void dispose() {
     _connSub?.cancel();
     _searchController.dispose();
+    _pageScrollController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _controller.removeListener(_onControllerChanged);
@@ -156,72 +160,224 @@ class _MediaAlbumsGalleryPageState extends State<MediaAlbumsGalleryPage> {
   Widget build(BuildContext context) {
     final colors = context.tfColors;
     final spacing = context.tfSpacing;
+    final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
 
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxHeight = constraints.hasBoundedHeight
+                ? constraints.maxHeight
+                : MediaQuery.sizeOf(context).height;
+            final isMobile = constraints.maxWidth < TFBreakpoints.sm ||
+                TFBreakpoints.isMobile(context);
+            final isCompactWidth = constraints.maxWidth < TFBreakpoints.xs;
+            final useCompactHeader = isMobile ||
+                (constraints.maxWidth < TFBreakpoints.md && textScale > 1.25);
+            final useScrollablePage = maxHeight < 560.0 ||
+                (isMobile && textScale > 1.15) ||
+                (maxHeight < 720.0 && textScale > 1.25);
+
+            final header = _buildHeader(
+              context,
+              useCompactHeader: useCompactHeader,
+            );
+            final filterBar = _buildFilterBar(
+              showInlineRefresh: !isCompactWidth,
+            );
+
+            if (useScrollablePage) {
+              final hasCollectionContent = _controller.error == null &&
+                  !(_controller.isLoading && _controller.images.isEmpty);
+              final collectionHeight = math.max(maxHeight - spacing.lg, 360.0);
+
+              return CustomScrollView(
+                controller: _pageScrollController,
+                primary: false,
+                physics: const ClampingScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        spacing.md,
+                        spacing.sm,
+                        spacing.md,
+                        0,
+                      ),
+                      child: header,
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: spacing.md,
+                        vertical: spacing.xs,
+                      ),
+                      child: filterBar,
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        spacing.md,
+                        spacing.xs,
+                        spacing.md,
+                        spacing.lg,
+                      ),
+                      child: hasCollectionContent
+                          ? SizedBox(
+                              height: collectionHeight,
+                              child: _buildContent(context),
+                            )
+                          : PrimaryScrollController.none(
+                              child: _buildContent(context),
+                            ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    spacing.md,
+                    spacing.sm,
+                    spacing.md,
+                    0,
+                  ),
+                  child: header,
+                ),
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: spacing.md,
+                    vertical: spacing.xs,
+                  ),
+                  child: filterBar,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: spacing.md),
+                    child: _buildContent(context),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    BuildContext context, {
+    required bool useCompactHeader,
+  }) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final typography = context.tfTypography;
+    final subtitle = _userProfileSubtitle();
+
+    final primaryAction = TFButton(
+      label: 'Adicionar Fotos',
+      leadingIcon: TFIcons.add,
+      allowMultiline: true,
+      onPressed: _navigateToUpload,
+    );
+    final statusAction = TFButton(
+      label: 'Status',
+      variant: TFButtonVariant.secondary,
+      leadingIcon: Icons.tune_rounded,
+      allowMultiline: true,
+      onPressed: _navigateToStatusList,
+    );
+    final refreshAction = TFIconButton(
+      icon: TFIcons.refresh,
+      tooltip: 'Atualizar Galeria',
+      variant: TFIconButtonVariant.subtle,
+      onPressed: () => _controller.loadImages(refresh: true),
+    );
+
+    if (useCompactHeader) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: spacing.sm),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            TFPageHeader(
-              title: 'Álbuns de Mídia & Evidências',
-              subtitle: _userProfileSubtitle(),
-              primaryAction: TFButton(
-                label: 'Adicionar Fotos',
-                leadingIcon: TFIcons.add,
-                onPressed: _navigateToUpload,
+            Text(
+              'Álbuns de Mídia & Evidências',
+              style: typography.pageTitle.copyWith(
+                color: colors.textPrimary,
               ),
-              secondaryActions: [
-                TFButton(
-                  label: 'Status',
-                  variant: TFButtonVariant.secondary,
-                  leadingIcon: Icons.tune_rounded,
-                  onPressed: _navigateToStatusList,
+            ),
+            if (subtitle.isNotEmpty) ...[
+              SizedBox(height: spacing.xxs),
+              Text(
+                subtitle,
+                style: typography.bodyMedium.copyWith(
+                  color: colors.textSecondary,
                 ),
-                TFIconButton(
-                  icon: TFIcons.refresh,
-                  tooltip: 'Atualizar Galeria',
-                  onPressed: () => _controller.loadImages(refresh: true),
-                ),
+              ),
+            ],
+            SizedBox(height: spacing.sm),
+            Wrap(
+              spacing: spacing.sm,
+              runSpacing: spacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                primaryAction,
+                statusAction,
+                refreshAction,
                 const SyncStatusWidget(),
               ],
             ),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: spacing.md, vertical: spacing.xs),
-              child: FilterBar(
-                searchQuery: _controller.searchQuery,
-                searchController: _searchController,
-                onSearchChanged: _controller.setSearchQuery,
-                segments: _controller.segments,
-                locais: _controller.locais,
-                rooms: _controller.rooms,
-                selectedSegmentId: _controller.selectedSegmentId,
-                selectedLocalId: _controller.selectedLocalId,
-                selectedRoomId: _controller.selectedRoomId,
-                selectedStatus: _controller.selectedStatus,
-                selectedStatusAlbumId: _controller.selectedStatusAlbumId,
-                statusAlbums: _controller.statusAlbums,
-                onSegmentChanged: _controller.setSegmentId,
-                onLocalChanged: _controller.setLocalId,
-                onRoomChanged: _controller.setRoomId,
-                onStatusChanged: _controller.setStatus,
-                onStatusAlbumIdChanged: _controller.setStatusAlbumId,
-                onClearFilters: _controller.clearFilters,
-                onRefresh: () => _controller.loadImages(refresh: true),
-                viewModeIndex: _controller.viewModeIndex,
-                onViewModeChanged: _controller.setViewMode,
-                currentResults: _controller.images.length,
-                totalResults: _controller.totalImages,
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: spacing.md),
-                child: _buildContent(context),
-              ),
-            ),
           ],
         ),
-      ),
+      );
+    }
+
+    return TFPageHeader(
+      title: 'Álbuns de Mídia & Evidências',
+      subtitle: subtitle,
+      primaryAction: primaryAction,
+      secondaryActions: [
+        statusAction,
+        refreshAction,
+        const SyncStatusWidget(),
+      ],
+    );
+  }
+
+  Widget _buildFilterBar({required bool showInlineRefresh}) {
+    return FilterBar(
+      searchQuery: _controller.searchQuery,
+      searchController: _searchController,
+      onSearchChanged: _controller.setSearchQuery,
+      segments: _controller.segments,
+      locais: _controller.locais,
+      rooms: _controller.rooms,
+      selectedSegmentId: _controller.selectedSegmentId,
+      selectedLocalId: _controller.selectedLocalId,
+      selectedRoomId: _controller.selectedRoomId,
+      selectedStatus: _controller.selectedStatus,
+      selectedStatusAlbumId: _controller.selectedStatusAlbumId,
+      statusAlbums: _controller.statusAlbums,
+      onSegmentChanged: _controller.setSegmentId,
+      onLocalChanged: _controller.setLocalId,
+      onRoomChanged: _controller.setRoomId,
+      onStatusChanged: _controller.setStatus,
+      onStatusAlbumIdChanged: _controller.setStatusAlbumId,
+      onClearFilters: _controller.clearFilters,
+      onRefresh: showInlineRefresh
+          ? () => _controller.loadImages(refresh: true)
+          : null,
+      viewModeIndex: _controller.viewModeIndex,
+      onViewModeChanged: _controller.setViewMode,
+      currentResults: _controller.images.length,
+      totalResults: _controller.totalImages,
     );
   }
 
@@ -235,6 +391,7 @@ class _MediaAlbumsGalleryPageState extends State<MediaAlbumsGalleryPage> {
           action: TFButton(
             label: 'Tentar Novamente',
             leadingIcon: TFIcons.refresh,
+            allowMultiline: true,
             onPressed: () => _controller.loadImages(refresh: true),
           ),
         ),

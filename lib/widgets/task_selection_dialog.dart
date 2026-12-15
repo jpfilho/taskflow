@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../design_system/foundations/tf_colors.dart';
@@ -23,8 +24,141 @@ class TaskSelectionDialog extends StatefulWidget {
     this.locaisPadrao,
   });
 
+  static Future<Task?> openWithLoading(
+    BuildContext context, {
+    required Future<List<Task>> Function() loadTasks,
+    String title = 'Selecionar Tarefa',
+    String? notaSapNumero,
+    String? siSolicitacao,
+    String? localPadrao,
+    List<String>? locaisPadrao,
+    String emptyMessage = 'Não há tarefas disponíveis para vincular.',
+  }) {
+    final subtitle = _contextSubtitle(notaSapNumero, siSolicitacao, localPadrao);
+    return showDialog<Task>(
+      context: context,
+      builder: (context) => _LoadingTaskSelection(
+        loadTasks: loadTasks,
+        title: title,
+        subtitle: subtitle,
+        emptyMessage: emptyMessage,
+        selectionBuilder: (tasks) => TaskSelectionDialog(
+          tasks: tasks,
+          title: title,
+          notaSapNumero: notaSapNumero,
+          siSolicitacao: siSolicitacao,
+          localPadrao: localPadrao,
+          locaisPadrao: locaisPadrao,
+        ),
+      ),
+    );
+  }
+
+  static String? _contextSubtitle(String? nota, String? si, String? local) {
+    if (nota != null) return 'Nota SAP: $nota';
+    if (si == null) return null;
+    return 'SI: $si${local != null && local.isNotEmpty ? ' • Local: $local' : ''}';
+  }
+
   @override
   State<TaskSelectionDialog> createState() => _TaskSelectionDialogState();
+}
+
+class _LoadingTaskSelection extends StatefulWidget {
+  const _LoadingTaskSelection({
+    required this.loadTasks,
+    required this.title,
+    required this.subtitle,
+    required this.emptyMessage,
+    required this.selectionBuilder,
+  });
+
+  final Future<List<Task>> Function() loadTasks;
+  final String title;
+  final String? subtitle;
+  final String emptyMessage;
+  final Widget Function(List<Task>) selectionBuilder;
+
+  @override
+  State<_LoadingTaskSelection> createState() => _LoadingTaskSelectionState();
+}
+
+class _LoadingTaskSelectionState extends State<_LoadingTaskSelection> {
+  late Future<List<Task>> _tasks = Future.sync(widget.loadTasks);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = EntitySelectorDialogShell.resolveColors(context);
+    return FutureBuilder<List<Task>>(
+      future: _tasks,
+      builder: (context, snapshot) {
+        final waiting = snapshot.connectionState != ConnectionState.done;
+        final failed = !waiting && snapshot.hasError;
+        final tasks = snapshot.data;
+        if (!waiting && tasks != null && tasks.isNotEmpty) {
+          return widget.selectionBuilder(tasks);
+        }
+
+        final message = waiting
+            ? 'Buscando tarefas disponíveis para vincular…'
+            : failed
+                ? snapshot.error is TimeoutException
+                    ? 'A busca de tarefas demorou mais do que o permitido.'
+                    : 'Não foi possível buscar as tarefas.'
+                : widget.emptyMessage;
+        return EntitySelectorDialogShell(
+          title: widget.title.toUpperCase(),
+          subtitle: widget.subtitle,
+          icon: Icons.link,
+          maxWidth: EntitySelectorDialogShell.preferredWidth(context),
+          maxHeight: EntitySelectorDialogShell.preferredHeight(context),
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (waiting) ...[
+                    CircularProgressIndicator(color: colors.primary),
+                    const SizedBox(height: 16),
+                  ],
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: colors.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          footer: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(waiting || failed ? 'Cancelar' : 'Fechar'),
+              ),
+              if (failed)
+                FilledButton(
+                  onPressed: () {
+                    final tasks = Future.sync(widget.loadTasks);
+                    setState(() {
+                      _tasks = tasks;
+                    });
+                  },
+                  child: const Text('Tentar novamente'),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
@@ -564,13 +698,11 @@ class _TaskSelectionDialogState extends State<TaskSelectionDialog> {
     final colors = EntitySelectorDialogShell.resolveColors(context);
     final isMobile = Responsive.isMobile(context);
 
-    String? subtitle;
-    if (widget.notaSapNumero != null) {
-      subtitle = 'Nota SAP: ${widget.notaSapNumero}';
-    } else if (widget.siSolicitacao != null) {
-      subtitle =
-          'SI: ${widget.siSolicitacao}${widget.localPadrao != null && widget.localPadrao!.isNotEmpty ? ' • Local: ${widget.localPadrao}' : ''}';
-    }
+    final subtitle = TaskSelectionDialog._contextSubtitle(
+      widget.notaSapNumero,
+      widget.siSolicitacao,
+      widget.localPadrao,
+    );
 
     final searchField = TextField(
       controller: isLightTheme ? _searchController : null,

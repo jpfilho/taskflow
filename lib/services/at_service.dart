@@ -375,7 +375,95 @@ class ATService {
     }
   }
 
-  // Buscar todas as ATs com filtros e paginação (filtros aceitam múltiplos valores)
+  Future<({PostgrestFilterBuilder<PostgrestList> query})?> _consultaATs({
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    String colunas = '*',
+  }) async {
+    var query = _supabase.from('ats_com_local').select(colunas);
+    // Aplicar filtro por centro de trabalho do usuário
+    final centrosTrabalhoUsuario = await _obterCentrosTrabalhoUsuario();
+    if (centrosTrabalhoUsuario.isNotEmpty) {
+      // Filtrar ATs onde cntr_trab está na lista de centros de trabalho do usuário
+      // Usar filtro OR para múltiplos valores
+      if (centrosTrabalhoUsuario.length == 1) {
+        query = query.eq('cntr_trab', centrosTrabalhoUsuario[0]);
+      } else {
+        // Para múltiplos valores, construir filtro OR
+        final orConditions = centrosTrabalhoUsuario
+            .map((centro) => 'cntr_trab.eq.$centro')
+            .join(',');
+        query = query.or(orConditions);
+      }
+      print(
+        '🔒 Filtrando ATs por centros de trabalho: ${centrosTrabalhoUsuario.length} centros',
+      );
+      print('   Centros: $centrosTrabalhoUsuario');
+    } else {
+      final usuario = _authService.currentUser;
+      if (usuario != null &&
+          !usuario.isRoot &&
+          usuario.temPerfilConfigurado()) {
+        // Se o usuário tem perfil mas não tem centros de trabalho, não retornar nenhuma AT
+        print(
+          '⚠️ Usuário com perfil mas sem centros de trabalho - retornando lista vazia',
+        );
+        return null;
+      }
+    }
+
+    if (filtroStatus != null && filtroStatus.isNotEmpty) {
+      if (filtroStatus.length == 1) {
+        query = query.eq('status_sistema', filtroStatus.first);
+      } else {
+        query = query.inFilter('status_sistema', filtroStatus);
+      }
+    }
+
+    if (filtroLocal != null && filtroLocal.isNotEmpty) {
+      if (filtroLocal.length == 1) {
+        query = query.or(
+          'local.ilike.%${filtroLocal.first}%,local_instalacao.ilike.%${filtroLocal.first}%',
+        );
+      } else {
+        final orParts = filtroLocal
+            .map((v) => 'local.ilike.%$v%,local_instalacao.ilike.%$v%')
+            .toList();
+        query = query.or(orParts.join(','));
+      }
+    }
+
+    if (filtroStatusUsuario != null && filtroStatusUsuario.isNotEmpty) {
+      if (filtroStatusUsuario.length == 1) {
+        query = query.eq('status_usuario', filtroStatusUsuario.first);
+      } else {
+        query = query.inFilter('status_usuario', filtroStatusUsuario);
+      }
+    }
+
+    if (dataInicio != null) {
+      query = query.gte(
+        'data_inicio',
+        dataInicio.toIso8601String().split('T')[0],
+      );
+    }
+
+    if (dataFim != null) {
+      query = query.lte('data_fim', dataFim.toIso8601String().split('T')[0]);
+    }
+    return (query: query);
+  }
+
+  PostgrestTransformBuilder<PostgrestList> _ordenarATs(
+    PostgrestFilterBuilder<PostgrestList> consulta,
+  ) => consulta
+      .order('data_inicio', ascending: true)
+      .order('data_fim', ascending: true)
+      .order('id', ascending: true);
+
   Future<List<AT>> getAllATs({
     List<String>? filtroStatus,
     List<String>? filtroLocal,
@@ -386,107 +474,24 @@ class ATService {
     int? offset,
   }) async {
     try {
-      // Usar a view com local calculado
-      dynamic query = _supabase.from('ats_com_local').select();
+      final consulta = await _consultaATs(
+        filtroStatus: filtroStatus,
+        filtroLocal: filtroLocal,
+        filtroStatusUsuario: filtroStatusUsuario,
+        dataInicio: dataInicio,
+        dataFim: dataFim,
+      );
+      if (consulta == null) return [];
 
-      // Aplicar filtro por centro de trabalho do usuário
-      final centrosTrabalhoUsuario = await _obterCentrosTrabalhoUsuario();
-      if (centrosTrabalhoUsuario.isNotEmpty) {
-        // Filtrar ATs onde cntr_trab está na lista de centros de trabalho do usuário
-        // Usar filtro OR para múltiplos valores
-        if (centrosTrabalhoUsuario.length == 1) {
-          query = query.eq('cntr_trab', centrosTrabalhoUsuario[0]);
-        } else {
-          // Para múltiplos valores, construir filtro OR
-          final orConditions = centrosTrabalhoUsuario
-              .map((centro) => 'cntr_trab.eq.$centro')
-              .join(',');
-          query = query.or(orConditions);
-        }
-        print(
-          '🔒 Filtrando ATs por centros de trabalho: ${centrosTrabalhoUsuario.length} centros',
-        );
-        print('   Centros: $centrosTrabalhoUsuario');
-      } else {
-        final usuario = _authService.currentUser;
-        if (usuario != null &&
-            !usuario.isRoot &&
-            usuario.temPerfilConfigurado()) {
-          // Se o usuário tem perfil mas não tem centros de trabalho, não retornar nenhuma AT
-          print(
-            '⚠️ Usuário com perfil mas sem centros de trabalho - retornando lista vazia',
-          );
-          return [];
-        }
-      }
-
-      if (filtroStatus != null && filtroStatus.isNotEmpty) {
-        if (filtroStatus.length == 1) {
-          query = query.eq('status_sistema', filtroStatus.first);
-        } else {
-          query = query.inFilter('status_sistema', filtroStatus);
-        }
-      }
-
-      if (filtroLocal != null && filtroLocal.isNotEmpty) {
-        if (filtroLocal.length == 1) {
-          query = query.or(
-            'local.ilike.%${filtroLocal.first}%,local_instalacao.ilike.%${filtroLocal.first}%',
-          );
-        } else {
-          final orParts = filtroLocal
-              .map((v) => 'local.ilike.%$v%,local_instalacao.ilike.%$v%')
-              .toList();
-          query = query.or(orParts.join(','));
-        }
-      }
-
-      if (filtroStatusUsuario != null && filtroStatusUsuario.isNotEmpty) {
-        if (filtroStatusUsuario.length == 1) {
-          query = query.eq('status_usuario', filtroStatusUsuario.first);
-        } else {
-          query = query.inFilter('status_usuario', filtroStatusUsuario);
-        }
-      }
-
-      if (dataInicio != null) {
-        query = query.gte(
-          'data_inicio',
-          dataInicio.toIso8601String().split('T')[0],
-        );
-      }
-
-      if (dataFim != null) {
-        query = query.lte('data_fim', dataFim.toIso8601String().split('T')[0]);
-      }
-
-      query = query
-          .order('data_inicio', ascending: true)
-          .order('data_fim', ascending: true);
-
-      if (limit != null) {
+      var query = _ordenarATs(consulta.query);
+      if (offset != null) {
+        query = query.range(offset, offset + (limit ?? 100) - 1);
+      } else if (limit != null) {
         query = query.limit(limit);
       }
 
-      if (offset != null) {
-        query = query.range(offset, offset + (limit ?? 100) - 1);
-      }
-
-      final response = await query;
-      final ats = (response as List).map((map) => AT.fromMap(map)).toList();
-
-      // DEBUG: Verificar valores de cntr_trab nas ATs retornadas
-      print('📊 DEBUG getAllATs:');
-      print('   Total de ATs retornadas: ${ats.length}');
-      if (ats.isNotEmpty) {
-        print('   Primeiras 5 ATs:');
-        for (var i = 0; i < (ats.length > 5 ? 5 : ats.length); i++) {
-          final at = ats[i];
-          print('   - AT ${at.autorzTrab}: cntr_trab = "${at.cntrTrab}"');
-        }
-      }
-
-      return ats;
+      final resposta = await query;
+      return resposta.map(AT.fromMap).toList();
     } catch (e, stackTrace) {
       print('❌ Erro ao buscar ATs: $e');
       print('   Stack trace: $stackTrace');
@@ -494,7 +499,32 @@ class ATService {
     }
   }
 
-  // Contar ATs com filtros (filtros aceitam múltiplos valores)
+  Future<({List<AT> itens, int total})> getPaginaATs({
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    required int limit,
+    required int offset,
+  }) async {
+    final consulta = await _consultaATs(
+      filtroStatus: filtroStatus,
+      filtroLocal: filtroLocal,
+      filtroStatusUsuario: filtroStatusUsuario,
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+    );
+    if (consulta == null) return (itens: <AT>[], total: 0);
+    final resposta = await _ordenarATs(consulta.query)
+        .range(offset, offset + limit - 1)
+        .count(CountOption.exact);
+    return (
+      itens: resposta.data.map(AT.fromMap).toList(),
+      total: resposta.count,
+    );
+  }
+
   Future<int> contarATs({
     List<String>? filtroStatus,
     List<String>? filtroLocal,
@@ -503,87 +533,27 @@ class ATService {
     DateTime? dataFim,
   }) async {
     try {
-      dynamic query = _supabase.from('ats').select('id');
-
-      // Aplicar filtro por centro de trabalho do usuário
-      final centrosTrabalhoUsuario = await _obterCentrosTrabalhoUsuario();
-      if (centrosTrabalhoUsuario.isNotEmpty) {
-        // Filtrar ATs onde cntr_trab está na lista de centros de trabalho do usuário
-        // Usar filtro OR para múltiplos valores
-        if (centrosTrabalhoUsuario.length == 1) {
-          query = query.eq('cntr_trab', centrosTrabalhoUsuario[0]);
-        } else {
-          // Para múltiplos valores, construir filtro OR
-          final orConditions = centrosTrabalhoUsuario
-              .map((centro) => 'cntr_trab.eq.$centro')
-              .join(',');
-          query = query.or(orConditions);
-        }
-      } else {
-        final usuario = _authService.currentUser;
-        if (usuario != null &&
-            !usuario.isRoot &&
-            usuario.temPerfilConfigurado()) {
-          // Se o usuário tem perfil mas não tem centros de trabalho, retornar 0
-          return 0;
-        }
-      }
-
-      if (filtroStatus != null && filtroStatus.isNotEmpty) {
-        if (filtroStatus.length == 1) {
-          query = query.eq('status_sistema', filtroStatus.first);
-        } else {
-          query = query.inFilter('status_sistema', filtroStatus);
-        }
-      }
-
-      if (filtroLocal != null && filtroLocal.isNotEmpty) {
-        if (filtroLocal.length == 1) {
-          query = query.ilike('local_instalacao', '%${filtroLocal.first}%');
-        } else {
-          final orParts = filtroLocal
-              .map((v) => 'local_instalacao.ilike.%$v%')
-              .toList();
-          query = query.or(orParts.join(','));
-        }
-      }
-
-      if (filtroStatusUsuario != null && filtroStatusUsuario.isNotEmpty) {
-        if (filtroStatusUsuario.length == 1) {
-          query = query.eq('status_usuario', filtroStatusUsuario.first);
-        } else {
-          query = query.inFilter('status_usuario', filtroStatusUsuario);
-        }
-      }
-
-      if (dataInicio != null) {
-        query = query.gte(
-          'data_inicio',
-          dataInicio.toIso8601String().split('T')[0],
-        );
-      }
-
-      if (dataFim != null) {
-        query = query.lte('data_fim', dataFim.toIso8601String().split('T')[0]);
-      }
-
-      final response = await query;
-      return (response as List).length;
+      final consulta = await _consultaATs(
+        filtroStatus: filtroStatus,
+        filtroLocal: filtroLocal,
+        filtroStatusUsuario: filtroStatusUsuario,
+        dataInicio: dataInicio,
+        dataFim: dataFim,
+        colunas: 'id',
+      );
+      if (consulta == null) return 0;
+      final resposta = await consulta.query.limit(1).count(CountOption.exact);
+      return resposta.count;
     } catch (e) {
       print('❌ Erro ao contar ATs: $e');
-      // Fallback: buscar todas e contar
-      try {
-        final todas = await getAllATs(
-          filtroStatus: filtroStatus,
-          filtroLocal: filtroLocal,
-          filtroStatusUsuario: filtroStatusUsuario,
-          dataInicio: dataInicio,
-          dataFim: dataFim,
-        );
-        return todas.length;
-      } catch (e2) {
-        return 0;
-      }
+      final todas = await getAllATs(
+        filtroStatus: filtroStatus,
+        filtroLocal: filtroLocal,
+        filtroStatusUsuario: filtroStatusUsuario,
+        dataInicio: dataInicio,
+        dataFim: dataFim,
+      );
+      return todas.length;
     }
   }
 

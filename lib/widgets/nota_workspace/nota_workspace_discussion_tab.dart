@@ -25,6 +25,10 @@ class NotaWorkspaceDiscussionTab extends StatefulWidget {
 class _NotaWorkspaceDiscussionTabState
     extends State<NotaWorkspaceDiscussionTab> {
   final TextEditingController _mensagemController = TextEditingController();
+  final FocusNode _mensagemFocusNode = FocusNode(
+    debugLabel: 'NotaDiscussionComposerFocus',
+  );
+  final GlobalKey _inputContainerKey = GlobalKey();
   final ScrollController _scrollController = ScrollController();
 
   List<NotaSapComentario> _comentarios = [];
@@ -115,6 +119,7 @@ class _NotaWorkspaceDiscussionTabState
   void dispose() {
     widget.service.cancelarAssinaturaComentarios(widget.notaSapId);
     _mensagemController.dispose();
+    _mensagemFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -281,258 +286,544 @@ class _NotaWorkspaceDiscussionTabState
         final isClaroEstreito =
             ThemeService.getCurrentTheme() == AppTheme.light &&
                 constraints.maxWidth < TFBreakpoints.xs;
+        final maxHeight = constraints.maxHeight;
+        final isClaroCompactoVertical =
+            isClaroEstreito && maxHeight.isFinite && maxHeight < 460.0;
+        final temBarraAuxiliar =
+            _replyingTo != null || _editingComentario != null;
+        final alturaMinimaSplit = temBarraAuxiliar ? 210.0 : 150.0;
+        final usarFluxoUnicoRolavel = isClaroEstreito &&
+            maxHeight.isFinite &&
+            maxHeight < alturaMinimaSplit;
+
+        final bannerInformativo = _buildBannerInformativo(
+          colors: colors,
+          typography: typography,
+          spacing: spacing,
+          isCompacto: isClaroCompactoVertical,
+        );
+        final barraAuxiliar = temBarraAuxiliar
+            ? _buildBarraReplyOuEdicao(
+                colors: colors,
+                typography: typography,
+                spacing: spacing,
+                isClaroEstreito: isClaroEstreito,
+              )
+            : null;
+        final campoInput = _buildCampoInput(
+          colors: colors,
+          typography: typography,
+          spacing: spacing,
+          isCompacto: isClaroCompactoVertical,
+        );
+
+        if (usarFluxoUnicoRolavel) {
+          return SingleChildScrollView(
+            controller: _scrollController,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                bannerInformativo,
+                _buildCorpoMensagensFluxoUnico(
+                  context,
+                  currentUserId: currentUserId,
+                  colors: colors,
+                  typography: typography,
+                  spacing: spacing,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+                if (barraAuxiliar != null) barraAuxiliar,
+                campoInput,
+              ],
+            ),
+          );
+        }
 
         return Column(
           children: [
-        // Banner de topo informativo
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: spacing.md,
-            vertical: spacing.sm,
-          ),
-          color: colors.surfaceSecondary,
-          child: Row(
-            children: [
-              Icon(Icons.forum_outlined, color: colors.primary, size: 18),
-              SizedBox(width: spacing.sm),
-              Expanded(
-                child: Text(
-                  'Discussão técnica em tempo real dedicada a esta Nota SAP. Comentários registrados aqui ficam preservados no histórico técnico.',
-                  style: typography.caption.copyWith(
-                    color: colors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+            if (!isClaroCompactoVertical) bannerInformativo,
+            Expanded(
+              child: _buildAreaMensagensRolavel(
+                context,
+                currentUserId: currentUserId,
+                colors: colors,
+                typography: typography,
+                spacing: spacing,
+                isClaroEstreito: isClaroEstreito,
+                isCompacto: isClaroCompactoVertical,
+                bannerNoScroll:
+                    isClaroCompactoVertical ? bannerInformativo : null,
               ),
-            ],
-          ),
-        ),
-
-        // Área de mensagens com scroll
-        Expanded(
-          child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : _erro != null
-                  ? Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(spacing.lg),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(_erro!,
-                                style: TextStyle(color: Colors.red.shade800),
-                                textAlign: TextAlign.center),
-                            SizedBox(height: spacing.md),
-                            OutlinedButton(
-                              onPressed: _carregarComentariosEIniciarRealtime,
-                              child: const Text('Tentar Novamente'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : _comentarios.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 40, vertical: 20),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.chat_bubble_outline_rounded,
-                                    size: 48,
-                                    color:
-                                        colors.textSecondary.withAlpha(100)),
-                                SizedBox(height: spacing.md),
-                                Text(
-                                  'Nenhum comentário registrado ainda',
-                                  style: typography.bodyMedium.copyWith(
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                SizedBox(height: spacing.xs),
-                                Text(
-                                  'Utilize o campo abaixo para compartilhar orientações técnicas, alertas de segurança ou dúvidas com a equipe.',
-                                  style: typography.caption.copyWith(
-                                      color: colors.textSecondary),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _scrollController,
-                          padding: EdgeInsets.all(spacing.md),
-                          itemCount: _comentarios.length,
-                          itemBuilder: (context, index) {
-                            final c = _comentarios[index];
-                            final isMe = currentUserId != null &&
-                                c.usuarioId == currentUserId;
-
-                            NotaSapComentario? replyMsg;
-                            if (c.replyToId != null) {
-                              replyMsg = _comentarios.cast<NotaSapComentario?>().firstWhere(
-                                    (item) => item?.id == c.replyToId,
-                                    orElse: () => null,
-                                  );
-                            }
-
-                            return _buildMessageItem(
-                              context,
-                              c: c,
-                              isMe: isMe,
-                              replyMsg: replyMsg,
-                              colors: colors,
-                              typography: typography,
-                              spacing: spacing,
-                              isClaroEstreito: isClaroEstreito,
-                            );
-                          },
-                        ),
-        ),
-
-        // Barra de reply / edição se ativa
-        if (_replyingTo != null || _editingComentario != null)
-          Container(
-            padding: isClaroEstreito
-                ? EdgeInsets.fromLTRB(
-                    spacing.md,
-                    spacing.xs,
-                    spacing.xs,
-                    spacing.xs,
-                  )
-                : EdgeInsets.symmetric(
-                    horizontal: spacing.md,
-                    vertical: spacing.xs,
-                  ),
-            color: colors.surfaceSecondary,
-            child: Row(
-              children: [
-                Icon(
-                  _editingComentario != null
-                      ? Icons.edit_outlined
-                      : Icons.reply_outlined,
-                  size: 16,
-                  color: colors.primary,
-                ),
-                SizedBox(width: spacing.xs),
-                Expanded(
-                  child: isClaroEstreito && _editingComentario == null
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}',
-                              style: typography.caption.copyWith(
-                                color: colors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              '"${_replyingTo?.mensagem ?? ''}"',
-                              style: typography.caption.copyWith(
-                                color: colors.textSecondary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        )
-                      : Text(
-                          _editingComentario != null
-                              ? 'Editando comentário'
-                              : 'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}: "${_replyingTo?.mensagem ?? ''}"',
-                          style: typography.caption.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 16),
-                  constraints: isClaroEstreito
-                      ? const BoxConstraints(minWidth: 44, minHeight: 44)
-                      : null,
-                  onPressed: _cancelarEdicaoOuReply,
-                  tooltip: 'Cancelar',
-                ),
-              ],
             ),
-          ),
-
-        // Campo de input inferior fixo
-        Container(
-          padding: EdgeInsets.all(spacing.sm),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(top: BorderSide(color: colors.borderSubtle)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _mensagemController,
-                  maxLines: 3,
-                  minLines: 1,
-                  style:
-                      typography.bodyMedium.copyWith(color: colors.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: _editingComentario != null
-                        ? 'Atualize seu comentário...'
-                        : 'Escreva um comentário técnico...',
-                    hintStyle: TextStyle(color: colors.textSecondary),
-                    filled: true,
-                    fillColor: colors.surfaceSecondary,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: spacing.md,
-                      vertical: spacing.sm,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(TFRadius.r8),
-                      borderSide: BorderSide(color: colors.borderSubtle),
-                    ),
-                  ),
-                  onSubmitted: (_) => _enviarMensagem(),
-                ),
-              ),
-              SizedBox(width: spacing.sm),
-              IconButton(
-                style: IconButton.styleFrom(
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.primaryForeground,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(TFRadius.r8),
-                  ),
-                ),
-                icon: _isSending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(
-                        _editingComentario != null ? Icons.check : Icons.send,
-                        size: 18,
-                      ),
-                tooltip: _editingComentario != null ? 'Salvar Edição' : 'Enviar',
-                onPressed: _isSending ? null : _enviarMensagem,
-              ),
-            ],
-          ),
-        ),
-      ],
+            if (barraAuxiliar != null) barraAuxiliar,
+            campoInput,
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildBannerInformativo({
+    required dynamic colors,
+    required dynamic typography,
+    required dynamic spacing,
+    bool isCompacto = false,
+  }) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompacto ? spacing.sm : spacing.md,
+        vertical: isCompacto ? spacing.xs : spacing.sm,
+      ),
+      color: colors.surfaceSecondary,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.forum_outlined, color: colors.primary, size: 18),
+          ),
+          SizedBox(width: spacing.sm),
+          Expanded(
+            child: Text(
+              'Discussão técnica em tempo real dedicada a esta Nota SAP. Comentários registrados aqui ficam preservados no histórico técnico.',
+              style: typography.caption.copyWith(
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEstadoErro({
+    required dynamic spacing,
+    bool isCompacto = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.all(isCompacto ? spacing.md : spacing.lg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _erro!,
+            style: TextStyle(color: Colors.red.shade800),
+            textAlign: TextAlign.center,
+          ),
+          SizedBox(height: spacing.md),
+          OutlinedButton(
+            onPressed: _carregarComentariosEIniciarRealtime,
+            child: const Text('Tentar Novamente'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEstadoVazio({
+    required dynamic colors,
+    required dynamic typography,
+    required dynamic spacing,
+    bool isClaroEstreito = false,
+  }) {
+    return Padding(
+      padding: isClaroEstreito
+          ? EdgeInsets.symmetric(
+              horizontal: spacing.md,
+              vertical: spacing.md,
+            )
+          : const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.chat_bubble_outline_rounded,
+            size: isClaroEstreito ? 36 : 48,
+            color: colors.textSecondary.withAlpha(100),
+          ),
+          SizedBox(height: isClaroEstreito ? spacing.sm : spacing.md),
+          Text(
+            'Nenhum comentário registrado ainda',
+            textAlign: TextAlign.center,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          SizedBox(height: spacing.xs),
+          Text(
+            'Utilize o campo abaixo para compartilhar orientações técnicas, alertas de segurança ou dúvidas com a equipe.',
+            style: typography.caption.copyWith(color: colors.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCorpoMensagensFluxoUnico(
+    BuildContext context, {
+    required String? currentUserId,
+    required dynamic colors,
+    required dynamic typography,
+    required dynamic spacing,
+    required bool isClaroEstreito,
+  }) {
+    if (_isLoading) {
+      return Padding(
+        padding: EdgeInsets.all(spacing.lg),
+        child: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_erro != null) {
+      return Center(
+        child: _buildEstadoErro(spacing: spacing, isCompacto: true),
+      );
+    }
+    if (_comentarios.isEmpty) {
+      return Center(
+        child: _buildEstadoVazio(
+          colors: colors,
+          typography: typography,
+          spacing: spacing,
+          isClaroEstreito: true,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.all(spacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: _comentarios.map((c) {
+          final isMe = currentUserId != null && c.usuarioId == currentUserId;
+          NotaSapComentario? replyMsg;
+          if (c.replyToId != null) {
+            replyMsg = _comentarios.cast<NotaSapComentario?>().firstWhere(
+                  (item) => item?.id == c.replyToId,
+                  orElse: () => null,
+                );
+          }
+          return _buildMessageItem(
+            context,
+            c: c,
+            isMe: isMe,
+            replyMsg: replyMsg,
+            colors: colors,
+            typography: typography,
+            spacing: spacing,
+            isClaroEstreito: isClaroEstreito,
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildAreaMensagensRolavel(
+    BuildContext context, {
+    required String? currentUserId,
+    required dynamic colors,
+    required dynamic typography,
+    required dynamic spacing,
+    required bool isClaroEstreito,
+    required bool isCompacto,
+    Widget? bannerNoScroll,
+  }) {
+    if (_isLoading) {
+      if (isClaroEstreito) {
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (bannerNoScroll != null) bannerNoScroll,
+              Padding(
+                padding: EdgeInsets.all(spacing.lg),
+                child: const Center(child: CircularProgressIndicator()),
+              ),
+            ],
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_erro != null) {
+      if (isClaroEstreito) {
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (bannerNoScroll != null) bannerNoScroll,
+              Center(
+                child: _buildEstadoErro(
+                  spacing: spacing,
+                  isCompacto: isCompacto,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return Center(
+        child: _buildEstadoErro(spacing: spacing),
+      );
+    }
+
+    if (_comentarios.isEmpty) {
+      if (isClaroEstreito) {
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (bannerNoScroll != null) bannerNoScroll,
+              Center(
+                child: _buildEstadoVazio(
+                  colors: colors,
+                  typography: typography,
+                  spacing: spacing,
+                  isClaroEstreito: true,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return Center(
+        child: _buildEstadoVazio(
+          colors: colors,
+          typography: typography,
+          spacing: spacing,
+        ),
+      );
+    }
+
+    if (bannerNoScroll != null) {
+      return ListView.builder(
+        controller: _scrollController,
+        padding: EdgeInsets.only(bottom: spacing.xs),
+        itemCount: _comentarios.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: spacing.sm),
+              child: bannerNoScroll,
+            );
+          }
+
+          final c = _comentarios[index - 1];
+          final isMe = currentUserId != null && c.usuarioId == currentUserId;
+
+          NotaSapComentario? replyMsg;
+          if (c.replyToId != null) {
+            replyMsg = _comentarios.cast<NotaSapComentario?>().firstWhere(
+                  (item) => item?.id == c.replyToId,
+                  orElse: () => null,
+                );
+          }
+
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: spacing.sm),
+            child: _buildMessageItem(
+              context,
+              c: c,
+              isMe: isMe,
+              replyMsg: replyMsg,
+              colors: colors,
+              typography: typography,
+              spacing: spacing,
+              isClaroEstreito: isClaroEstreito,
+            ),
+          );
+        },
+      );
+    }
+
+    return ListView.builder(
+      controller: _scrollController,
+      padding: EdgeInsets.all(spacing.md),
+      itemCount: _comentarios.length,
+      itemBuilder: (context, index) {
+        final c = _comentarios[index];
+        final isMe = currentUserId != null && c.usuarioId == currentUserId;
+
+        NotaSapComentario? replyMsg;
+        if (c.replyToId != null) {
+          replyMsg = _comentarios.cast<NotaSapComentario?>().firstWhere(
+                (item) => item?.id == c.replyToId,
+                orElse: () => null,
+              );
+        }
+
+        return _buildMessageItem(
+          context,
+          c: c,
+          isMe: isMe,
+          replyMsg: replyMsg,
+          colors: colors,
+          typography: typography,
+          spacing: spacing,
+          isClaroEstreito: isClaroEstreito,
+        );
+      },
+    );
+  }
+
+  Widget _buildBarraReplyOuEdicao({
+    required dynamic colors,
+    required dynamic typography,
+    required dynamic spacing,
+    required bool isClaroEstreito,
+  }) {
+    return Container(
+      padding: isClaroEstreito
+          ? EdgeInsets.fromLTRB(
+              spacing.md,
+              spacing.xs,
+              spacing.xs,
+              spacing.xs,
+            )
+          : EdgeInsets.symmetric(
+              horizontal: spacing.md,
+              vertical: spacing.xs,
+            ),
+      color: colors.surfaceSecondary,
+      child: Row(
+        children: [
+          Icon(
+            _editingComentario != null
+                ? Icons.edit_outlined
+                : Icons.reply_outlined,
+            size: 16,
+            color: colors.primary,
+          ),
+          SizedBox(width: spacing.xs),
+          Expanded(
+            child: isClaroEstreito && _editingComentario == null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}',
+                        style: typography.caption.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        '"${_replyingTo?.mensagem ?? ''}"',
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  )
+                : Text(
+                    _editingComentario != null
+                        ? 'Editando comentário'
+                        : 'Respondendo a ${_replyingTo?.usuarioNome ?? 'Usuário'}: "${_replyingTo?.mensagem ?? ''}"',
+                    style: typography.caption.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 16),
+            constraints: isClaroEstreito
+                ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                : null,
+            onPressed: _cancelarEdicaoOuReply,
+            tooltip: 'Cancelar',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCampoInput({
+    required dynamic colors,
+    required dynamic typography,
+    required dynamic spacing,
+    bool isCompacto = false,
+  }) {
+    return Container(
+      key: _inputContainerKey,
+      padding: isCompacto
+          ? EdgeInsets.symmetric(horizontal: spacing.sm, vertical: spacing.xs)
+          : EdgeInsets.all(spacing.sm),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _mensagemController,
+              focusNode: _mensagemFocusNode,
+              maxLines: isCompacto ? 2 : 3,
+              minLines: 1,
+              style: typography.bodyMedium.copyWith(color: colors.textPrimary),
+              decoration: InputDecoration(
+                isDense: isCompacto,
+                hintText: _editingComentario != null
+                    ? 'Atualize seu comentário...'
+                    : 'Escreva um comentário técnico...',
+                hintStyle: TextStyle(color: colors.textSecondary),
+                filled: true,
+                fillColor: colors.surfaceSecondary,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: isCompacto ? spacing.sm : spacing.md,
+                  vertical: isCompacto ? spacing.xs : spacing.sm,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderSubtle),
+                ),
+              ),
+              onSubmitted: (_) => _enviarMensagem(),
+            ),
+          ),
+          SizedBox(width: spacing.sm),
+          IconButton(
+            constraints: isCompacto
+                ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                : null,
+            style: IconButton.styleFrom(
+              backgroundColor: colors.primary,
+              foregroundColor: colors.primaryForeground,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+              ),
+            ),
+            icon: _isSending
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Icon(
+                    _editingComentario != null ? Icons.check : Icons.send,
+                    size: 18,
+                  ),
+            tooltip: _editingComentario != null ? 'Salvar Edição' : 'Enviar',
+            onPressed: _isSending ? null : _enviarMensagem,
+          ),
+        ],
+      ),
     );
   }
 

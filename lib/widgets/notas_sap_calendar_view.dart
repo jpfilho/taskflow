@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../design_system/taskflow_design_system.dart';
@@ -7,6 +8,7 @@ import '../utils/responsive.dart';
 import 'common/sap_table_style.dart';
 
 class NotasSAPCalendarView extends StatefulWidget {
+  final DateTime? mesInicial;
   final List<NotaSAP> notas;
   final Function(NotaSAP)? onNotaTap;
 
@@ -18,6 +20,7 @@ class NotasSAPCalendarView extends StatefulWidget {
   const NotasSAPCalendarView({
     super.key,
     required this.notas,
+    this.mesInicial,
     this.onNotaTap,
     this.taskLinksLoader,
   });
@@ -27,7 +30,25 @@ class NotasSAPCalendarView extends StatefulWidget {
 }
 
 class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
-  DateTime _currentMonth = DateTime.now();
+  late DateTime _currentMonth = _mesDeReferencia;
+
+  DateTime get _mesDeReferencia =>
+      DateUtils.addMonthsToMonthDate(widget.mesInicial ?? DateTime.now(), 0);
+
+  @override
+  void didUpdateWidget(covariant NotasSAPCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!DateUtils.isSameMonth(oldWidget.mesInicial, widget.mesInicial)) {
+      _currentMonth = _mesDeReferencia;
+    }
+  }
+  final ScrollController _gridScrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _gridScrollController.dispose();
+    super.dispose();
+  }
 
   SupabaseClient? get _supabaseOrNull {
     try {
@@ -104,6 +125,55 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     return isMobile && _isClaroTheme(context);
   }
 
+  bool _isTightCompactClaro(BuildContext context, bool isMobile) {
+    if (!_isCompactClaro(context, isMobile)) return false;
+    final scaledSubtitleSize = MediaQuery.textScalerOf(context).scale(11.0);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    return scaledSubtitleSize >= 20.0 || screenWidth < 360;
+  }
+
+  Size _measureText(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) {
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: effectiveStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final size = painter.size;
+    painter.dispose();
+    return size;
+  }
+
+  double _minCompactClaroCellHeight(BuildContext context) {
+    final typography = context.tfTypography;
+    final dayHeight = _measureText(
+      context,
+      '31',
+      const TextStyle(
+        fontSize: 11.5,
+        height: 1.05,
+        fontWeight: FontWeight.w700,
+      ),
+    ).height;
+    final countHeight = _measureText(
+      context,
+      '8',
+      typography.labelSmall.copyWith(
+        fontSize: 11,
+        height: 1.05,
+        fontWeight: FontWeight.w700,
+      ),
+    ).height;
+    // Borda (até 3.6 para hoje) + padding vertical (2.0) + pill hoje (1.0)
+    // + número do dia + espaço (1.0) + contagem + padding pill (2.0) + folga (1.4)
+    return (11.0 + dayHeight + countHeight).ceilToDouble();
+  }
+
   int? _mostUrgentDiasRestantes(List<NotaSAP> notas) {
     int? mostUrgent;
     for (final nota in notas) {
@@ -135,6 +205,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     final colors = context.tfColors;
     final typography = context.tfTypography;
     final isCompactClaro = _isCompactClaro(context, isMobile);
+    final useTightCompactChrome = _isTightCompactClaro(context, isMobile);
     final scaledSubtitleSize = MediaQuery.textScalerOf(context).scale(11.0);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final useShortSubtitle =
@@ -149,8 +220,8 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 10 : 14,
-        vertical: isMobile ? 8 : 10,
+        horizontal: useTightCompactChrome ? 4 : (isMobile ? 10 : 14),
+        vertical: useTightCompactChrome ? 4 : (isMobile ? 8 : 10),
       ),
       decoration: BoxDecoration(
         color: colors.surface,
@@ -181,6 +252,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                   overflow: TextOverflow.ellipsis,
                   style: typography.sectionTitle.copyWith(
                     fontSize: isMobile ? 15 : 18,
+                    height: useTightCompactChrome ? 1.1 : null,
                     fontWeight: FontWeight.w800,
                     color: colors.textPrimary,
                   ),
@@ -193,6 +265,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                   overflow: TextOverflow.ellipsis,
                   style: typography.micro.copyWith(
                     fontSize: 11,
+                    height: useTightCompactChrome ? 1.1 : null,
                     color: colors.textSecondary,
                   ),
                 ),
@@ -219,13 +292,17 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     final lastDay = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
     final daysInMonth = lastDay.day;
     final startWeekday = firstDay.weekday;
-    final spacing = 6.0;
+    final isCompactClaro = _isCompactClaro(context, isMobile);
+    final useTightCompact = _isTightCompactClaro(context, isMobile);
+    final spacing = useTightCompact ? 3.0 : 6.0;
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      padding: useTightCompact
+          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+          : EdgeInsets.all(isMobile ? 8 : 12),
       child: Column(
         children: [
-          _buildWeekdayHeaders(isMobile),
+          _buildWeekdayHeaders(isMobile, isTightCompact: useTightCompact),
           SizedBox(height: spacing),
           Expanded(
             child: LayoutBuilder(
@@ -233,15 +310,26 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                 final startWeekdayAdjusted = startWeekday % 7;
                 final totalCells = daysInMonth + startWeekdayAdjusted;
                 final weeksNeeded = (totalCells / 7).ceil();
-                final cellSpacing = isMobile ? 3.0 : 4.0;
+                final cellSpacing =
+                    useTightCompact ? 2.0 : (isMobile ? 3.0 : 4.0);
                 final totalVSpacing = (weeksNeeded - 1) * cellSpacing;
                 final totalHSpacing = 6 * cellSpacing;
-                final cellHeight =
+                final availableCellHeight =
                     ((constraints.maxHeight - totalVSpacing) / weeksNeeded)
                         .clamp(1.0, double.infinity);
                 final cellWidth =
                     ((constraints.maxWidth - totalHSpacing) / 7)
                         .clamp(1.0, double.infinity);
+
+                var cellHeight = availableCellHeight;
+                var allowScroll = false;
+                if (isCompactClaro) {
+                  final minCellHeight = _minCompactClaroCellHeight(context);
+                  if (availableCellHeight < minCellHeight) {
+                    cellHeight = minCellHeight;
+                    allowScroll = true;
+                  }
+                }
 
                 return _buildCalendarGrid(
                   notas,
@@ -251,6 +339,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                   cellWidth: cellWidth,
                   cellHeight: cellHeight,
                   cellSpacing: cellSpacing,
+                  allowScroll: allowScroll,
                 );
               },
             ),
@@ -260,31 +349,93 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     );
   }
 
-  Widget _buildWeekdayHeaders(bool isMobile) {
+  Widget _buildWeekdayHeaders(
+    bool isMobile, {
+    bool isTightCompact = false,
+  }) {
     final colors = context.tfColors;
     final isCompactClaro = _isCompactClaro(context, isMobile);
-    const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-    return Row(
-      children: weekdays.map((day) {
-        return Expanded(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                day,
-                maxLines: isCompactClaro ? 1 : null,
-                softWrap: isCompactClaro ? false : null,
-                overflow: isCompactClaro ? TextOverflow.ellipsis : null,
-                style: TextStyle(
-                  fontSize: isMobile ? 11 : 12,
-                  fontWeight: FontWeight.w700,
-                  color: colors.textSecondary,
+    const fullWeekdayNames = [
+      'Domingo',
+      'Segunda-feira',
+      'Terça-feira',
+      'Quarta-feira',
+      'Quinta-feira',
+      'Sexta-feira',
+      'Sábado',
+    ];
+    const standardWeekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const compactWeekdays = ['Do', 'Sg', 'Te', 'Qa', 'Qi', 'Sx', 'Sá'];
+
+    if (!isCompactClaro) {
+      return Row(
+        children: standardWeekdays.map((day) {
+          return Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  day,
+                  style: TextStyle(
+                    fontSize: isMobile ? 11 : 12,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textSecondary,
+                  ),
                 ),
               ),
             ),
-          ),
+          );
+        }).toList(),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelStyle = TextStyle(
+          fontSize: 11,
+          height: isTightCompact ? 1.05 : null,
+          fontWeight: FontWeight.w700,
+          color: colors.textSecondary,
         );
-      }).toList(),
+        final columnWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth / 7
+            : double.infinity;
+        final maxLabelWidth =
+            (columnWidth - 2.0).clamp(0.0, double.infinity);
+
+        final fitsStandard = !columnWidth.isFinite ||
+            standardWeekdays.every(
+              (label) =>
+                  _measureText(context, label, labelStyle).width <=
+                  maxLabelWidth,
+            );
+        final labels = fitsStandard ? standardWeekdays : compactWeekdays;
+
+        return Row(
+          children: List.generate(labels.length, (index) {
+            return Expanded(
+              child: Semantics(
+                label: fullWeekdayNames[index],
+                excludeSemantics: true,
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      vertical: isTightCompact ? 2 : 4,
+                    ),
+                    child: Text(
+                      labels[index],
+                      key: ValueKey('notas-cal-weekday-$index'),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: labelStyle,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        );
+      },
     );
   }
 
@@ -420,6 +571,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     required double cellWidth,
     required double cellHeight,
     required double cellSpacing,
+    bool allowScroll = false,
   }) {
     final startWeekdayAdjusted = startWeekday % 7;
     final totalCells = daysInMonth + startWeekdayAdjusted;
@@ -427,9 +579,12 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     final itemCount = weeksNeeded * 7;
     final now = DateTime.now();
 
-    return GridView.builder(
+    final grid = GridView.builder(
+      controller: allowScroll ? _gridScrollController : null,
       shrinkWrap: false,
-      physics: const NeverScrollableScrollPhysics(),
+      physics: allowScroll
+          ? const ClampingScrollPhysics()
+          : const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 7,
         mainAxisSpacing: cellSpacing,
@@ -452,6 +607,14 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
 
         return _buildDayCell(day, dayNotas, isToday, isMobile);
       },
+    );
+
+    if (!allowScroll) return grid;
+
+    return Scrollbar(
+      controller: _gridScrollController,
+      thumbVisibility: true,
+      child: grid,
     );
   }
 
@@ -653,6 +816,7 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
     final cellBg = isToday
         ? todayAccent.withValues(alpha: 0.08)
         : colors.surface;
+    final borderWidth = isToday ? 1.8 : 1.0;
     final borderColor = isToday
         ? todayAccent
         : (hasNotas
@@ -701,21 +865,154 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
               decoration: BoxDecoration(
                 border: Border.all(
                   color: borderColor,
-                  width: isToday ? 1.8 : 1.0,
+                  width: borderWidth,
                 ),
                 borderRadius: radius.borderSm,
               ),
-              padding: EdgeInsets.symmetric(
-                horizontal: spacing.xxs,
-                vertical: 3,
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.start,
-                children: [
-                  Container(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxWidth = constraints.maxWidth;
+                  final maxHeight = constraints.maxHeight;
+
+                  final dayStyle = TextStyle(
+                    fontSize: 11.5,
+                    height: 1.05,
+                    fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
+                    color: isToday
+                        ? colors.primaryForeground
+                        : colors.textPrimary,
+                  );
+                  final daySize =
+                      _measureText(context, day.toString(), dayStyle);
+
+                  if (!hasNotas) {
+                    final cellHPad =
+                        maxWidth >= daySize.width + spacing.xxs * 2
+                            ? spacing.xxs
+                            : 1.0;
+                    final cellVPad =
+                        maxHeight >= daySize.height + 6.0 ? 3.0 : 1.0;
+                    final todayHPad = isToday
+                        ? ((maxWidth - cellHPad * 2 - daySize.width) / 2)
+                            .clamp(0.0, spacing.xs)
+                        : 0.0;
+                    final todayVPad = isToday
+                        ? (maxHeight >= daySize.height + cellVPad * 2 + 2.0
+                            ? 1.0
+                            : 0.5)
+                        : 0.0;
+                    return Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: cellHPad,
+                        vertical: cellVPad,
+                      ),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: todayHPad,
+                            vertical: todayVPad,
+                          ),
+                          decoration: isToday
+                              ? BoxDecoration(
+                                  color: colors.primary,
+                                  borderRadius: radius.borderFull,
+                                )
+                              : null,
+                          child: Text(
+                            day.toString(),
+                            maxLines: 1,
+                            softWrap: false,
+                            style: dayStyle,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  final countText = '${notas.length}';
+                  final countStyle = typography.labelSmall.copyWith(
+                    fontSize: 11,
+                    height: 1.05,
+                    fontWeight: FontWeight.w700,
+                    color: colors.textInverse,
+                  );
+                  final countSize = _measureText(context, countText, countStyle);
+
+                  const dotSize = 6.0;
+                  final dotGap = spacing.xxs;
+                  final dotsRowWidth = linkedTaskColors.isEmpty
+                      ? 0.0
+                      : linkedTaskColors.length * dotSize +
+                          (linkedTaskColors.length - 1) * dotGap;
+
+                  final roomyTodayVPad = isToday ? 1.0 : 0.0;
+                  final roomyDayHeight = daySize.height + roomyTodayVPad * 2;
+                  final roomyPillHeight = countSize.height + spacing.xxs * 2;
+                  final roomyDotsHeight = linkedTaskColors.isNotEmpty
+                      ? spacing.xxs + dotSize
+                      : 0.0;
+                  final roomyTotalHeight = 6.0 +
+                      roomyDayHeight +
+                      spacing.xxs +
+                      roomyPillHeight +
+                      roomyDotsHeight;
+                  final isRoomy = maxHeight >= roomyTotalHeight + 2.0;
+
+                  final cellVPad = isRoomy ? 3.0 : 1.0;
+                  final cellHPad = isRoomy ? spacing.xxs : 1.0;
+                  final innerWidth =
+                      (maxWidth - cellHPad * 2).clamp(0.0, double.infinity);
+                  final innerHeight =
+                      (maxHeight - cellVPad * 2).clamp(0.0, double.infinity);
+
+                  final todayHPad = isToday
+                      ? ((innerWidth - daySize.width) / 2)
+                          .clamp(0.0, spacing.xs)
+                      : 0.0;
+                  final todayVPad = isToday ? (isRoomy ? 1.0 : 0.5) : 0.0;
+                  final dayBoxHeight = daySize.height + todayVPad * 2;
+                  final headerGap = isRoomy ? spacing.xxs : 1.0;
+                  final remainingHeight =
+                      (innerHeight - dayBoxHeight - headerGap)
+                          .clamp(0.0, double.infinity);
+
+                  final pillVPad = isRoomy
+                      ? spacing.xxs
+                      : ((remainingHeight - countSize.height) / 2)
+                          .clamp(0.0, 2.0);
+                  final pillHeight = countSize.height + pillVPad * 2;
+
+                  final maxPillHPad = isRoomy
+                      ? spacing.xs
+                      : math.min(spacing.xs, 4.0);
+                  final pillHPad = ((innerWidth - countSize.width) / 2)
+                      .clamp(0.0, maxPillHPad);
+                  final preferredMinPillWidth = isRoomy ? 24.0 : 20.0;
+                  final effectiveMinPillWidth =
+                      preferredMinPillWidth <= innerWidth
+                          ? preferredMinPillWidth
+                          : innerWidth;
+                  final estimatedPillWidth = math.max(
+                    effectiveMinPillWidth,
+                    countSize.width + pillHPad * 2,
+                  );
+
+                  final showDotsBelow = linkedTaskColors.isNotEmpty &&
+                      remainingHeight >=
+                          pillHeight + spacing.xxs + dotSize + 1.0 &&
+                      dotsRowWidth + 1.0 <= innerWidth;
+                  const inlineDotGap = 3.0;
+                  final showDotInline = !showDotsBelow &&
+                      linkedTaskColors.isNotEmpty &&
+                      remainingHeight >= pillHeight &&
+                      estimatedPillWidth + inlineDotGap + dotSize + 1.0 <=
+                          innerWidth;
+
+                  final dayWidget = Container(
                     padding: EdgeInsets.symmetric(
-                      horizontal: isToday ? spacing.xs : 0,
-                      vertical: isToday ? 1 : 0,
+                      horizontal: todayHPad,
+                      vertical: todayVPad,
                     ),
                     decoration: isToday
                         ? BoxDecoration(
@@ -727,89 +1024,103 @@ class _NotasSAPCalendarViewState extends State<NotasSAPCalendarView> {
                       day.toString(),
                       maxLines: 1,
                       softWrap: false,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight:
-                            isToday ? FontWeight.w700 : FontWeight.w600,
-                        color: isToday
-                            ? colors.primaryForeground
-                            : colors.textPrimary,
-                      ),
+                      style: dayStyle,
                     ),
-                  ),
-                  SizedBox(height: spacing.xxs),
-                  if (hasNotas)
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final showLinkDots = linkedTaskColors.isNotEmpty &&
-                              constraints.maxHeight >= 34;
-                          final countPill = Container(
-                            key: ValueKey('notas-cal-compact-count-$day'),
-                            constraints: const BoxConstraints(minWidth: 24),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: spacing.xs,
-                              vertical: spacing.xxs,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badgeColor,
-                              borderRadius: radius.borderFull,
-                            ),
-                            child: Text(
-                              '${notas.length}',
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.clip,
-                              style: typography.labelSmall.copyWith(
-                                fontSize: 11,
-                                height: 1.1,
-                                fontWeight: FontWeight.w700,
-                                color: colors.textInverse,
-                              ),
-                            ),
-                          );
+                  );
 
-                          return Center(
-                            child: SingleChildScrollView(
-                              physics: const NeverScrollableScrollPhysics(),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  countPill,
-                                  if (showLinkDots) ...[
-                                    SizedBox(height: spacing.xxs),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        for (var i = 0;
-                                            i < linkedTaskColors.length;
-                                            i++) ...[
-                                          if (i > 0)
-                                            SizedBox(width: spacing.xxs),
-                                          Container(
-                                            key: ValueKey(
-                                              'notas-cal-compact-link-dot-$day-$i',
-                                            ),
-                                            width: 6,
-                                            height: 6,
-                                            decoration: BoxDecoration(
-                                              color: linkedTaskColors[i],
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                  final countPill = Container(
+                    key: ValueKey('notas-cal-compact-count-$day'),
+                    constraints: BoxConstraints(
+                      minWidth: effectiveMinPillWidth,
                     ),
-                ],
+                    padding: EdgeInsets.symmetric(
+                      horizontal: pillHPad,
+                      vertical: pillVPad,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor,
+                      borderRadius: radius.borderFull,
+                    ),
+                    child: Text(
+                      countText,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: countStyle,
+                    ),
+                  );
+
+                  Widget badgeContent;
+                  if (showDotsBelow) {
+                    badgeContent = Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        countPill,
+                        SizedBox(height: spacing.xxs),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0;
+                                i < linkedTaskColors.length;
+                                i++) ...[
+                              if (i > 0) SizedBox(width: dotGap),
+                              Container(
+                                key: ValueKey(
+                                  'notas-cal-compact-link-dot-$day-$i',
+                                ),
+                                width: dotSize,
+                                height: dotSize,
+                                decoration: BoxDecoration(
+                                  color: linkedTaskColors[i],
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    );
+                  } else if (showDotInline) {
+                    badgeContent = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        countPill,
+                        const SizedBox(width: inlineDotGap),
+                        Container(
+                          key: ValueKey('notas-cal-compact-link-dot-$day-0'),
+                          width: dotSize,
+                          height: dotSize,
+                          decoration: BoxDecoration(
+                            color: linkedTaskColors.first,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    );
+                  } else {
+                    badgeContent = countPill;
+                  }
+
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: cellHPad,
+                      vertical: cellVPad,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      children: [
+                        dayWidget,
+                        SizedBox(height: headerGap),
+                        Expanded(
+                          child: Center(
+                            child: badgeContent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),

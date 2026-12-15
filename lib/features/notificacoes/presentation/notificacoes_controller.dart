@@ -28,6 +28,11 @@ class NotificacoesController extends ChangeNotifier {
   int _naoLidas = 0;
   List<NotificacaoInterna> _notificacoes = const [];
   NotificacaoPreferencia _preferencias = const NotificacaoPreferencia();
+  int _preferenciasOpSeq = 0;
+  int _preferenciasUltimaConfirmacaoSeq = 0;
+  int _preferenciasUltimaGravacaoConfirmadaSeq = 0;
+  int _preferenciasResetSeq = 0;
+  bool _disposed = false;
 
   static const int _pageSize = 20;
 
@@ -76,6 +81,9 @@ class NotificacoesController extends ChangeNotifier {
       return;
     }
     if (_usuarioAtualId != usuarioId) {
+      if (_usuarioAtualId != null || _modoDemonstracao) {
+        _preferenciasResetSeq++;
+      }
       _usuarioAtualId = usuarioId;
       _notificacoes = const [];
       _naoLidas = 0;
@@ -96,6 +104,7 @@ class NotificacoesController extends ChangeNotifier {
   void parar() {
     _pollingTimer?.cancel();
     _pollingTimer = null;
+    _preferenciasResetSeq++;
     _usuarioAtualId = null;
     _notificacoes = const [];
     _naoLidas = 0;
@@ -133,6 +142,7 @@ class NotificacoesController extends ChangeNotifier {
 
   void ativarModoDemonstracaoDev() {
     if (!TaskApoioDemoFixtures.isDevDemoAllowed) return;
+    _preferenciasResetSeq++;
     _modoDemonstracao = true;
     final now = DateTime.now();
     _notificacoes = [
@@ -330,23 +340,61 @@ class NotificacoesController extends ChangeNotifier {
 
   Future<void> carregarPreferencias() async {
     if (_modoDemonstracao || !_sessionService.hasValidToken) return;
+    final seq = ++_preferenciasOpSeq;
+    final resetSeq = _preferenciasResetSeq;
+    final gravacaoConfirmadaInicio = _preferenciasUltimaGravacaoConfirmadaSeq;
     try {
-      _preferencias = await _gateway.buscarPreferencias();
+      final carregadas = await _gateway.buscarPreferencias();
+      if (_disposed ||
+          _modoDemonstracao ||
+          !_sessionService.hasValidToken ||
+          _preferenciasResetSeq != resetSeq) {
+        return;
+      }
+      if (_preferenciasUltimaGravacaoConfirmadaSeq != gravacaoConfirmadaInicio ||
+          seq < _preferenciasUltimaConfirmacaoSeq) {
+        return;
+      }
+      _preferenciasUltimaConfirmacaoSeq = seq;
+      _preferencias = carregadas;
       notifyListeners();
     } catch (_) {}
   }
 
   Future<void> salvarPreferencias(NotificacaoPreferencia pref) async {
-    _preferencias = pref;
-    notifyListeners();
-    if (!_modoDemonstracao && _sessionService.hasValidToken) {
-      _preferencias = await _gateway.salvarPreferencias(pref);
+    if (_modoDemonstracao || !_sessionService.hasValidToken) {
+      final seq = ++_preferenciasOpSeq;
+      _preferenciasUltimaGravacaoConfirmadaSeq = seq;
+      _preferenciasUltimaConfirmacaoSeq = seq;
+      _preferencias = pref;
+      if (!_disposed) {
+        notifyListeners();
+      }
+      return;
+    }
+
+    final seq = ++_preferenciasOpSeq;
+    final resetSeq = _preferenciasResetSeq;
+    final confirmadas = await _gateway.salvarPreferencias(pref);
+    if (_disposed ||
+        _modoDemonstracao ||
+        !_sessionService.hasValidToken ||
+        _preferenciasResetSeq != resetSeq) {
+      return;
+    }
+    if (seq >= _preferenciasUltimaGravacaoConfirmadaSeq) {
+      _preferenciasUltimaGravacaoConfirmadaSeq = seq;
+      if (seq > _preferenciasUltimaConfirmacaoSeq) {
+        _preferenciasUltimaConfirmacaoSeq = seq;
+      }
+      _preferencias = confirmadas;
       notifyListeners();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _pollingTimer?.cancel();
     super.dispose();
   }

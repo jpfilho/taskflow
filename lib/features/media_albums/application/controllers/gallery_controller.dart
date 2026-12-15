@@ -11,14 +11,19 @@ import '../../../../services/auth_service_simples.dart';
 import '../../../../services/connectivity_service.dart';
 
 class GalleryController extends ChangeNotifier {
-  final SupabaseMediaRepository _repository = SupabaseMediaRepository();
-  final StatusAlbumRepository _statusRepository = StatusAlbumRepository();
+  GalleryController({SupabaseMediaRepository? repository})
+    : _repository = repository ?? SupabaseMediaRepository();
+
+  final SupabaseMediaRepository _repository;
+  late final StatusAlbumRepository _statusRepository = StatusAlbumRepository();
   final ConnectivityService _connectivity = ConnectivityService();
 
   // Estado da galeria
   List<MediaImage> _images = [];
   bool _isLoading = false;
-  bool _isLoadingRoom = false; // Separado para não bloquear a galeria toda no lazy load
+  final _salasEmCarga = <String>{};
+  int _geracaoConsulta = 0;
+  bool _disposed = false;
   bool _hasMore = true;
   int _currentPage = 0;
   final int _pageSize = 50;
@@ -47,7 +52,7 @@ class GalleryController extends ChangeNotifier {
 
   List<MediaImage> get images => _images;
   bool get isLoading => _isLoading;
-  bool get isLoadingRoom => _isLoadingRoom;
+  bool get isLoadingRoom => _salasEmCarga.isNotEmpty;
   bool get hasMore => _hasMore;
   int? get totalImages => _totalImages;
   String? get error => _error;
@@ -84,10 +89,34 @@ class GalleryController extends ChangeNotifier {
   List<StatusAlbum> get statusAlbums => _statusAlbums;
   bool get loadingReferences => _loadingReferences;
 
+  bool get _usaCatalogoDePastas =>
+      _viewModeIndex != 0 &&
+      _searchQuery.trim().isEmpty &&
+      _selectedSegmentId == null &&
+      _selectedLocalId == null &&
+      _selectedRoomId == null &&
+      _selectedStatus == null &&
+      _selectedStatusAlbumId == null;
+
+  bool _consultaAtual(int geracao) =>
+      !_disposed && geracao == _geracaoConsulta;
+
+  void _reiniciarConsulta() {
+    _geracaoConsulta++;
+    _currentPage = 0;
+    _images = [];
+    _availableFolders = [];
+    _salasEmCarga.clear();
+    _totalImages = null;
+    _hasMore = true;
+    _isLoading = true;
+    _error = null;
+  }
+
   /// Carrega dados de referência (segments, locais, rooms) que DE FATO possuem fotos
   /// cadastradas em media_images, respeitando as restrições de perfil (Regional, Divisão, Segmentos).
   Future<void> loadReferences() async {
-    if (_loadingReferences) return;
+    if (_loadingReferences || _disposed) return;
 
     _loadingReferences = true;
     notifyListeners();
@@ -104,6 +133,7 @@ class GalleryController extends ChangeNotifier {
         userDivisaoIds: userDivisaoIds,
         userSegmentoIds: userSegmentoIds,
       );
+      if (_disposed) return;
 
       _segments = filterData['segments'] as List<Segment>;
       _locais = filterData['locais'] as List<Local>;
@@ -130,7 +160,9 @@ class GalleryController extends ChangeNotifier {
 
       // Status de álbuns da tabela
       try {
-        _statusAlbums = await _statusRepository.getStatusAlbumsAtivos();
+        final statusAlbums = await _statusRepository.getStatusAlbumsAtivos();
+        if (_disposed) return;
+        _statusAlbums = statusAlbums;
         debugPrint('✅ Status de álbuns carregados: ${_statusAlbums.length}');
       } catch (e) {
         debugPrint('⚠️ Erro ao carregar status de álbuns: $e');
@@ -140,191 +172,151 @@ class GalleryController extends ChangeNotifier {
       _error = 'Erro ao carregar referências: $e';
     } finally {
       _loadingReferences = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
-  /// Carrega a estrutura de pastas e as imagens paginadas quando no modo Grid Geral.
-  /// No modo Álbuns (1), as imagens são carregadas sob demanda via [loadImagesForRoom].
+  /// Consulta as fotos paginadas ou o catálogo de pastas sem filtros.
   Future<void> loadImages({bool refresh = false}) async {
-    if (_isLoading && !refresh) return;
+    if (_disposed || (_isLoading && !refresh)) return;
 
     if (refresh) {
-      _currentPage = 0;
-      _images.clear();
-      _hasMore = true;
+      _searchDebounce?.cancel();
+      _searchDebounce = null;
+      _reiniciarConsulta();
     }
+
+    final geracao = _geracaoConsulta;
+    final usarCatalogo = _usaCatalogoDePastas;
+    final search = _searchQuery.trim();
+    final page = _currentPage;
+    final segmentId = _selectedSegmentId;
+    final localId = _selectedLocalId;
+    final roomId = _selectedRoomId;
+    final status = _selectedStatus;
+    final statusAlbumId = _selectedStatusAlbumId;
 
     _isLoading = true;
     _error = null;
-    final searchAtRequest = _searchQuery;
     notifyListeners();
 
     try {
-      // Offline: não buscar remoto
       if (!_connectivity.isConnected) {
         _error = _images.isEmpty
             ? 'Offline: conecte-se para carregar álbuns'
             : 'Offline: exibindo álbuns já carregados';
-        _isLoading = false;
-        notifyListeners();
         return;
       }
 
-      // Carrega sempre a estrutura de pastas com contagens reais do servidor
-      await _loadAvailableFolders();
+      final perfil = AuthServiceSimples().currentUser;
+      final regionais = perfil?.isRoot == false ? perfil?.regionalIds : null;
+      final divisoes = perfil?.isRoot == false ? perfil?.divisaoIds : null;
+      final segmentos = perfil?.isRoot == false ? perfil?.segmentoIds : null;
 
-      final totalFromFolders = _availableFolders
-          .where((f) {
-            final localName = f['local_name']?.toString().trim() ?? '';
-            return localName.isNotEmpty;
-          })
-          .fold<int>(0, (sum, f) => sum + (int.tryParse(f['count'] ?? '0') ?? 0));
-
-      if (_viewModeIndex == 0) {
-        // Modo 0 (Grid Geral): Carrega as fotos paginadas diretamente do Supabase
-        final authService = AuthServiceSimples();
-        final usuario = authService.currentUser;
-        final userRegionalIds = (usuario?.isRoot ?? false) || (usuario?.regionalIds.isEmpty ?? true) ? null : usuario?.regionalIds;
-        final userDivisaoIds = (usuario?.isRoot ?? false) || (usuario?.divisaoIds.isEmpty ?? true) ? null : usuario?.divisaoIds;
-        final userSegmentoIds = (usuario?.isRoot ?? false) || (usuario?.segmentoIds.isEmpty ?? true) ? null : usuario?.segmentoIds;
-
-        List<String>? equipmentIds;
-        if (_selectedLocalId != null) {
-          final selectedLocalList = locais.where((l) => l.id == _selectedLocalId).toList();
-          if (selectedLocalList.isNotEmpty) {
-            final selectedLocal = selectedLocalList.first;
-            if (selectedLocal.localInstalacaoSap != null && selectedLocal.localInstalacaoSap!.trim().isNotEmpty) {
-              equipmentIds = await _repository.getEquipmentIdsForLocalInstalacaoSap(selectedLocal.localInstalacaoSap!);
-            }
-          }
-        }
-
-        final result = await _repository.getMediaImages(
-          page: _currentPage,
-          pageSize: _pageSize,
-          searchQuery: searchAtRequest.isEmpty ? null : searchAtRequest,
-          segmentId: _selectedSegmentId,
-          localId: _selectedLocalId,
-          equipmentIds: equipmentIds,
-          roomId: _selectedRoomId,
-          status: _selectedStatus,
-          statusAlbumId: _selectedStatusAlbumId,
-          userRegionalIds: userRegionalIds,
-          userDivisaoIds: userDivisaoIds,
-          userSegmentoIds: userSegmentoIds,
+      if (usarCatalogo) {
+        final pastas = await _repository.getAvailableAlbumFolders(
+          userSegmentoIds: segmentos,
+          userRegionalIds: regionais,
+          userDivisaoIds: divisoes,
         );
+        if (!_consultaAtual(geracao)) return;
 
-        // Se a busca mudou no meio do caminho, descarta
-        if (searchAtRequest != _searchQuery) return;
-
-        final newImages = result['images'] as List<MediaImage>;
-        if (refresh) {
-          _images = newImages;
-        } else {
-          for (final img in newImages) {
-            if (!_images.any((existing) => existing.id == img.id)) {
-              _images.add(img);
-            }
-          }
-        }
-
-        final total = result['total'] as int;
-        _totalImages = total;
-        _hasMore = _images.length < total;
-        _currentPage++;
-      } else {
-        // Modo 1 ou 2 (Por Álbuns): Usa a contagem das pastas
-        _totalImages = totalFromFolders;
+        _availableFolders = pastas;
+        _totalImages = pastas
+            .where((pasta) => (pasta['local_name'] ?? '').trim().isNotEmpty)
+            .fold<int>(
+              0,
+              (total, pasta) => total + (int.tryParse(pasta['count'] ?? '') ?? 0),
+            );
         _hasMore = false;
+        return;
       }
+
+      List<String>? equipmentIds;
+      if (localId != null) {
+        final local = locais.where((item) => item.id == localId).firstOrNull;
+        final sap = local?.localInstalacaoSap;
+        if (sap != null && sap.trim().isNotEmpty) {
+          equipmentIds = await _repository.getEquipmentIdsForLocalInstalacaoSap(sap);
+          if (!_consultaAtual(geracao)) return;
+        }
+      }
+
+      final resultado = await _repository.getMediaImages(
+        page: page,
+        pageSize: _pageSize,
+        searchQuery: search.isEmpty ? null : search,
+        segmentId: segmentId,
+        localId: localId,
+        equipmentIds: equipmentIds,
+        roomId: roomId,
+        status: status,
+        statusAlbumId: statusAlbumId,
+        userRegionalIds: regionais,
+        userDivisaoIds: divisoes,
+        userSegmentoIds: segmentos,
+      );
+      if (!_consultaAtual(geracao)) return;
+
+      _adicionarImagens(resultado['images'] as List<MediaImage>);
+      final total = resultado['total'] as int;
+      _totalImages = total;
+      _hasMore = _images.length < total;
+      _currentPage = page + 1;
     } catch (e) {
-      _error = 'Erro ao carregar álbuns: $e';
+      if (_consultaAtual(geracao)) _error = 'Erro ao carregar álbuns: $e';
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (_consultaAtual(geracao)) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
-  /// Lazy loader para buscar as imagens atreladas a uma sala específica ao abrir a sanfona
+  void _adicionarImagens(List<MediaImage> novas) {
+    final ids = _images.map((image) => image.id).toSet();
+    _images.addAll(novas.where((image) => ids.add(image.id)));
+  }
+
+  /// Carrega as fotos da sala expandida no catálogo sem filtros.
   Future<void> loadImagesForRoom(String dummyId) async {
-    debugPrint('🚀 [LazyLoad] Chamado com dummyId: "$dummyId"');
-    
+    if (_disposed || !_usaCatalogoDePastas || _isLoading) return;
+
+    final parts = dummyId.split('|');
     String? localId;
     String? roomId;
-    final parts = dummyId.split('|');
-    debugPrint('🔍 [LazyLoad] parts: $parts (total: ${parts.length})');
-    
     if (parts.length >= 6 && parts[1] == 'room') {
-       localId = parts[4];
-       roomId = parts[5];
-       debugPrint('📁 [LazyLoad] Tipo ROOM → localId=$localId, roomId=$roomId');
+      localId = parts[4];
+      roomId = parts[5];
     } else if (parts.length >= 4 && parts[1] == 'root') {
-       localId = parts[3];
-       roomId = null; 
-       debugPrint('📁 [LazyLoad] Tipo ROOT → localId=$localId');
-    } else {
-       debugPrint('❌ [LazyLoad] Formato inválido, partes insuficientes: ${parts.length}');
+      localId = parts[3];
     }
+    if (localId == null || localId.isEmpty || !_salasEmCarga.add(dummyId)) return;
 
-    if (localId == null || localId.isEmpty) {
-      debugPrint('❌ [LazyLoad] localId nulo ou vazio — abortando!');
-      return;
-    }
-
-    _isLoadingRoom = true;
+    final geracao = _geracaoConsulta;
     notifyListeners();
 
     try {
-      final authService = AuthServiceSimples();
-      final usuario = authService.currentUser;
-      final userRegionalIds = (usuario?.isRoot ?? false) || (usuario?.regionalIds.isEmpty ?? true) ? null : usuario?.regionalIds;
-      final userDivisaoIds = (usuario?.isRoot ?? false) || (usuario?.divisaoIds.isEmpty ?? true) ? null : usuario?.divisaoIds;
-      final userSegmentoIds = (usuario?.isRoot ?? false) || (usuario?.segmentoIds.isEmpty ?? true) ? null : usuario?.segmentoIds;
-
-      debugPrint('📡 [LazyLoad] Buscando getMediaImages(localId=$localId, roomId=$roomId)');
-      final result = await _repository.getMediaImages(
+      final perfil = AuthServiceSimples().currentUser;
+      final resultado = await _repository.getMediaImages(
         page: 0,
         pageSize: 100,
         localId: localId,
-        roomId: (roomId != null && roomId.isNotEmpty) ? roomId : null,
-        userRegionalIds: userRegionalIds,
-        userDivisaoIds: userDivisaoIds,
-        userSegmentoIds: userSegmentoIds,
+        roomId: roomId?.isNotEmpty == true ? roomId : null,
+        userRegionalIds: perfil?.isRoot == false ? perfil?.regionalIds : null,
+        userDivisaoIds: perfil?.isRoot == false ? perfil?.divisaoIds : null,
+        userSegmentoIds: perfil?.isRoot == false ? perfil?.segmentoIds : null,
       );
-
-      final newImages = result['images'] as List<MediaImage>;
-      debugPrint('✅ [LazyLoad] Recebidas ${newImages.length} imagens do servidor');
-      if (newImages.isNotEmpty) {
-        final sample = newImages.first;
-        debugPrint('🔎 [LazyLoad] Sample image: id=${sample.id} localName="${sample.localName}" roomName="${sample.roomName}"');
+      if (_consultaAtual(geracao)) {
+        _adicionarImagens(resultado['images'] as List<MediaImage>);
       }
-      
-      int added = 0;
-      for (final newImg in newImages) {
-        if (!_images.any((existing) => existing.id == newImg.id)) {
-           _images.add(newImg);
-           added++;
-        }
-      }
-      debugPrint('✅ [LazyLoad] $added imagens novas adicionadas. Total _images=${_images.length}');
-      
-      // Debug: verificar como ficam as chaves após getGroupedImagesByLocal
-      final grouped = getGroupedImagesByLocal();
-      debugPrint('🗂️ [LazyLoad] Após grouped: chaves=${grouped.keys.toList()}');
-      for (final entry in grouped.entries) {
-        final realImgs = entry.value.where((img) => !img.id.startsWith('dummy')).length;
-        if (realImgs > 0) {
-          debugPrint('   📂 ${entry.key}: $realImgs imagens reais');
-        }
-      }
-
-    } catch (e, stack) {
-      debugPrint('⚠️ [LazyLoad] ERRO: $e');
-      debugPrint('   Stack: $stack');
+    } catch (e) {
+      if (_consultaAtual(geracao)) debugPrint('Erro ao carregar fotos da sala: $e');
     } finally {
-      _isLoadingRoom = false;
-      notifyListeners();
+      if (_consultaAtual(geracao)) {
+        _salasEmCarga.remove(dummyId);
+        notifyListeners();
+      }
     }
   }
 
@@ -339,6 +331,7 @@ class GalleryController extends ChangeNotifier {
     if (_searchQuery == query) return;
     _searchQuery = query;
     _searchDebounce?.cancel();
+    _reiniciarConsulta();
     _searchDebounce = Timer(const Duration(milliseconds: 350), () {
       _searchDebounce = null;
       loadImages(refresh: true);
@@ -397,26 +390,19 @@ class GalleryController extends ChangeNotifier {
     }
   }
 
-  /// Alterna agrupamento por hierarquia (compatibilidade)
-  void toggleGroupByHierarchy() {
-    _viewModeIndex = _viewModeIndex == 1 ? 0 : 1;
-    if (_viewModeIndex == 0) {
+  /// Alterna agrupamento por hierarquia (compatibilidade).
+  void toggleGroupByHierarchy() => setViewMode(_viewModeIndex == 1 ? 0 : 1);
+
+  /// Define o modo sem reutilizar respostas iniciadas na consulta anterior.
+  void setViewMode(int index) {
+    final newIndex = index.clamp(0, 2);
+    if (_viewModeIndex == newIndex) return;
+    final usavaCatalogo = _usaCatalogoDePastas;
+    _viewModeIndex = newIndex;
+    if (usavaCatalogo != _usaCatalogoDePastas) {
       loadImages(refresh: true);
     } else {
       notifyListeners();
-    }
-  }
-
-  /// Define modo de visualização: 0 = grid, 1 = lista hierárquica, 2 = álbuns por local
-  void setViewMode(int index) {
-    final newIndex = index.clamp(0, 2);
-    if (_viewModeIndex != newIndex) {
-      _viewModeIndex = newIndex;
-      if (_viewModeIndex == 0) {
-        loadImages(refresh: true);
-      } else {
-        notifyListeners();
-      }
     }
   }
 
@@ -470,31 +456,6 @@ class GalleryController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
-  }
-
-  Future<void> _loadAvailableFolders() async {
-     try {
-       final authService = AuthServiceSimples();
-       final usuario = authService.currentUser;
-       // Coletar segmentIds baseados nos filtros ativos
-       List<String>? segmentFilter;
-       if (_selectedSegmentId != null) {
-          segmentFilter = [_selectedSegmentId!];
-       } else {
-          segmentFilter = (usuario?.isRoot ?? false) || (usuario?.segmentoIds.isEmpty ?? true) ? null : usuario?.segmentoIds;
-       }
-       
-       final regionalFilter = (usuario?.isRoot ?? false) || (usuario?.regionalIds.isEmpty ?? true) ? null : usuario?.regionalIds;
-       final divisaoFilter = (usuario?.isRoot ?? false) || (usuario?.divisaoIds.isEmpty ?? true) ? null : usuario?.divisaoIds;
-       
-       _availableFolders = await _repository.getAvailableAlbumFolders(
-          userSegmentoIds: segmentFilter,
-          userRegionalIds: regionalFilter,
-          userDivisaoIds: divisaoFilter,
-       );
-     } catch (e) {
-       debugPrint('Erro silent ao carregar pastas disponíveis: $e');
-     }
   }
 
   /// Limpa todos os filtros
@@ -631,6 +592,7 @@ class GalleryController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _searchDebounce?.cancel();
     _searchDebounce = null;
     super.dispose();

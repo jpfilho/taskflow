@@ -324,30 +324,66 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     required IconData icon,
     required bool isLightTheme,
   }) {
-    final bool needsLightContrastOverride = isLightTheme &&
-        (severity == TFStatusSeverity.warning ||
-            severity == TFStatusSeverity.danger);
-
     final Widget badge;
-    if (needsLightContrastOverride) {
+    if (isLightTheme) {
       final colors = context.tfColors;
       final typography = context.tfTypography;
-      final bool isWarning = severity == TFStatusSeverity.warning;
-      final Color accentColor = isWarning
-          ? colors.warning
-          : Theme.of(context).colorScheme.error;
-      final Color bgColor = Color.alphaBlend(
-        accentColor.withValues(alpha: isWarning ? 0.16 : 0.12),
-        colors.surface,
-      );
-      final Color fgColor = Color.alphaBlend(
-        colors.textPrimary.withValues(alpha: isWarning ? 0.50 : 0.45),
-        accentColor,
-      );
-      final Color borderColor = Color.alphaBlend(
-        accentColor.withValues(alpha: 0.38),
-        colors.surface,
-      );
+      final bool needsLightContrastOverride =
+          severity == TFStatusSeverity.warning ||
+              severity == TFStatusSeverity.danger;
+
+      final Color bgColor;
+      final Color fgColor;
+      final Color borderColor;
+      if (needsLightContrastOverride) {
+        final bool isWarning = severity == TFStatusSeverity.warning;
+        final Color accentColor = isWarning
+            ? colors.warning
+            : Theme.of(context).colorScheme.error;
+        bgColor = Color.alphaBlend(
+          accentColor.withValues(alpha: isWarning ? 0.16 : 0.12),
+          colors.surface,
+        );
+        fgColor = Color.alphaBlend(
+          colors.textPrimary.withValues(alpha: isWarning ? 0.50 : 0.45),
+          accentColor,
+        );
+        borderColor = Color.alphaBlend(
+          accentColor.withValues(alpha: 0.38),
+          colors.surface,
+        );
+      } else {
+        final (Color rawBg, Color rawFg, Color rawBorder) = switch (severity) {
+          TFStatusSeverity.neutral => (
+              colors.surfaceSecondary,
+              colors.textSecondary,
+              colors.borderDefault,
+            ),
+          TFStatusSeverity.info => (
+              colors.infoBackground,
+              colors.info,
+              colors.info,
+            ),
+          TFStatusSeverity.success => (
+              colors.successBackground,
+              colors.success,
+              colors.success,
+            ),
+          TFStatusSeverity.warning => (
+              colors.warningBackground,
+              colors.warning,
+              colors.warning,
+            ),
+          TFStatusSeverity.danger => (
+              colors.dangerBackground,
+              colors.danger,
+              colors.danger,
+            ),
+        };
+        bgColor = rawBg;
+        fgColor = rawFg;
+        borderColor = rawBorder.withValues(alpha: 0.35);
+      }
 
       badge = Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -358,14 +394,18 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Icon(icon, size: 13, color: fgColor),
             const SizedBox(width: 4),
-            Text(
-              visibleLabel,
-              style: typography.caption.copyWith(
-                color: fgColor,
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                visibleLabel,
+                softWrap: true,
+                style: typography.caption.copyWith(
+                  color: fgColor,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -395,18 +435,13 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     required bool isLightTheme,
   }) {
     if (!isLightTheme) return badge;
-    final scrollableBadge = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      primary: false,
-      child: badge,
-    );
     final accessibleBadge = accessibleLabel != visibleLabel
         ? Semantics(
             label: accessibleLabel,
             excludeSemantics: true,
-            child: scrollableBadge,
+            child: badge,
           )
-        : scrollableBadge;
+        : badge;
     return Tooltip(
       message: accessibleLabel,
       child: accessibleBadge,
@@ -456,148 +491,182 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               final showSideChat = canShowSideChat && _chatVisible;
               final hasBoundedHeight = showSideChat || _chatExpanded;
               final maxHeaderHeight = math.min(localHeight * 0.42, 340.0);
+              final useUnifiedLightScroll =
+                  isLightTheme && !canShowSideChat && !_chatExpanded;
+
+              final bodyColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildKpiSummaryStrip(context, task, isCompact),
+                  const SizedBox(height: 16),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final useTwoColumns = constraints.maxWidth >= 680;
+                      final col1 = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildClassificationCard(context, task),
+                          const SizedBox(height: 16),
+                          _buildLocationsCard(context, task),
+                          if (task.observacoes != null &&
+                              task.observacoes!.trim().isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _buildObservationsCard(context, task),
+                          ],
+                        ],
+                      );
+                      final col2 = Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildTeamAndResourcesCard(context, task),
+                          const SizedBox(height: 16),
+                          _buildScheduleAndPeriodsCard(context, task),
+                          const SizedBox(height: 16),
+                          _buildAuditCard(context, task),
+                        ],
+                      );
+
+                      if (!useTwoColumns) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            col1,
+                            const SizedBox(height: 16),
+                            col2,
+                          ],
+                        );
+                      }
+
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: col1),
+                          const SizedBox(width: 16),
+                          Expanded(child: col2),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  _buildSAPSectionWrapper(context),
+                  const SizedBox(height: 16),
+                  _buildSection(
+                    'Apoios Operacionais',
+                    [
+                      TaskApoioViewSection(
+                        task: task,
+                        controller: _apoioController,
+                        usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
+                        usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
+                        showHeader: false,
+                        podeEditar: widget.onEdit != null,
+                        onAbrirAtividade: (linked) {
+                          showDialog(
+                            context: context,
+                            builder: (_) => TaskViewDialog(
+                              task: linked,
+                              onEdit: widget.onEdit,
+                              onUpdated: widget.onUpdated,
+                              apoioController: _apoioController,
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: () => GanttIntegradoDialog.abrir(
+                            context,
+                            controller: _apoioController,
+                            atividadePrincipal: task,
+                            usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
+                            usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
+                            onAbrirAtividade: (linked) {
+                              showDialog(
+                                context: context,
+                                builder: (_) => TaskViewDialog(
+                                  task: linked,
+                                  onEdit: widget.onEdit,
+                                  onUpdated: widget.onUpdated,
+                                  apoioController: _apoioController,
+                                ),
+                              );
+                            },
+                          ),
+                          icon: const Icon(Icons.view_timeline_outlined, size: 16),
+                          label: const Text('Visualizar Gantt Integrado'),
+                        ),
+                      ),
+                    ],
+                    icon: Icons.handshake_outlined,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildSection(
+                    'Anexos',
+                    [
+                      AnexosSection(
+                        taskId: task.id,
+                        isEditing: true,
+                      ),
+                    ],
+                    icon: Icons.attach_file,
+                  ),
+                  if (_authService.currentUser?.isRoot == true) ...[
+                    const SizedBox(height: 16),
+                    _buildSection(
+                      'Documentos (PEX, APR, CRC)',
+                      [
+                        PEXAPRCRCView(task: task),
+                      ],
+                      icon: Icons.description_outlined,
+                    ),
+                  ],
+                  if (!showSideChat) ...[
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      height: 400,
+                      child: _buildChatColumn(context, isExpandedMode: false, isCardMode: true),
+                    ),
+                  ],
+                ],
+              );
 
               final detailsScroll = SingleChildScrollView(
                 controller: _detailsScrollController,
-                padding: EdgeInsets.all(isCompact ? 12 : 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildKpiSummaryStrip(context, task, isCompact),
-                    const SizedBox(height: 16),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final useTwoColumns = constraints.maxWidth >= 680;
-                        final col1 = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildClassificationCard(context, task),
-                            const SizedBox(height: 16),
-                            _buildLocationsCard(context, task),
-                            if (task.observacoes != null &&
-                                task.observacoes!.trim().isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              _buildObservationsCard(context, task),
-                            ],
-                          ],
-                        );
-                        final col2 = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildTeamAndResourcesCard(context, task),
-                            const SizedBox(height: 16),
-                            _buildScheduleAndPeriodsCard(context, task),
-                            const SizedBox(height: 16),
-                            _buildAuditCard(context, task),
-                          ],
-                        );
-
-                        if (!useTwoColumns) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              col1,
-                              const SizedBox(height: 16),
-                              col2,
-                            ],
-                          );
-                        }
-
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: col1),
-                            const SizedBox(width: 16),
-                            Expanded(child: col2),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSAPSectionWrapper(context),
-                    const SizedBox(height: 16),
-                    _buildSection(
-                      'Apoios Operacionais',
-                      [
-                        TaskApoioViewSection(
-                          task: task,
-                          controller: _apoioController,
-                          usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
-                          usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
-                          showHeader: false,
-                          podeEditar: widget.onEdit != null,
-                          onAbrirAtividade: (linked) {
-                            showDialog(
-                              context: context,
-                              builder: (_) => TaskViewDialog(
-                                task: linked,
-                                onEdit: widget.onEdit,
-                                onUpdated: widget.onUpdated,
-                                apoioController: _apoioController,
-                              ),
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: () => GanttIntegradoDialog.abrir(
-                              context,
-                              controller: _apoioController,
-                              atividadePrincipal: task,
-                              usuarioAtualId: AuthServiceSimples().currentUser?.id ?? '',
-                              usuarioAtualNome: AuthServiceSimples().currentUser?.nome,
-                              onAbrirAtividade: (linked) {
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => TaskViewDialog(
-                                    task: linked,
-                                    onEdit: widget.onEdit,
-                                    onUpdated: widget.onUpdated,
-                                    apoioController: _apoioController,
-                                  ),
-                                );
-                              },
-                            ),
-                            icon: const Icon(Icons.view_timeline_outlined, size: 16),
-                            label: const Text('Visualizar Gantt Integrado'),
+                padding: useUnifiedLightScroll
+                    ? EdgeInsets.zero
+                    : EdgeInsets.all(isCompact ? 12 : 20),
+                child: useUnifiedLightScroll
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildLightScrollableHeader(
+                            context,
+                            task,
+                            isCompact,
                           ),
-                        ),
-                      ],
-                      icon: Icons.handshake_outlined,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSection(
-                      'Anexos',
-                      [
-                        AnexosSection(
-                          taskId: task.id,
-                          isEditing: true,
-                        ),
-                      ],
-                      icon: Icons.attach_file,
-                    ),
-                    if (_authService.currentUser?.isRoot == true) ...[
-                      const SizedBox(height: 16),
-                      _buildSection(
-                        'Documentos (PEX, APR, CRC)',
-                        [
-                          PEXAPRCRCView(task: task),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              isCompact ? 12 : 20,
+                              isCompact ? 12 : 20,
+                              isCompact ? 16 : 20,
+                              isCompact ? 12 : 20,
+                            ),
+                            child: bodyColumn,
+                          ),
                         ],
-                        icon: Icons.description_outlined,
-                      ),
-                    ],
-                    if (!showSideChat) ...[
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        height: 400,
-                        child: _buildChatColumn(context, isExpandedMode: false, isCardMode: true),
-                      ),
-                    ],
-                  ],
-                ),
+                      )
+                    : bodyColumn,
               );
+
+              final detailsViewport = isLightTheme
+                  ? Scrollbar(
+                      controller: _detailsScrollController,
+                      thumbVisibility: true,
+                      child: detailsScroll,
+                    )
+                  : detailsScroll;
 
               final double dialogWidth = isCompact
                   ? double.infinity
@@ -630,14 +699,20 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                 child: Column(
                   mainAxisSize: hasBoundedHeight ? MainAxisSize.max : MainAxisSize.min,
                   children: [
-                    _buildHeader(
-                      context,
-                      task,
-                      isCompact,
-                      isLightTheme: isLightTheme,
-                      canShowSideChat: canShowSideChat,
-                      maxHeaderHeight: maxHeaderHeight,
-                    ),
+                    if (useUnifiedLightScroll)
+                      _buildLightUnifiedTopBar(
+                        context,
+                        isCompact: isCompact,
+                      )
+                    else
+                      _buildHeader(
+                        context,
+                        task,
+                        isCompact,
+                        isLightTheme: isLightTheme,
+                        canShowSideChat: canShowSideChat,
+                        maxHeaderHeight: maxHeaderHeight,
+                      ),
                     if (_chatExpanded)
                       Expanded(
                         child: Padding(
@@ -650,7 +725,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(child: detailsScroll),
+                            Expanded(child: detailsViewport),
                             Container(width: 1, color: colors.borderDefault),
                             SizedBox(
                               width: 370,
@@ -660,7 +735,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                         ),
                       )
                     else
-                      Flexible(child: detailsScroll),
+                      Flexible(child: detailsViewport),
                     _buildFooter(
                       context,
                       colors,
@@ -678,16 +753,12 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     );
   }
 
-  Widget _buildHeader(
+  Widget _buildHeaderBadgesWrap(
     BuildContext context,
     Task task,
     bool isCompact, {
     required bool isLightTheme,
-    bool canShowSideChat = false,
-    double maxHeaderHeight = 340.0,
   }) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
     final statusLabel = task.statusNome.isNotEmpty &&
             task.statusNome.toUpperCase() != task.status.toUpperCase()
         ? '${task.status} — ${task.statusNome}'
@@ -696,7 +767,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     final prioridadeTexto = task.prioridade?.trim() ?? '';
     final prioridadeLabel = 'Prioridade: $prioridadeTexto';
 
-    final badgesWrap = Wrap(
+    return Wrap(
       spacing: 8,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -747,8 +818,16 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           ),
       ],
     );
+  }
 
-    final titleWidget = Semantics(
+  Widget _buildHeaderTitle(
+    BuildContext context,
+    Task task,
+    bool isCompact,
+  ) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    return Semantics(
       header: true,
       child: SelectableText(
         task.tarefa,
@@ -759,65 +838,208 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         ),
       ),
     );
+  }
 
+  Widget? _buildHeaderOrdem(
+    BuildContext context,
+    Task task, {
+    required bool isLightTheme,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
     final ordemTexto = task.ordem?.trim() ?? '';
-    final Widget? ordemWidget = ordemTexto.isNotEmpty
-        ? (isLightTheme
-            ? Semantics(
-                button: true,
-                hint: 'Copiar ordem',
-                child: InkWell(
-                  onTap: () => _copiarParaAreaTransferencia(ordemTexto, 'Ordem copiada!'),
-                  borderRadius: BorderRadius.circular(context.tfRadius.sm),
-                  focusColor: colors.primary.withValues(alpha: 0.12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            'Ordem: $ordemTexto',
-                            style: typography.caption.copyWith(
-                              color: colors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.copy, size: 13, color: colors.primary),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-            : InkWell(
-                onTap: () => _copiarParaAreaTransferencia(ordemTexto, 'Ordem copiada!'),
-                borderRadius: BorderRadius.circular(context.tfRadius.sm),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
-                      const SizedBox(width: 4),
-                      Text(
+    if (ordemTexto.isEmpty) return null;
+
+    return isLightTheme
+        ? Semantics(
+            button: true,
+            hint: 'Copiar ordem',
+            child: InkWell(
+              onTap: () => _copiarParaAreaTransferencia(ordemTexto, 'Ordem copiada!'),
+              borderRadius: BorderRadius.circular(context.tfRadius.sm),
+              focusColor: colors.primary.withValues(alpha: 0.12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
                         'Ordem: $ordemTexto',
                         style: typography.caption.copyWith(
                           color: colors.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      Icon(Icons.copy, size: 13, color: colors.primary),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.copy, size: 13, color: colors.primary),
+                  ],
                 ),
-              ))
-        : null;
+              ),
+            ),
+          )
+        : InkWell(
+            onTap: () => _copiarParaAreaTransferencia(ordemTexto, 'Ordem copiada!'),
+            borderRadius: BorderRadius.circular(context.tfRadius.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.receipt_long_outlined, size: 14, color: colors.textMuted),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Ordem: $ordemTexto',
+                    style: typography.caption.copyWith(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.copy, size: 13, color: colors.primary),
+                ],
+              ),
+            ),
+          );
+  }
+
+  Widget _buildLightUnifiedTopBar(
+    BuildContext context, {
+    required bool isCompact,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final closeButton = IconButton(
+      icon: Icon(Icons.close, color: colors.textSecondary),
+      onPressed: () => Navigator.of(context).pop(),
+      tooltip: 'Fechar',
+    );
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        isCompact ? 12 : 20,
+        isCompact ? 4 : 8,
+        isCompact ? 4 : 12,
+        isCompact ? 4 : 8,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(context.tfRadius.lg),
+          topRight: Radius.circular(context.tfRadius.lg),
+        ),
+        border: Border(
+          bottom: BorderSide(color: colors.borderDefault, width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(context.tfRadius.sm),
+              border: Border.all(
+                color: colors.primary.withValues(alpha: 0.25),
+              ),
+            ),
+            child: Icon(
+              Icons.assignment_outlined,
+              color: colors.primary,
+              size: isCompact ? 16 : 18,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Detalhes da Atividade',
+                style: (isCompact ? typography.labelMedium : typography.cardTitle)
+                    .copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          closeButton,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLightScrollableHeader(
+    BuildContext context,
+    Task task,
+    bool isCompact,
+  ) {
+    final colors = context.tfColors;
+    final badgesWrap = _buildHeaderBadgesWrap(
+      context,
+      task,
+      isCompact,
+      isLightTheme: true,
+    );
+    final titleWidget = _buildHeaderTitle(context, task, isCompact);
+    final ordemWidget = _buildHeaderOrdem(context, task, isLightTheme: true);
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        isCompact ? 12 : 20,
+        isCompact ? 10 : 16,
+        isCompact ? 16 : 20,
+        isCompact ? 10 : 16,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(color: colors.borderDefault, width: 1),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          badgesWrap,
+          const SizedBox(height: 10),
+          titleWidget,
+          if (ordemWidget != null) ...[
+            const SizedBox(height: 8),
+            ordemWidget,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    BuildContext context,
+    Task task,
+    bool isCompact, {
+    required bool isLightTheme,
+    bool canShowSideChat = false,
+    double maxHeaderHeight = 340.0,
+  }) {
+    final colors = context.tfColors;
+    final badgesWrap = _buildHeaderBadgesWrap(
+      context,
+      task,
+      isCompact,
+      isLightTheme: isLightTheme,
+    );
+    final titleWidget = _buildHeaderTitle(context, task, isCompact);
+    final ordemWidget = _buildHeaderOrdem(
+      context,
+      task,
+      isLightTheme: isLightTheme,
+    );
 
     final closeButton = IconButton(
       icon: Icon(Icons.close, color: colors.textSecondary),
@@ -1195,8 +1417,9 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                     color: isLightTheme ? colors.textSecondary : colors.textMuted,
                     fontWeight: FontWeight.w600,
                   ),
-                  maxLines: isLightTheme ? 2 : null,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: isLightTheme ? null : null,
+                  overflow:
+                      isLightTheme ? TextOverflow.visible : TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -1209,8 +1432,8 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               fontWeight: FontWeight.w700,
               fontSize: 13,
             ),
-            maxLines: isLightTheme ? 2 : 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: isLightTheme ? null : 1,
+            overflow: isLightTheme ? TextOverflow.visible : TextOverflow.ellipsis,
           ),
           if (progress != null) ...[
             const SizedBox(height: 6),
@@ -2091,7 +2314,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       padding: isLightTheme
           ? EdgeInsets.symmetric(
               horizontal: isCompact ? 12 : 20,
-              vertical: isCompact ? 10 : 14,
+              vertical: isCompact ? 8 : 14,
             )
           : const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: BoxDecoration(

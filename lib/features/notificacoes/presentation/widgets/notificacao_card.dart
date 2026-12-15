@@ -7,6 +7,22 @@ import '../../../apoios_operacionais/domain/models/task_apoio_solicitacao.dart';
 import '../../../apoios_operacionais/presentation/utils/task_apoio_formatters.dart';
 import '../../domain/models/notificacao_interna.dart';
 
+bool _isClaroNotificacaoCardTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness != Brightness.light) return false;
+  final ext = theme.extension<TaskFlowThemeExtension>();
+  final colors = ext?.colors ?? TFSemanticColors.light();
+  if (colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite ||
+      theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+      theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy ||
+      theme.appBarTheme.backgroundColor == TFPrimitiveColors.axiaNavy ||
+      theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite) {
+    return false;
+  }
+  return true;
+}
+
 /// Cartão padronizado de Notificação Operacional.
 /// Reaproveita dados estruturados de [TaskApoioSolicitacao] quando disponível
 /// e limpa textos técnicos/redundantes da mensagem bruta.
@@ -37,6 +53,463 @@ class NotificacaoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (_isClaroNotificacaoCardTheme(context)) {
+      return _buildClaroCard(context);
+    }
+    return _buildLegacyCard(context);
+  }
+
+  Widget _buildClaroCard(BuildContext context) {
+    final tfTheme = context.tfTheme;
+    final colors = tfTheme.colors;
+    final typo = tfTheme.typography;
+    final spacing = tfTheme.spacing;
+    final radius = tfTheme.radius;
+    final elevation = tfTheme.elevation;
+
+    final sevColor = _corSeveridade(colors, notificacao.severidade);
+    final parsed = _extrairDados(notificacao, solicitacao, nomesUnidades);
+    final situacaoInfo = _resolverSituacao(colors, notificacao, solicitacao);
+    final papelInfo = _resolverPapel(colors, isSolicitante, isPrestadora);
+
+    final podeAbrir = onAbrir != null &&
+        (notificacao.solicitacaoId != null || notificacao.taskId != null);
+    final podeMarcarLida = !notificacao.lida && onMarcarLida != null;
+    final cardBackground = notificacao.lida
+        ? colors.surface
+        : Color.alphaBlend(
+            TFPrimitiveColors.navy50.withValues(alpha: 0.72),
+            colors.surface,
+          );
+    final borderRadius = BorderRadius.circular(radius.md);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final isCompactCard = maxWidth < 460 || textScale >= 1.4;
+        final isNarrowCard =
+            maxWidth < 360 || (maxWidth < 460 && textScale >= 1.5);
+        final stackActions = maxWidth < 400 || textScale >= 1.5;
+
+        final cardPadding = isNarrowCard
+            ? EdgeInsets.fromLTRB(
+                spacing.sm + spacing.xxs,
+                spacing.sm + spacing.xxs,
+                spacing.sm + spacing.xxs,
+                spacing.sm + spacing.xxs,
+              )
+            : EdgeInsets.fromLTRB(
+                spacing.md + spacing.xxs,
+                spacing.md,
+                spacing.md + spacing.xxs,
+                spacing.md,
+              );
+
+        return Container(
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            boxShadow: notificacao.lida ? null : elevation.raised,
+          ),
+          child: Material(
+            color: cardBackground,
+            borderRadius: borderRadius,
+            child: InkWell(
+              borderRadius: borderRadius,
+              onTap: podeAbrir ? onAbrir : null,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: borderRadius,
+                  border: Border.all(
+                    color: notificacao.lida
+                        ? colors.borderSubtle
+                        : sevColor.withValues(alpha: 0.42),
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius.md - 1),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(
+                          width: 4,
+                          color:
+                              notificacao.lida ? colors.borderDefault : sevColor,
+                        ),
+                      ),
+                    ),
+                    padding: cardPadding,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildClaroHeader(
+                          colors: colors,
+                          typo: typo,
+                          spacing: spacing,
+                          radius: radius,
+                          sevColor: sevColor,
+                          isCompactCard: isCompactCard,
+                          isNarrowCard: isNarrowCard,
+                        ),
+                        SizedBox(height: spacing.xs + spacing.xxs),
+                        Text(
+                          parsed.tituloObjeto,
+                          maxLines: isCompactCard ? 3 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: typo.bodyMedium.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: notificacao.lida
+                                ? FontWeight.w500
+                                : FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                        if (parsed.descricaoCurta.isNotEmpty) ...[
+                          SizedBox(height: spacing.xs),
+                          Text(
+                            parsed.descricaoCurta,
+                            maxLines: isCompactCard ? 3 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: typo.bodySmall.copyWith(
+                              color: colors.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                        if (parsed.periodo != null ||
+                            parsed.criticidade != null ||
+                            situacaoInfo != null ||
+                            papelInfo != null ||
+                            parsed.fluxoUnidades != null) ...[
+                          SizedBox(height: spacing.sm),
+                          Wrap(
+                            spacing: spacing.xs + spacing.xxs,
+                            runSpacing: spacing.xs + spacing.xxs,
+                            children: [
+                              if (papelInfo != null)
+                                _MetaBadge(
+                                  icon: papelInfo.icon,
+                                  label: papelInfo.label,
+                                  color: papelInfo.color,
+                                  isClaro: true,
+                                  allowTwoLines: isCompactCard,
+                                ),
+                              if (situacaoInfo != null)
+                                _MetaBadge(
+                                  icon: situacaoInfo.icon,
+                                  label: situacaoInfo.label,
+                                  color: situacaoInfo.color,
+                                  isClaro: true,
+                                  allowTwoLines: isCompactCard,
+                                ),
+                              if (parsed.periodo != null)
+                                _MetaBadge(
+                                  icon: Icons.date_range_outlined,
+                                  label: parsed.periodo!,
+                                  color: colors.textSecondary,
+                                  isClaro: true,
+                                  allowTwoLines: isCompactCard,
+                                ),
+                              if (parsed.criticidade != null)
+                                _MetaBadge(
+                                  icon: Icons.priority_high_rounded,
+                                  label: 'Criticidade: ${parsed.criticidade}',
+                                  color: _corCriticidade(
+                                    colors,
+                                    parsed.criticidade!,
+                                  ),
+                                  isClaro: true,
+                                  allowTwoLines: isCompactCard,
+                                ),
+                              if (parsed.fluxoUnidades != null)
+                                _MetaBadge(
+                                  icon: Icons.swap_horiz_rounded,
+                                  label: parsed.fluxoUnidades!,
+                                  color: colors.textSecondary,
+                                  isClaro: true,
+                                  allowTwoLines: isCompactCard,
+                                ),
+                            ],
+                          ),
+                        ],
+                        if (podeAbrir || podeMarcarLida) ...[
+                          SizedBox(height: spacing.sm + spacing.xxs),
+                          _buildClaroActions(
+                            colors: colors,
+                            typo: typo,
+                            spacing: spacing,
+                            radius: radius,
+                            podeAbrir: podeAbrir,
+                            podeMarcarLida: podeMarcarLida,
+                            stackActions: stackActions,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildClaroHeader({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required Color sevColor,
+    required bool isCompactCard,
+    required bool isNarrowCard,
+  }) {
+    final tipoIcon = _iconeEvento(notificacao.eventoTipo);
+    final tituloTexto = notificacao.titulo.isNotEmpty
+        ? notificacao.titulo
+        : 'NOTIFICAÇÃO OPERACIONAL';
+    final dataFormatada = _fmt.format(notificacao.createdAt.toLocal());
+
+    final statusPill = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.sm,
+        vertical: spacing.xxs + 1,
+      ),
+      decoration: BoxDecoration(
+        color: notificacao.lida
+            ? colors.surfaceSecondary
+            : TFPrimitiveColors.navy800,
+        borderRadius: BorderRadius.circular(radius.full),
+        border: notificacao.lida
+            ? Border.all(color: colors.borderSubtle)
+            : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            notificacao.lida
+                ? Icons.mark_email_read_outlined
+                : Icons.mark_email_unread_outlined,
+            size: 12,
+            color: notificacao.lida ? colors.textSecondary : Colors.white,
+          ),
+          SizedBox(width: spacing.xs),
+          Text(
+            notificacao.lida ? 'Lida' : 'Não lida',
+            maxLines: 1,
+            softWrap: false,
+            style: typo.labelSmall.copyWith(
+              color: notificacao.lida ? colors.textSecondary : Colors.white,
+              fontWeight: notificacao.lida ? FontWeight.w600 : FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final dateDisplay = Row(
+      key: ValueKey('notif_card_date_${notificacao.id}'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!isNarrowCard) ...[
+          Icon(
+            Icons.access_time_rounded,
+            size: 13,
+            color: colors.textSecondary,
+          ),
+          SizedBox(width: spacing.xs),
+        ],
+        Text(
+          dataFormatada,
+          maxLines: 1,
+          softWrap: false,
+          style: typo.labelSmall.copyWith(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+
+    if (isCompactCard) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(tipoIcon, size: 16, color: sevColor),
+              ),
+              SizedBox(width: spacing.xs + spacing.xxs),
+              Expanded(
+                child: Text(
+                  tituloTexto,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: typo.labelSmall.copyWith(
+                    color: sevColor,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: spacing.xs + spacing.xxs),
+          Wrap(
+            spacing: spacing.sm,
+            runSpacing: spacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              statusPill,
+              dateDisplay,
+            ],
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Icon(tipoIcon, size: 15, color: sevColor),
+        SizedBox(width: spacing.xs + spacing.xxs),
+        Expanded(
+          child: Text(
+            tituloTexto,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: typo.labelSmall.copyWith(
+              color: sevColor,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ),
+        SizedBox(width: spacing.sm),
+        statusPill,
+        SizedBox(width: spacing.sm),
+        dateDisplay,
+      ],
+    );
+  }
+
+  Widget _buildClaroActions({
+    required TFSemanticColors colors,
+    required TFTypography typo,
+    required TFSpacing spacing,
+    required TFRadius radius,
+    required bool podeAbrir,
+    required bool podeMarcarLida,
+    required bool stackActions,
+  }) {
+    final minButtonHeight = stackActions ? 44.0 : 38.0;
+
+    final marcarBtn = podeMarcarLida
+        ? TextButton.icon(
+            onPressed: onMarcarLida,
+            style: TextButton.styleFrom(
+              foregroundColor: TFPrimitiveColors.navy800,
+              minimumSize: Size(0, minButtonHeight),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: EdgeInsets.symmetric(
+                horizontal: spacing.md,
+                vertical: spacing.xs + spacing.xxs,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(radius.sm),
+                side: BorderSide(color: colors.borderDefault),
+              ),
+              backgroundColor: colors.surface,
+            ),
+            icon: const Icon(Icons.done_rounded, size: 16),
+            label: Text(
+              'Marcar como lida',
+              softWrap: true,
+              textAlign: TextAlign.center,
+              style: typo.labelMedium.copyWith(
+                color: TFPrimitiveColors.navy800,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          )
+        : null;
+
+    final abrirBtn = podeAbrir
+        ? FilledButton.tonalIcon(
+            onPressed: onAbrir,
+            style: FilledButton.styleFrom(
+              backgroundColor: TFPrimitiveColors.navy50,
+              foregroundColor: TFPrimitiveColors.navy800,
+              minimumSize: Size(0, minButtonHeight),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: EdgeInsets.symmetric(
+                horizontal: spacing.md,
+                vertical: spacing.xs + spacing.xxs,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(radius.sm),
+                side: const BorderSide(color: TFPrimitiveColors.navy100),
+              ),
+            ),
+            icon: Icon(
+              notificacao.solicitacaoId != null
+                  ? Icons.open_in_new_rounded
+                  : Icons.assignment_outlined,
+              size: 16,
+            ),
+            label: Text(
+              notificacao.solicitacaoId != null
+                  ? 'Abrir solicitação'
+                  : 'Abrir atividade',
+              softWrap: true,
+              textAlign: TextAlign.center,
+              style: typo.labelMedium.copyWith(
+                color: TFPrimitiveColors.navy800,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        : null;
+
+    if (stackActions) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (marcarBtn != null) marcarBtn,
+          if (marcarBtn != null && abrirBtn != null)
+            SizedBox(height: spacing.xs + spacing.xxs),
+          if (abrirBtn != null) abrirBtn,
+        ],
+      );
+    }
+
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: spacing.sm,
+        runSpacing: spacing.xs + spacing.xxs,
+        children: [
+          if (marcarBtn != null) marcarBtn,
+          if (abrirBtn != null) abrirBtn,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLegacyCard(BuildContext context) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
     final sevColor = _corSeveridade(colors, notificacao.severidade);
@@ -604,17 +1077,66 @@ class _MetaBadge extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
+  final bool isClaro;
+  final bool allowTwoLines;
 
   const _MetaBadge({
     required this.icon,
     required this.label,
     required this.color,
+    this.isClaro = false,
+    this.allowTwoLines = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+
+    if (isClaro) {
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.sm,
+          vertical: spacing.xs,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(radius.xs + spacing.xxs),
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: allowTwoLines
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(top: allowTwoLines ? 1.5 : 0),
+              child: Icon(icon, size: 13, color: color),
+            ),
+            SizedBox(width: spacing.xs),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: allowTwoLines ? 2 : 1,
+                softWrap: allowTwoLines,
+                overflow: TextOverflow.ellipsis,
+                style: typo.labelSmall.copyWith(
+                  color: color == colors.textSecondary
+                      ? colors.textPrimary
+                      : color,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(

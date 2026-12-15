@@ -1165,7 +1165,7 @@ class HoraSAPService {
     } catch (e, stackTrace) {
       print('❌ Erro ao buscar horas por empregado e mês: $e');
       print('❌ Stack trace: $stackTrace');
-      return [];
+      rethrow;
     }
   }
 
@@ -1375,7 +1375,7 @@ class HoraSAPService {
       return porDia;
     } catch (e) {
       print('❌ Erro ao buscar horas por dia: $e');
-      return {};
+      rethrow;
     }
   }
 

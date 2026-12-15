@@ -1,6 +1,8 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:excel/excel.dart' hide Border;
+import '../design_system/taskflow_design_system.dart';
 import '../utils/file_export_helper.dart';
 import '../utils/platform_utils.dart' as platform;
 import '../models/nota_sap.dart';
@@ -481,170 +483,497 @@ class _ActivityReportViewState extends State<ActivityReportView> {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
+  // Constantes da folha de impressão A4 paisagem (tinta sobre papel branco)
+  // ─────────────────────────────────────────────────────────────────────────
+  static const double _narrowToolbarBreakpoint = 920.0;
+  static const double _narrowSheetBreakpoint = 600.0;
+  static const Color _printInkPrimary = Color(0xFF0F172A);
+  static const Color _printInkSecondary = Color(0xFF334155);
+  static const Color _printInkMuted = Color(0xFF475569);
+  static const Color _printDividerColor = Color(0xFFCBD5E1);
+  static const Color _printNotasAccent = Color(0xFF1E3A5F);
+  static const Color _printOrdensAccent = Color(0xFF0D5C75);
+
+  // ─────────────────────────────────────────────────────────────────────────
   // Build
   // ─────────────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
+
     return Scaffold(
-      backgroundColor: Colors.grey[100],
+      backgroundColor: colors.background,
       body: Column(
         children: [
           // ── Toolbar (não imprime) ────────────────────────────────────────
-          _buildToolbar(),
+          _buildToolbar(context),
           // ── Conteúdo do relatório ────────────────────────────────────────
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? _buildLoadingState()
                 : _error != null
-                    ? Center(
-                        child: Text(_error!,
-                            style: const TextStyle(color: Colors.red)))
-                    : _buildReportBody(),
+                    ? _buildErrorState(context)
+                    : _buildReportBody(context),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildToolbar() {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.picture_as_pdf_outlined, color: Colors.blueGrey),
-              const SizedBox(width: 8),
-              Text(
-                'Relatório do Período — ${_fmtPeriod()}',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-              ),
-              const Spacer(),
-              if (_isLoading)
-                const SizedBox(
-                    width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              else ...[
-                Text(
-                  '${_notaRows.length} nota${_notaRows.length != 1 ? 's' : ''} · '
-                  '${_ordemRows.length} ordem${_ordemRows.length != 1 ? 's' : ''}',
-                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                ),
-                const SizedBox(width: 16),
-                FilledButton.icon(
-                  onPressed: _isExportingExcel ? null : _exportExcel,
-                  icon: _isExportingExcel
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.table_chart_outlined, size: 18),
-                  label: Text(_isExportingExcel ? 'Exportando...' : 'Exportar Excel'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF1E7145),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: _print,
-                  icon: const Icon(Icons.print, size: 18),
-                  label: const Text('Imprimir / Salvar PDF'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.blueGrey[700],
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          // ── Debug info (temporário para diagnóstico) ─────────────────────
-          if (_debugInfo.isNotEmpty && !_isLoading)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                _debugInfo,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: Colors.orange[800],
-                  fontFamily: 'monospace',
-                ),
-              ),
-            ),
-        ],
+  TFButtonSize _resolveButtonSize(BuildContext context) {
+    return context.tfDensity.mode == TFDensityMode.dense
+        ? TFButtonSize.small
+        : TFButtonSize.medium;
+  }
+
+  /// Envolve o [TFButton] para garantir ativação por teclado (Enter / Espaço)
+  /// sem alterar o componente compartilhado do TFDS.
+  Widget _buildKeyboardActionButton({
+    Key? key,
+    required String label,
+    required VoidCallback? onPressed,
+    required TFButtonVariant variant,
+    required TFButtonSize size,
+    IconData? leadingIcon,
+    bool loading = false,
+    String? semanticLabel,
+  }) {
+    final isEnabled = onPressed != null && !loading;
+
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            if (isEnabled) {
+              onPressed();
+            }
+            return null;
+          },
+        ),
+      },
+      child: TFButton(
+        key: key,
+        label: label,
+        onPressed: onPressed,
+        variant: variant,
+        size: size,
+        leadingIcon: leadingIcon,
+        loading: loading,
+        semanticLabel: semanticLabel,
       ),
     );
   }
 
-  Widget _buildReportBody() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+  Widget _buildLoadingState() {
+    return Semantics(
+      liveRegion: true,
+      label: 'Carregando relatório de atividades',
+      child: const TFLoading(
+        key: ValueKey('activity-report-loading'),
+        mode: TFLoadingMode.page,
+        message: 'Carregando relatório de atividades...',
+      ),
+    );
+  }
+
+  Widget _buildErrorState(BuildContext context) {
+    final spacing = context.tfSpacing;
+
+    return Semantics(
+      liveRegion: true,
       child: Center(
-        child: ConstrainedBox(
-          // ~1123px ≈ A4 landscape @ 96dpi
-          constraints: const BoxConstraints(maxWidth: 1123),
-          child: Container(
-            key: const ValueKey('taskflow-report-root'),
-            color: Colors.white,
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 20),
-                _buildNotasTable(),
-                const SizedBox(height: 28),
-                _buildOrdensTable(),
-                const SizedBox(height: 16),
-                _buildFooter(),
-              ],
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(spacing.lg),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: TFCard(
+              key: const ValueKey('activity-report-error-state'),
+              child: TFEmptyState(
+                icon: Icons.error_outline_rounded,
+                title: 'Não foi possível carregar o relatório',
+                description: _error!,
+                action: _buildKeyboardActionButton(
+                  key: const ValueKey('activity-report-retry-button'),
+                  label: 'Tentar novamente',
+                  leadingIcon: Icons.refresh_rounded,
+                  variant: TFButtonVariant.primary,
+                  size: _resolveButtonSize(context),
+                  onPressed: _loadData,
+                  semanticLabel: 'Tentar carregar o relatório novamente',
+                ),
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildToolbar(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final borders = context.tfBorders;
+    final density = context.tfDensity;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final navySurface = theme.appBarTheme.backgroundColor ?? TFPrimitiveColors.navy800;
+    final navyForeground = theme.appBarTheme.foregroundColor ?? Colors.white;
+    final badgeDimension = density.mode == TFDensityMode.dense ? 32.0 : 36.0;
+    final titleStyle = (density.mode == TFDensityMode.dense
+            ? typography.cardTitle
+            : typography.sectionTitle)
+        .copyWith(color: colors.textPrimary);
+
+    return Material(
+      key: const ValueKey('activity-report-toolbar'),
+      color: colors.surface,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: borders.sideSubtle(colors.borderSubtle),
+          ),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: density.horizontalPadding,
+          vertical: density.verticalPadding,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < _narrowToolbarBreakpoint;
+
+            final titleHeader = Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: badgeDimension,
+                  height: badgeDimension,
+                  decoration: BoxDecoration(
+                    color: navySurface,
+                    borderRadius: TFRadius.borderRadiusSm,
+                    border: isDark ? borders.allSubtle(colors.borderDefault) : null,
+                  ),
+                  child: Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: navyForeground,
+                    size: 18,
+                  ),
+                ),
+                SizedBox(width: spacing.md),
+                Flexible(
+                  child: Text(
+                    'Relatório do Período — ${_fmtPeriod()}',
+                    style: titleStyle,
+                    maxLines: isNarrow ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            );
+
+            final countersWidget = _buildToolbarCounters(context);
+            final commandsWidget = _buildToolbarCommands(
+              context,
+              isNarrow: isNarrow,
+            );
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isNarrow)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: titleHeader),
+                      SizedBox(width: spacing.md),
+                      countersWidget,
+                      SizedBox(width: spacing.md),
+                      commandsWidget,
+                    ],
+                  )
+                else ...[
+                  titleHeader,
+                  SizedBox(height: spacing.sm),
+                  Wrap(
+                    spacing: spacing.sm,
+                    runSpacing: spacing.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      countersWidget,
+                      commandsWidget,
+                    ],
+                  ),
+                ],
+                // ── Debug info (apenas em modo debug / diagnóstico) ────────
+                if (kDebugMode && _debugInfo.isNotEmpty && !_isLoading)
+                  Padding(
+                    padding: EdgeInsets.only(top: spacing.sm),
+                    child: Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: spacing.sm,
+                        vertical: spacing.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        borderRadius: TFRadius.borderRadiusXs,
+                        border: borders.allSubtle(colors.borderSubtle),
+                      ),
+                      child: Text(
+                        _debugInfo,
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolbarCounters(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final isCompactBadge = context.tfDensity.mode == TFDensityMode.dense;
+
+    if (_isLoading) {
+      return Semantics(
+        liveRegion: true,
+        child: Row(
+          key: const ValueKey('activity-report-counters'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const TFLoading(mode: TFLoadingMode.inline),
+            SizedBox(width: spacing.sm),
+            Text(
+              'Carregando registros...',
+              style: typography.bodySmall.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return Wrap(
+        key: const ValueKey('activity-report-counters'),
+        spacing: spacing.xs,
+        runSpacing: spacing.xs,
+        children: [
+          TFStatusBadge(
+            label: 'Falha ao carregar',
+            severity: TFStatusSeverity.danger,
+            icon: Icons.error_outline_rounded,
+            compact: isCompactBadge,
+          ),
+        ],
+      );
+    }
+
+    return Wrap(
+      key: const ValueKey('activity-report-counters'),
+      spacing: spacing.sm,
+      runSpacing: spacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TFStatusBadge(
+          label: '${_notaRows.length} nota${_notaRows.length != 1 ? 's' : ''}',
+          severity: TFStatusSeverity.neutral,
+          icon: Icons.description_outlined,
+          compact: isCompactBadge,
+          tooltip: 'Notas SAP programadas no período',
+        ),
+        TFStatusBadge(
+          label: '${_ordemRows.length} ${_ordemRows.length == 1 ? 'ordem' : 'ordens'}',
+          severity: TFStatusSeverity.neutral,
+          icon: Icons.assignment_outlined,
+          compact: isCompactBadge,
+          tooltip: 'Ordens SAP programadas no período',
+        ),
+      ],
+    );
+  }
+
+  Widget _buildToolbarCommands(
+    BuildContext context, {
+    required bool isNarrow,
+  }) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final borders = context.tfBorders;
+    final buttonSize = _resolveButtonSize(context);
+    final canExecute = !_isLoading && _error == null;
+
+    final commands = Wrap(
+      spacing: spacing.sm,
+      runSpacing: spacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _buildKeyboardActionButton(
+          key: const ValueKey('activity-report-export-excel-button'),
+          label: _isExportingExcel ? 'Exportando...' : 'Exportar Excel',
+          leadingIcon: Icons.table_chart_outlined,
+          loading: _isExportingExcel,
+          variant: TFButtonVariant.secondary,
+          size: buttonSize,
+          onPressed: (canExecute && !_isExportingExcel) ? _exportExcel : null,
+          semanticLabel: _isExportingExcel
+              ? 'Exportando relatório para Excel'
+              : 'Exportar Excel',
+        ),
+        _buildKeyboardActionButton(
+          key: const ValueKey('activity-report-print-pdf-button'),
+          label: 'Imprimir / Salvar PDF',
+          leadingIcon: Icons.print_outlined,
+          variant: TFButtonVariant.primary,
+          size: buttonSize,
+          onPressed: canExecute ? _print : null,
+          semanticLabel: 'Imprimir / Salvar PDF',
+        ),
+      ],
+    );
+
+    if (!isNarrow) {
+      return KeyedSubtree(
+        key: const ValueKey('activity-report-command-group'),
+        child: commands,
+      );
+    }
+
+    return Container(
+      key: const ValueKey('activity-report-command-group'),
+      padding: EdgeInsets.all(spacing.xs),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        borderRadius: TFRadius.borderRadiusSm,
+        border: borders.allSubtle(colors.borderSubtle),
+      ),
+      child: commands,
+    );
+  }
+
+  Widget _buildReportBody(BuildContext context) {
+    final colors = context.tfColors;
+    final spacing = context.tfSpacing;
+    final borders = context.tfBorders;
+    final elevation = context.tfElevation;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrowSurface = constraints.maxWidth < _narrowSheetBreakpoint;
+        final outerPadding = isNarrowSurface ? spacing.md : spacing.xxl;
+        final sheetPadding = isNarrowSurface ? spacing.lg : spacing.xxl;
+
+        return SingleChildScrollView(
+          key: const ValueKey('activity-report-external-surface'),
+          padding: EdgeInsets.all(outerPadding),
+          child: Center(
+            child: ConstrainedBox(
+              // ~1123px ≈ A4 landscape @ 96dpi
+              constraints: const BoxConstraints(maxWidth: 1123),
+              child: Container(
+                key: const ValueKey('taskflow-report-root'),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: TFRadius.borderRadiusSm,
+                  border: borders.allSubtle(colors.borderSubtle),
+                  boxShadow: elevation.raised,
+                ),
+                padding: EdgeInsets.all(sheetPadding),
+                child: DefaultTextStyle.merge(
+                  style: const TextStyle(color: _printInkPrimary),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildHeader(),
+                      const SizedBox(height: 20),
+                      _buildNotasTable(),
+                      const SizedBox(height: 28),
+                      _buildOrdensTable(),
+                      const SizedBox(height: 16),
+                      _buildFooter(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
   // ── Cabeçalho do relatório ─────────────────────────────────────────────────
   Widget _buildHeader() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stackMetadata = constraints.maxWidth < _narrowSheetBreakpoint;
+        final titleColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'RELATÓRIO DE ATIVIDADES PROGRAMADAS',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Período: ${_fmtPeriod()}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[700]),
-                  ),
-                ],
+            const Text(
+              'RELATÓRIO DE ATIVIDADES PROGRAMADAS',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+                color: _printInkPrimary,
               ),
             ),
+            const SizedBox(height: 4),
             Text(
-              'Emissão: ${_fmtNow()}',
-              style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+              'Período: ${_fmtPeriod()}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: _printInkSecondary,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
           ],
-        ),
-        const Divider(thickness: 1.5),
-      ],
+        );
+
+        final emissionText = Text(
+          'Emissão: ${_fmtNow()}',
+          style: const TextStyle(
+            fontSize: 11,
+            color: _printInkMuted,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (stackMetadata) ...[
+              titleColumn,
+              const SizedBox(height: 6),
+              emissionText,
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: titleColumn),
+                  const SizedBox(width: 12),
+                  emissionText,
+                ],
+              ),
+            const SizedBox(height: 8),
+            const Divider(thickness: 1.5, color: _printDividerColor),
+          ],
+        );
+      },
     );
   }
 
@@ -654,7 +983,10 @@ class _ActivityReportViewState extends State<ActivityReportView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionTitle(
-            'NOTAS SAP PROGRAMADAS NO PERÍODO', _notaRows.length, Colors.indigo),
+          'NOTAS SAP PROGRAMADAS NO PERÍODO',
+          _notaRows.length,
+          _printNotasAccent,
+        ),
         const SizedBox(height: 8),
         if (_notaRows.isEmpty)
           _emptyMsg('Nenhuma nota SAP vinculada às atividades do período.')
@@ -716,7 +1048,10 @@ class _ActivityReportViewState extends State<ActivityReportView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionTitle(
-            'ORDENS SAP PROGRAMADAS NO PERÍODO', _ordemRows.length, Colors.teal),
+          'ORDENS SAP PROGRAMADAS NO PERÍODO',
+          _ordemRows.length,
+          _printOrdensAccent,
+        ),
         const SizedBox(height: 8),
         if (_ordemRows.isEmpty)
           _emptyMsg('Nenhuma ordem SAP vinculada às atividades do período.')
@@ -774,29 +1109,53 @@ class _ActivityReportViewState extends State<ActivityReportView> {
   Widget _buildFooter() {
     return Text(
       'Gerado pelo sistema TaskFlow · ${_fmtNow()}',
-      style: TextStyle(fontSize: 10, color: Colors.grey[400]),
+      style: const TextStyle(
+        fontSize: 10,
+        color: _printInkMuted,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
     );
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   Widget _sectionTitle(String title, int count, Color color) {
-    return Row(
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
       children: [
-        Container(width: 4, height: 18, color: color),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: TextStyle(
-              fontSize: 13, fontWeight: FontWeight.bold, color: color),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 4, height: 18, color: color),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10)),
-          child: Text('$count registro${count != 1 ? 's' : ''}',
-              style: TextStyle(fontSize: 11, color: color)),
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            '$count registro${count != 1 ? 's' : ''}',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ],
     );
@@ -804,7 +1163,10 @@ class _ActivityReportViewState extends State<ActivityReportView> {
 
   Widget _emptyMsg(String msg) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(msg, style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+        child: Text(
+          msg,
+          style: const TextStyle(color: _printInkMuted, fontSize: 12),
+        ),
       );
 }
 
@@ -828,6 +1190,7 @@ class _PrintTable extends StatefulWidget {
 }
 
 class _PrintTableState extends State<_PrintTable> {
+  static const double _minTableWidth = 920.0;
   int? _sortCol;
   bool _sortAsc = true;
 
@@ -884,7 +1247,8 @@ class _PrintTableState extends State<_PrintTable> {
 
   @override
   Widget build(BuildContext context) {
-    final headerColor = Colors.blueGrey[50]!;
+    const headerColor = Color(0xFFF1F5F9);
+    const activeHeaderColor = Color(0xFFE2E8F0);
     const borderSide = BorderSide(color: Color(0xFFCCCCCC), width: 0.5);
     const border = TableBorder(
       top: borderSide,
@@ -896,55 +1260,70 @@ class _PrintTableState extends State<_PrintTable> {
     );
     final data = _sorted;
 
-    return Table(
+    final table = Table(
       columnWidths: widget.columnWidths,
       border: border,
       children: [
-        // ── Cabeçalho com sorting ──────────────────────────────────────────
+        // ── Cabeçalho com sorting acessível por teclado ────────────────────
         TableRow(
-          decoration: BoxDecoration(color: headerColor),
+          decoration: const BoxDecoration(color: headerColor),
           children: widget.columns.asMap().entries.map((e) {
             final idx = e.key;
             final label = e.value;
             final isActive = _sortCol == idx;
-            return GestureDetector(
-              onTap: () => _onHeaderTap(idx),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                color: isActive
-                    ? Colors.blueGrey[100]
-                    : Colors.transparent,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: isActive
-                              ? Colors.blueGrey[900]
-                              : Colors.blueGrey[800],
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+            final sortStateLabel = isActive
+                ? (_sortAsc ? 'crescente' : 'decrescente')
+                : 'sem ordenação';
+
+            return Semantics(
+              button: true,
+              label: 'Ordenar por $label ($sortStateLabel)',
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () => _onHeaderTap(idx),
+                  focusColor: const Color(0x331E3A5F),
+                  hoverColor: const Color(0x141E3A5F),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 6,
                     ),
-                    if (isActive) ...[
-                      const SizedBox(width: 2),
-                      Icon(
-                        _sortAsc
-                            ? Icons.arrow_upward_rounded
-                            : Icons.arrow_downward_rounded,
-                        size: 11,
-                        color: Colors.blueGrey[700],
-                      ),
-                    ] else ...[
-                      const SizedBox(width: 2),
-                      Icon(Icons.unfold_more_rounded,
-                          size: 11, color: Colors.blueGrey[300]),
-                    ],
-                  ],
+                    color: isActive ? activeHeaderColor : Colors.transparent,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isActive
+                                  ? const Color(0xFF0F172A)
+                                  : const Color(0xFF1E293B),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        if (isActive)
+                          Icon(
+                            _sortAsc
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 11,
+                            color: const Color(0xFF1E3A5F),
+                          )
+                        else
+                          const Icon(
+                            Icons.unfold_more_rounded,
+                            size: 11,
+                            color: Color(0xFF64748B),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             );
@@ -954,12 +1333,28 @@ class _PrintTableState extends State<_PrintTable> {
         ...data.asMap().entries.map((e) {
           final isEven = e.key.isEven;
           return TableRow(
-            decoration:
-                BoxDecoration(color: isEven ? Colors.white : Colors.grey[50]),
+            decoration: BoxDecoration(
+              color: isEven ? Colors.white : const Color(0xFFF8FAFC),
+            ),
             children: e.value.map((cell) => _dataCell(cell)).toList(),
           );
         }),
       ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= _minTableWidth) {
+          return table;
+        }
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: _minTableWidth,
+            child: table,
+          ),
+        );
+      },
     );
   }
 
@@ -968,7 +1363,11 @@ class _PrintTableState extends State<_PrintTable> {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11, color: Colors.black87),
+        style: const TextStyle(
+          fontSize: 11,
+          color: Color(0xFF0F172A),
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
         overflow: TextOverflow.ellipsis,
         maxLines: 2,
       ),

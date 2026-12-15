@@ -40,6 +40,7 @@ class TaskFlowTooltip extends StatefulWidget {
   final TooltipThemeStyle themeStyle;
   final double maxWidth;
   final double minWidth;
+  final bool adaptiveClaroLayout;
 
   const TaskFlowTooltip({
     super.key,
@@ -48,6 +49,7 @@ class TaskFlowTooltip extends StatefulWidget {
     this.themeStyle = TooltipThemeStyle.corporateLight,
     this.maxWidth = 520.0,
     this.minWidth = 320.0,
+    this.adaptiveClaroLayout = false,
   });
 
   @override
@@ -68,6 +70,44 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
     return Theme.of(ctx).brightness == Brightness.dark
         ? TFSemanticColors.dark()
         : TFSemanticColors.light();
+  }
+
+  bool _isClaroTheme(BuildContext ctx) {
+    final theme = Theme.of(ctx);
+    if (theme.brightness != Brightness.light) return false;
+    final ext = theme.extension<TaskFlowThemeExtension>();
+    final colors = ext?.colors;
+    if (colors != null) {
+      return colors.primary == TFPrimitiveColors.blue600 &&
+          colors.background == TFPrimitiveColors.slate50 &&
+          colors.textPrimary == TFPrimitiveColors.slate900;
+    }
+    final isAxia = theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+        theme.appBarTheme.backgroundColor == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  bool _useAdaptiveClaro(BuildContext ctx) {
+    return widget.adaptiveClaroLayout &&
+        widget.themeStyle != TooltipThemeStyle.darkGlass &&
+        _isClaroTheme(ctx);
+  }
+
+  @override
+  void didUpdateWidget(covariant TaskFlowTooltip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_overlayEntry != null &&
+        (oldWidget.content != widget.content ||
+            oldWidget.themeStyle != widget.themeStyle ||
+            oldWidget.adaptiveClaroLayout != widget.adaptiveClaroLayout ||
+            oldWidget.maxWidth != widget.maxWidth ||
+            oldWidget.minWidth != widget.minWidth)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _overlayEntry?.markNeedsBuild();
+        }
+      });
+    }
   }
 
   Color _getSeverityColor(TooltipSeverity severity, TFSemanticColors colors) {
@@ -131,13 +171,57 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
     
     // Configurações de posicionamento
     final screenSize = MediaQuery.of(context).size;
+    final useAdaptiveClaro = _useAdaptiveClaro(context);
     
     // Calcular melhor posição
     bool showAbove = offset.dy > screenSize.height / 2;
     bool alignLeft = offset.dx > screenSize.width / 2;
+
+    const double viewportMargin = 8.0;
+    final double effectiveMaxWidth = useAdaptiveClaro
+        ? widget.maxWidth.clamp(
+            0.0,
+            (screenSize.width - viewportMargin * 2).clamp(160.0, double.infinity),
+          )
+        : widget.maxWidth;
+    final double effectiveMinWidth = useAdaptiveClaro
+        ? (widget.minWidth > effectiveMaxWidth ? effectiveMaxWidth : widget.minWidth)
+        : widget.minWidth;
+
+    double followerDx = alignLeft ? -widget.maxWidth + size.width + 10 : -10;
+    double? maxTooltipHeight;
+    double? arrowXOverride;
+
+    if (useAdaptiveClaro) {
+      final double spaceAbove = offset.dy - 10.0 - viewportMargin;
+      final double spaceBelow =
+          screenSize.height - viewportMargin - (offset.dy + size.height + 10.0);
+      if (spaceAbove > spaceBelow && spaceBelow < 320.0) {
+        showAbove = true;
+      } else if (spaceBelow >= spaceAbove && spaceAbove < 320.0) {
+        showAbove = false;
+      }
+      final double availableVerticalSpace = showAbove ? spaceAbove : spaceBelow;
+      final double maxAllowedScreenHeight =
+          (screenSize.height - viewportMargin * 2).clamp(180.0, double.infinity);
+      maxTooltipHeight = availableVerticalSpace.clamp(180.0, maxAllowedScreenHeight);
+
+      final double desiredGlobalLeft = alignLeft
+          ? offset.dx - effectiveMaxWidth + size.width + 10.0
+          : offset.dx - 10.0;
+      final double maxGlobalLeft =
+          (screenSize.width - viewportMargin - effectiveMaxWidth)
+              .clamp(viewportMargin, double.infinity);
+      final double clampedGlobalLeft =
+          desiredGlobalLeft.clamp(viewportMargin, maxGlobalLeft);
+      followerDx = clampedGlobalLeft - offset.dx;
+      arrowXOverride = (offset.dx + (size.width / 2.0) - clampedGlobalLeft)
+          .clamp(24.0, (effectiveMaxWidth - 24.0).clamp(24.0, double.infinity));
+    }
     
     return OverlayEntry(
       builder: (context) {
+        final adaptiveActive = _useAdaptiveClaro(context);
         return Stack(
           children: [
             // Catcher para fechar no tap outside (mobile) ou clique (desktop)
@@ -162,7 +246,7 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
               link: _layerLink,
               showWhenUnlinked: false,
               offset: Offset(
-                alignLeft ? -widget.maxWidth + size.width + 10 : -10,
+                followerDx,
                 showAbove ? -10 : size.height + 10,
               ),
               child: FractionalTranslation(
@@ -172,7 +256,16 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
                   onExit: (_) => _onTooltipExit(),
                   child: Material(
                     color: Colors.transparent,
-                    child: _buildTooltipContent(context, showAbove, alignLeft),
+                    child: _buildTooltipContent(
+                      context,
+                      showAbove,
+                      alignLeft,
+                      useAdaptiveClaro: adaptiveActive,
+                      effectiveMinWidth: adaptiveActive ? effectiveMinWidth : widget.minWidth,
+                      effectiveMaxWidth: adaptiveActive ? effectiveMaxWidth : widget.maxWidth,
+                      maxTooltipHeight: adaptiveActive ? maxTooltipHeight : null,
+                      arrowXOverride: adaptiveActive ? arrowXOverride : null,
+                    ),
                   ),
                 ),
               ),
@@ -183,7 +276,16 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
     );
   }
 
-  Widget _buildTooltipContent(BuildContext ctx, bool showAbove, bool alignLeft) {
+  Widget _buildTooltipContent(
+    BuildContext ctx,
+    bool showAbove,
+    bool alignLeft, {
+    bool useAdaptiveClaro = false,
+    double? effectiveMinWidth,
+    double? effectiveMaxWidth,
+    double? maxTooltipHeight,
+    double? arrowXOverride,
+  }) {
     final colors = _resolveColors(ctx);
     final isDark = Theme.of(ctx).brightness == Brightness.dark;
     final useDarkGlass = widget.themeStyle == TooltipThemeStyle.darkGlass;
@@ -212,11 +314,225 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
         : Colors.black.withValues(alpha: 0.08);
 
     double arrowSize = 8.0;
+    final double resolvedMaxWidth = effectiveMaxWidth ?? widget.maxWidth;
+    final double resolvedMinWidth = effectiveMinWidth ?? widget.minWidth;
+    final double? maxCardHeight = (useAdaptiveClaro && maxTooltipHeight != null)
+        ? (maxTooltipHeight - arrowSize).clamp(160.0, double.infinity)
+        : null;
+    final double taskBoxMaxHeight =
+        (useAdaptiveClaro && resolvedMaxWidth < 400.0) ? 92.0 : 200.0;
+
+    final Widget innerContent = Padding(
+      padding: EdgeInsets.all(widget.themeStyle == TooltipThemeStyle.compact ? 12.0 : 18.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Cabeçalho (Título + Severidade label)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment:
+                useAdaptiveClaro ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  widget.content.title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                  ),
+                ),
+              ),
+              if (useAdaptiveClaro) const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: severityColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  widget.content.severity.name.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: severityColor,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          
+          if (widget.content.executor != null || widget.content.period != null || widget.content.status != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                if (widget.content.executor != null)
+                  _buildInfoChip(
+                    Icons.person_outline,
+                    'EXECUTOR',
+                    widget.content.executor!,
+                    subTextColor,
+                    textColor,
+                    wrapText: useAdaptiveClaro,
+                  ),
+                if (widget.content.status != null)
+                  _buildInfoChip(
+                    Icons.info_outline,
+                    'STATUS',
+                    widget.content.status!,
+                    subTextColor,
+                    textColor,
+                    wrapText: useAdaptiveClaro,
+                  ),
+                if (widget.content.period != null)
+                  _buildInfoChip(
+                    Icons.calendar_today_outlined,
+                    'PERÍODO',
+                    widget.content.period!,
+                    subTextColor,
+                    textColor,
+                    wrapText: useAdaptiveClaro,
+                  ),
+              ],
+            ),
+          ],
+          
+          if (widget.content.reason != null) ...[
+            const SizedBox(height: 14),
+            Text(
+              widget.content.reason!,
+              style: TextStyle(
+                fontSize: 14,
+                color: subTextColor,
+                height: 1.4,
+              ),
+            ),
+          ],
+          
+          if (widget.content.tasks != null && widget.content.tasks!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'TAREFAS:',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: subTextColor,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: taskBoxMaxHeight, // Limite para evitar que o tooltip fique gigante
+              ),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: taskBoxBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: taskBoxBorder),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: widget.content.tasks!.asMap().entries.map((entry) {
+                      int idx = entry.key;
+                      String task = entry.value;
+                      return Padding(
+                        padding: EdgeInsets.only(bottom: idx == widget.content.tasks!.length - 1 ? 0 : 8.0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${idx + 1}. ', style: TextStyle(fontWeight: FontWeight.bold, color: severityColor)),
+                            Expanded(
+                              child: Text(
+                                task,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: textColor,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          
+          if ((widget.content.actionLabel != null && widget.content.onAction != null) ||
+              (widget.content.secondaryActionLabel != null && widget.content.onSecondaryAction != null)) ...[
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (widget.content.secondaryActionLabel != null && widget.content.onSecondaryAction != null)
+                    TextButton.icon(
+                      icon: Icon(Icons.check_circle_outline, size: 16, color: colors.success),
+                      label: Text(
+                        widget.content.secondaryActionLabel!,
+                        softWrap: useAdaptiveClaro ? true : null,
+                        style: TextStyle(color: colors.success, fontWeight: FontWeight.bold),
+                      ),
+                      style: TextButton.styleFrom(
+                        backgroundColor: colors.successBackground,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: () {
+                        if (mounted) {
+                          setState(() => _isHovering = false);
+                        }
+                        _hideOverlay();
+                        widget.content.onSecondaryAction!();
+                      },
+                    ),
+                  if (widget.content.actionLabel != null && widget.content.onAction != null)
+                    TextButton.icon(
+                      icon: Icon(Icons.filter_list, size: 16, color: severityColor),
+                      label: Text(
+                        widget.content.actionLabel!,
+                        softWrap: useAdaptiveClaro ? true : null,
+                        style: TextStyle(color: severityColor, fontWeight: FontWeight.bold),
+                      ),
+                      style: TextButton.styleFrom(
+                        backgroundColor: severityColor.withValues(alpha: 0.1),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: () {
+                        if (mounted) {
+                          setState(() => _isHovering = false);
+                        }
+                        _hideOverlay();
+                        widget.content.onAction!();
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
 
     Widget cardContent = Container(
       constraints: BoxConstraints(
-        minWidth: widget.minWidth,
-        maxWidth: widget.maxWidth,
+        minWidth: resolvedMinWidth,
+        maxWidth: resolvedMaxWidth,
+        maxHeight: maxCardHeight ?? double.infinity,
       ),
       decoration: BoxDecoration(
         color: bgColor,
@@ -249,182 +565,12 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
             ),
             
             Padding(
-              padding: EdgeInsets.only(
+              padding: const EdgeInsets.only(
                 left: 6, // Espaço para a barra de severidade
               ),
-              child: Padding(
-                padding: EdgeInsets.all(widget.themeStyle == TooltipThemeStyle.compact ? 12.0 : 18.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                  // Cabeçalho (Título + Severidade label)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.content.title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: textColor,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: severityColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          widget.content.severity.name.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: severityColor,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  
-                  if (widget.content.executor != null || widget.content.period != null || widget.content.status != null) ...[
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 16,
-                      runSpacing: 8,
-                      children: [
-                        if (widget.content.executor != null)
-                          _buildInfoChip(Icons.person_outline, 'EXECUTOR', widget.content.executor!, subTextColor, textColor),
-                        if (widget.content.status != null)
-                          _buildInfoChip(Icons.info_outline, 'STATUS', widget.content.status!, subTextColor, textColor),
-                        if (widget.content.period != null)
-                          _buildInfoChip(Icons.calendar_today_outlined, 'PERÍODO', widget.content.period!, subTextColor, textColor),
-                      ],
-                    ),
-                  ],
-                  
-                  if (widget.content.reason != null) ...[
-                    const SizedBox(height: 14),
-                    Text(
-                      widget.content.reason!,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: subTextColor,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                  
-                  if (widget.content.tasks != null && widget.content.tasks!.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    Text(
-                      'TAREFAS:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: subTextColor,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: 200, // Limite para evitar que o tooltip fique gigante
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: taskBoxBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: taskBoxBorder),
-                        ),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: widget.content.tasks!.asMap().entries.map((entry) {
-                              int idx = entry.key;
-                              String task = entry.value;
-                              return Padding(
-                                padding: EdgeInsets.only(bottom: idx == widget.content.tasks!.length - 1 ? 0 : 8.0),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('${idx + 1}. ', style: TextStyle(fontWeight: FontWeight.bold, color: severityColor)),
-                                    Expanded(
-                                      child: Text(
-                                        task,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: textColor,
-                                          height: 1.3,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                  
-                  if ((widget.content.actionLabel != null && widget.content.onAction != null) ||
-                      (widget.content.secondaryActionLabel != null && widget.content.onSecondaryAction != null)) ...[
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.end,
-                        children: [
-                          if (widget.content.secondaryActionLabel != null && widget.content.onSecondaryAction != null)
-                            TextButton.icon(
-                              icon: Icon(Icons.check_circle_outline, size: 16, color: colors.success),
-                              label: Text(
-                                widget.content.secondaryActionLabel!,
-                                style: TextStyle(color: colors.success, fontWeight: FontWeight.bold),
-                              ),
-                              style: TextButton.styleFrom(
-                                backgroundColor: colors.successBackground,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: () {
-                                _hideOverlay();
-                                widget.content.onSecondaryAction!();
-                              },
-                            ),
-                          if (widget.content.actionLabel != null && widget.content.onAction != null)
-                            TextButton.icon(
-                              icon: Icon(Icons.filter_list, size: 16, color: severityColor),
-                              label: Text(
-                                widget.content.actionLabel!,
-                                style: TextStyle(color: severityColor, fontWeight: FontWeight.bold),
-                              ),
-                              style: TextButton.styleFrom(
-                                backgroundColor: severityColor.withValues(alpha: 0.1),
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: () {
-                                _hideOverlay();
-                                widget.content.onAction!();
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  ],
-                ),
-              ),
+              child: useAdaptiveClaro
+                  ? SingleChildScrollView(child: innerContent)
+                  : innerContent,
             ),
           ],
         ),
@@ -439,6 +585,7 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
         isTop: showAbove,
         alignLeft: alignLeft,
         arrowSize: arrowSize,
+        arrowXOverride: arrowXOverride,
       ),
       child: Padding(
         padding: EdgeInsets.only(
@@ -450,34 +597,54 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
     );
   }
 
-  Widget _buildInfoChip(IconData icon, String label, String value, Color labelColor, Color valueColor) {
+  Widget _buildInfoChip(
+    IconData icon,
+    String label,
+    String value,
+    Color labelColor,
+    Color valueColor, {
+    bool wrapText = false,
+  }) {
+    final textColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          softWrap: wrapText ? true : null,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: labelColor,
+            letterSpacing: 0.5,
+          ),
+        ),
+        Text(
+          value,
+          softWrap: wrapText ? true : null,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: valueColor,
+          ),
+        ),
+      ],
+    );
+
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment:
+          wrapText ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: [
-        Icon(icon, size: 14, color: labelColor),
+        if (wrapText)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 14, color: labelColor),
+          )
+        else
+          Icon(icon, size: 14, color: labelColor),
         const SizedBox(width: 4),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: labelColor,
-                letterSpacing: 0.5,
-              ),
-            ),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: valueColor,
-              ),
-            ),
-          ],
-        ),
+        if (wrapText) Flexible(child: textColumn) else textColumn,
       ],
     );
   }
@@ -515,6 +682,7 @@ class _TaskFlowTooltipState extends State<TaskFlowTooltip> {
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
     _hideOverlay();
     super.dispose();
   }
@@ -526,6 +694,7 @@ class TooltipArrowPainter extends CustomPainter {
   final bool isTop;
   final bool alignLeft;
   final double arrowSize;
+  final double? arrowXOverride;
 
   TooltipArrowPainter({
     required this.color,
@@ -533,6 +702,7 @@ class TooltipArrowPainter extends CustomPainter {
     required this.isTop,
     required this.alignLeft,
     this.arrowSize = 8.0,
+    this.arrowXOverride,
   });
 
   @override
@@ -549,7 +719,10 @@ class TooltipArrowPainter extends CustomPainter {
     final path = Path();
     
     double arrowX;
-    if (alignLeft) {
+    if (arrowXOverride != null) {
+      final maxArrowX = (size.width - 24.0).clamp(24.0, double.infinity);
+      arrowX = arrowXOverride!.clamp(24.0, maxArrowX);
+    } else if (alignLeft) {
       arrowX = size.width - 30; // Posiciona a seta próximo ao canto direito se o tooltip for alinhado a esquerda
     } else {
       arrowX = 30; // Posiciona a seta próximo ao canto esquerdo se o tooltip for alinhado a direita
@@ -591,6 +764,7 @@ class TooltipArrowPainter extends CustomPainter {
     return color != oldDelegate.color ||
         borderColor != oldDelegate.borderColor ||
         isTop != oldDelegate.isTop ||
-        alignLeft != oldDelegate.alignLeft;
+        alignLeft != oldDelegate.alignLeft ||
+        arrowXOverride != oldDelegate.arrowXOverride;
   }
 }

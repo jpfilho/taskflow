@@ -176,7 +176,10 @@ class AnexoService {
   }
 
   // Listar anexos de múltiplas tarefas (O(1) request array)
-  Future<Map<String, List<Anexo>>> obterAnexosDasTarefas(List<String> taskIds) async {
+  Future<Map<String, List<Anexo>>> obterAnexosDasTarefas(
+    List<String> taskIds, {
+    bool propagarErro = false,
+  }) async {
     if (taskIds.isEmpty) return {};
     
     try {
@@ -213,6 +216,7 @@ class AnexoService {
       return map;
     } catch (e) {
       debugPrint('Erro ao buscar anexos em lote: $e');
+      if (propagarErro) rethrow;
       return {};
     }
   }

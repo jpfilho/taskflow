@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
@@ -172,6 +173,113 @@ void _assertSheetHasNoHorizontalScrollOrOverflow(
     expect(topLeft.dx, greaterThanOrEqualTo(-0.5));
     expect(right, lessThanOrEqualTo(viewportWidth + 0.5));
   }
+}
+
+void _assertTextNotTruncated(
+  WidgetTester tester,
+  Finder finder, {
+  required String label,
+  double? maxRight,
+}) {
+  expect(finder, findsOneWidget, reason: '$label deve estar visível.');
+  final paragraph = tester.renderObject<RenderParagraph>(finder);
+  expect(
+    paragraph.didExceedMaxLines,
+    isFalse,
+    reason: '$label não deve truncar com reticências.',
+  );
+  final layoutSize = tester.getSize(finder);
+  final paintedRect = tester.getRect(finder);
+  expect(paintedRect.width, greaterThan(0), reason: '$label sem largura pintada.');
+  expect(paintedRect.height, greaterThan(0), reason: '$label sem altura pintada.');
+  expect(
+    (layoutSize.height - paintedRect.height).abs(),
+    lessThanOrEqualTo(0.5),
+    reason:
+        '$label foi comprimido verticalmente: layout=${layoutSize.height} pintado=${paintedRect.height}',
+  );
+  if (maxRight != null) {
+    expect(paintedRect.left, greaterThanOrEqualTo(-0.5));
+    expect(paintedRect.right, lessThanOrEqualTo(maxRight + 0.5));
+  }
+}
+
+void _assertCompactCellPaintedGeometry(
+  WidgetTester tester, {
+  required int day,
+  required int count,
+  required double minDayHeight,
+  required double minCountHeight,
+}) {
+  final cellFinder = find
+      .ancestor(of: find.text('$day'), matching: find.byType(InkWell))
+      .first;
+  final dayFinder = find.descendant(of: cellFinder, matching: find.text('$day'));
+  final countFinder =
+      find.descendant(of: cellFinder, matching: find.text('$count'));
+
+  expect(dayFinder, findsOneWidget);
+  expect(countFinder, findsOneWidget);
+
+  final cellRect = tester.getRect(cellFinder);
+  final daySize = tester.getSize(dayFinder);
+  final dayRect = tester.getRect(dayFinder);
+  final countSize = tester.getSize(countFinder);
+  final countRect = tester.getRect(countFinder);
+
+  final dayParagraph = tester.renderObject<RenderParagraph>(dayFinder);
+  final countParagraph = tester.renderObject<RenderParagraph>(countFinder);
+  expect(dayParagraph.didExceedMaxLines, isFalse);
+  expect(countParagraph.didExceedMaxLines, isFalse);
+
+  expect(
+    dayRect.height,
+    greaterThanOrEqualTo(minDayHeight),
+    reason:
+        'Dia $day com altura pintada insuficiente: ${dayRect.height.toStringAsFixed(1)} px',
+  );
+  expect(
+    (daySize.height - dayRect.height).abs(),
+    lessThanOrEqualTo(0.5),
+    reason:
+        'Dia $day reduzido na pintura: layout=${daySize.height} pintado=${dayRect.height}',
+  );
+
+  expect(
+    countRect.height,
+    greaterThanOrEqualTo(minCountHeight),
+    reason:
+        'Contador do dia $day com altura pintada insuficiente: ${countRect.height.toStringAsFixed(1)} px',
+  );
+  expect(
+    (countSize.height - countRect.height).abs(),
+    lessThanOrEqualTo(0.5),
+    reason:
+        'Contador do dia $day comprimido verticalmente: layout=${countSize.height} pintado=${countRect.height}',
+  );
+  expect(
+    (countSize.width - countRect.width).abs(),
+    lessThanOrEqualTo(0.5),
+    reason:
+        'Contador do dia $day comprimido horizontalmente: layout=${countSize.width} pintado=${countRect.width}',
+  );
+
+  expect(dayRect.left, greaterThanOrEqualTo(cellRect.left - 0.5));
+  expect(dayRect.right, lessThanOrEqualTo(cellRect.right + 0.5));
+  expect(dayRect.top, greaterThanOrEqualTo(cellRect.top - 0.5));
+  expect(dayRect.bottom, lessThanOrEqualTo(cellRect.bottom + 0.5));
+
+  expect(countRect.left, greaterThanOrEqualTo(cellRect.left - 0.5));
+  expect(countRect.right, lessThanOrEqualTo(cellRect.right + 0.5));
+  expect(countRect.top, greaterThanOrEqualTo(cellRect.top - 0.5));
+  expect(countRect.bottom, lessThanOrEqualTo(cellRect.bottom + 0.5));
+
+  expect(
+    dayRect.bottom,
+    lessThanOrEqualTo(countRect.top + 0.5),
+    reason:
+        'Dia $day (${dayRect.bottom}) sobreposto ao contador (${countRect.top}).',
+  );
 }
 
 void main() {
@@ -689,6 +797,731 @@ void main() {
         theme: TaskFlowTheme.axia(),
         size: const Size(360, 800),
       );
+    },
+  );
+
+  testWidgets(
+    'UI-SAP-010 Tema Claro com moldura 112 px (320x640 @ 200% e 390x844 @ 160%): subtítulo legível, geometria pintada do contador, status no detalhe, dia 31, 5 registros, permanência pós-seleção, cópia e troca de mês',
+    (tester) async {
+      await tester.runAsync(() async => loadRealTestFonts());
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          copiedText = args['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final targetMonth = DateTime(2026, 8, 1); // 6 semanas
+
+      final scenarios = <({
+        Size size,
+        double scale,
+        bool expectCompactSubtitle,
+        bool expectStatusDots,
+        double minDayHeight,
+        double minCountHeight,
+      })>[
+        (
+          size: const Size(320, 640),
+          scale: 2.0,
+          expectCompactSubtitle: true,
+          expectStatusDots: false,
+          minDayHeight: 22.0,
+          minCountHeight: 20.0,
+        ),
+        (
+          size: const Size(390, 844),
+          scale: 1.6,
+          expectCompactSubtitle: false,
+          expectStatusDots: true,
+          minDayHeight: 18.0,
+          minCountHeight: 16.0,
+        ),
+      ];
+
+      for (final scenario in scenarios) {
+        copiedText = null;
+        final selected = <String>[];
+        final overflows = <String>[];
+        final originalOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          final msg = details.exceptionAsString();
+          if (msg.contains('RenderFlex overflowed')) {
+            overflows.add(msg.split('\n').first);
+            return;
+          }
+          originalOnError?.call(details);
+        };
+
+        try {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = scenario.size;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey(
+                'claro-frame-${scenario.size.width.toInt()}-${scenario.scale}',
+              ),
+              debugShowCheckedModeBanner: false,
+              theme: _withRealFonts(TaskFlowTheme.light()),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(scenario.scale),
+                ),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    Container(
+                      height: 112,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(8),
+                      child: const Text(
+                        'Ordens SAP · Calendário',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    Expanded(
+                      child: OrdemCalendarView(
+                        ordens: _fixtureOrdens(targetMonth),
+                        onOrdemTap: (o) => selected.add(o.ordem),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _navigateToMonth(tester, targetMonth);
+
+          _assertTextNotTruncated(
+            tester,
+            find.text('Agosto 2026'),
+            label: 'Título do mês (${scenario.size.width.toInt()} px)',
+            maxRight: scenario.size.width,
+          );
+
+          if (scenario.expectCompactSubtitle) {
+            _assertTextNotTruncated(
+              tester,
+              find.text('Data de Tolerância'),
+              label: 'Subtítulo compacto (${scenario.size.width.toInt()} px)',
+              maxRight: scenario.size.width,
+            );
+            expect(
+              find.byTooltip('Ordens posicionadas pela Data de Tolerância'),
+              findsOneWidget,
+            );
+          } else {
+            _assertTextNotTruncated(
+              tester,
+              find.text('Ordens posicionadas pela Data de Tolerância'),
+              label: 'Subtítulo completo (${scenario.size.width.toInt()} px)',
+              maxRight: scenario.size.width,
+            );
+          }
+
+          // Geometria do conteúdo pintado nas células cheias (dia 15 e dia 31)
+          _assertCompactCellPaintedGeometry(
+            tester,
+            day: 15,
+            count: 5,
+            minDayHeight: scenario.minDayHeight,
+            minCountHeight: scenario.minCountHeight,
+          );
+          _assertCompactCellPaintedGeometry(
+            tester,
+            day: 31,
+            count: 1,
+            minDayHeight: scenario.minDayHeight,
+            minCountHeight: scenario.minCountHeight,
+          );
+
+          if (scenario.expectStatusDots) {
+            final day15Cell = find
+                .ancestor(of: find.text('15'), matching: find.byType(InkWell))
+                .first;
+            final dotColors = tester
+                .widgetList<Container>(
+                  find.descendant(of: day15Cell, matching: find.byType(Container)),
+                )
+                .map((c) => c.decoration)
+                .whereType<BoxDecoration>()
+                .where((d) => d.shape == BoxShape.circle)
+                .map((d) => d.color)
+                .toSet();
+            expect(
+              dotColors,
+              containsAll(<Color>[Colors.orange, Colors.blue, Colors.red]),
+            );
+          }
+
+          // 6ª semana inteira dentro da GridView e da viewport
+          _assertDay31WholeCellInsideGrid(
+            tester,
+            viewportWidth: scenario.size.width,
+            viewportHeight: scenario.size.height,
+          );
+
+          // Agrupamento estrito por tolerância (dia 12 inativo; ordem sem tolerância ausente)
+          expect(find.text('400999999'), findsNothing);
+          final day12InkWell = tester.widget<InkWell>(
+            find
+                .ancestor(of: find.text('12'), matching: find.byType(InkWell))
+                .first,
+          );
+          expect(day12InkWell.onTap, isNull);
+
+          // Abertura do dia 31 (6ª semana)
+          final day31Cell = find
+              .ancestor(of: find.text('31'), matching: find.byType(InkWell))
+              .first;
+          expect(day31Cell.hitTestable(), findsOneWidget);
+          await tester.tap(day31Cell);
+          await tester.pumpAndSettle();
+          expect(find.text('Ordens em 31/08/2026'), findsOneWidget);
+          _assertTextNotTruncated(
+            tester,
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text('400100031'),
+            ),
+            label: 'Número da ordem do dia 31',
+            maxRight: scenario.size.width,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text('Status: CAPC'),
+            ),
+            findsOneWidget,
+          );
+          _assertSheetHasNoHorizontalScrollOrOverflow(
+            tester,
+            viewportWidth: scenario.size.width,
+          );
+          await tester.tap(find.byTooltip('Fechar lista do dia'));
+          await tester.pumpAndSettle();
+          expect(find.byType(BottomSheet), findsNothing);
+
+          // Abertura do dia 15 (5 registros + status reforçado no detalhe)
+          final day15Cell = find
+              .ancestor(of: find.text('15'), matching: find.byType(InkWell))
+              .first;
+          await tester.tap(day15Cell);
+          await tester.pumpAndSettle();
+          final sheet = find.byType(BottomSheet);
+          expect(sheet, findsOneWidget);
+          expect(find.text('Ordens em 15/08/2026'), findsOneWidget);
+          expect(find.text('5 ordens'), findsOneWidget);
+          for (final statusChip in const [
+            'ABER',
+            'CAPC',
+            'DMNV',
+            'SCDM',
+            'ERRD',
+          ]) {
+            expect(
+              find.descendant(of: sheet, matching: find.text(statusChip)),
+              findsOneWidget,
+              reason: 'Resumo de status no detalhe deve destacar $statusChip.',
+            );
+          }
+          _assertSheetHasNoHorizontalScrollOrOverflow(
+            tester,
+            viewportWidth: scenario.size.width,
+          );
+
+          // Cópia da primeira ordem
+          final copyFirstFinder = find
+              .descendant(
+                of: sheet,
+                matching: find.byTooltip('Copiar número da ordem'),
+              )
+              .first;
+          await tester.ensureVisible(copyFirstFinder);
+          await tester.pumpAndSettle();
+          await tester.tap(copyFirstFinder);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(copiedText, '400100001');
+          expect(find.text('Ordem copiada!'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+
+          // Acesso aos 5 registros e verificação de texto não truncado + status
+          final sheetScrollable = find
+              .descendant(of: sheet, matching: find.byType(Scrollable))
+              .first;
+          for (final entry in const [
+            ('400100001', 'ABER'),
+            ('400100002', 'CAPC'),
+            ('400100003', 'DMNV'),
+            ('400100004', 'SCDM'),
+            ('400100005', 'ERRD'),
+          ]) {
+            final itemFinder =
+                find.descendant(of: sheet, matching: find.text(entry.$1));
+            if (itemFinder.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(
+                itemFinder,
+                140,
+                scrollable: sheetScrollable,
+              );
+            }
+            await tester.ensureVisible(itemFinder);
+            await tester.pumpAndSettle();
+            expect(itemFinder.hitTestable(), findsOneWidget);
+            _assertTextNotTruncated(
+              tester,
+              itemFinder,
+              label: 'Número da ordem ${entry.$1}',
+              maxRight: scenario.size.width,
+            );
+            final statusFinder = find.descendant(
+              of: sheet,
+              matching: find.text('Status: ${entry.$2}'),
+            );
+            if (statusFinder.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(
+                statusFinder,
+                80,
+                scrollable: sheetScrollable,
+              );
+              await tester.pumpAndSettle();
+            }
+            expect(statusFinder, findsOneWidget);
+          }
+
+          // Seleção da última ordem preserva retorno e mantém a lista aberta
+          final lastOrdemFinder =
+              find.descendant(of: sheet, matching: find.text('400100005'));
+          if (lastOrdemFinder.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              lastOrdemFinder,
+              -80,
+              scrollable: sheetScrollable,
+            );
+          }
+          await tester.ensureVisible(lastOrdemFinder);
+          await tester.pumpAndSettle();
+          await tester.tap(lastOrdemFinder);
+          await tester.pumpAndSettle();
+          expect(selected, ['400100005']);
+          expect(
+            sheet,
+            findsOneWidget,
+            reason: 'Lista do dia deve permanecer aberta após seleção.',
+          );
+
+          await tester.tap(find.byTooltip('Fechar lista do dia'));
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+
+          // Navegação mês anterior / próximo (Julho ↔ Agosto ↔ Setembro)
+          await tester.tap(find.byTooltip('Mês anterior'));
+          await tester.pumpAndSettle();
+          expect(find.text('Julho 2026'), findsOneWidget);
+          final julDay20 = find
+              .ancestor(of: find.text('20'), matching: find.byType(InkWell))
+              .first;
+          expect(
+            find.descendant(of: julDay20, matching: find.text('1')),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byTooltip('Próximo mês'));
+          await tester.pumpAndSettle();
+          expect(find.text('Agosto 2026'), findsOneWidget);
+
+          await tester.tap(find.byTooltip('Próximo mês'));
+          await tester.pumpAndSettle();
+          expect(find.text('Setembro 2026'), findsOneWidget);
+          final sepDay10 = find
+              .ancestor(of: find.text('10'), matching: find.byType(InkWell))
+              .first;
+          expect(
+            find.descendant(of: sepDay10, matching: find.text('1')),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byTooltip('Mês anterior'));
+          await tester.pumpAndSettle();
+          expect(find.text('Agosto 2026'), findsOneWidget);
+
+          expect(overflows, isEmpty, reason: overflows.join('\n'));
+          expect(tester.takeException(), isNull);
+        } finally {
+          FlutterError.onError = originalOnError;
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'UI-SAP-010 Tema Claro em 768x1024 @ 160% e Desktop 1440x900 @ 100% com moldura 112 px: subtítulo completo, geometria pintada, dia 31, 5 registros, seleção e navegação',
+    (tester) async {
+      await tester.runAsync(() async => loadRealTestFonts());
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          copiedText = args['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final targetMonth = DateTime(2026, 8, 1);
+
+      for (final scenario in const [
+        (size: Size(768, 1024), scale: 1.6),
+        (size: Size(1440, 900), scale: 1.0),
+      ]) {
+        copiedText = null;
+        final selected = <String>[];
+        final overflows = <String>[];
+        final originalOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          final msg = details.exceptionAsString();
+          if (msg.contains('RenderFlex overflowed')) {
+            overflows.add(msg.split('\n').first);
+            return;
+          }
+          originalOnError?.call(details);
+        };
+
+        try {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = scenario.size;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey('claro-wide-${scenario.size.width.toInt()}'),
+              debugShowCheckedModeBanner: false,
+              theme: _withRealFonts(TaskFlowTheme.light()),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(scenario.scale),
+                ),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    Container(
+                      height: 112,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(8),
+                      child: const Text(
+                        'Ordens SAP · Calendário',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    Expanded(
+                      child: OrdemCalendarView(
+                        ordens: _fixtureOrdens(targetMonth),
+                        onOrdemTap: (o) => selected.add(o.ordem),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _navigateToMonth(tester, targetMonth);
+
+          _assertTextNotTruncated(
+            tester,
+            find.text('Agosto 2026'),
+            label: 'Título (${scenario.size.width.toInt()} px)',
+            maxRight: scenario.size.width,
+          );
+          _assertTextNotTruncated(
+            tester,
+            find.text('Ordens posicionadas pela Data de Tolerância'),
+            label: 'Subtítulo (${scenario.size.width.toInt()} px)',
+            maxRight: scenario.size.width,
+          );
+          _assertDay31WholeCellInsideGrid(
+            tester,
+            viewportWidth: scenario.size.width,
+            viewportHeight: scenario.size.height,
+          );
+
+          // Comprova geometria pintada do conteúdo da célula do dia 15
+          final day15Cell = find
+              .ancestor(of: find.text('15'), matching: find.byType(InkWell))
+              .first;
+          final day15CellRect = tester.getRect(day15Cell);
+          final compactCount =
+              find.descendant(of: day15Cell, matching: find.text('5'));
+          if (compactCount.evaluate().isNotEmpty) {
+            _assertCompactCellPaintedGeometry(
+              tester,
+              day: 15,
+              count: 5,
+              minDayHeight: 16.0,
+              minCountHeight: 15.0,
+            );
+          } else {
+            final pillFinder = find.descendant(
+              of: day15Cell,
+              matching: find.text('400100001'),
+            );
+            expect(pillFinder, findsOneWidget);
+            final pillRect = tester.getRect(pillFinder);
+            final pillSize = tester.getSize(pillFinder);
+            expect(
+              (pillSize.height - pillRect.height).abs(),
+              lessThanOrEqualTo(0.5),
+            );
+            expect(pillRect.top, greaterThanOrEqualTo(day15CellRect.top - 0.5));
+            expect(
+              pillRect.bottom,
+              lessThanOrEqualTo(day15CellRect.bottom + 0.5),
+            );
+            expect(
+              find.descendant(
+                of: day15Cell,
+                matching: find.text('+2 ordens'),
+              ),
+              findsOneWidget,
+            );
+          }
+
+          // Abertura do dia 31
+          final day31Cell = find
+              .ancestor(of: find.text('31'), matching: find.byType(InkWell))
+              .first;
+          await tester.tap(day31Cell);
+          await tester.pumpAndSettle();
+          final sheet = find.byType(BottomSheet);
+          expect(sheet, findsOneWidget);
+          expect(find.text('Ordens em 31/08/2026'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: sheet,
+              matching: find.textContaining(RegExp(r'^400100031(?: • |$)')),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(find.byTooltip('Fechar lista do dia'));
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+
+          // Abertura do dia 15, 5 registros, cópia e seleção mantendo lista aberta
+          await tester.tap(day15Cell);
+          await tester.pumpAndSettle();
+          expect(sheet, findsOneWidget);
+          expect(find.text('Ordens em 15/08/2026'), findsOneWidget);
+
+          await tester.tap(
+            find
+                .descendant(
+                  of: sheet,
+                  matching: find.byTooltip('Copiar número da ordem'),
+                )
+                .first,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(copiedText, '400100001');
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+
+          final sheetScrollable = find
+              .descendant(of: sheet, matching: find.byType(Scrollable))
+              .first;
+          Finder? lastEntry;
+          for (final number in const [
+            '400100001',
+            '400100002',
+            '400100003',
+            '400100004',
+            '400100005',
+          ]) {
+            final entry = find.descendant(
+              of: sheet,
+              matching: find.textContaining(RegExp('^$number(?: • |\$)')),
+            );
+            if (entry.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(
+                entry,
+                140,
+                scrollable: sheetScrollable,
+              );
+            }
+            await tester.ensureVisible(entry);
+            await tester.pumpAndSettle();
+            expect(entry.hitTestable(), findsOneWidget);
+            lastEntry = entry;
+          }
+
+          await tester.tap(lastEntry!);
+          await tester.pumpAndSettle();
+          expect(selected, ['400100005']);
+          expect(sheet, findsOneWidget);
+
+          await tester.tap(find.byTooltip('Fechar lista do dia'));
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+
+          // Mês anterior / próximo
+          await tester.tap(find.byTooltip('Mês anterior'));
+          await tester.pumpAndSettle();
+          expect(find.text('Julho 2026'), findsOneWidget);
+          await tester.tap(find.byTooltip('Próximo mês'));
+          await tester.pumpAndSettle();
+          expect(find.text('Agosto 2026'), findsOneWidget);
+
+          expect(overflows, isEmpty, reason: overflows.join('\n'));
+          expect(tester.takeException(), isNull);
+        } finally {
+          FlutterError.onError = originalOnError;
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'UI-SAP-010 Tema Claro em altura útil extrema (320x640 @ 200% com moldura 180 px): rolagem explícita alcança 6ª semana sem comprimir contador nem ocultar comandos',
+    (tester) async {
+      await tester.runAsync(() async => loadRealTestFonts());
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(320, 640);
+
+      final targetMonth = DateTime(2026, 8, 1);
+      final overflows = <String>[];
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        final msg = details.exceptionAsString();
+        if (msg.contains('RenderFlex overflowed')) {
+          overflows.add(msg.split('\n').first);
+          return;
+        }
+        originalOnError?.call(details);
+      };
+
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: _withRealFonts(TaskFlowTheme.light()),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(2.0),
+              ),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  const SizedBox(height: 180),
+                  Expanded(
+                    child: OrdemCalendarView(
+                      ordens: _fixtureOrdens(targetMonth),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _navigateToMonth(tester, targetMonth);
+
+        expect(find.byTooltip('Mês anterior').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Próximo mês').hitTestable(), findsOneWidget);
+        _assertTextNotTruncated(
+          tester,
+          find.text('Data de Tolerância'),
+          label: 'Subtítulo compacto sob restrição extrema',
+          maxRight: 320,
+        );
+
+        // Rolagem explícita ativa com Scrollbar e sem compressão do contador
+        expect(find.byType(Scrollbar), findsOneWidget);
+        final gridWidget = tester.widget<GridView>(find.byType(GridView));
+        expect(gridWidget.physics, isNot(isA<NeverScrollableScrollPhysics>()));
+
+        _assertCompactCellPaintedGeometry(
+          tester,
+          day: 15,
+          count: 5,
+          minDayHeight: 22.0,
+          minCountHeight: 20.0,
+        );
+
+        // Alcança a 6ª semana (dia 31) via rolagem explícita da grade
+        final gridScrollable = find
+            .descendant(
+              of: find.byType(GridView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('31'),
+          80,
+          scrollable: gridScrollable,
+        );
+        final day31Cell = find
+            .ancestor(of: find.text('31'), matching: find.byType(InkWell))
+            .first;
+        await tester.ensureVisible(day31Cell);
+        await tester.pumpAndSettle();
+
+        _assertDay31WholeCellInsideGrid(
+          tester,
+          viewportWidth: 320,
+          viewportHeight: 640,
+        );
+        _assertCompactCellPaintedGeometry(
+          tester,
+          day: 31,
+          count: 1,
+          minDayHeight: 22.0,
+          minCountHeight: 20.0,
+        );
+
+        await tester.tap(day31Cell);
+        await tester.pumpAndSettle();
+        expect(find.text('Ordens em 31/08/2026'), findsOneWidget);
+        expect(find.text('400100031'), findsOneWidget);
+        await tester.tap(find.byTooltip('Fechar lista do dia'));
+        await tester.pumpAndSettle();
+
+        expect(overflows, isEmpty, reason: overflows.join('\n'));
+        expect(tester.takeException(), isNull);
+      } finally {
+        FlutterError.onError = originalOnError;
+      }
     },
   );
 }

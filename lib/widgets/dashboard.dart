@@ -26,6 +26,32 @@ class Dashboard extends StatelessWidget {
     this.activeTheme,
   });
 
+  bool _isLightTheme(BuildContext context) {
+    final effectiveTheme = activeTheme ?? ThemeService.getCurrentTheme();
+    if (effectiveTheme != AppTheme.light) return false;
+    return activeTheme == AppTheme.light ||
+        Theme.of(context).brightness == Brightness.light;
+  }
+
+  /// Interseção única entre [warningsByTaskId] e as tarefas do recorte atual.
+  /// Preserva uma entrada por tarefa distinta presente em [tasks] com ao menos
+  /// um alerta ativo, evitando contagem ou listagem de itens fora do filtro.
+  Map<String, List<TaskWarning>> _scopedWarningsForTasks(List<Task> tasks) {
+    final source = warningsByTaskId;
+    if (source == null || source.isEmpty || tasks.isEmpty) {
+      return const <String, List<TaskWarning>>{};
+    }
+    final scoped = <String, List<TaskWarning>>{};
+    for (final task in tasks) {
+      if (scoped.containsKey(task.id)) continue;
+      final warnings = source[task.id];
+      if (warnings != null && warnings.isNotEmpty) {
+        scoped[task.id] = warnings;
+      }
+    }
+    return scoped;
+  }
+
   // Calcular estatísticas a partir de uma lista de tarefas
   Map<String, dynamic> _calculateStatsFromTasks(List<Task> tasks) {
     final now = DateTime.now();
@@ -256,11 +282,10 @@ class Dashboard extends StatelessWidget {
     final listaProgramadas = asTaskList(stats['listaProgramadas']);
     final listaCanceladas = asTaskList(stats['listaCanceladas']);
 
-    final effectiveWarnings = warningsByTaskId ?? {};
-    int highCount = 0, mediumCount = 0, lowCount = 0, tasksWithWarnings = 0;
-    for (final list in effectiveWarnings.values) {
-      if (list.isEmpty) continue;
-      tasksWithWarnings++;
+    final scopedWarnings = _scopedWarningsForTasks(listaTotal);
+    int highCount = 0, mediumCount = 0, lowCount = 0;
+    final tasksWithWarnings = scopedWarnings.length;
+    for (final list in scopedWarnings.values) {
       for (final w in list) {
         switch (w.severity.toUpperCase()) {
           case 'HIGH': highCount++; break;
@@ -323,24 +348,77 @@ class Dashboard extends StatelessWidget {
         highCount: highCount,
         mediumCount: mediumCount,
         lowCount: lowCount,
-        effectiveWarnings: effectiveWarnings,
+        scopedWarnings: scopedWarnings,
         listaTotal: listaTotal,
       ),
     ];
 
+    if (!_isLightTheme(context)) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final crossAxisCount = constraints.maxWidth < TFBreakpoints.sm
+              ? 2
+              : (constraints.maxWidth < TFBreakpoints.lg ? 3 : 6);
+          return GridView.count(
+            crossAxisCount: crossAxisCount,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: TFSpacing.s8,
+            crossAxisSpacing: TFSpacing.s8,
+            childAspectRatio: isMobile ? 1.3 : 1.5,
+            children: cards,
+          );
+        },
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth < TFBreakpoints.sm
-            ? 2
-            : (constraints.maxWidth < TFBreakpoints.lg ? 3 : 6);
-        return GridView.count(
-          crossAxisCount: crossAxisCount,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: TFSpacing.s8,
-          crossAxisSpacing: TFSpacing.s8,
-          childAspectRatio: isMobile ? 1.3 : 1.5,
-          children: cards,
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14.0;
+        final int crossAxisCount;
+        if (constraints.maxWidth >= TFBreakpoints.lg) {
+          crossAxisCount = textScale >= 1.8 ? 3 : 6;
+        } else if (constraints.maxWidth >= TFBreakpoints.sm) {
+          crossAxisCount = textScale >= 1.8 ? 2 : 3;
+        } else {
+          crossAxisCount =
+              (constraints.maxWidth < 360 && textScale >= 1.8) ? 1 : 2;
+        }
+
+        final rows = <Widget>[];
+        for (var i = 0; i < cards.length; i += crossAxisCount) {
+          if (rows.isNotEmpty) {
+            rows.add(const SizedBox(height: TFSpacing.s8));
+          }
+          if (crossAxisCount == 1) {
+            rows.add(cards[i]);
+            continue;
+          }
+          final rowChildren = <Widget>[];
+          for (var col = 0; col < crossAxisCount; col++) {
+            if (col > 0) {
+              rowChildren.add(const SizedBox(width: TFSpacing.s8));
+            }
+            final idx = i + col;
+            rowChildren.add(
+              Expanded(
+                child: idx < cards.length ? cards[idx] : const SizedBox.shrink(),
+              ),
+            );
+          }
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: rowChildren,
+              ),
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
         );
       },
     );
@@ -353,7 +431,7 @@ class Dashboard extends StatelessWidget {
     required int highCount,
     required int mediumCount,
     required int lowCount,
-    required Map<String, List<TaskWarning>> effectiveWarnings,
+    required Map<String, List<TaskWarning>> scopedWarnings,
     required List<Task> listaTotal,
   }) {
     final colors = context.tfColors;
@@ -369,7 +447,7 @@ class Dashboard extends StatelessWidget {
           ? 'Alta: $highCount  Média: $mediumCount  Baixa: $lowCount'
           : null,
       onTap: tasksWithWarnings > 0
-          ? () => _showAlertasConsolidados(context, effectiveWarnings, listaTotal)
+          ? () => _showAlertasConsolidados(context, scopedWarnings, listaTotal)
           : null,
     );
   }
@@ -386,10 +464,12 @@ class Dashboard extends StatelessWidget {
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
 
     final content = TFCard(
       padding: EdgeInsets.all(isMobile ? TFSpacing.s8 : TFSpacing.s12),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
@@ -425,11 +505,12 @@ class Dashboard extends StatelessWidget {
               subtitle,
               style: typography.caption.copyWith(
                 fontSize: isMobile ? 9 : 10,
-                color: colors.textMuted,
+                color: isLight ? colors.textSecondary : colors.textMuted,
               ),
               textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
+              maxLines: isLight ? null : 2,
+              overflow: isLight ? null : TextOverflow.ellipsis,
             ),
           ],
         ],
@@ -589,6 +670,16 @@ class Dashboard extends StatelessWidget {
   Widget _buildChipInfo(BuildContext context, String label, Object value, Color color, VoidCallback? onTap) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
+
+    final labelWidget = Text(
+      '$label: $value',
+      style: typography.caption.copyWith(
+        color: colors.textPrimary,
+        fontWeight: FontWeight.w700,
+      ),
+      softWrap: true,
+    );
 
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: TFSpacing.s8, vertical: TFSpacing.s4),
@@ -606,13 +697,7 @@ class Dashboard extends StatelessWidget {
             margin: const EdgeInsets.only(right: 6),
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          Text(
-            '$label: $value',
-            style: typography.caption.copyWith(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          if (isLight) Flexible(child: labelWidget) else labelWidget,
         ],
       ),
     );
@@ -629,6 +714,14 @@ class Dashboard extends StatelessWidget {
   void _showTaskList(BuildContext context, String title, List<Task> tasks) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
+    final screenSize = MediaQuery.of(context).size;
+    final isCompactDialog = isLight && screenSize.width < 600;
+    final dialogHeight = isLight
+        ? (screenSize.height * (screenSize.height < 700 ? 0.48 : 0.55))
+            .clamp(200.0, 440.0)
+            .toDouble()
+        : 440.0;
     final maxTasks = 500;
     final tasksToShow = tasks.length > maxTasks ? tasks.take(maxTasks).toList() : tasks;
     final hasMore = tasks.length > maxTasks;
@@ -658,6 +751,12 @@ class Dashboard extends StatelessWidget {
 
             return AlertDialog(
               backgroundColor: colors.surface,
+              insetPadding: isCompactDialog
+                  ? const EdgeInsets.symmetric(
+                      horizontal: TFSpacing.s16,
+                      vertical: TFSpacing.s16,
+                    )
+                  : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r12)),
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -678,7 +777,7 @@ class Dashboard extends StatelessWidget {
               ),
               content: SizedBox(
                 width: 560,
-                height: 440,
+                height: dialogHeight,
                 child: tasksToShow.isEmpty
                     ? Center(
                         child: Text(
@@ -716,8 +815,9 @@ class Dashboard extends StatelessWidget {
                                     children: [
                                       Text(
                                         t.tarefa,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: isLight ? null : 2,
+                                        overflow: isLight ? null : TextOverflow.ellipsis,
+                                        softWrap: true,
                                         style: typography.bodyMedium.copyWith(fontWeight: FontWeight.w700),
                                       ),
                                       const SizedBox(height: 4),
@@ -775,19 +875,18 @@ class Dashboard extends StatelessWidget {
 
   void _showAlertasConsolidados(
     BuildContext context,
-    Map<String, List<TaskWarning>> effectiveWarnings,
+    Map<String, List<TaskWarning>> scopedWarnings,
     List<Task> listaTotal,
   ) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
+    final screenSize = MediaQuery.of(context).size;
     final tasksById = {for (final t in listaTotal) t.id: t};
-    final entries = effectiveWarnings.entries
-        .where((e) => e.value.isNotEmpty)
-        .map((e) => MapEntry(e.key, e.value))
-        .toList();
+    final entries = scopedWarnings.entries.toList();
     if (entries.isEmpty) return;
 
-    final isMobile = MediaQuery.of(context).size.width < 600;
+    final isMobile = screenSize.width < 600;
     if (isMobile) {
       showModalBottomSheet<void>(
         context: context,
@@ -799,15 +898,26 @@ class Dashboard extends StatelessWidget {
           minChildSize: 0.3,
           maxChildSize: 0.95,
           expand: false,
-          builder: (_, scrollController) => _buildAlertasConsolidadosContent(
-            context: ctx,
-            entries: entries,
-            tasksById: tasksById,
-            onClose: () => Navigator.of(ctx).pop(),
+          builder: (_, scrollController) => Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TFSpacing.s12,
+              vertical: TFSpacing.s8,
+            ),
+            child: _buildAlertasConsolidadosContent(
+              context: ctx,
+              entries: entries,
+              tasksById: tasksById,
+              scrollController: scrollController,
+              isLight: isLight,
+              onClose: () => Navigator.of(ctx).pop(),
+            ),
           ),
         ),
       );
     } else {
+      final dialogHeight = isLight
+          ? (screenSize.height * 0.55).clamp(220.0, 400.0).toDouble()
+          : 400.0;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -817,16 +927,19 @@ class Dashboard extends StatelessWidget {
             children: [
               Icon(Icons.warning_amber_rounded, color: colors.warning),
               const SizedBox(width: 10),
-              Text('Alertas Ativos', style: typography.sectionTitle),
+              Expanded(
+                child: Text('Alertas Ativos', style: typography.sectionTitle),
+              ),
             ],
           ),
           content: SizedBox(
             width: 520,
-            height: 400,
+            height: dialogHeight,
             child: _buildAlertasConsolidadosContent(
               context: ctx,
               entries: entries,
               tasksById: tasksById,
+              isLight: isLight,
               onClose: () => Navigator.of(ctx).pop(),
             ),
           ),
@@ -846,6 +959,8 @@ class Dashboard extends StatelessWidget {
     required BuildContext context,
     required List<MapEntry<String, List<TaskWarning>>> entries,
     required Map<String, Task> tasksById,
+    ScrollController? scrollController,
+    bool isLight = false,
     VoidCallback? onClose,
   }) {
     final colors = context.tfColors;
@@ -871,6 +986,7 @@ class Dashboard extends StatelessWidget {
           ),
         Expanded(
           child: ListView.builder(
+            controller: scrollController,
             itemCount: entries.length,
             itemBuilder: (context, index) {
               final taskId = entries[index].key;
@@ -879,45 +995,55 @@ class Dashboard extends StatelessWidget {
               final label = task?.tarefa ?? taskId;
               final maxSev = WarningSeverityTheme.maxSeverity(warnings);
               final color = WarningSeverityTheme.colorForSeverity(maxSev);
-              return Container(
-                margin: const EdgeInsets.only(bottom: TFSpacing.s4),
-                decoration: BoxDecoration(
+              final tileShape = RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                side: BorderSide(color: color.withValues(alpha: 0.4)),
+              );
+              return Padding(
+                padding: const EdgeInsets.only(bottom: TFSpacing.s4),
+                child: Material(
                   color: colors.surfaceSecondary,
-                  borderRadius: BorderRadius.circular(TFRadius.r8),
-                  border: Border.all(color: color.withValues(alpha: 0.4)),
-                ),
-                child: ListTile(
-                  leading: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(TFRadius.r4),
+                  shape: tileShape,
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(TFRadius.r8),
                     ),
-                    child: Center(
-                      child: Text(
-                        '${warnings.length}',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12),
+                    leading: Container(
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(TFRadius.r4),
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          '${warnings.length}',
+                          style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 12),
+                        ),
                       ),
                     ),
+                    title: Text(
+                      label,
+                      maxLines: isLight ? null : 2,
+                      overflow: isLight ? null : TextOverflow.ellipsis,
+                      softWrap: true,
+                      style: typography.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      '${warnings.length} alerta(s) · ${WarningSeverityTheme.labelForSeverity(maxSev)}',
+                      style: typography.caption.copyWith(color: colors.textSecondary),
+                    ),
+                    onTap: () {
+                      showWarningsPanel(
+                        context: context,
+                        taskTarefaLabel: label,
+                        warnings: warnings,
+                      );
+                    },
                   ),
-                  title: Text(
-                    label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${warnings.length} alerta(s) · ${WarningSeverityTheme.labelForSeverity(maxSev)}',
-                    style: typography.caption.copyWith(color: colors.textSecondary),
-                  ),
-                  onTap: () {
-                    showWarningsPanel(
-                      context: context,
-                      taskTarefaLabel: label,
-                      warnings: warnings,
-                    );
-                  },
                 ),
               );
             },
@@ -987,21 +1113,91 @@ class Dashboard extends StatelessWidget {
       );
     }
 
+    final isLight = _isLightTheme(context);
+    final itemConclusao = buildItem(
+      'Taxa de conclusão',
+      '${(taxaConclusao * 100).toStringAsFixed(1)}%',
+      colors.success,
+      Icons.trending_up,
+    );
+    final itemProdutividade = buildItem(
+      'Produtividade/dia',
+      prodDia.toStringAsFixed(2),
+      colors.primary,
+      Icons.bar_chart,
+    );
+    final itemEficiencia = buildItem(
+      'Eficiência (CONC / CONC+ATR)',
+      '${(eficiencia * 100).toStringAsFixed(1)}%',
+      colors.info,
+      Icons.speed,
+    );
+    final itemAtraso = buildItem(
+      'Atraso médio (dias)',
+      atrasoMedio.toStringAsFixed(1),
+      colors.danger,
+      Icons.timer,
+    );
+
+    if (isLight) {
+      final textScale = MediaQuery.textScalerOf(context).scale(14) / 14.0;
+      if (isMobile && textScale >= 1.8) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            itemConclusao,
+            const SizedBox(height: 8),
+            itemProdutividade,
+            const SizedBox(height: 8),
+            itemEficiencia,
+            const SizedBox(height: 8),
+            itemAtraso,
+          ],
+        );
+      }
+
+      return Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: itemConclusao),
+                const SizedBox(width: 8),
+                Expanded(child: itemProdutividade),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: itemEficiencia),
+                const SizedBox(width: 8),
+                Expanded(child: itemAtraso),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     return Column(
       children: [
         Row(
           children: [
-            Expanded(child: buildItem('Taxa de conclusão', '${(taxaConclusao * 100).toStringAsFixed(1)}%', colors.success, Icons.trending_up)),
+            Expanded(child: itemConclusao),
             const SizedBox(width: 8),
-            Expanded(child: buildItem('Produtividade/dia', prodDia.toStringAsFixed(2), colors.primary, Icons.bar_chart)),
+            Expanded(child: itemProdutividade),
           ],
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            Expanded(child: buildItem('Eficiência (CONC / CONC+ATR)', '${(eficiencia * 100).toStringAsFixed(1)}%', colors.info, Icons.speed)),
+            Expanded(child: itemEficiencia),
             const SizedBox(width: 8),
-            Expanded(child: buildItem('Atraso médio (dias)', atrasoMedio.toStringAsFixed(1), colors.danger, Icons.timer)),
+            Expanded(child: itemAtraso),
           ],
         ),
       ],
@@ -1011,6 +1207,7 @@ class Dashboard extends StatelessWidget {
   Widget _buildTaskPreviewList(BuildContext context, List<Task> tasks, bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
 
     if (tasks.isEmpty) {
       return Text(
@@ -1023,11 +1220,12 @@ class Dashboard extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
+            crossAxisAlignment: isLight ? CrossAxisAlignment.start : CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
                   t.tarefa,
-                  maxLines: 1,
+                  maxLines: isLight ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: typography.bodySmall.copyWith(fontWeight: FontWeight.w600),
                 ),
@@ -1047,6 +1245,40 @@ class Dashboard extends StatelessWidget {
   Widget _buildTag(BuildContext context, String label, String value, Color color, {bool wrap = false}) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
+
+    if (isLight) {
+      return Container(
+        constraints: const BoxConstraints(minHeight: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(TFRadius.r4),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
+        ),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$label: ',
+                style: typography.caption.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+              TextSpan(
+                text: value,
+                style: typography.caption.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          softWrap: true,
+        ),
+      );
+    }
 
     return Container(
       constraints: const BoxConstraints(minHeight: 28),
@@ -1140,6 +1372,7 @@ class Dashboard extends StatelessWidget {
   Widget _buildStatusDistribution(BuildContext context, Map<String, int> distribution, int total, bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
 
     String statusDescricao(String sigla) {
       final key = sigla.trim().toUpperCase();
@@ -1155,51 +1388,176 @@ class Dashboard extends StatelessWidget {
       return map[key] ?? sigla;
     }
 
-    return Column(
-      children: distribution.entries.map((entry) {
-        final percentage = total > 0 ? (entry.value / total * 100) : 0.0;
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              SizedBox(
-                width: isMobile ? 70 : 90,
-                child: Text(
-                  statusDescricao(entry.key),
-                  style: typography.caption,
-                  overflow: TextOverflow.ellipsis,
+    if (!isLight) {
+      return Column(
+        children: distribution.entries.map((entry) {
+          final percentage = total > 0 ? (entry.value / total * 100) : 0.0;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: isMobile ? 70 : 90,
+                  child: Text(
+                    statusDescricao(entry.key),
+                    style: typography.caption,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(TFRadius.rFull),
-                  child: LinearProgressIndicator(
-                    value: percentage / 100,
-                    minHeight: 8,
-                    backgroundColor: colors.surfaceSecondary,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      entry.key.contains('ANDA') ? colors.warning :
-                      entry.key.contains('CONC') || entry.key.contains('RPAR') ? colors.success :
-                      entry.key.contains('CANC') ? colors.danger :
-                      colors.primary,
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(TFRadius.rFull),
+                    child: LinearProgressIndicator(
+                      value: percentage / 100,
+                      minHeight: 8,
+                      backgroundColor: colors.surfaceSecondary,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        entry.key.contains('ANDA') ? colors.warning :
+                        entry.key.contains('CONC') || entry.key.contains('RPAR') ? colors.success :
+                        entry.key.contains('CANC') ? colors.danger :
+                        colors.primary,
+                      ),
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Text(
+                  '${entry.value} (${percentage.toStringAsFixed(1)}%)',
+                  style: typography.caption.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14.0;
+        final useStackedLayout =
+            isMobile ||
+            (constraints.hasBoundedWidth && constraints.maxWidth < 360.0) ||
+            textScale > 1.25;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: distribution.entries.map((entry) {
+            final percentage = total > 0 ? (entry.value / total * 100) : 0.0;
+            final label = statusDescricao(entry.key);
+            final metricText = '${entry.value} (${percentage.toStringAsFixed(1)}%)';
+            final barColor = entry.key.contains('ANDA')
+                ? colors.warning
+                : entry.key.contains('CONC') || entry.key.contains('RPAR')
+                    ? colors.success
+                    : entry.key.contains('CANC')
+                        ? colors.danger
+                        : colors.primary;
+
+            final progressBar = ClipRRect(
+              borderRadius: BorderRadius.circular(TFRadius.rFull),
+              child: LinearProgressIndicator(
+                value: percentage / 100,
+                minHeight: 8,
+                backgroundColor: colors.surfaceSecondary,
+                valueColor: AlwaysStoppedAnimation<Color>(barColor),
               ),
-              const SizedBox(width: 8),
-              Text(
-                '${entry.value} (${percentage.toStringAsFixed(1)}%)',
-                style: typography.caption.copyWith(fontWeight: FontWeight.bold),
+            );
+
+            if (useStackedLayout) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: typography.caption,
+                            softWrap: true,
+                          ),
+                        ),
+                        const SizedBox(width: TFSpacing.s8),
+                        Text(
+                          metricText,
+                          textAlign: TextAlign.right,
+                          style: typography.caption.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TFSpacing.s4),
+                    progressBar,
+                  ],
+                ),
+              );
+            }
+
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 150,
+                    child: Text(
+                      label,
+                      style: typography.caption,
+                      softWrap: true,
+                    ),
+                  ),
+                  const SizedBox(width: TFSpacing.s8),
+                  Expanded(child: progressBar),
+                  const SizedBox(width: TFSpacing.s8),
+                  Text(
+                    metricText,
+                    style: typography.caption.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          }).toList(),
         );
-      }).toList(),
+      },
+    );
+  }
+
+  Widget _buildKeyValueDistributionRow(
+    BuildContext context,
+    String label,
+    int count,
+  ) {
+    final typography = context.tfTypography;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: typography.bodySmall,
+              softWrap: true,
+            ),
+          ),
+          const SizedBox(width: TFSpacing.s8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 28),
+            child: Text(
+              count.toString(),
+              textAlign: TextAlign.right,
+              style: typography.bodySmall.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildTypeDistribution(BuildContext context, Map<String, int> distribution, bool isMobile) {
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
 
     return FutureBuilder<List<TipoAtividade>>(
       future: TipoAtividadeService().getTiposAtividadeAtivos(),
@@ -1217,6 +1575,10 @@ class Dashboard extends StatelessWidget {
 
         return Column(
           children: distribution.entries.map((entry) {
+            final label = tipoDescricao(entry.key);
+            if (isLight) {
+              return _buildKeyValueDistributionRow(context, label, entry.value);
+            }
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
@@ -1224,7 +1586,7 @@ class Dashboard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      tipoDescricao(entry.key),
+                      label,
                       style: typography.bodySmall,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1244,9 +1606,13 @@ class Dashboard extends StatelessWidget {
 
   Widget _buildRegionalDistribution(BuildContext context, Map<String, int> distribution, bool isMobile) {
     final typography = context.tfTypography;
+    final isLight = _isLightTheme(context);
 
     return Column(
       children: distribution.entries.map((entry) {
+        if (isLight) {
+          return _buildKeyValueDistributionRow(context, entry.key, entry.value);
+        }
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(

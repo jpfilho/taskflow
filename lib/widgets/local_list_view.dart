@@ -758,10 +758,6 @@ class LocalListViewPresentation extends StatelessWidget {
       onChanged: onSearchChanged,
     );
 
-    if (!hasActiveFilters) {
-      return searchField;
-    }
-
     final clearButton = TFButton(
       label: 'Limpar Filtros',
       variant: TFButtonVariant.secondary,
@@ -777,14 +773,13 @@ class LocalListViewPresentation extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           searchField,
-          SizedBox(height: spacing.xs),
-          if (availableWidth < 560)
-            clearButton
-          else
-            Align(
-              alignment: Alignment.centerLeft,
-              child: clearButton,
-            ),
+          if (hasActiveFilters) ...[
+            SizedBox(height: spacing.xs),
+            if (availableWidth < 560)
+              clearButton
+            else
+              Align(alignment: Alignment.centerLeft, child: clearButton),
+          ],
         ],
       );
     }
@@ -793,8 +788,10 @@ class LocalListViewPresentation extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: searchField),
-        SizedBox(width: spacing.sm),
-        clearButton,
+        if (hasActiveFilters) ...[
+          SizedBox(width: spacing.sm),
+          clearButton,
+        ],
       ],
     );
   }

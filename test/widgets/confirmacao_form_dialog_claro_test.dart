@@ -2,14 +2,17 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:task2026/config/supabase_config.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/models/confirmacao.dart';
 import 'package:task2026/models/confirmacao_sap.dart';
 import 'package:task2026/services/confirmacao_sap_service.dart';
 import 'package:task2026/services/confirmacao_service.dart';
 import 'package:task2026/widgets/confirmacao_form_dialog.dart';
+
+import '../integracao_local/captura_r3.dart';
 
 class _FakeConfirmacaoService implements ConfirmacaoService {
   int createCalls = 0;
@@ -40,6 +43,23 @@ class _FakeConfirmacaoSapService implements ConfirmacaoSapService {
   String? lastFilterOrdem;
 
   _FakeConfirmacaoSapService({this.items = const []});
+
+  @override
+  Future<({List<ConfirmacaoSap> itens, int total})> getPagina({
+    String? search,
+    Map<String, dynamic>? filters,
+    int page = 0,
+    int pageSize = 50,
+  }) async {
+    final itens = await list(
+      search: search,
+      filters: filters,
+      page: page,
+      pageSize: pageSize,
+    );
+    final total = await count(search: search, filters: filters);
+    return (itens: itens, total: total);
+  }
 
   @override
   Future<List<ConfirmacaoSap>> list({
@@ -126,9 +146,16 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
-    try {
-      await SupabaseConfig.initialize();
-    } catch (_) {}
+    await Supabase.initialize(
+      url: 'http://127.0.0.1:9',
+      anonKey: 'formulario-iw41-fixture-local',
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        detectSessionInUri: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+      httpClient: MockClient((_) async => throw StateError('Rede bloqueada no teste')),
+    );
   });
 
   group('UI-HORAS-004 — ConfirmacaoFormDialog (Tema Claro)', () {
@@ -137,6 +164,7 @@ void main() {
       (tester) async {
         const keyboardHeight = 280.0;
 
+        await prepararCapturaR3(tester);
         await _pumpDialogHost(
           tester,
           viewportSize: const Size(360, 780),
@@ -173,6 +201,7 @@ void main() {
         expect(cancelRect.bottom, lessThanOrEqualTo(visibleBottomAboveKeyboard));
         expect(saveRect.right, lessThanOrEqualTo(360.0));
         expect(cancelRect.left, greaterThanOrEqualTo(0.0));
+        await capturarR3(tester, 'iw41-form-acoes-com-teclado', pasta: 'r13');
 
         // Validação local impede envio quando obrigatórios estão vazios
         await tester.tap(find.text('Salvar'));

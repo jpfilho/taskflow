@@ -9,8 +9,12 @@ import '../design_system/foundations/tf_spacing.dart';
 import '../design_system/foundations/tf_typography.dart';
 import '../models/nota_sap.dart';
 import '../models/nota_sap_analise.dart';
+import '../models/nota_sap_similaridade.dart';
 import '../services/auth_service_simples.dart';
+import '../services/nota_historico_tecnico_service.dart';
 import '../services/nota_sap_analise_service.dart';
+import '../services/nota_sap_grupo_service.dart';
+import '../services/nota_sap_similaridade_service.dart';
 import '../services/theme_service.dart';
 import 'nota_workspace/nota_workspace_analysis_tab.dart';
 import 'nota_workspace/nota_workspace_attachments_tab.dart';
@@ -37,6 +41,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
   final void Function(NotaSAP nota)? onVincularTarefaExistenteComNota;
   final void Function(List<NotaSAP> notas)? onVincularMultiplasNotas;
   final NotaSapAnaliseService? service;
+  final NotaSapSimilaridadeService? similaridadeService;
+  final NotaSapGrupoService? grupoService;
+  final NotaHistoricoTecnicoService? historicoService;
+  final ResultadoSimilaridadeNotaSap? dadosSimilaridadeIniciais;
   final int initialTab;
   final bool readOnly;
 
@@ -55,6 +63,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
     this.onVincularTarefaExistenteComNota,
     this.onVincularMultiplasNotas,
     this.service,
+    this.similaridadeService,
+    this.grupoService,
+    this.historicoService,
+    this.dadosSimilaridadeIniciais,
     this.initialTab = 0,
     this.readOnly = false,
   });
@@ -77,6 +89,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
     void Function(NotaSAP nota)? onVincularTarefaExistenteComNota,
     void Function(List<NotaSAP> notas)? onVincularMultiplasNotas,
     NotaSapAnaliseService? service,
+    NotaSapSimilaridadeService? similaridadeService,
+    NotaSapGrupoService? grupoService,
+    NotaHistoricoTecnicoService? historicoService,
+    ResultadoSimilaridadeNotaSap? dadosSimilaridadeIniciais,
     int initialTab = 0,
     bool readOnly = false,
   }) async {
@@ -115,6 +131,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
               onVincularTarefaExistenteComNota: onVincularTarefaExistenteComNota,
               onVincularMultiplasNotas: onVincularMultiplasNotas,
               service: service,
+              similaridadeService: similaridadeService,
+              grupoService: grupoService,
+              historicoService: historicoService,
+              dadosSimilaridadeIniciais: dadosSimilaridadeIniciais,
               initialTab: initialTab,
               readOnly: readOnly,
             ),
@@ -139,6 +159,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
             onVincularTarefaExistenteComNota: onVincularTarefaExistenteComNota,
             onVincularMultiplasNotas: onVincularMultiplasNotas,
             service: service,
+            similaridadeService: similaridadeService,
+            grupoService: grupoService,
+            historicoService: historicoService,
+            dadosSimilaridadeIniciais: dadosSimilaridadeIniciais,
             initialTab: initialTab,
             readOnly: readOnly,
           ),
@@ -751,6 +775,11 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
         NotaSapSimilaridadePanel(
           key: ValueKey('tab_similarity_${_notaAtual.id}'),
           nota: _notaAtual,
+          service: widget.similaridadeService,
+          grupoService: widget.grupoService,
+          historicoService: widget.historicoService,
+          analiseService: _service,
+          dadosIniciais: widget.dadosSimilaridadeIniciais,
           onAbrirNotaHistorica: widget.readOnly
               ? null
               : (notaHistorica) {
@@ -1001,6 +1030,13 @@ class _NotaAnaliseWorkspacePresentationState
     extends State<NotaAnaliseWorkspacePresentation>
     with SingleTickerProviderStateMixin {
   TabController? _ownedTabController;
+  final GlobalKey<NestedScrollViewState> _nestedScrollKey =
+      GlobalKey<NestedScrollViewState>();
+  final FocusNode _tabBodyFocusNode = FocusNode(
+    debugLabel: 'NotaWorkspaceTabBodyFocus',
+  );
+  bool _contextoCompactoExpandido = false;
+  double _ultimoViewInsetsBottom = 0.0;
 
   TabController get _effectiveTabController =>
       widget.tabController ?? _ownedTabController!;
@@ -1049,6 +1085,7 @@ class _NotaAnaliseWorkspacePresentationState
 
   @override
   void dispose() {
+    _tabBodyFocusNode.dispose();
     _ownedTabController?.removeListener(_onOwnedTabChanged);
     _ownedTabController?.dispose();
     super.dispose();
@@ -1430,6 +1467,264 @@ class _NotaAnaliseWorkspacePresentationState
     );
   }
 
+  Widget _buildCabecalhoBadgesEstreito(
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    required Color statusColor,
+  }) {
+    final notaAtual = widget.notaAtual;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: spacing.xs,
+      runSpacing: spacing.xs,
+      children: [
+        _buildStatusBadge(
+          backgroundColor: statusColor.withAlpha(30),
+          borderColor: statusColor.withAlpha(100),
+          leading: Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: statusColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          gap: spacing.xs,
+          label: widget.currentStatus.label,
+          textStyle: typography.labelSmall.copyWith(
+            color: statusColor,
+            fontWeight: FontWeight.bold,
+          ),
+          allowWrap: true,
+        ),
+        if (notaAtual.statusSistema != null &&
+            notaAtual.statusSistema!.trim().isNotEmpty)
+          Builder(builder: (context) {
+            final sis = notaAtual.statusSistema!.toUpperCase();
+            final isConcluida = sis.contains('ENCE') ||
+                sis.contains('ENTE') ||
+                sis.contains('MSEN');
+            final bg = isConcluida
+                ? const Color(0xFFF0FDF4)
+                : const Color(0xFFFFF7ED);
+            final border = isConcluida
+                ? const Color(0xFF86EFAC)
+                : const Color(0xFFFDBA74);
+            final textCol = isConcluida
+                ? const Color(0xFF15803D)
+                : const Color(0xFFC2410C);
+            return _buildStatusBadge(
+              backgroundColor: bg,
+              borderColor: border,
+              leading: Icon(
+                Icons.settings_suggest_outlined,
+                size: 12,
+                color: textCol,
+              ),
+              gap: spacing.xs,
+              label: 'Sis: ${notaAtual.statusSistema!.trim()}',
+              textStyle: typography.labelSmall.copyWith(
+                color: textCol,
+                fontWeight: FontWeight.bold,
+              ),
+              allowWrap: true,
+            );
+          }),
+        if (notaAtual.statusUsuario != null &&
+            notaAtual.statusUsuario!.trim().isNotEmpty)
+          _buildStatusBadge(
+            backgroundColor: const Color(0xFFF5F3FF),
+            borderColor: const Color(0xFFDDD6FE),
+            leading: const Icon(
+              Icons.person_outline_rounded,
+              size: 12,
+              color: Color(0xFF6D28D9),
+            ),
+            gap: spacing.xs,
+            label: 'Usu: ${notaAtual.statusUsuario!.trim()}',
+            textStyle: typography.labelSmall.copyWith(
+              color: const Color(0xFF6D28D9),
+              fontWeight: FontWeight.bold,
+            ),
+            allowWrap: true,
+          ),
+        if (widget.readOnly)
+          _buildStatusBadge(
+            backgroundColor: Colors.blueGrey.withAlpha(30),
+            borderColor: Colors.blueGrey.withAlpha(100),
+            leading: const Icon(
+              Icons.visibility_outlined,
+              size: 12,
+              color: Colors.blueGrey,
+            ),
+            gap: spacing.xs,
+            label: 'Modo Consulta',
+            textStyle: typography.labelSmall.copyWith(
+              color: Colors.blueGrey,
+              fontWeight: FontWeight.bold,
+            ),
+            allowWrap: true,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBotaoContextoCompacto(
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    required Color statusColor,
+  }) {
+    final rotulo = _contextoCompactoExpandido
+        ? 'Ocultar detalhes da nota'
+        : 'Detalhes da nota';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle, width: 1),
+        ),
+      ),
+      child: Semantics(
+        button: true,
+        expanded: _contextoCompactoExpandido,
+        label: 'Detalhes, observações e tags da nota',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              setState(() {
+                _contextoCompactoExpandido = !_contextoCompactoExpandido;
+              });
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: spacing.md,
+                  vertical: spacing.xs,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    SizedBox(width: spacing.xs),
+                    Expanded(
+                      child: Text(
+                        rotulo,
+                        softWrap: true,
+                        style: typography.caption.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: spacing.xs),
+                    Icon(
+                      _contextoCompactoExpandido
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContextoCompactoExpandido(
+    TFSemanticColors colors,
+    TFTypography typography,
+    TFSpacing spacing, {
+    required Color statusColor,
+    required String prefixoLocalSala,
+    required bool temDescricao,
+  }) {
+    final notaAtual = widget.notaAtual;
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle, width: 1),
+        ),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.md,
+        vertical: spacing.sm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildCabecalhoBadgesEstreito(
+            colors,
+            typography,
+            spacing,
+            statusColor: statusColor,
+          ),
+          if (temDescricao) ...[
+            SizedBox(height: spacing.xs),
+            Text.rich(
+              TextSpan(
+                children: [
+                  if (prefixoLocalSala.isNotEmpty) ...[
+                    TextSpan(
+                      text: prefixoLocalSala,
+                      style: typography.bodyMedium.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (notaAtual.descricao != null &&
+                        notaAtual.descricao!.trim().isNotEmpty)
+                      TextSpan(
+                        text: ' — ',
+                        style: typography.bodyMedium.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.normal,
+                        ),
+                      ),
+                  ],
+                  if (notaAtual.descricao != null &&
+                      notaAtual.descricao!.trim().isNotEmpty)
+                    TextSpan(
+                      text: notaAtual.descricao!.trim(),
+                      style: typography.bodyMedium.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+              softWrap: true,
+            ),
+          ],
+          SizedBox(height: spacing.xxs),
+          Text(
+            _buildResumoMetadadosCabecalho(),
+            style: typography.caption.copyWith(
+              color: colors.textSecondary,
+            ),
+            softWrap: true,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCabecalho(
     BuildContext context,
     TFSemanticColors colors,
@@ -1440,6 +1735,7 @@ class _NotaAnaliseWorkspacePresentationState
     required bool temDescricao,
     required bool isLightTheme,
     required bool isClaroEstreito,
+    bool isClaroAlturaCompacta = false,
     required double localWidth,
   }) {
     final notaAtual = widget.notaAtual;
@@ -1447,8 +1743,8 @@ class _NotaAnaliseWorkspacePresentationState
     if (isClaroEstreito) {
       return Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: spacing.md,
-          vertical: spacing.sm,
+          horizontal: isClaroAlturaCompacta ? spacing.sm : spacing.md,
+          vertical: isClaroAlturaCompacta ? spacing.xs : spacing.sm,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1458,13 +1754,18 @@ class _NotaAnaliseWorkspacePresentationState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: EdgeInsets.all(spacing.sm),
+                  padding: EdgeInsets.all(
+                    isClaroAlturaCompacta ? spacing.xs : spacing.sm,
+                  ),
                   decoration: BoxDecoration(
                     color: colors.primary.withAlpha(25),
                     borderRadius: BorderRadius.circular(TFRadius.r8),
                   ),
-                  child: Icon(Icons.assignment,
-                      color: colors.primary, size: 22),
+                  child: Icon(
+                    Icons.assignment,
+                    color: colors.primary,
+                    size: isClaroAlturaCompacta ? 18 : 22,
+                  ),
                 ),
                 SizedBox(width: spacing.sm),
                 Expanded(
@@ -1529,154 +1830,68 @@ class _NotaAnaliseWorkspacePresentationState
                 ),
               ],
             ),
-            SizedBox(height: spacing.xs),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: spacing.xs,
-              runSpacing: spacing.xs,
-              children: [
-                _buildStatusBadge(
-                  backgroundColor: statusColor.withAlpha(30),
-                  borderColor: statusColor.withAlpha(100),
-                  leading: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  gap: spacing.xs,
-                  label: widget.currentStatus.label,
-                  textStyle: typography.labelSmall.copyWith(
-                    color: statusColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  allowWrap: true,
-                ),
-                if (notaAtual.statusSistema != null &&
-                    notaAtual.statusSistema!.trim().isNotEmpty)
-                  Builder(builder: (context) {
-                    final sis = notaAtual.statusSistema!.toUpperCase();
-                    final isConcluida = sis.contains('ENCE') ||
-                        sis.contains('ENTE') ||
-                        sis.contains('MSEN');
-                    final bg = isConcluida
-                        ? const Color(0xFFF0FDF4)
-                        : const Color(0xFFFFF7ED);
-                    final border = isConcluida
-                        ? const Color(0xFF86EFAC)
-                        : const Color(0xFFFDBA74);
-                    final textCol = isConcluida
-                        ? const Color(0xFF15803D)
-                        : const Color(0xFFC2410C);
-                    return _buildStatusBadge(
-                      backgroundColor: bg,
-                      borderColor: border,
-                      leading: Icon(
-                        Icons.settings_suggest_outlined,
-                        size: 12,
-                        color: textCol,
-                      ),
-                      gap: spacing.xs,
-                      label: 'Sis: ${notaAtual.statusSistema!.trim()}',
-                      textStyle: typography.labelSmall.copyWith(
-                        color: textCol,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      allowWrap: true,
-                    );
-                  }),
-                if (notaAtual.statusUsuario != null &&
-                    notaAtual.statusUsuario!.trim().isNotEmpty)
-                  _buildStatusBadge(
-                    backgroundColor: const Color(0xFFF5F3FF),
-                    borderColor: const Color(0xFFDDD6FE),
-                    leading: const Icon(
-                      Icons.person_outline_rounded,
-                      size: 12,
-                      color: Color(0xFF6D28D9),
-                    ),
-                    gap: spacing.xs,
-                    label: 'Usu: ${notaAtual.statusUsuario!.trim()}',
-                    textStyle: typography.labelSmall.copyWith(
-                      color: const Color(0xFF6D28D9),
-                      fontWeight: FontWeight.bold,
-                    ),
-                    allowWrap: true,
-                  ),
-                if (widget.readOnly)
-                  _buildStatusBadge(
-                    backgroundColor: Colors.blueGrey.withAlpha(30),
-                    borderColor: Colors.blueGrey.withAlpha(100),
-                    leading: const Icon(
-                      Icons.visibility_outlined,
-                      size: 12,
-                      color: Colors.blueGrey,
-                    ),
-                    gap: spacing.xs,
-                    label: 'Modo Consulta',
-                    textStyle: typography.labelSmall.copyWith(
-                      color: Colors.blueGrey,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    allowWrap: true,
-                  ),
-              ],
-            ),
-            if (temDescricao) ...[
+            if (!isClaroAlturaCompacta) ...[
               SizedBox(height: spacing.xs),
-              Tooltip(
-                message: _buildTextoCompletoNota(),
-                waitDuration: const Duration(milliseconds: 500),
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      if (prefixoLocalSala.isNotEmpty) ...[
-                        TextSpan(
-                          text: prefixoLocalSala,
-                          style: typography.bodyMedium.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.bold,
+              _buildCabecalhoBadgesEstreito(
+                colors,
+                typography,
+                spacing,
+                statusColor: statusColor,
+              ),
+              if (temDescricao) ...[
+                SizedBox(height: spacing.xs),
+                Tooltip(
+                  message: _buildTextoCompletoNota(),
+                  waitDuration: const Duration(milliseconds: 500),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        if (prefixoLocalSala.isNotEmpty) ...[
+                          TextSpan(
+                            text: prefixoLocalSala,
+                            style: typography.bodyMedium.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
+                          if (notaAtual.descricao != null &&
+                              notaAtual.descricao!.trim().isNotEmpty)
+                            TextSpan(
+                              text: ' — ',
+                              style: typography.bodyMedium.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.normal,
+                              ),
+                            ),
+                        ],
                         if (notaAtual.descricao != null &&
                             notaAtual.descricao!.trim().isNotEmpty)
                           TextSpan(
-                            text: ' — ',
+                            text: notaAtual.descricao!.trim(),
                             style: typography.bodyMedium.copyWith(
-                              color: colors.textSecondary,
-                              fontWeight: FontWeight.normal,
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                       ],
-                      if (notaAtual.descricao != null &&
-                          notaAtual.descricao!.trim().isNotEmpty)
-                        TextSpan(
-                          text: notaAtual.descricao!.trim(),
-                          style: typography.bodyMedium.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                    ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
+              ],
+              SizedBox(height: spacing.xxs),
+              Text(
+                _buildResumoMetadadosCabecalho(),
+                style: typography.caption.copyWith(
+                  color: colors.textSecondary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
-            SizedBox(height: spacing.xxs),
-            Text(
-              _buildResumoMetadadosCabecalho(),
-              style: typography.caption.copyWith(
-                color: colors.textSecondary,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
             if (_temNavegacao) ...[
-              SizedBox(height: spacing.sm),
+              SizedBox(height: isClaroAlturaCompacta ? spacing.xs : spacing.sm),
               _buildNavegacaoNotas(
                 colors,
                 typography,
@@ -1931,10 +2146,60 @@ class _NotaAnaliseWorkspacePresentationState
     TFTypography typography,
     TFSpacing spacing, {
     required bool isClaroEstreito,
+    bool isClaroAlturaCompacta = false,
     required double localWidth,
   }) {
     if (isClaroEstreito) {
       final scaledTabFontSize = MediaQuery.textScalerOf(context).scale(13.0);
+
+      if (isClaroAlturaCompacta) {
+        final compactRowTabHeight =
+            math.max(48.0, (scaledTabFontSize * 2.4) + 12.0);
+        final maxTabLabelWidth = math.max(
+          120.0,
+          math.min(240.0, localWidth - (spacing.md * 4.0) - 24.0),
+        );
+
+        return TabBar(
+          controller: _effectiveTabController,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          labelPadding: EdgeInsets.symmetric(horizontal: spacing.sm),
+          labelColor: colors.primary,
+          unselectedLabelColor: colors.textSecondary,
+          indicatorColor: colors.primary,
+          indicatorWeight: 3.0,
+          labelStyle: typography.bodyMedium.copyWith(
+            fontSize: 13.0,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+          ),
+          tabs: _kWorkspaceTabs
+              .map(
+                (tab) => Tab(
+                  height: compactRowTabHeight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(tab.icon, size: 18.0),
+                      SizedBox(width: spacing.xs),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxTabLabelWidth),
+                        child: Text(
+                          tab.label,
+                          maxLines: 2,
+                          softWrap: true,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+              .toList(),
+        );
+      }
+
       final compactTabHeight = math.max(72.0, 38.0 + scaledTabFontSize * 2.6);
       final maxTabLabelWidth = math.max(
         120.0,
@@ -2046,89 +2311,159 @@ class _NotaAnaliseWorkspacePresentationState
         },
         child: Focus(
           autofocus: true,
-          child: Scaffold(
-            backgroundColor: colors.surface,
-            body: LayoutBuilder(
-              builder: (context, constraints) {
-                final localWidth = constraints.maxWidth.isFinite
-                    ? constraints.maxWidth
-                    : MediaQuery.sizeOf(context).width;
-                final isLightTheme =
-                    ThemeService.getCurrentTheme() == AppTheme.light;
-                final isClaroEstreito =
-                    isLightTheme && localWidth < TFBreakpoints.xs;
+          child: LayoutBuilder(
+            builder: (context, outerConstraints) {
+              final localWidth = outerConstraints.maxWidth.isFinite
+                  ? outerConstraints.maxWidth
+                  : MediaQuery.sizeOf(context).width;
+              final outerHeight = outerConstraints.maxHeight.isFinite
+                  ? outerConstraints.maxHeight
+                  : MediaQuery.sizeOf(context).height;
+              final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+              final isLightTheme =
+                  ThemeService.getCurrentTheme() == AppTheme.light;
+              final isClaroEstreito =
+                  isLightTheme && localWidth < TFBreakpoints.xs;
+              final ocultarRodapeComTeclado =
+                  isClaroEstreito && viewInsetsBottom > 0;
 
-                final headerContainer = Container(
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    border: Border(
-                      bottom: BorderSide(color: colors.borderSubtle),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildCabecalho(
-                        context,
-                        colors,
-                        typography,
-                        spacing,
-                        statusColor: statusColor,
-                        prefixoLocalSala: prefixoLocalSala,
-                        temDescricao: temDescricao,
-                        isLightTheme: isLightTheme,
-                        isClaroEstreito: isClaroEstreito,
-                        localWidth: localWidth,
+              if (isClaroEstreito &&
+                  viewInsetsBottom > 0 &&
+                  viewInsetsBottom > _ultimoViewInsetsBottom) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
+                  final outer = _nestedScrollKey.currentState?.outerController;
+                  if (outer != null &&
+                      outer.hasClients &&
+                      _tabBodyFocusNode.hasFocus) {
+                    final target = outer.position.maxScrollExtent;
+                    if (outer.offset < target) {
+                      outer.jumpTo(target);
+                    }
+                  }
+                });
+              }
+              _ultimoViewInsetsBottom = viewInsetsBottom;
+
+              return Scaffold(
+                backgroundColor: colors.surface,
+                body: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final bodyWidth = constraints.maxWidth.isFinite
+                        ? constraints.maxWidth
+                        : localWidth;
+                    final bodyHeight = constraints.maxHeight.isFinite
+                        ? constraints.maxHeight
+                        : math.max(0.0, outerHeight - viewInsetsBottom);
+                    final isClaroAlturaCompacta = isClaroEstreito &&
+                        (bodyHeight < 640.0 || viewInsetsBottom > 0);
+
+                    final headerContainer = Container(
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        border: Border(
+                          bottom: BorderSide(color: colors.borderSubtle),
+                        ),
                       ),
-                      _buildTabBar(
-                        context,
-                        colors,
-                        typography,
-                        spacing,
-                        isClaroEstreito: isClaroEstreito,
-                        localWidth: localWidth,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildCabecalho(
+                            context,
+                            colors,
+                            typography,
+                            spacing,
+                            statusColor: statusColor,
+                            prefixoLocalSala: prefixoLocalSala,
+                            temDescricao: temDescricao,
+                            isLightTheme: isLightTheme,
+                            isClaroEstreito: isClaroEstreito,
+                            isClaroAlturaCompacta: isClaroAlturaCompacta,
+                            localWidth: bodyWidth,
+                          ),
+                          _buildTabBar(
+                            context,
+                            colors,
+                            typography,
+                            spacing,
+                            isClaroEstreito: isClaroEstreito,
+                            isClaroAlturaCompacta: isClaroAlturaCompacta,
+                            localWidth: bodyWidth,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                );
-                final painelObservacoes = _buildPainelObservacoesPersistente(
-                  colors,
-                  typography,
-                  spacing,
-                  isClaroEstreito: isClaroEstreito,
-                );
-                final barraTags = _buildBarraDeTagsPersistente(
-                  colors,
-                  typography,
-                );
-                final tabBarView = TabBarView(
-                  controller: _effectiveTabController,
-                  children: widget.tabViews,
-                );
+                    );
+                    final painelObservacoes = _buildPainelObservacoesPersistente(
+                      colors,
+                      typography,
+                      spacing,
+                      isClaroEstreito: isClaroEstreito,
+                    );
+                    final barraTags = _buildBarraDeTagsPersistente(
+                      colors,
+                      typography,
+                    );
+                    final tabBarView = Focus(
+                      focusNode: _tabBodyFocusNode,
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      child: TabBarView(
+                        controller: _effectiveTabController,
+                        children: widget.tabViews,
+                      ),
+                    );
 
-                if (isClaroEstreito) {
-                  return NestedScrollView(
-                    headerSliverBuilder: (context, innerBoxIsScrolled) => [
-                      SliverToBoxAdapter(child: headerContainer),
-                      SliverToBoxAdapter(child: painelObservacoes),
-                      SliverToBoxAdapter(child: barraTags),
-                    ],
-                    body: tabBarView,
-                  );
-                }
+                    if (isClaroEstreito) {
+                      return NestedScrollView(
+                        key: _nestedScrollKey,
+                        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                          SliverToBoxAdapter(child: headerContainer),
+                          if (isClaroAlturaCompacta) ...[
+                            SliverToBoxAdapter(
+                              child: _buildBotaoContextoCompacto(
+                                colors,
+                                typography,
+                                spacing,
+                                statusColor: statusColor,
+                              ),
+                            ),
+                            if (_contextoCompactoExpandido) ...[
+                              SliverToBoxAdapter(
+                                child: _buildContextoCompactoExpandido(
+                                  colors,
+                                  typography,
+                                  spacing,
+                                  statusColor: statusColor,
+                                  prefixoLocalSala: prefixoLocalSala,
+                                  temDescricao: temDescricao,
+                                ),
+                              ),
+                              SliverToBoxAdapter(child: painelObservacoes),
+                              SliverToBoxAdapter(child: barraTags),
+                            ],
+                          ] else ...[
+                            SliverToBoxAdapter(child: painelObservacoes),
+                            SliverToBoxAdapter(child: barraTags),
+                          ],
+                        ],
+                        body: tabBarView,
+                      );
+                    }
 
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    headerContainer,
-                    painelObservacoes,
-                    barraTags,
-                    Expanded(child: tabBarView),
-                  ],
-                );
-              },
-            ),
-            bottomNavigationBar: Container(
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        headerContainer,
+                        painelObservacoes,
+                        barraTags,
+                        Expanded(child: tabBarView),
+                      ],
+                    );
+                  },
+                ),
+                bottomNavigationBar: ocultarRodapeComTeclado
+                    ? null
+                    : Container(
               padding: EdgeInsets.symmetric(
                 horizontal: spacing.md,
                 vertical: spacing.sm,
@@ -2346,6 +2681,8 @@ class _NotaAnaliseWorkspacePresentationState
                 },
               ),
             ),
+              );
+            },
           ),
         ),
       ),

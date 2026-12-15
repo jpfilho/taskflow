@@ -760,9 +760,14 @@ class DivisaoListViewPresentation extends StatelessWidget {
       prefixIcon: Icon(TFIcons.search, size: 18, color: colors.textSecondary),
     );
 
-    if (!hasActiveFilters) {
-      return searchField;
-    }
+    final clearButton = TFButton(
+      label: 'Limpar Filtros',
+      variant: TFButtonVariant.secondary,
+      leadingIcon: Icons.filter_alt_off,
+      allowMultiline: true,
+      fullWidth: stackClearAction,
+      onPressed: onClearAllFilters,
+    );
 
     if (stackClearAction) {
       return Column(
@@ -770,15 +775,10 @@ class DivisaoListViewPresentation extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           searchField,
-          SizedBox(height: spacing.xs),
-          TFButton(
-            label: 'Limpar Filtros',
-            variant: TFButtonVariant.secondary,
-            leadingIcon: Icons.filter_alt_off,
-            allowMultiline: true,
-            fullWidth: true,
-            onPressed: onClearAllFilters,
-          ),
+          if (hasActiveFilters) ...[
+            SizedBox(height: spacing.xs),
+            clearButton,
+          ],
         ],
       );
     }
@@ -787,14 +787,10 @@ class DivisaoListViewPresentation extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: searchField),
-        SizedBox(width: spacing.sm),
-        TFButton(
-          label: 'Limpar Filtros',
-          variant: TFButtonVariant.secondary,
-          leadingIcon: Icons.filter_alt_off,
-          allowMultiline: true,
-          onPressed: onClearAllFilters,
-        ),
+        if (hasActiveFilters) ...[
+          SizedBox(width: spacing.sm),
+          clearButton,
+        ],
       ],
     );
   }

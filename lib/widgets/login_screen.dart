@@ -21,6 +21,8 @@ class AxiaColors {
   static const glassOverlay = Color(0x80000000); // 50% opacity black
 }
 
+enum _AuthFeedback { error, warning, success }
+
 class LoginScreen extends StatefulWidget {
   final VoidCallback? onLoginSuccess;
 
@@ -31,6 +33,10 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  // O cartão de autenticação mantém a superfície escura em todos os temas.
+  static final _cardColors = TFSemanticColors.dark();
+  static const _fieldErrorColor = TFPrimitiveColors.red100;
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -40,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _azureAuthService = AzureAuthService();
   final _azureAuthServiceWeb = AzureAuthServiceWeb();
   final bool _azureLoginEnabled = true; // Ativado para login Microsoft Entra ID
+  final _identifierFocusNode = FocusNode();
   final _passwordFocusNode = FocusNode();
   final _nomeFocusNode = FocusNode();
 
@@ -48,7 +55,11 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoginMode = true; // true = login, false = registro
   bool _isAdLogin = false; // true = login com Active Directory Chesf
   bool _showBiometricOption = false;
-  final _adUserFocusNode = FocusNode();
+
+  // Validação só fica "ativa" depois da primeira tentativa de submissão.
+  bool _submitAttempted = false;
+  // Muda a cada troca de modo para descartar estados de erro antigos.
+  int _formEpoch = 0;
 
   @override
   void initState() {
@@ -62,9 +73,9 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _nomeController.dispose();
+    _identifierFocusNode.dispose();
     _passwordFocusNode.dispose();
     _nomeFocusNode.dispose();
-    _adUserFocusNode.dispose();
     super.dispose();
   }
 
@@ -89,10 +100,22 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleSubmit() async {
+    // Evita submissão duplicada (Enter ignora o botão desabilitado).
+    if (_isLoading) return;
+
     if (!_formKey.currentState!.validate()) {
+      if (!_submitAttempted) {
+        setState(() => _submitAttempted = true);
+      }
+      final firstInvalidField =
+          _validateIdentifier(_emailController.text) != null
+          ? _identifierFocusNode
+          : _passwordFocusNode;
+      firstInvalidField.requestFocus();
       return;
     }
 
+    _submitAttempted = true;
     setState(() => _isLoading = true);
 
     try {
@@ -110,21 +133,15 @@ class _LoginScreenState extends State<LoginScreen> {
               _passwordController.text,
             );
 
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Bem-vindo(a), ${response.usuario?.nome ?? "Usuário"}! Autenticado via Rede Chesf.',
-                ),
-                backgroundColor: Colors.green,
-              ),
+            _showFeedback(
+              'Bem-vindo(a), ${response.usuario?.nome ?? "Usuário"}! Autenticado via Rede Chesf.',
+              _AuthFeedback.success,
             );
             widget.onLoginSuccess?.call();
           } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(response.erro ?? 'Erro ao autenticar com a rede Chesf'),
-                backgroundColor: Colors.red,
-              ),
+            _showFeedback(
+              response.erro ?? 'Erro ao autenticar com a rede Chesf',
+              _AuthFeedback.error,
             );
           }
         }
@@ -146,20 +163,16 @@ class _LoginScreenState extends State<LoginScreen> {
               _passwordController.text,
             );
 
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Login realizado com sucesso!'),
-                backgroundColor: Colors.green,
-              ),
+            _showFeedback(
+              'Login realizado com sucesso!',
+              _AuthFeedback.success,
             );
             // Notificar sucesso
             widget.onLoginSuccess?.call();
           } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(response.erro ?? 'Erro ao fazer login'),
-                backgroundColor: Colors.red,
-              ),
+            _showFeedback(
+              response.erro ?? 'Erro ao fazer login',
+              _AuthFeedback.error,
             );
           }
         }
@@ -175,34 +188,26 @@ class _LoginScreenState extends State<LoginScreen> {
 
         if (mounted) {
           if (response.sucesso) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Conta criada e você foi logado automaticamente!',
-                ),
-                backgroundColor: Colors.green,
-              ),
+            _showFeedback(
+              'Conta criada e você foi logado automaticamente!',
+              _AuthFeedback.success,
             );
             // Notificar sucesso
             widget.onLoginSuccess?.call();
           } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(response.erro ?? 'Erro ao criar conta'),
-                backgroundColor: Colors.red,
-              ),
+            _showFeedback(
+              response.erro ?? 'Erro ao criar conta',
+              _AuthFeedback.error,
             );
           }
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro: ${e.toString()}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 5),
-          ),
+        _showFeedback(
+          'Erro: ${e.toString()}',
+          _AuthFeedback.error,
+          duration: const Duration(seconds: 5),
         );
       }
     } finally {
@@ -213,6 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleBiometricAuth() async {
+    if (_isLoading) return;
     try {
       setState(() => _isLoading = true);
 
@@ -222,11 +228,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!authenticated) {
         if (mounted) {
           setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Autenticação biométrica cancelada ou falhou'),
-              backgroundColor: Colors.orange,
-            ),
+          _showFeedback(
+            'Autenticação biométrica cancelada ou falhou',
+            _AuthFeedback.warning,
           );
         }
         return;
@@ -238,13 +242,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (credentials['email'] == null || credentials['password'] == null) {
         if (mounted) {
           setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Credenciais não encontradas. Faça login manualmente.',
-              ),
-              backgroundColor: Colors.orange,
-            ),
+          _showFeedback(
+            'Credenciais não encontradas. Faça login manualmente.',
+            _AuthFeedback.warning,
           );
         }
         return;
@@ -264,36 +264,31 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => _isLoading = false);
 
         if (response.sucesso) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Login realizado com sucesso!'),
-              backgroundColor: Colors.green,
-            ),
+          _showFeedback(
+            'Login realizado com sucesso!',
+            _AuthFeedback.success,
           );
           widget.onLoginSuccess?.call();
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(response.erro ?? 'Erro ao fazer login'),
-              backgroundColor: Colors.red,
-            ),
+          _showFeedback(
+            response.erro ?? 'Erro ao fazer login',
+            _AuthFeedback.error,
           );
         }
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro na autenticação biométrica: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
+        _showFeedback(
+          'Erro na autenticação biométrica: ${e.toString()}',
+          _AuthFeedback.error,
         );
       }
     }
   }
 
   Future<void> _handleMicrosoftLogin() async {
+    if (_isLoading) return;
     setState(() => _isLoading = true);
     try {
       String? email;
@@ -322,32 +317,24 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (mounted) {
         if (response.sucesso) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Bem-vindo(a), ${response.usuario?.nome ?? email}! Autenticado com Microsoft.',
-              ),
-              backgroundColor: Colors.green,
-            ),
+          _showFeedback(
+            'Bem-vindo(a), ${response.usuario?.nome ?? email}! Autenticado com Microsoft.',
+            _AuthFeedback.success,
           );
           widget.onLoginSuccess?.call();
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(response.erro ?? 'Erro ao vincular conta Microsoft'),
-              backgroundColor: Colors.red,
-            ),
+          _showFeedback(
+            response.erro ?? 'Erro ao vincular conta Microsoft',
+            _AuthFeedback.error,
           );
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Autenticação Microsoft: ${e.toString()}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 6),
-          ),
+        _showFeedback(
+          'Autenticação Microsoft: ${e.toString()}',
+          _AuthFeedback.error,
+          duration: const Duration(seconds: 6),
         );
       }
     } finally {
@@ -357,51 +344,94 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _handleResetPassword() async {
-    if (_emailController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Digite seu email para redefinir a senha'),
-          backgroundColor: Colors.orange,
-        ),
+  bool _temFormatoDeEmail(String valor) => valor.contains('@');
+
+  String? _validateIdentifier(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return _isAdLogin ? 'Digite seu usuário de rede' : 'Digite seu email';
+    }
+    if (!_isAdLogin && !_temFormatoDeEmail(value)) return 'Email inválido';
+    return null;
+  }
+
+  void _handleResetPassword() {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      _showFeedback(
+        'Digite seu email para redefinir a senha',
+        _AuthFeedback.warning,
       );
       return;
     }
-
-    try {
-      await _authService.resetPassword(_emailController.text.trim());
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Email de redefinição de senha enviado!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao enviar email: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+    if (!_temFormatoDeEmail(email)) {
+      _showFeedback('Email inválido', _AuthFeedback.error);
+      return;
     }
+
+    // O serviço existente apenas consulta o cadastro e não envia um link.
+    _showFeedback(
+      'A recuperação por email ainda não está disponível. '
+      'Procure o suporte do Task Flow.',
+      _AuthFeedback.warning,
+    );
+  }
+
+  void _showFeedback(
+    String message,
+    _AuthFeedback feedback, {
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    final colors = context.tfColors;
+    final (background, icon) = switch (feedback) {
+      _AuthFeedback.error => (colors.dangerBackground, Icons.error_outline),
+      _AuthFeedback.warning => (colors.warningBackground, Icons.info_outline),
+      _AuthFeedback.success => (
+        colors.successBackground,
+        Icons.check_circle_outline,
+      ),
+    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: background,
+        duration: duration,
+        content: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: colors.textPrimary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _selectEmailAuthMode() {
+    if (!_isAdLogin) return; // idempotente: já está no modo Email
     setState(() {
       _isAdLogin = false;
+      _submitAttempted = false;
+      _formEpoch++;
       _emailController.clear();
       _passwordController.clear();
     });
   }
 
   void _selectAdAuthMode() {
+    if (_isAdLogin) return; // idempotente: já está no modo AD
     setState(() {
       _isAdLogin = true;
       _isLoginMode = true;
+      _submitAttempted = false;
+      _formEpoch++;
       _emailController.clear();
       _passwordController.clear();
     });
@@ -410,6 +440,8 @@ class _LoginScreenState extends State<LoginScreen> {
   void _toggleAuthRegistrationMode() {
     setState(() {
       _isLoginMode = !_isLoginMode;
+      _submitAttempted = false;
+      _formEpoch++;
       _passwordController.clear();
       _nomeController.clear();
     });
@@ -589,6 +621,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   // Campo Usuário / Email
                                   _buildTextField(
                                     controller: _emailController,
+                                    focusNode: _identifierFocusNode,
+                                    fieldKey: ValueKey('field-email-$_formEpoch'),
+                                    textInputAction: TextInputAction.next,
                                     label: _isAdLogin
                                         ? 'Usuário de Rede (AD)'
                                         : 'Email',
@@ -605,17 +640,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         ? 'Domínio: redechesf.local'
                                         : null,
                                     isClaro: isClaro,
-                                    validator: (value) {
-                                      if (value == null || value.trim().isEmpty) {
-                                        return _isAdLogin
-                                            ? 'Digite seu usuário de rede'
-                                            : 'Digite seu email';
-                                      }
-                                      if (!_isAdLogin && !value.contains('@')) {
-                                        return 'Email inválido';
-                                      }
-                                      return null;
-                                    },
+                                    validator: _validateIdentifier,
                                   ),
 
                                   if (!_isLoginMode) ...[
@@ -623,6 +648,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                     _buildTextField(
                                       controller: _nomeController,
                                       focusNode: _nomeFocusNode,
+                                      fieldKey: ValueKey('field-nome-$_formEpoch'),
+                                      textInputAction: TextInputAction.next,
                                       label: 'Nome (opcional)',
                                       icon: Icons.person_outline,
                                       isClaro: isClaro,
@@ -635,6 +662,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _buildTextField(
                                     controller: _passwordController,
                                     focusNode: _passwordFocusNode,
+                                    fieldKey: ValueKey('field-senha-$_formEpoch'),
+                                    textInputAction: TextInputAction.done,
+                                    onFieldSubmitted: (_) => _handleSubmit(),
                                     label: 'Senha',
                                     icon: Icons.lock_outline,
                                     obscureText: _obscurePassword,
@@ -710,7 +740,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                         : Text(
                                             _isAdLogin
                                                 ? 'ENTRAR COM REDE CHESF'
-                                                : 'ENTRAR',
+                                                : (_isLoginMode
+                                                    ? 'ENTRAR'
+                                                    : 'CRIAR CONTA'),
                                             textAlign: isClaro
                                                 ? TextAlign.center
                                                 : null,
@@ -882,7 +914,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                               ? TextAlign.center
                                               : null,
                                           style: TextStyle(
-                                            color: Colors.white.withOpacity(0.5),
+                                            color: _cardColors.textSecondary,
                                             fontSize: 11,
                                           ),
                                         ),
@@ -1123,6 +1155,9 @@ class _LoginScreenState extends State<LoginScreen> {
     required IconData icon,
     required bool isClaro,
     FocusNode? focusNode,
+    Key? fieldKey,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onFieldSubmitted,
     bool obscureText = false,
     Widget? suffixIcon,
     TextInputType? keyboardType,
@@ -1131,10 +1166,16 @@ class _LoginScreenState extends State<LoginScreen> {
     String? Function(String?)? validator,
   }) {
     return TextFormField(
+      key: fieldKey,
       controller: controller,
       focusNode: focusNode,
       obscureText: obscureText,
       keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onFieldSubmitted,
+      autovalidateMode: _submitAttempted
+          ? AutovalidateMode.onUserInteraction
+          : AutovalidateMode.disabled,
       style: const TextStyle(color: Colors.white),
       decoration: InputDecoration(
         labelText: label,
@@ -1142,8 +1183,19 @@ class _LoginScreenState extends State<LoginScreen> {
         helperText: helperText,
         helperMaxLines: isClaro ? 2 : null,
         errorMaxLines: isClaro ? 3 : null,
-        hintStyle: TextStyle(color: Colors.white.withOpacity(0.3)),
-        helperStyle: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
+        errorStyle: const TextStyle(
+          color: _fieldErrorColor,
+          fontWeight: FontWeight.w600,
+        ),
+        hintStyle: TextStyle(color: _cardColors.textSecondary),
+        helperStyle: TextStyle(color: _cardColors.textSecondary, fontSize: 11),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+          return TextStyle(
+            color: states.contains(WidgetState.error)
+                ? _fieldErrorColor
+                : _cardColors.textSecondary,
+          );
+        }),
         labelStyle: TextStyle(color: Colors.white.withOpacity(0.7)),
         prefixIcon: Icon(icon, color: Colors.white70),
         suffixIcon: suffixIcon,
@@ -1151,19 +1203,21 @@ class _LoginScreenState extends State<LoginScreen> {
         fillColor: Colors.white.withOpacity(0.05),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
+          borderSide: BorderSide(
+            color: _cardColors.textMuted.withValues(alpha: 0.75),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: AxiaColors.primaryBlue, width: 2),
+          borderSide: BorderSide(color: _cardColors.borderFocus, width: 2),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Colors.redAccent),
+          borderSide: const BorderSide(color: _fieldErrorColor),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Colors.redAccent, width: 2),
+          borderSide: const BorderSide(color: _fieldErrorColor, width: 2),
         ),
       ),
       validator: validator,

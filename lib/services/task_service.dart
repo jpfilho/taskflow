@@ -1979,6 +1979,37 @@ class TaskService {
     }
   }
 
+  static const _camposDoSeletor = '''
+    *,
+    status!left(codigo, status),
+    regionais!left(regional),
+    divisoes!left(divisao),
+    segmentos!left(segmento),
+    tasks_locais!left(locais!inner(id, local)),
+    tasks_executores!left(executores!inner(id, nome))
+  ''';
+
+  /// Lista tarefas para vinculação, com os campos usados na busca e nos filtros.
+  Future<List<Task>> getTasksForSelection() async {
+    if (!_useSupabase || !_connectivity.isConnected) return getAllTasks();
+
+    Future<List<Map<String, dynamic>>> consultar(String campos) => _supabase
+        .from('tasks')
+        .select(campos)
+        .order('data_inicio', ascending: true)
+        .timeout(const Duration(seconds: 30));
+
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await consultar(_camposDoSeletor);
+    } on PostgrestException catch (error) {
+      const esquemaLegado = {'PGRST200', 'PGRST201', '42703', '42P01'};
+      if (!esquemaLegado.contains(error.code)) rethrow;
+      rows = await consultar('*');
+    }
+    return _aplicarFiltrosPerfil(rows.map(_taskFromMap).toList());
+  }
+
   // CRUD Operations
   Future<List<Task>> getAllTasks({bool aplicarPerfil = true, bool ignoreCache = false}) async {
     PerformanceMonitor.start('TaskService.getAllTasks');
@@ -2017,13 +2048,7 @@ class TaskService {
       response = await _supabase
           .from('tasks')
           .select('''
-            *,
-            status!left(codigo, status),
-            regionais!left(regional),
-            divisoes!left(divisao),
-            segmentos!left(segmento),
-            tasks_locais!left(locais!inner(id, local)),
-            tasks_executores!left(executores!inner(id, nome)),
+            $_camposDoSeletor,
             tasks_equipes!left(equipes!inner(id, nome)),
             tasks_frotas!left(frota!inner(id, nome, placa))
           ''')

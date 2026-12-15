@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../utils/clipboard_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'dart:async';
 import '../models/task.dart';
 import '../models/frota.dart';
@@ -94,6 +94,9 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   final ScrollController _tableVerticalScrollController = ScrollController();
   final ScrollController _ganttVerticalScrollController = ScrollController();
   final ScrollController _ganttHorizontalScrollController = ScrollController();
+  final ScrollController _ganttMonthHorizontalScrollController = ScrollController();
+  final ScrollController _tableHorizontalScrollController = ScrollController();
+  final ScrollController _mobileHorizontalScrollController = ScrollController();
   final double _rowHeight = 28.0;
   static const double _kFleetFullTableWidth = 720.0;
   static const String _prefSplitWidthKey = 'fleet_split_table_width_v1';
@@ -140,6 +143,7 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   bool _isScrolling = false;
+  bool _isSyncingGanttHorizontal = false;
   bool _showSegmentTexts = true; // agora exibe por padrão
   bool _showOnlyLocalText = true; // mostra apenas o local por padrão
   
@@ -194,6 +198,50 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
         _isScrolling = true;
         _tableVerticalScrollController.jumpTo(_ganttVerticalScrollController.offset);
         _isScrolling = false;
+      }
+    });
+
+    // Sincronizar faixa de meses e corpo horizontal do Gantt no tema Claro
+    _ganttHorizontalScrollController.addListener(() {
+      if (!_isSyncingGanttHorizontal &&
+          _ganttHorizontalScrollController.positions.length == 1 &&
+          _ganttMonthHorizontalScrollController.positions.length == 1 &&
+          _ganttHorizontalScrollController.position.hasContentDimensions &&
+          _ganttMonthHorizontalScrollController.position.hasContentDimensions) {
+        _isSyncingGanttHorizontal = true;
+        try {
+          final maxExtent =
+              _ganttMonthHorizontalScrollController.position.maxScrollExtent;
+          final target =
+              _ganttHorizontalScrollController.offset.clamp(0.0, maxExtent);
+          if ((_ganttMonthHorizontalScrollController.offset - target).abs() >
+              0.5) {
+            _ganttMonthHorizontalScrollController.jumpTo(target);
+          }
+        } finally {
+          _isSyncingGanttHorizontal = false;
+        }
+      }
+    });
+
+    _ganttMonthHorizontalScrollController.addListener(() {
+      if (!_isSyncingGanttHorizontal &&
+          _ganttMonthHorizontalScrollController.positions.length == 1 &&
+          _ganttHorizontalScrollController.positions.length == 1 &&
+          _ganttMonthHorizontalScrollController.position.hasContentDimensions &&
+          _ganttHorizontalScrollController.position.hasContentDimensions) {
+        _isSyncingGanttHorizontal = true;
+        try {
+          final maxExtent =
+              _ganttHorizontalScrollController.position.maxScrollExtent;
+          final target =
+              _ganttMonthHorizontalScrollController.offset.clamp(0.0, maxExtent);
+          if ((_ganttHorizontalScrollController.offset - target).abs() > 0.5) {
+            _ganttHorizontalScrollController.jumpTo(target);
+          }
+        } finally {
+          _isSyncingGanttHorizontal = false;
+        }
       }
     });
     
@@ -280,6 +328,9 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     _tableVerticalScrollController.dispose();
     _ganttVerticalScrollController.dispose();
     _ganttHorizontalScrollController.dispose();
+    _ganttMonthHorizontalScrollController.dispose();
+    _tableHorizontalScrollController.dispose();
+    _mobileHorizontalScrollController.dispose();
     _hoveredRowIndex.dispose();
     super.dispose();
   }
@@ -1306,6 +1357,10 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   Widget _buildMobileTabletView(List<DateTime> days) {
+    if (FleetScheduleLightPresentation.isClaroTheme(context)) {
+      return _buildClaroMobileTabletView(days);
+    }
+
     final screenHeight = MediaQuery.of(context).size.height;
     final minDayWidth = 30.0;
     final calculatedHeight = (screenHeight * 0.6).clamp(200.0, screenHeight * 0.9);
@@ -1339,9 +1394,127 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     );
   }
 
+  Widget _buildClaroMobileTabletView(List<DateTime> days) {
+    final colors = context.tfColors;
+    final columnWidths = FleetScheduleLightPresentation.columnWidths(
+      context,
+      isCompact: true,
+    );
+    final tableWidth = columnWidths.total;
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final hasBoundedHeight =
+            constraints.maxHeight.isFinite && constraints.maxHeight > 0;
+        final effectiveHeight = hasBoundedHeight
+            ? constraints.maxHeight
+            : (screenHeight * 0.6).clamp(200.0, screenHeight * 0.9);
+
+        return Container(
+          height: effectiveHeight,
+          color: colors.surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FleetScheduleCompactToolbar(
+                fleetCount: _fleetRows.length,
+                ganttFitMode: _ganttFitMode,
+                isRefreshing: _isRefreshing,
+                showOnlyLocalText: _showOnlyLocalText,
+                showSegmentTexts: _showSegmentTexts,
+                onSelectFitMode: _setGanttFitMode,
+                onRefresh: _manualRefresh,
+                onToggleOnlyLocalText: () {
+                  setState(() {
+                    _showOnlyLocalText = !_showOnlyLocalText;
+                  });
+                },
+                onToggleSegmentTexts: () {
+                  setState(() {
+                    _showSegmentTexts = !_showSegmentTexts;
+                  });
+                },
+              ),
+              Expanded(
+                child: _fleetRows.isEmpty
+                    ? const FleetScheduleEmptyState()
+                    : LayoutBuilder(
+                        builder: (context, bodyConstraints) {
+                          final bodyHeight = bodyConstraints.maxHeight.isFinite &&
+                                  bodyConstraints.maxHeight > 0
+                              ? bodyConstraints.maxHeight
+                              : (effectiveHeight - 44.0)
+                                  .clamp(120.0, effectiveHeight);
+                          final viewportWidth =
+                              bodyConstraints.maxWidth.isFinite &&
+                                      bodyConstraints.maxWidth > 0
+                                  ? bodyConstraints.maxWidth
+                                  : MediaQuery.of(context).size.width;
+                          final dayWidth =
+                              FleetScheduleLightPresentation.compactDayWidth(
+                            context,
+                            fitMode: _ganttFitMode,
+                            daysCount: days.length,
+                            viewportWidth: viewportWidth,
+                          );
+                          final ganttWidth =
+                              (days.isEmpty ? 1 : days.length) * dayWidth;
+
+                          return Scrollbar(
+                            controller: _mobileHorizontalScrollController,
+                            thumbVisibility: true,
+                            thickness: 8,
+                            radius: const Radius.circular(4),
+                            child: SingleChildScrollView(
+                              key: FleetScheduleLightPresentation
+                                  .mainHorizontalScrollKey,
+                              controller: _mobileHorizontalScrollController,
+                              scrollDirection: Axis.horizontal,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              child: SizedBox(
+                                width: tableWidth + ganttWidth,
+                                height: bodyHeight,
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    SizedBox(
+                                      width: tableWidth,
+                                      height: bodyHeight,
+                                      child: _buildFleetTable(
+                                        showCompactTopSpacer: true,
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: ganttWidth,
+                                      height: bodyHeight,
+                                      child: _buildGanttView(
+                                        days,
+                                        dayWidth,
+                                        showCommandsInMonthBar: false,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildCombinedView(List<DateTime> days) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = FleetScheduleLightPresentation.isClaroTheme(context);
+    final safeDaysCount = days.isEmpty ? 1 : days.length;
     return LayoutBuilder(
       builder: (context, constraints) {
         const dividerW = 6.0;
@@ -1352,7 +1525,7 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
           preferred: _preferredTableWidth,
         );
         final ganttWidth = (available - tableWidth).clamp(ActivitySplitLayout.minGantt, available);
-        final fitDayWidth = ((ganttWidth - 8) / days.length).clamp(16.0, 100.0);
+        final fitDayWidth = ((ganttWidth - 8) / safeDaysCount).clamp(16.0, 100.0);
         final double calculatedDayWidth;
         switch (_ganttFitMode) {
           case 'fit':
@@ -1365,10 +1538,10 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
             calculatedDayWidth = 52.0;
             break;
           default:
-            calculatedDayWidth = ((ganttWidth - 16) / days.length).clamp(22.0, 100.0);
+            calculatedDayWidth = ((ganttWidth - 16) / safeDaysCount).clamp(22.0, 100.0);
         }
 
-        return Row(
+        final rowWidget = Row(
           children: [
             SizedBox(
               width: tableWidth,
@@ -1406,13 +1579,17 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
                     width: dividerW,
                     color: _isDraggingSplit
                         ? colors.primary
-                        : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                        : (isClaro
+                            ? colors.borderDefault
+                            : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1))),
                     child: Center(
                       child: Container(
                         width: 2,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: _isDraggingSplit ? Colors.white : colors.textSecondary.withValues(alpha: 0.6),
+                          color: _isDraggingSplit
+                              ? Colors.white
+                              : colors.textSecondary.withValues(alpha: isClaro ? 0.72 : 0.6),
                           borderRadius: BorderRadius.circular(1),
                         ),
                       ),
@@ -1426,11 +1603,31 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
             ),
           ],
         );
+
+        if (isClaro && (!constraints.maxHeight.isFinite || constraints.maxHeight <= 0)) {
+          final screenHeight = MediaQuery.of(context).size.height;
+          return SizedBox(
+            height: (screenHeight * 0.7).clamp(240.0, screenHeight * 0.9),
+            child: rowWidget,
+          );
+        }
+        return rowWidget;
       },
     );
   }
 
-  Widget _buildFleetTable({double? availableWidth, double? currentTableWidth}) {
+  Widget _buildFleetTable({
+    double? availableWidth,
+    double? currentTableWidth,
+    bool showCompactTopSpacer = false,
+  }) {
+    if (FleetScheduleLightPresentation.isClaroTheme(context)) {
+      return _buildClaroFleetTable(
+        availableWidth: availableWidth,
+        showCompactTopSpacer: showCompactTopSpacer,
+      );
+    }
+
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     if (_fleetRows.isEmpty) {
@@ -1625,6 +1822,303 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     );
   }
 
+  Widget _buildClaroFleetTable({
+    double? availableWidth,
+    bool showCompactTopSpacer = false,
+  }) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+    final isCompact = Responsive.isMobile(context) || Responsive.isTablet(context);
+    final columnWidths = FleetScheduleLightPresentation.columnWidths(
+      context,
+      isCompact: isCompact,
+    );
+    final monthHeaderHeight =
+        FleetScheduleLightPresentation.monthHeaderHeight(context);
+    final dayHeaderHeight =
+        FleetScheduleLightPresentation.dayHeaderHeight(context);
+    final rowHeight = FleetScheduleLightPresentation.rowHeight(context);
+
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border(
+          right: BorderSide(color: colors.borderDefault, width: 1),
+        ),
+      ),
+      child: ColoredBox(
+        color: colors.surface,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: monthHeaderHeight,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                border: Border(
+                  bottom: BorderSide(color: colors.borderDefault, width: 1),
+                ),
+              ),
+              child: showCompactTopSpacer
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'TABELA DE FROTAS',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                          color: colors.textSecondary,
+                        ),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'FROTA',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5,
+                                    color: colors.textSecondary,
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: TFPrimitiveColors.navy800
+                                      .withValues(alpha: 0.10),
+                                  borderRadius: radius.borderFull,
+                                  border: Border.all(
+                                    color: TFPrimitiveColors.navy800
+                                        .withValues(alpha: 0.18),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${_fleetRows.length}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: TFPrimitiveColors.navy800,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (availableWidth != null) ...[
+                          const SizedBox(width: 4),
+                          _buildSplitControlIcon(
+                            tooltip: 'Maximizar Gantt',
+                            icon: Icons.keyboard_double_arrow_left,
+                            iconSize: 16,
+                            onTap: () {
+                              final next = ActivitySplitLayout.minTable;
+                              setState(() => _preferredTableWidth = next);
+                              _saveSplitWidth(next);
+                            },
+                          ),
+                          _buildSplitControlIcon(
+                            tooltip: 'Restaurar divisão padrão',
+                            icon: Icons.vertical_split_outlined,
+                            iconSize: 15,
+                            onTap: () {
+                              setState(() => _preferredTableWidth = null);
+                              _saveSplitWidth(null);
+                            },
+                          ),
+                          _buildSplitControlIcon(
+                            tooltip: 'Maximizar tabela',
+                            icon: Icons.keyboard_double_arrow_right,
+                            iconSize: 16,
+                            onTap: () {
+                              final next = ActivitySplitLayout.resolve(
+                                available: availableWidth,
+                                fullTable: _kFleetFullTableWidth,
+                                preferred: _kFleetFullTableWidth,
+                              );
+                              setState(() => _preferredTableWidth = next);
+                              _saveSplitWidth(next);
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, bodyConstraints) {
+                  final fullWidth = columnWidths.total;
+                  final needsHorizontalScroll = !showCompactTopSpacer &&
+                      bodyConstraints.maxWidth.isFinite &&
+                      bodyConstraints.maxWidth < fullWidth;
+                  final contentWidth = needsHorizontalScroll
+                      ? fullWidth
+                      : (bodyConstraints.maxWidth.isFinite
+                          ? bodyConstraints.maxWidth
+                          : fullWidth);
+
+                  final tableBody = SizedBox(
+                    width: contentWidth,
+                    height: bodyConstraints.maxHeight,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FleetScheduleHeaderBar(
+                          height: dayHeaderHeight,
+                          columnWidths: columnWidths,
+                        ),
+                        Expanded(
+                          child: _fleetRows.isEmpty
+                              ? const FleetScheduleEmptyState()
+                              : ListView.builder(
+                                  controller: _tableVerticalScrollController,
+                                  padding: EdgeInsets.zero,
+                                  itemCount: _fleetRows.length,
+                                  itemExtent: rowHeight,
+                                  itemBuilder: (context, index) {
+                                    final row = _fleetRows[index];
+                                    final previousRow = index > 0
+                                        ? _fleetRows[index - 1]
+                                        : null;
+                                    final mudouTipo = previousRow != null &&
+                                        previousRow.frota.tipoVeiculo !=
+                                            row.frota.tipoVeiculo;
+
+                                    return MouseRegion(
+                                      onEnter: (_) =>
+                                          _hoveredRowIndex.value = index,
+                                      onExit: (_) {
+                                        if (_hoveredRowIndex.value == index) {
+                                          _hoveredRowIndex.value = null;
+                                        }
+                                      },
+                                      child: Stack(
+                                        children: [
+                                          if (mudouTipo)
+                                            Positioned(
+                                              top: 0,
+                                              left: 0,
+                                              right: 0,
+                                              child: ActivityTableStyle
+                                                  .groupDivider(context),
+                                            ),
+                                          Positioned(
+                                            top: mudouTipo ? 2 : 0,
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            child: ValueListenableBuilder<int?>(
+                                              valueListenable: _hoveredRowIndex,
+                                              builder: (context, hoveredIdx, _) =>
+                                                  FleetScheduleTableRow(
+                                                row: row,
+                                                columnWidths: columnWidths,
+                                                hasConflict: _hasConflictForFrota(
+                                                  row.frota.id,
+                                                ),
+                                                hasOficinaToday:
+                                                    _fleetHasOficinaOnCurrentDay(
+                                                  row,
+                                                ),
+                                                isHovered: hoveredIdx == index,
+                                                onShowTasks: () =>
+                                                    _showFleetTasks(
+                                                  row.frota,
+                                                  row.tasks,
+                                                ),
+                                                onShowDetails: () =>
+                                                    _showFleetDetails(row.frota),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (needsHorizontalScroll) {
+                    return Scrollbar(
+                      controller: _tableHorizontalScrollController,
+                      thumbVisibility: true,
+                      thickness: 8,
+                      radius: const Radius.circular(4),
+                      child: SingleChildScrollView(
+                        key: FleetScheduleLightPresentation
+                            .tableHorizontalScrollKey,
+                        controller: _tableHorizontalScrollController,
+                        scrollDirection: Axis.horizontal,
+                        physics: const ClampingScrollPhysics(),
+                        child: tableBody,
+                      ),
+                    );
+                  }
+                  return tableBody;
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSplitControlIcon({
+    required String tooltip,
+    required IconData icon,
+    required double iconSize,
+    required VoidCallback onTap,
+  }) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: radius.borderXs,
+            hoverColor: colors.hover,
+            focusColor: colors.focus,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              child: Icon(icon, size: iconSize, color: colors.textSecondary),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFleetTableRow(FleetTaskRow row, int index, {bool isHovered = false}) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1662,31 +2156,46 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   String _getTipoVeiculoLabel(String tipo) {
-    switch (tipo) {
-      case 'CARRO_LEVE':
-        return 'Carro Leve';
-      case 'MUNCK':
-        return 'Munck';
-      case 'TRATOR':
-        return 'Trator';
-      case 'CAMINHAO':
-        return 'Caminhão';
-      case 'PICKUP':
-        return 'Pickup';
-      case 'VAN':
-        return 'Van';
-      case 'MOTO':
-        return 'Moto';
-      case 'ONIBUS':
-        return 'Ônibus';
-      case 'OUTRO':
-        return 'Outro';
-      default:
-        return tipo;
-    }
+    return FleetScheduleLightPresentation.tipoVeiculoLabel(tipo);
   }
 
-  Widget _buildGanttView(List<DateTime> days, double dayWidth) {
+  CalendarMarkerData? _buildHolidayMarkerData(DateTime day) {
+    final normalized = DateTime(day.year, day.month, day.day);
+    final feriados = _feriadosMap[normalized];
+    if (feriados == null || feriados.isEmpty) return null;
+    final first = feriados.first;
+    final MarkerType type;
+    if (first.tipo == 'ESTADUAL') {
+      type = MarkerType.stateHoliday;
+    } else if (first.tipo == 'MUNICIPAL') {
+      type = MarkerType.cityHoliday;
+    } else if (first.tipo == 'EVENTO') {
+      type = MarkerType.specialEvent;
+    } else {
+      type = MarkerType.nationalHoliday;
+    }
+    return CalendarMarkerData(
+      title: feriados.map((e) => e.descricao).join(' + '),
+      type: type,
+      date: day,
+      observation:
+          first.tipo == 'EVENTO' ? 'Evento Setor Elétrico' : 'Dia não útil',
+    );
+  }
+
+  Widget _buildGanttView(
+    List<DateTime> days,
+    double dayWidth, {
+    bool showCommandsInMonthBar = true,
+  }) {
+    if (FleetScheduleLightPresentation.isClaroTheme(context)) {
+      return _buildClaroGanttView(
+        days,
+        dayWidth,
+        showCommandsInMonthBar: showCommandsInMonthBar,
+      );
+    }
+
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
@@ -2008,6 +2517,181 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     );
   }
 
+  Widget _buildClaroGanttView(
+    List<DateTime> days,
+    double dayWidth, {
+    bool showCommandsInMonthBar = true,
+  }) {
+    final colors = context.tfColors;
+    final monthHeaderHeight =
+        FleetScheduleLightPresentation.monthHeaderHeight(context);
+    final dayHeaderHeight =
+        FleetScheduleLightPresentation.dayHeaderHeight(context);
+    final rowHeight = FleetScheduleLightPresentation.rowHeight(context);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = days.length * dayWidth;
+        final ganttAvailableWidth =
+            constraints.maxWidth.isFinite ? constraints.maxWidth : totalWidth;
+        final canvasWidth =
+            totalWidth > ganttAvailableWidth ? totalWidth : ganttAvailableWidth;
+        final needsScroll =
+            showCommandsInMonthBar && totalWidth > ganttAvailableWidth;
+        final todayOffset = _getTodayOffset(days, dayWidth);
+
+        final dayAndRows = SizedBox(
+          width: showCommandsInMonthBar ? canvasWidth : totalWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FleetScheduleDayHeaderStrip(
+                days: days,
+                dayWidth: dayWidth,
+                height: dayHeaderHeight,
+                todayOffset: todayOffset,
+                canvasWidth: showCommandsInMonthBar ? canvasWidth : totalWidth,
+                holidayColorForDay: _getHolidayColor,
+                holidayMarkerForDay: _buildHolidayMarkerData,
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: _ganttVerticalScrollController,
+                  padding: EdgeInsets.zero,
+                  itemCount: _fleetRows.length,
+                  itemExtent: rowHeight,
+                  itemBuilder: (context, index) {
+                    final row = _fleetRows[index];
+                    final previousRow =
+                        index > 0 ? _fleetRows[index - 1] : null;
+                    final mudouTipo = previousRow != null &&
+                        previousRow.frota.tipoVeiculo !=
+                            row.frota.tipoVeiculo;
+
+                    return MouseRegion(
+                      onEnter: (_) => _hoveredRowIndex.value = index,
+                      onExit: (_) {
+                        if (_hoveredRowIndex.value == index) {
+                          _hoveredRowIndex.value = null;
+                        }
+                      },
+                      child: Stack(
+                        children: [
+                          if (mudouTipo)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: ActivityTableStyle.groupDivider(context),
+                            ),
+                          Positioned(
+                            top: mudouTipo ? 2 : 0,
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: _buildGanttRow(
+                              row,
+                              days,
+                              dayWidth,
+                              index,
+                              false,
+                              todayOffset,
+                              rowHeight,
+                              false,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+
+        return ColoredBox(
+          color: colors.surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FleetScheduleMonthHeaderStrip(
+                days: days,
+                dayWidth: dayWidth,
+                height: monthHeaderHeight,
+                horizontalScrollController: showCommandsInMonthBar
+                    ? _ganttMonthHorizontalScrollController
+                    : null,
+                needsScroll: needsScroll,
+                trailingCommands: showCommandsInMonthBar
+                    ? Container(
+                        key: FleetScheduleLightPresentation
+                            .desktopGanttCommandClusterKey,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceSecondary,
+                          border: Border(
+                            left: BorderSide(
+                              color: colors.borderDefault,
+                              width: 1,
+                            ),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: FleetScheduleCommandCluster(
+                          ganttFitMode: _ganttFitMode,
+                          isRefreshing: _isRefreshing,
+                          showOnlyLocalText: _showOnlyLocalText,
+                          showSegmentTexts: _showSegmentTexts,
+                          onSelectFitMode: _setGanttFitMode,
+                          onRefresh: _manualRefresh,
+                          onToggleOnlyLocalText: () {
+                            setState(() {
+                              _showOnlyLocalText = !_showOnlyLocalText;
+                            });
+                          },
+                          onToggleSegmentTexts: () {
+                            setState(() {
+                              _showSegmentTexts = !_showSegmentTexts;
+                            });
+                          },
+                        ),
+                      )
+                    : null,
+              ),
+              Expanded(
+                child: showCommandsInMonthBar
+                    ? LayoutBuilder(
+                        builder: (context, bodyConstraints) {
+                          return Scrollbar(
+                            controller: _ganttHorizontalScrollController,
+                            thumbVisibility: needsScroll,
+                            thickness: 8,
+                            radius: const Radius.circular(4),
+                            child: SingleChildScrollView(
+                              controller: _ganttHorizontalScrollController,
+                              scrollDirection: Axis.horizontal,
+                              physics: needsScroll
+                                  ? const AlwaysScrollableScrollPhysics()
+                                  : const NeverScrollableScrollPhysics(),
+                              child: SizedBox(
+                                width: canvasWidth,
+                                height: bodyConstraints.maxHeight,
+                                child: dayAndRows,
+                              ),
+                            ),
+                          );
+                        },
+                      )
+                    : dayAndRows,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   List<Widget> _buildMergedMonthHeaders(List<DateTime> days, double dayWidth) {
     final List<Widget> monthHeaders = [];
     DateTime? currentMonthDate;
@@ -2111,26 +2795,244 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 
   String _getMonthFullName(DateTime date) {
-    const months = [
-      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-    ];
-    return '${months[date.month - 1]} ${date.year}';
+    return FleetScheduleLightPresentation.formatMonthFullName(date);
   }
 
 
-  Widget _buildGanttRow(FleetTaskRow row, List<DateTime> days, double dayWidth, int index, bool needsScroll, [double todayOffset = -1.0]) {
+  Widget _buildGanttRow(
+    FleetTaskRow row,
+    List<DateTime> days,
+    double dayWidth,
+    int index,
+    bool needsScroll, [
+    double todayOffset = -1.0,
+    double? effectiveRowHeight,
+    bool embedHorizontalScroll = true,
+  ]) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = FleetScheduleLightPresentation.isClaroTheme(context);
+    final rowH = effectiveRowHeight ?? _rowHeight;
     final totalWidth = days.length * dayWidth;
     final rowHBorder = ActivityTableStyle.taskRowHorizontalBorder(context);
-    final weekendBg = isDark ? const Color(0xFF162032) : const Color(0xFFF1F5F9);
-    final baseRowBg = row.tasks.isEmpty
-        ? colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.35)
-        : colors.surface;
+    final weekendBg = isClaro
+        ? TFPrimitiveColors.slate100
+        : (isDark ? const Color(0xFF162032) : const Color(0xFFF1F5F9));
+    final baseRowBg = isClaro
+        ? (row.tasks.isEmpty ? colors.background : colors.surface)
+        : (row.tasks.isEmpty
+            ? colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.35)
+            : colors.surface);
+
+    final rowStack = SizedBox(
+      width: totalWidth,
+      child: Stack(
+        children: [
+          // Grid de dias (divisórias verticais suaves, semanais diferenciadas, horizontal GANTT-H06)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: days.map((day) {
+              final isWeekend = day.weekday == 6 || day.weekday == 7;
+              final isWeekEndBorder = day.weekday == 7;
+              final ferColor = _getHolidayColorForTaskRow(day, row);
+              final vBorderColor = isClaro
+                  ? (isWeekEndBorder ? colors.borderDefault : colors.borderSubtle)
+                  : (isWeekEndBorder
+                      ? (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1))
+                      : (isDark ? const Color(0xFF263244) : const Color(0xFFE2E8F0)));
+              return Container(
+                width: dayWidth,
+                height: rowH,
+                decoration: BoxDecoration(
+                  color: ferColor ?? (isWeekend ? weekendBg : Colors.transparent),
+                  border: Border(
+                    right: BorderSide(
+                      color: vBorderColor,
+                      width: isWeekEndBorder ? 1.0 : 0.5,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          // Segmentos das tarefas (com overlay de conflito por dia, igual à tela de equipes)
+          ...row.tasks.expand((task) {
+            return task.ganttSegments.map((segment) {
+              final startDate = DateTime(
+                segment.dataInicio.year,
+                segment.dataInicio.month,
+                segment.dataInicio.day,
+              );
+              final endDate = DateTime(
+                segment.dataFim.year,
+                segment.dataFim.month,
+                segment.dataFim.day,
+              );
+              
+              final periodEnd = DateTime(widget.endDate.year, widget.endDate.month, widget.endDate.day);
+              final periodStart = DateTime(widget.startDate.year, widget.startDate.month, widget.startDate.day);
+              
+              if (startDate.isAfter(periodEnd) || endDate.isBefore(periodStart)) {
+                return null;
+              }
+
+              final visibleStart = isClaro && startDate.isBefore(periodStart) ? periodStart : startDate;
+              final visibleEnd = isClaro && endDate.isAfter(periodEnd) ? periodEnd : endDate;
+              final startOffset = _getDayOffset(visibleStart, days, dayWidth);
+              final duration = visibleEnd.difference(visibleStart).inDays + 1;
+              final barWidth = duration * dayWidth;
+              final safeBarWidth = (barWidth - 1).clamp(1.0, double.infinity);
+              
+              // Dias de conflito neste segmento (mesma lógica da tela de equipes)
+              List<DateTime> conflictDays = [];
+              var currentDay = startDate.isBefore(periodStart) ? periodStart : startDate;
+              final lastDay = endDate.isAfter(periodEnd) ? periodEnd : endDate;
+              while (!currentDay.isAfter(lastDay)) {
+                if (_hasConflictOnDayForFrota(currentDay, row.frota.id)) {
+                  conflictDays.add(DateTime(currentDay.year, currentDay.month, currentDay.day));
+                }
+                currentDay = currentDay.add(const Duration(days: 1));
+              }
+              
+              final segmentColor = _getSegmentColor(segment, task);
+              final conflictTooltipMessage = conflictDays.isNotEmpty
+                  ? _getFleetConflictTooltipMessage(row.frota.id, conflictDays)
+                  : null;
+              final barHeight = (rowH - (isClaro ? 4 : 2)).clamp(16.0, double.infinity);
+              
+              Widget segmentChild = SizedBox(
+                width: safeBarWidth,
+                height: barHeight,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: safeBarWidth,
+                      height: barHeight,
+                      decoration: BoxDecoration(
+                        color: segmentColor,
+                        borderRadius: BorderRadius.circular(isClaro ? 3 : 2),
+                        border: Border.all(
+                          color: segmentColor.withValues(alpha: isClaro ? 0.45 : 0.3),
+                          width: 1,
+                        ),
+                      ),
+                      child: _buildSegmentContent(
+                        segment,
+                        task,
+                        barWidth,
+                        rowH,
+                        segmentColor,
+                      ),
+                    ),
+                    // Overlay de conflito por dia (acima de tudo), só nos dias conflitantes.
+                    if (conflictDays.isNotEmpty) ...[
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.max,
+                            children: () {
+                              final segmentDays = <DateTime>[];
+                              var d = startDate.isBefore(periodStart) ? periodStart : startDate;
+                              final last = endDate.isAfter(periodEnd) ? periodEnd : endDate;
+                              while (!d.isAfter(last)) {
+                                segmentDays.add(DateTime(d.year, d.month, d.day));
+                                d = d.add(const Duration(days: 1));
+                              }
+                              return segmentDays.map((day) {
+                                final isConflictDay = conflictDays.any((cd) =>
+                                    cd.year == day.year && cd.month == day.month && cd.day == day.day);
+                                return Expanded(
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: isConflictDay ? Colors.black : Colors.transparent,
+                                      borderRadius: isConflictDay ? BorderRadius.circular(2) : null,
+                                      border: isConflictDay ? Border.all(color: Colors.black, width: 2) : null,
+                                    ),
+                                  ),
+                                );
+                              }).toList();
+                            }(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+              if (conflictTooltipMessage != null && conflictTooltipMessage.isNotEmpty) {
+                segmentChild = Tooltip(
+                  message: conflictTooltipMessage,
+                  preferBelow: true,
+                  child: segmentChild,
+                );
+              }
+              return Positioned(
+                left: startOffset,
+                top: isClaro ? 2 : 1,
+                bottom: isClaro ? 2 : 1,
+                child: segmentChild,
+              );
+            }).whereType<Widget>();
+          }),
+          // Linha do dia atual (idêntica à de equipes e atividades)
+          if (todayOffset >= 0)
+            Positioned(
+              left: todayOffset + (dayWidth / 2),
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                ignoring: true,
+                child: Container(
+                  width: 3,
+                  decoration: BoxDecoration(
+                    color: Colors.red[600],
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.red.withValues(alpha: 0.7),
+                        blurRadius: 4,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    final Widget rowContent = embedHorizontalScroll
+        ? NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              // Sincronizar scroll horizontal de todas as linhas
+              if (notification is ScrollUpdateNotification) {
+                if (!_isScrolling) {
+                  _isScrolling = true;
+                  // O scroll já está sincronizado pelo controller compartilhado
+                  _isScrolling = false;
+                }
+              }
+              return false;
+            },
+            child: SingleChildScrollView(
+              controller: _ganttHorizontalScrollController,
+              scrollDirection: Axis.horizontal,
+              physics: needsScroll
+                  ? const AlwaysScrollableScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              child: rowStack,
+            ),
+          )
+        : Align(
+            alignment: Alignment.topLeft,
+            child: rowStack,
+          );
 
     return SizedBox(
-      height: _rowHeight,
+      height: rowH,
       child: ValueListenableBuilder<int?>(
         valueListenable: _hoveredRowIndex,
         builder: (context, hoveredIdx, child) {
@@ -2139,204 +3041,31 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
             decoration: BoxDecoration(
               border: Border(bottom: rowHBorder),
               color: isHovered
-                  ? (isDark ? const Color(0xFF1E3A5F).withValues(alpha: 0.35) : const Color(0xFF1E3A5F).withValues(alpha: 0.06))
+                  ? (isClaro
+                      ? Color.alphaBlend(
+                          TFPrimitiveColors.navy800.withValues(alpha: 0.06),
+                          baseRowBg,
+                        )
+                      : (isDark
+                          ? const Color(0xFF1E3A5F).withValues(alpha: 0.35)
+                          : const Color(0xFF1E3A5F).withValues(alpha: 0.06)))
                   : baseRowBg,
             ),
             child: child,
           );
         },
-        child: NotificationListener<ScrollNotification>(
-          onNotification: (notification) {
-            // Sincronizar scroll horizontal de todas as linhas
-            if (notification is ScrollUpdateNotification) {
-              if (!_isScrolling) {
-                _isScrolling = true;
-                // O scroll já está sincronizado pelo controller compartilhado
-                _isScrolling = false;
-              }
-            }
-            return false;
-          },
-          child: SingleChildScrollView(
-            controller: _ganttHorizontalScrollController,
-            scrollDirection: Axis.horizontal,
-            physics: needsScroll 
-              ? const AlwaysScrollableScrollPhysics() 
-              : const NeverScrollableScrollPhysics(),
-            child: SizedBox(
-              width: totalWidth,
-              child: Stack(
-                children: [
-                  // Grid de dias (divisórias verticais suaves, semanais diferenciadas, horizontal GANTT-H06)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: days.map((day) {
-                      final isWeekend = day.weekday == 6 || day.weekday == 7;
-                      final isWeekEndBorder = day.weekday == 7;
-                      final ferColor = _getHolidayColorForTaskRow(day, row);
-                      final vBorderColor = isWeekEndBorder
-                          ? (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1))
-                          : (isDark ? const Color(0xFF263244) : const Color(0xFFE2E8F0));
-                      return Container(
-                        width: dayWidth,
-                        height: _rowHeight,
-                        decoration: BoxDecoration(
-                          color: ferColor ?? (isWeekend ? weekendBg : Colors.transparent),
-                          border: Border(
-                            right: BorderSide(
-                              color: vBorderColor,
-                              width: isWeekEndBorder ? 1.0 : 0.5,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  // Segmentos das tarefas (com overlay de conflito por dia, igual à tela de equipes)
-                  ...row.tasks.expand((task) {
-                    return task.ganttSegments.map((segment) {
-                      final startDate = DateTime(
-                        segment.dataInicio.year,
-                        segment.dataInicio.month,
-                        segment.dataInicio.day,
-                      );
-                      final endDate = DateTime(
-                        segment.dataFim.year,
-                        segment.dataFim.month,
-                        segment.dataFim.day,
-                      );
-                      
-                      final periodEnd = DateTime(widget.endDate.year, widget.endDate.month, widget.endDate.day);
-                      final periodStart = DateTime(widget.startDate.year, widget.startDate.month, widget.startDate.day);
-                      
-                      if (startDate.isAfter(periodEnd) || endDate.isBefore(periodStart)) {
-                        return null;
-                      }
-                      
-                      final startOffset = _getDayOffset(startDate, days, dayWidth);
-                      final duration = endDate.difference(startDate).inDays + 1;
-                      final barWidth = duration * dayWidth;
-                      
-                      // Dias de conflito neste segmento (mesma lógica da tela de equipes)
-                      List<DateTime> conflictDays = [];
-                      var currentDay = startDate.isBefore(periodStart) ? periodStart : startDate;
-                      final lastDay = endDate.isAfter(periodEnd) ? periodEnd : endDate;
-                      while (!currentDay.isAfter(lastDay)) {
-                        if (_hasConflictOnDayForFrota(currentDay, row.frota.id)) {
-                          conflictDays.add(DateTime(currentDay.year, currentDay.month, currentDay.day));
-                        }
-                        currentDay = currentDay.add(const Duration(days: 1));
-                      }
-                      
-                      final segmentColor = _getSegmentColor(segment, task);
-                      final conflictTooltipMessage = conflictDays.isNotEmpty
-                          ? _getFleetConflictTooltipMessage(row.frota.id, conflictDays)
-                          : null;
-                      
-                      Widget segmentChild = SizedBox(
-                        width: barWidth - 1,
-                        height: _rowHeight - 2,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              width: barWidth - 1,
-                              height: _rowHeight - 2,
-                              decoration: BoxDecoration(
-                                color: segmentColor,
-                                borderRadius: BorderRadius.circular(2),
-                                border: Border.all(
-                                  color: segmentColor.withOpacity(0.3),
-                                  width: 1,
-                                ),
-                              ),
-                              child: _buildSegmentContent(segment, task, barWidth),
-                            ),
-                            // Overlay de conflito por dia (acima de tudo), só nos dias conflitantes.
-                            if (conflictDays.isNotEmpty) ...[
-                              Positioned.fill(
-                                child: IgnorePointer(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.max,
-                                    children: () {
-                                      final segmentDays = <DateTime>[];
-                                      var d = startDate.isBefore(periodStart) ? periodStart : startDate;
-                                      final last = endDate.isAfter(periodEnd) ? periodEnd : endDate;
-                                      while (!d.isAfter(last)) {
-                                        segmentDays.add(DateTime(d.year, d.month, d.day));
-                                        d = d.add(const Duration(days: 1));
-                                      }
-                                      return segmentDays.map((day) {
-                                        final isConflictDay = conflictDays.any((cd) =>
-                                            cd.year == day.year && cd.month == day.month && cd.day == day.day);
-                                        return Expanded(
-                                          child: Container(
-                                            decoration: BoxDecoration(
-                                              color: isConflictDay ? Colors.black : Colors.transparent,
-                                              borderRadius: isConflictDay ? BorderRadius.circular(2) : null,
-                                              border: isConflictDay ? Border.all(color: Colors.black, width: 2) : null,
-                                            ),
-                                          ),
-                                        );
-                                      }).toList();
-                                    }(),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      );
-                      if (conflictTooltipMessage != null && conflictTooltipMessage.isNotEmpty) {
-                        segmentChild = Tooltip(
-                          message: conflictTooltipMessage,
-                          preferBelow: true,
-                          child: segmentChild,
-                        );
-                      }
-                      return Positioned(
-                        left: startOffset,
-                        top: 1,
-                        bottom: 1,
-                        child: segmentChild,
-                      );
-                    }).whereType<Widget>();
-                  }),
-                  // Linha do dia atual (idêntica à de equipes e atividades)
-                  if (todayOffset >= 0)
-                    Positioned(
-                      left: todayOffset + (dayWidth / 2),
-                      top: 0,
-                      bottom: 0,
-                      child: IgnorePointer(
-                        ignoring: true,
-                        child: Container(
-                          width: 3,
-                          decoration: BoxDecoration(
-                            color: Colors.red[600],
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.red.withValues(alpha: 0.7),
-                                blurRadius: 4,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: rowContent,
       ),
     );
   }
 
-  Widget _buildSegmentContent(GanttSegment segment, Task task, double barWidth) {
+  Widget _buildSegmentContent(
+    GanttSegment segment,
+    Task task,
+    double barWidth, [
+    double? effectiveRowHeight,
+    Color? segmentColor,
+  ]) {
     // Se os textos estão desabilitados, retornar widget vazio
     if (!_showSegmentTexts) {
       return const SizedBox.shrink();
@@ -2348,6 +3077,63 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
     // apenas a cor da barra é suficiente para identificá-los visualmente.
     if (tipoPeriodo == 'PLANEJAMENTO' || tipoPeriodo == 'DESLOCAMENTO') {
       return const SizedBox.shrink();
+    }
+
+    final isClaro = FleetScheduleLightPresentation.isClaroTheme(context);
+    if (isClaro) {
+      if (barWidth < 18) {
+        return const SizedBox.shrink();
+      }
+      final bg = segmentColor ?? _getSegmentColor(segment, task);
+      final textColor = bg.computeLuminance() > 0.52
+          ? TFPrimitiveColors.slate900
+          : Colors.white;
+      const double fontSize = 9.5;
+      final innerWidth = (barWidth - 8).clamp(0.0, double.infinity);
+      final localText = task.locais.isNotEmpty ? task.locais.join(', ') : '-';
+      final taskText = task.tarefa.isNotEmpty
+          ? task.tarefa
+          : (segment.label.isNotEmpty ? segment.label : '');
+      final scaledLineHeight =
+          MediaQuery.textScalerOf(context).scale(fontSize) * 1.18;
+      final rowH = effectiveRowHeight ?? _rowHeight;
+      final innerHeight = (rowH - 8).clamp(0.0, double.infinity);
+
+      Widget line(String text, {FontWeight weight = FontWeight.w600}) => SizedBox(
+            width: innerWidth,
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.1,
+                color: textColor,
+                fontWeight: weight,
+              ),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              softWrap: false,
+              textAlign: TextAlign.center,
+            ),
+          );
+
+      if (_showOnlyLocalText || taskText.isEmpty) {
+        return Center(child: line(localText));
+      }
+      if (innerHeight < scaledLineHeight * 2.0) {
+        return Center(child: line('$localText · $taskText'));
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: line(localText)),
+            Flexible(child: line(taskText, weight: FontWeight.w500)),
+          ],
+        ),
+      );
     }
     
     // Para EXECUCAO: mostrar texto (local e tarefa) seguindo a lógica da tela de equipes
@@ -2732,14 +3518,8 @@ class _FleetScheduleViewState extends State<FleetScheduleView> {
   }
 }
 
-bool _isLightOnlyTheme(BuildContext context) {
-  final theme = Theme.of(context);
-  if (theme.brightness != Brightness.light) return false;
-  final colors = context.tfColors;
-  final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
-      colors.background == TFPrimitiveColors.axiaOffWhite;
-  return !isAxia;
-}
+bool _isLightOnlyTheme(BuildContext context) =>
+    FleetScheduleLightPresentation.isClaroTheme(context);
 
 Color _defaultFleetTaskStatusColor(String status) {
   switch (status) {
@@ -4487,6 +5267,1124 @@ class _FleetTasksModalState extends State<_FleetTasksModal> {
               child: _buildPaginationRow(context, true, safeIndex),
             )
           : null,
+    );
+  }
+}
+
+/// Larguras das 7 colunas da tabela de frota no tema Claro.
+@immutable
+class FleetScheduleColumnWidths {
+  final double regional;
+  final double divisao;
+  final double propriedade;
+  final double tipo;
+  final double placa;
+  final double tarefas;
+  final double nome;
+
+  const FleetScheduleColumnWidths({
+    required this.regional,
+    required this.divisao,
+    required this.propriedade,
+    required this.tipo,
+    required this.placa,
+    required this.tarefas,
+    required this.nome,
+  });
+
+  /// Larguras padrão desktop (soma = 720px, compatível com `_kFleetFullTableWidth`).
+  static const FleetScheduleColumnWidths standard = FleetScheduleColumnWidths(
+    regional: 100,
+    divisao: 100,
+    propriedade: 95,
+    tipo: 100,
+    placa: 95,
+    tarefas: 80,
+    nome: 150,
+  );
+
+  /// Larguras compactas para tablet (soma = 650px, reduzindo rolagem horizontal).
+  static const FleetScheduleColumnWidths compactTablet =
+      FleetScheduleColumnWidths(
+    regional: 88,
+    divisao: 88,
+    propriedade: 84,
+    tipo: 88,
+    placa: 86,
+    tarefas: 78,
+    nome: 138,
+  );
+
+  /// Larguras compactas para mobile (soma = 580px, reduzindo o deslocamento em 320/200).
+  static const FleetScheduleColumnWidths compactMobile =
+      FleetScheduleColumnWidths(
+    regional: 72,
+    divisao: 76,
+    propriedade: 76,
+    tipo: 76,
+    placa: 80,
+    tarefas: 74,
+    nome: 126,
+  );
+
+  double get total =>
+      regional + divisao + propriedade + tipo + placa + tarefas + nome;
+}
+
+/// Métricas, tokens e detecção exclusiva do tema Claro para [FleetScheduleView].
+///
+/// Temas Escuro e AXIA permanecem no caminho legado sem alterações.
+abstract final class FleetScheduleLightPresentation {
+  static const Key compactToolbarKey = Key('fleet_schedule_compact_toolbar');
+  static const Key desktopGanttCommandClusterKey =
+      Key('fleet_schedule_desktop_gantt_commands');
+  static const Key tableHorizontalScrollKey =
+      Key('fleet_schedule_table_horizontal_scroll');
+  static const Key mainHorizontalScrollKey =
+      Key('fleet_schedule_main_horizontal_scroll');
+  static const Key emptyStateKey = Key('fleet_schedule_empty_state');
+
+  /// Destaque de conflito de frota (preto com texto branco — regra do domínio).
+  static const Color conflictRowBackground = Colors.black87;
+  static const Color conflictTextColor = Colors.white;
+
+  static bool isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final colors = context.tfColors;
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        theme.colorScheme.primary == TFPrimitiveColors.axiaBlue;
+    return !isAxia;
+  }
+
+  static double textScaleOf(BuildContext context) {
+    return MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+  }
+
+  /// Altura sincronizada de linha (Tabela e Gantt) adaptada à escala de fonte.
+  static double rowHeight(BuildContext context) {
+    final scale = textScaleOf(context);
+    return (32.0 + (scale - 1.0) * 18.0).roundToDouble();
+  }
+
+  /// Altura sincronizada da faixa superior (FROTA / Meses do Gantt).
+  static double monthHeaderHeight(BuildContext context) {
+    final scale = textScaleOf(context);
+    return (30.0 + (scale - 1.0) * 10.0).roundToDouble();
+  }
+
+  /// Altura sincronizada do cabeçalho de colunas da tabela e dias do Gantt.
+  static double dayHeaderHeight(BuildContext context) {
+    final scale = textScaleOf(context);
+    return (Responsive.kActivitiesHeaderRowHeight + (scale - 1.0) * 12.0)
+        .roundToDouble();
+  }
+
+  /// Larguras das colunas no tema Claro.
+  /// No desktop preserva 720px padrão; em mobile/tablet reduz folga morta e
+  /// compacta proporcionalmente as colunas para encurtar o deslocamento horizontal.
+  static FleetScheduleColumnWidths columnWidths(
+    BuildContext context, {
+    required bool isCompact,
+  }) {
+    if (!isCompact) return FleetScheduleColumnWidths.standard;
+    if (Responsive.isMobile(context)) {
+      return FleetScheduleColumnWidths.compactMobile;
+    }
+    return FleetScheduleColumnWidths.compactTablet;
+  }
+
+  /// Largura de coluna por dia no modo mobile/tablet com rolagem horizontal.
+  static double compactDayWidth(
+    BuildContext context, {
+    required String fitMode,
+    required int daysCount,
+    required double viewportWidth,
+  }) {
+    final isMobile = Responsive.isMobile(context);
+    final safeDays = daysCount > 0 ? daysCount : 1;
+    switch (fitMode) {
+      case 'compact':
+        return isMobile ? 24.0 : 26.0;
+      case 'expanded':
+        return isMobile ? 44.0 : 48.0;
+      case 'fit':
+        return ((viewportWidth - 8.0) / safeDays).clamp(22.0, 64.0);
+      case 'standard':
+      default:
+        return isMobile ? 28.0 : 30.0;
+    }
+  }
+
+  static String formatMonthFullName(DateTime date) {
+    const months = [
+      '',
+      'Janeiro',
+      'Fevereiro',
+      'Março',
+      'Abril',
+      'Maio',
+      'Junho',
+      'Julho',
+      'Agosto',
+      'Setembro',
+      'Outubro',
+      'Novembro',
+      'Dezembro',
+    ];
+    if (date.month >= 1 && date.month <= 12) {
+      return '${months[date.month]} ${date.year}';
+    }
+    return '';
+  }
+
+  static String tipoVeiculoLabel(String tipo) {
+    switch (tipo) {
+      case 'CARRO_LEVE':
+        return 'Carro Leve';
+      case 'MUNCK':
+        return 'Munck';
+      case 'TRATOR':
+        return 'Trator';
+      case 'CAMINHAO':
+        return 'Caminhão';
+      case 'PICKUP':
+        return 'Pickup';
+      case 'VAN':
+        return 'Van';
+      case 'MOTO':
+        return 'Moto';
+      case 'ONIBUS':
+        return 'Ônibus';
+      case 'OUTRO':
+        return 'Outro';
+      default:
+        return tipo;
+    }
+  }
+}
+
+/// Conjunto de comandos existentes do Gantt (escala, atualizar, local/tarefa e textos)
+/// reutilizado na faixa superior do Gantt (desktop) e na barra fixa compacta (mobile/tablet).
+class FleetScheduleCommandCluster extends StatelessWidget {
+  final String ganttFitMode;
+  final bool isRefreshing;
+  final bool showOnlyLocalText;
+  final bool showSegmentTexts;
+  final ValueChanged<String> onSelectFitMode;
+  final VoidCallback onRefresh;
+  final VoidCallback onToggleOnlyLocalText;
+  final VoidCallback onToggleSegmentTexts;
+  final bool compact;
+
+  const FleetScheduleCommandCluster({
+    super.key,
+    required this.ganttFitMode,
+    required this.isRefreshing,
+    required this.showOnlyLocalText,
+    required this.showSegmentTexts,
+    required this.onSelectFitMode,
+    required this.onRefresh,
+    required this.onToggleOnlyLocalText,
+    required this.onToggleSegmentTexts,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+    final double iconSize = compact ? 17.5 : 16.5;
+    final BoxConstraints buttonConstraints = compact
+        ? const BoxConstraints(minWidth: 32, minHeight: 30)
+        : const BoxConstraints(minWidth: 28, minHeight: 24);
+    final ButtonStyle iconButtonStyle = IconButton.styleFrom(
+      padding: EdgeInsets.zero,
+      minimumSize: compact ? const Size(32, 30) : const Size(28, 24),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PopupMenuButton<String>(
+          tooltip: 'Ajuste temporal do Gantt',
+          padding: EdgeInsets.zero,
+          initialValue: ganttFitMode,
+          onSelected: onSelectFitMode,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'standard', child: Text('Escala padrão')),
+            PopupMenuItem(value: 'fit', child: Text('Ajustar período à tela')),
+            PopupMenuItem(value: 'compact', child: Text('Visualização compacta')),
+            PopupMenuItem(
+              value: 'expanded',
+              child: Text('Visualização ampliada'),
+            ),
+          ],
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 7 : 5,
+              vertical: compact ? 5 : 4,
+            ),
+            decoration: BoxDecoration(
+              color: ganttFitMode != 'standard'
+                  ? colors.infoBackground
+                  : Colors.transparent,
+              borderRadius: radius.borderXs,
+            ),
+            child: Icon(
+              Icons.fit_screen_outlined,
+              size: iconSize,
+              color: ganttFitMode == 'standard'
+                  ? colors.textSecondary
+                  : TFPrimitiveColors.navy800,
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        Tooltip(
+          message: 'Atualizar dados',
+          child: isRefreshing
+              ? Padding(
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 5),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(colors.primary),
+                    ),
+                  ),
+                )
+              : IconButton(
+                  icon: Icon(Icons.refresh, size: iconSize),
+                  color: colors.textSecondary,
+                  style: iconButtonStyle,
+                  constraints: buttonConstraints,
+                  onPressed: onRefresh,
+                ),
+        ),
+        const SizedBox(width: 2),
+        Tooltip(
+          message:
+              showOnlyLocalText ? 'Mostrar local e tarefa' : 'Mostrar só local',
+          child: IconButton(
+            icon: Icon(
+              showOnlyLocalText ? Icons.location_on : Icons.location_on_outlined,
+              size: iconSize,
+              color: showOnlyLocalText
+                  ? TFPrimitiveColors.navy800
+                  : colors.textSecondary,
+            ),
+            style: iconButtonStyle,
+            constraints: buttonConstraints,
+            onPressed: onToggleOnlyLocalText,
+          ),
+        ),
+        const SizedBox(width: 2),
+        Tooltip(
+          message: showSegmentTexts ? 'Ocultar textos' : 'Mostrar textos',
+          child: IconButton(
+            icon: Icon(
+              showSegmentTexts ? Icons.text_fields : Icons.text_fields_outlined,
+              size: iconSize,
+              color: showSegmentTexts
+                  ? TFPrimitiveColors.navy800
+                  : colors.textSecondary,
+            ),
+            style: iconButtonStyle,
+            constraints: buttonConstraints,
+            onPressed: onToggleSegmentTexts,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Barra compacta fixa no topo (apenas mobile/tablet no tema Claro) para manter
+/// contexto de frota e comandos existentes sempre acessíveis sem rolar horizontalmente.
+class FleetScheduleCompactToolbar extends StatelessWidget {
+  final int fleetCount;
+  final String ganttFitMode;
+  final bool isRefreshing;
+  final bool showOnlyLocalText;
+  final bool showSegmentTexts;
+  final ValueChanged<String> onSelectFitMode;
+  final VoidCallback onRefresh;
+  final VoidCallback onToggleOnlyLocalText;
+  final VoidCallback onToggleSegmentTexts;
+
+  const FleetScheduleCompactToolbar({
+    super.key,
+    required this.fleetCount,
+    required this.ganttFitMode,
+    required this.isRefreshing,
+    required this.showOnlyLocalText,
+    required this.showSegmentTexts,
+    required this.onSelectFitMode,
+    required this.onRefresh,
+    required this.onToggleOnlyLocalText,
+    required this.onToggleSegmentTexts,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+
+    return Container(
+      key: FleetScheduleLightPresentation.compactToolbarKey,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(
+          bottom: BorderSide(color: colors.borderDefault, width: 1),
+        ),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'FROTA',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: colors.textSecondary,
+                ),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(
+                  color: TFPrimitiveColors.navy800.withValues(alpha: 0.10),
+                  borderRadius: radius.borderFull,
+                  border: Border.all(
+                    color: TFPrimitiveColors.navy800.withValues(alpha: 0.18),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  '$fleetCount',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: TFPrimitiveColors.navy800,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                ),
+              ),
+            ],
+          ),
+          FleetScheduleCommandCluster(
+            ganttFitMode: ganttFitMode,
+            isRefreshing: isRefreshing,
+            showOnlyLocalText: showOnlyLocalText,
+            showSegmentTexts: showSegmentTexts,
+            onSelectFitMode: onSelectFitMode,
+            onRefresh: onRefresh,
+            onToggleOnlyLocalText: onToggleOnlyLocalText,
+            onToggleSegmentTexts: onToggleSegmentTexts,
+            compact: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cabeçalho navy de 7 colunas da tabela de frota no tema Claro, mantendo títulos
+/// completos legíveis mesmo em escalas de 160%/200%.
+class FleetScheduleHeaderBar extends StatelessWidget {
+  final double height;
+  final FleetScheduleColumnWidths columnWidths;
+
+  const FleetScheduleHeaderBar({
+    super.key,
+    required this.height,
+    required this.columnWidths,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ActivityTableStyle.columnHeaderContainer(
+      height: height,
+      child: Row(
+        children: [
+          _buildCell('REGIONAL', columnWidths.regional, Alignment.centerLeft),
+          _buildCell('DIVISÃO', columnWidths.divisao, Alignment.centerLeft),
+          _buildCell(
+            'PROPRIEDADE',
+            columnWidths.propriedade,
+            Alignment.centerLeft,
+          ),
+          _buildCell('TIPO', columnWidths.tipo, Alignment.centerLeft),
+          _buildCell('PLACA', columnWidths.placa, Alignment.centerLeft),
+          _buildCell('TAREFAS', columnWidths.tarefas, Alignment.center),
+          _buildCell(
+            'NOME',
+            columnWidths.nome,
+            Alignment.centerRight,
+            showRightDivider: false,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCell(
+    String text,
+    double width,
+    Alignment alignment, {
+    bool showRightDivider = true,
+  }) {
+    return Container(
+      width: width,
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+      decoration: showRightDivider
+          ? BoxDecoration(
+              border: Border(
+                right: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  width: 1,
+                ),
+              ),
+            )
+          : null,
+      child: Align(
+        alignment: alignment,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: alignment,
+          child: Text(
+            text,
+            maxLines: 1,
+            softWrap: false,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 10.5,
+              color: Colors.white,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Linha da tabela de frotas no tema Claro com tipografia tabular legível,
+/// tooltips para textos longos, destaque OFICINA e contraste preservado em conflitos.
+class FleetScheduleTableRow extends StatelessWidget {
+  final FleetTaskRow row;
+  final FleetScheduleColumnWidths columnWidths;
+  final bool hasConflict;
+  final bool hasOficinaToday;
+  final bool isHovered;
+  final VoidCallback onShowTasks;
+  final VoidCallback onShowDetails;
+
+  const FleetScheduleTableRow({
+    super.key,
+    required this.row,
+    required this.columnWidths,
+    required this.hasConflict,
+    this.hasOficinaToday = false,
+    this.isHovered = false,
+    required this.onShowTasks,
+    required this.onShowDetails,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+    final frota = row.frota;
+
+    final baseBg = hasConflict
+        ? FleetScheduleLightPresentation.conflictRowBackground
+        : (row.tasks.isNotEmpty ? colors.surface : colors.background);
+    final bg = (!hasConflict && isHovered)
+        ? Color.alphaBlend(
+            TFPrimitiveColors.navy800.withValues(alpha: 0.06),
+            baseBg,
+          )
+        : baseBg;
+    final textColor = hasConflict
+        ? FleetScheduleLightPresentation.conflictTextColor
+        : colors.textPrimary;
+    final subtleCellBorder = Border(
+      right: BorderSide(
+        color: hasConflict
+            ? Colors.white.withValues(alpha: 0.16)
+            : colors.borderSubtle,
+        width: 0.5,
+      ),
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border(
+          bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildTextCell(
+                text: frota.regional ?? '-',
+                width: columnWidths.regional,
+                color: textColor,
+                border: subtleCellBorder,
+                isBold: hasConflict,
+              ),
+              _buildTextCell(
+                text: frota.divisao ?? '-',
+                width: columnWidths.divisao,
+                color: textColor,
+                border: subtleCellBorder,
+                isBold: hasConflict,
+              ),
+              _buildTextCell(
+                text: Frota.getPropriedadeLabel(frota.propriedade),
+                width: columnWidths.propriedade,
+                color: textColor,
+                border: subtleCellBorder,
+                isBold: hasConflict,
+              ),
+              _buildTextCell(
+                text: FleetScheduleLightPresentation.tipoVeiculoLabel(
+                  frota.tipoVeiculo,
+                ),
+                width: columnWidths.tipo,
+                color: textColor,
+                border: subtleCellBorder,
+                isBold: hasConflict,
+              ),
+              _buildTextCell(
+                text: frota.placa.trim().isNotEmpty ? frota.placa : '-',
+                width: columnWidths.placa,
+                color: textColor,
+                border: subtleCellBorder,
+                isBold: hasConflict,
+              ),
+              Container(
+                width: columnWidths.tarefas,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(border: subtleCellBorder),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        row.tasks.length.toString(),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.15,
+                          fontWeight: (hasConflict || row.tasks.isNotEmpty)
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                          color: hasConflict
+                              ? FleetScheduleLightPresentation.conflictTextColor
+                              : (row.tasks.isNotEmpty
+                                  ? colors.textPrimary
+                                  : colors.textSecondary),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (row.tasks.isNotEmpty) ...[
+                      const SizedBox(width: 3),
+                      Semantics(
+                        button: true,
+                        label: 'Ver atividades de ${frota.nome}',
+                        child: Tooltip(
+                          message: 'Ver atividades',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: radius.borderXs,
+                              hoverColor: colors.hover,
+                              focusColor: colors.focus,
+                              onTap: onShowTasks,
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.visibility,
+                                  size: 16,
+                                  color: hasConflict
+                                      ? Colors.white
+                                      : colors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: columnWidths.nome,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Tooltip(
+                          message: frota.nome.trim(),
+                          waitDuration: const Duration(milliseconds: 450),
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: hasOficinaToday ? 5 : 2,
+                              vertical: hasOficinaToday ? 2 : 0,
+                            ),
+                            decoration: hasOficinaToday
+                                ? BoxDecoration(
+                                    color: colors.danger,
+                                    borderRadius: radius.borderXs,
+                                  )
+                                : null,
+                            child: Text(
+                              frota.nome,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.15,
+                                fontWeight: (hasConflict || hasOficinaToday)
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: (hasOficinaToday || hasConflict)
+                                    ? Colors.white
+                                    : colors.textPrimary,
+                              ),
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Semantics(
+                        button: true,
+                        label: 'Ver dados da frota ${frota.nome}',
+                        child: Tooltip(
+                          message: 'Ver dados da frota',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: radius.borderXs,
+                              hoverColor: colors.hover,
+                              focusColor: colors.focus,
+                              onTap: onShowDetails,
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.visibility,
+                                  size: 16,
+                                  color: hasConflict
+                                      ? Colors.white
+                                      : colors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (hasConflict)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              child: IgnorePointer(
+                child: ColoredBox(color: colors.danger),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextCell({
+    required String text,
+    required double width,
+    required Color color,
+    required Border border,
+    required bool isBold,
+  }) {
+    final trimmed = text.trim();
+    final displayText = trimmed.isEmpty ? '-' : text;
+    Widget textWidget = Text(
+      displayText,
+      style: TextStyle(
+        fontSize: 11.5,
+        height: 1.15,
+        fontWeight: isBold ? FontWeight.w700 : FontWeight.w400,
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.left,
+    );
+
+    if (displayText != '-') {
+      textWidget = Tooltip(
+        message: trimmed,
+        waitDuration: const Duration(milliseconds: 450),
+        child: textWidget,
+      );
+    }
+
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(border: border),
+      alignment: Alignment.centerLeft,
+      child: textWidget,
+    );
+  }
+}
+
+/// Faixa superior de meses mesclados do Gantt de Frota no tema Claro.
+/// Separa os comandos à direita (no desktop) para evitar sobreposição sobre os meses.
+class FleetScheduleMonthHeaderStrip extends StatelessWidget {
+  final List<DateTime> days;
+  final double dayWidth;
+  final double height;
+  final ScrollController? horizontalScrollController;
+  final bool needsScroll;
+  final Widget? trailingCommands;
+
+  const FleetScheduleMonthHeaderStrip({
+    super.key,
+    required this.days,
+    required this.dayWidth,
+    required this.height,
+    this.horizontalScrollController,
+    required this.needsScroll,
+    this.trailingCommands,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final totalWidth = days.length * dayWidth;
+    final innerHeight = (height - 1.0).clamp(1.0, double.infinity);
+
+    final monthStack = SizedBox(
+      width: totalWidth,
+      height: innerHeight,
+      child: Stack(
+        alignment: Alignment.topLeft,
+        fit: StackFit.loose,
+        children: _buildMonthSegments(colors),
+      ),
+    );
+
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(
+          bottom: BorderSide(color: colors.borderDefault, width: 1),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: horizontalScrollController != null
+                  ? SingleChildScrollView(
+                      controller: horizontalScrollController,
+                      scrollDirection: Axis.horizontal,
+                      physics: needsScroll
+                          ? const AlwaysScrollableScrollPhysics()
+                          : const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.zero,
+                      child: monthStack,
+                    )
+                  : monthStack,
+            ),
+          ),
+          if (trailingCommands != null) trailingCommands!,
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildMonthSegments(TFSemanticColors colors) {
+    final segments = <Widget>[];
+    DateTime? currentMonthDate;
+    int startIndex = 0;
+
+    void addSegment(DateTime monthDate, int start, int endExclusive) {
+      final monthWidth = (endExclusive - start) * dayWidth;
+      final monthOffset = start * dayWidth;
+      final label =
+          FleetScheduleLightPresentation.formatMonthFullName(monthDate);
+      final labelWidget = Tooltip(
+        message: label,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.0,
+            height: 1.15,
+            fontWeight: FontWeight.w600,
+            color: colors.textSecondary,
+          ),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+      );
+
+      segments.add(
+        Positioned(
+          left: monthOffset,
+          top: 0,
+          bottom: 0,
+          width: monthWidth,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              color: colors.surfaceSecondary,
+              border: Border(
+                right: BorderSide(color: colors.borderDefault, width: 1),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: labelWidget,
+          ),
+        ),
+      );
+    }
+
+    for (int i = 0; i < days.length; i++) {
+      final day = days[i];
+      if (currentMonthDate == null ||
+          day.month != currentMonthDate.month ||
+          day.year != currentMonthDate.year) {
+        if (currentMonthDate != null) {
+          addSegment(currentMonthDate, startIndex, i);
+        }
+        currentMonthDate = day;
+        startIndex = i;
+      }
+    }
+
+    if (currentMonthDate != null && startIndex < days.length) {
+      addSegment(currentMonthDate, startIndex, days.length);
+    }
+
+    return segments;
+  }
+}
+
+/// Cabeçalho de dias do Gantt de Frota no tema Claro com ajuste de escala (sem
+/// truncar ou colidir com o marcador do dia atual em 160%/200%).
+class FleetScheduleDayHeaderStrip extends StatelessWidget {
+  final List<DateTime> days;
+  final double dayWidth;
+  final double height;
+  final double todayOffset;
+  final double? canvasWidth;
+  final Color? Function(DateTime day)? holidayColorForDay;
+  final CalendarMarkerData? Function(DateTime day)? holidayMarkerForDay;
+
+  const FleetScheduleDayHeaderStrip({
+    super.key,
+    required this.days,
+    required this.dayWidth,
+    required this.height,
+    required this.todayOffset,
+    this.canvasWidth,
+    this.holidayColorForDay,
+    this.holidayMarkerForDay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final totalWidth = days.length * dayWidth;
+    final effectiveWidth =
+        canvasWidth != null && canvasWidth! > totalWidth ? canvasWidth! : totalWidth;
+    final bottomBorder = ActivityTableStyle.taskRowHorizontalBorder(context);
+    final innerHeight =
+        (height - bottomBorder.width).clamp(1.0, double.infinity);
+    const weekendBg = TFPrimitiveColors.slate100;
+
+    return Container(
+      width: effectiveWidth,
+      height: height,
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(bottom: bottomBorder),
+      ),
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        width: totalWidth,
+        height: innerHeight,
+        child: Stack(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              textDirection: TextDirection.ltr,
+              mainAxisSize: MainAxisSize.min,
+              children: days.map((day) {
+                final isWeekend = day.weekday == 6 || day.weekday == 7;
+                final isWeekEndBorder = day.weekday == 7;
+                final holidayColor = holidayColorForDay?.call(day);
+                final isFeriado = holidayColor != null;
+                final markerData = holidayMarkerForDay?.call(day);
+                final vBorderColor = isWeekEndBorder
+                    ? colors.borderDefault
+                    : colors.borderSubtle;
+
+                final dayLabel = Padding(
+                  padding: EdgeInsets.only(
+                    top: todayOffset >= 0 ? 10 : 2,
+                    bottom: 2,
+                    left: 1,
+                    right: 1,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      day.day.toString().padLeft(2, '0'),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: isFeriado
+                            ? FontWeight.w700
+                            : (isWeekend ? FontWeight.w500 : FontWeight.w600),
+                        color: isFeriado
+                            ? (holidayColor == Colors.orange[100]
+                                ? Colors.orange[900]
+                                : Colors.purple[800])
+                            : (isWeekend
+                                ? colors.textSecondary
+                                : colors.textPrimary),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                );
+
+                return Container(
+                  width: dayWidth,
+                  height: innerHeight,
+                  decoration: BoxDecoration(
+                    color:
+                        holidayColor ?? (isWeekend ? weekendBg : colors.surface),
+                    border: Border(
+                      right: BorderSide(
+                        color: vBorderColor,
+                        width: isWeekEndBorder ? 1.0 : 0.5,
+                      ),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: markerData != null
+                      ? TaskFlowCalendarMarkerTooltip(
+                          data: markerData,
+                          child: dayLabel,
+                        )
+                      : dayLabel,
+                );
+              }).toList(),
+            ),
+            if (todayOffset >= 0)
+              Positioned(
+                left: todayOffset + (dayWidth / 2) - 4,
+                top: 2,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: TFPrimitiveColors.red500,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Estado vazio alinhado da tabela de frotas no tema Claro.
+class FleetScheduleEmptyState extends StatelessWidget {
+  const FleetScheduleEmptyState({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    return Center(
+      key: FleetScheduleLightPresentation.emptyStateKey,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.directions_car_outlined,
+              size: 28,
+              color: colors.textMuted,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Nenhuma frota encontrada',
+              style:
+                  typography.bodyMedium.copyWith(color: colors.textSecondary),
+              textAlign: TextAlign.center,
+              softWrap: true,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

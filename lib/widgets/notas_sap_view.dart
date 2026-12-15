@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
 import '../design_system/taskflow_design_system.dart';
+import '../design_system/components/inputs/tf_periodo_picker.dart';
 import '../utils/clipboard_helper.dart';
 import '../utils/file_export_helper.dart';
 import '../models/nota_sap.dart';
@@ -40,21 +41,29 @@ import '../services/equipe_service.dart';
 import '../services/theme_service.dart';
 
 class NotasSAPView extends StatefulWidget {
+  final DateTime? mesReferenciaProgramacao;
   final String? searchQuery;
   final String? modoVisualizacao;
   final ValueChanged<String>? onModoChange;
   final NotaSAPService? notaSapService;
   final NotaSapAnaliseService? analiseService;
   final NotaSapTagService? tagService;
+  final List<NotaSAP>? notasIniciais;
+  final VoidCallback? onConsultaNotas;
+  final DateTime Function()? clock;
 
   const NotasSAPView({
     super.key,
+    this.mesReferenciaProgramacao,
     this.searchQuery,
     this.modoVisualizacao,
     this.onModoChange,
     this.notaSapService,
     this.analiseService,
     this.tagService,
+    this.notasIniciais,
+    this.onConsultaNotas,
+    this.clock,
   });
 
   @override
@@ -62,24 +71,41 @@ class NotasSAPView extends StatefulWidget {
 }
 
 class _NotasSAPViewState extends State<NotasSAPView> {
-  late final NotaSAPService _service;
-  final StatusService _statusService = StatusService();
-  late final NotaSapAnaliseService _analiseService;
-  late final NotaSapTagService _tagService;
+  NotaSAPService? _serviceInstance;
+  NotaSAPService get _service =>
+      _serviceInstance ??= widget.notaSapService ?? NotaSAPService();
+  StatusService? _statusServiceInstance;
+  StatusService get _statusService => _statusServiceInstance ??= StatusService();
+  NotaSapAnaliseService? _analiseServiceInstance;
+  NotaSapAnaliseService get _analiseService =>
+      _analiseServiceInstance ??= widget.analiseService ?? NotaSapAnaliseService();
+  NotaSapTagService? _tagServiceInstance;
+  NotaSapTagService get _tagService =>
+      _tagServiceInstance ??= widget.tagService ?? NotaSapTagService();
+  bool get _usaListaEmMemoria => widget.notasIniciais != null;
+  List<NotaSAP> _notasOriginaisEmMemoria = [];
+  List<NotaSAP> _notasBaseCarregadas = [];
+  bool _listaInicialCarregada = false;
+  DateTimeRange? _filtroPeriodoVencimento;
   Map<String, List<NotaSapTag>> _tagsMap = {};
   Set<String> _filtroTags = {};
   List<String> _tagsDisponiveisParaFiltro = [];
   Map<String, NotaSapResumoAnalise> _resumosAnalise = {};
-  String? _filtroAnaliseStatus; // null = todas, 'sem_analise', 'nao_iniciada', 'em_analise', 'aguardando_informacao', 'concluida', 'cancelada'
+  String? _filtroAnaliseStatus; // null = todas, 'sem_analise', 'em_analise', 'aguardando_informacao', 'concluida', 'cancelada'
   bool _filtroComAnexos = false;
   bool _filtroComComentarios = false;
   bool _filtroComMateriais = false;
+  String? _filtroCentroTrabalho;
   List<NotaSAP> _notas = [];
   List<NotaSAP> _todasNotas = []; // Todas as notas para calcular estatísticas
   Set<String> _notasProgramadasIds = {}; // IDs das notas vinculadas a tarefas
   Map<String, List<Map<String, dynamic>>> _notasProgramadasInfo = {}; // Lista de vinculações por nota
   Map<String, Status> _statusMap = {}; // Mapa de status (codigo -> Status)
   bool _isLoading = false;
+  bool _falhaConsultaNotas = false;
+  int _consultaNotas = 0;
+
+  bool _consultaNotasValida(int consulta) => mounted && consulta == _consultaNotas;
   final Set<String> _notasVinculando = {}; // IDs das notas que estão sendo vinculadas
   Set<String> _notasSelecionadas = {}; // IDs das notas selecionadas para vinculação múltipla
   String? _filtroTipoNota = 'abertas'; // null = todas, 'abertas' = abertas, 'concluidas' = concluídas
@@ -98,7 +124,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   bool _filtrosExpandidos = false;
   int _totalNotas = 0;
   int _paginaAtual = 0;
-  final int _itensPorPagina = 50;
+  int _itensPorPagina = SapTableStyle.defaultRowsPerPage;
   List<String> _locaisDisponiveis = [];
   List<String> _salasDisponiveis = [];
   List<String> _tiposDisponiveis = [];
@@ -126,8 +152,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   bool _canEditTasksChecked = false; // Indica se a permissão já foi verificada
   bool _isCheckingTaskPermission = false; // Evita múltiplas verificações simultâneas
   bool _temSegmentoLinhasTransmissao = false; // Indica se o usuário tem o segmento "Linhas de Transmissão"
-  final AuthServiceSimples _authService = AuthServiceSimples();
-  final ExecutorService _executorService = ExecutorService();
+  AuthServiceSimples? _authServiceInstance;
+  AuthServiceSimples get _authService =>
+      _authServiceInstance ??= AuthServiceSimples();
+  AuthServiceSimples? get _authServiceOrNull =>
+      _usaListaEmMemoria ? null : _authService;
+  ExecutorService? _executorServiceInstance;
+  ExecutorService get _executorService =>
+      _executorServiceInstance ??= ExecutorService();
   bool _exibirGantt = false;
   GanttScale _ganttScale = GanttScale.daily;
   final ScrollController _tableVerticalScrollController = ScrollController();
@@ -173,10 +205,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         _filtroEquipesTarefa.length +
         _filtroExecutoresTarefa.length +
         _filtroTags.length;
+    if (_filtroPeriodoVencimento != null) count++;
     if (_filtroAnaliseStatus != null) count++;
     if (_filtroComAnexos) count++;
     if (_filtroComComentarios) count++;
     if (_filtroComMateriais) count++;
+    if (_filtroCentroTrabalho != null && _filtroCentroTrabalho!.trim().isNotEmpty) {
+      count++;
+    }
     return count;
   }
 
@@ -424,32 +460,231 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   @override
   void initState() {
     super.initState();
-    _service = widget.notaSapService ?? NotaSAPService();
-    _analiseService = widget.analiseService ?? NotaSapAnaliseService();
-    _tagService = widget.tagService ?? NotaSapTagService();
     _sincronizarScrolls();
     if (widget.modoVisualizacao != null) {
       _modoVisualizacao = widget.modoVisualizacao!;
       _visualizacaoTabela = widget.modoVisualizacao == 'tabela';
     }
     _searchQuery = widget.searchQuery ?? '';
-    _loadTaskEditPermission();
-    _verificarSegmentoLinhasTransmissao();
-    _loadStatus();
-    _initAndLoadNotas();
-    // No desktop, tabela é o padrão
+    if (_usaListaEmMemoria) {
+      _carregarNotasDaListaEmMemoria(
+        widget.notasIniciais!,
+        notifySetState: false,
+      );
+    } else {
+      _loadTaskEditPermission();
+      _verificarSegmentoLinhasTransmissao();
+      _loadStatus();
+      _initAndLoadNotas();
+    }
+    // No desktop, tabela é o padrão quando não há modo explícito
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && Responsive.isDesktop(context)) {
+      if (!mounted || widget.modoVisualizacao != null) return;
+      if (Responsive.isDesktop(context)) {
         setState(() {
           _visualizacaoTabela = true;
           _modoVisualizacao = 'tabela';
         });
-      } else if (mounted) {
+      } else {
         setState(() {
           _modoVisualizacao = 'cards';
+          _visualizacaoTabela = false;
         });
       }
     });
+  }
+
+  static bool _mesmaListaNotas(List<NotaSAP>? a, List<NotaSAP>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id || a[i].nota != b[i].nota) return false;
+    }
+    return true;
+  }
+
+  void _carregarNotasDaListaEmMemoria(
+    List<NotaSAP> notas, {
+    bool notifySetState = true,
+  }) {
+    _notasOriginaisEmMemoria = List<NotaSAP>.from(notas);
+    _popularOpcoesFiltrosDaLista(_notasOriginaisEmMemoria, notifySetState: false);
+    _aplicarFiltrosEmMemoria(notifySetState: notifySetState);
+  }
+
+  void _popularOpcoesFiltrosDaLista(
+    List<NotaSAP> base, {
+    bool notifySetState = true,
+  }) {
+    List<String> distinctSorted(Iterable<String?> values) {
+      final set = values
+          .whereType<String>()
+          .map((v) => v.trim())
+          .where((v) => v.isNotEmpty)
+          .toSet();
+      final list = set.toList()..sort();
+      return list;
+    }
+
+    void assign() {
+      _locaisDisponiveis = distinctSorted(base.map((n) => n.local));
+      _salasDisponiveis = distinctSorted(base.map((n) => n.sala));
+      _tiposDisponiveis = distinctSorted(base.map((n) => n.tipo));
+      _notasDisponiveis = distinctSorted(base.map((n) => n.nota));
+      _prioridadesDisponiveis = distinctSorted(base.map((n) => n.textPrioridade));
+      _statusUsuarioDisponiveis = distinctSorted(base.map((n) => n.statusUsuario));
+      _responsaveisDisponiveis = distinctSorted(base.map((n) => n.denominacaoExecutor));
+      _gpmsDisponiveis = distinctSorted(base.map((n) => n.gpm));
+      _statusTarefaDisponiveis = distinctSorted(base.map((n) => n.tarefaStatus));
+    }
+
+    if (notifySetState && mounted) {
+      setState(assign);
+    } else {
+      assign();
+    }
+  }
+
+  List<NotaSAP> _filtrarNotasLocaisEmMemoria(List<NotaSAP> origem) {
+    var lista = List<NotaSAP>.from(origem);
+
+    if (_filtroTipoNota == 'abertas') {
+      lista = lista.where((n) => n.estaAberta).toList();
+    } else if (_filtroTipoNota == 'concluidas') {
+      lista = lista.where((n) => n.estaConcluida).toList();
+    }
+
+    if (_filtroLocais.isNotEmpty) {
+      lista = lista.where((n) => n.local != null && _filtroLocais.contains(n.local)).toList();
+    }
+    if (_filtroSalas.isNotEmpty) {
+      lista = lista.where((n) => n.sala != null && _filtroSalas.contains(n.sala)).toList();
+    }
+    if (_filtroTipos.isNotEmpty) {
+      lista = lista.where((n) => n.tipo != null && _filtroTipos.contains(n.tipo)).toList();
+    }
+    if (_filtroNotas.isNotEmpty) {
+      lista = lista.where((n) => _filtroNotas.contains(n.nota)).toList();
+    }
+    if (_filtroPrioridades.isNotEmpty) {
+      lista = lista
+          .where((n) => n.textPrioridade != null && _filtroPrioridades.contains(n.textPrioridade))
+          .toList();
+    }
+    if (_filtroStatusUsuario.isNotEmpty) {
+      lista = lista
+          .where((n) => n.statusUsuario != null && _filtroStatusUsuario.contains(n.statusUsuario))
+          .toList();
+    }
+    if (_filtroResponsaveis.isNotEmpty) {
+      lista = lista
+          .where((n) =>
+              n.denominacaoExecutor != null &&
+              _filtroResponsaveis.contains(n.denominacaoExecutor))
+          .toList();
+    }
+    if (_filtroGPMs.isNotEmpty) {
+      lista = lista.where((n) => n.gpm != null && _filtroGPMs.contains(n.gpm)).toList();
+    }
+
+    if (_filtroProgramacao != null) {
+      lista = lista.where((nota) {
+        final isProgramada = _notasProgramadasIds.contains(nota.id) ||
+            (nota.tarefaId != null && nota.tarefaId!.isNotEmpty);
+        if (_filtroProgramacao == 'programadas') {
+          return isProgramada;
+        } else if (_filtroProgramacao == 'nao_programadas') {
+          return !isProgramada;
+        }
+        return true;
+      }).toList();
+    }
+
+    if (_tipoFiltro != null) {
+      lista = lista.where((nota) {
+        final descricao = nota.descricao?.toUpperCase() ?? '';
+        switch (_tipoFiltro) {
+          case 'vegetacao':
+            return descricao.startsWith('PD');
+          case 'trator':
+            return descricao.startsWith('TR');
+          case 'manutencao':
+            return descricao.startsWith('MT');
+          default:
+            return true;
+        }
+      }).toList();
+    }
+
+    if (_searchQuery.isNotEmpty) {
+      final lowerQuery = _searchQuery.toLowerCase();
+      lista = lista.where((nota) {
+        return (nota.nota.toLowerCase().contains(lowerQuery)) ||
+            (nota.ordem?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.descricao?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.localInstalacao?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.local?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.tipo?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.textPrioridade?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.statusUsuario?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.denominacaoExecutor?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.gpm?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.statusSistema?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.centroTrabalhoResponsavel?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.equipamento?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.tarefaStatus?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.tarefaNome?.toLowerCase().contains(lowerQuery) ?? false);
+      }).toList();
+    }
+
+    if (_filtroAnaliseStatus != null ||
+        _filtroComAnexos ||
+        _filtroComComentarios ||
+        _filtroComMateriais) {
+      lista = _aplicarFiltrosAnaliseEmMemoria(lista);
+    }
+    lista = _aplicarFiltroCentroTrabalho(lista);
+    lista = _aplicarFiltrosTarefasVinculadas(lista);
+    lista = _aplicarFiltroPeriodoVencimento(lista);
+    return lista;
+  }
+
+  void _aplicarFiltrosEmMemoria({bool notifySetState = true}) {
+    final filtradas = _filtrarNotasLocaisEmMemoria(_notasOriginaisEmMemoria);
+    _ordenarNotas(filtradas);
+
+    final total = filtradas.length;
+    final totalPaginas = SapTableStyle.calculateTotalPages(total, _itensPorPagina);
+    final paginaAjustada = _paginaAtual.clamp(0, totalPaginas - 1);
+    final inicio = paginaAjustada * _itensPorPagina;
+    final fim = (inicio + _itensPorPagina).clamp(0, total);
+    final pagina = inicio < total ? filtradas.sublist(inicio, fim) : <NotaSAP>[];
+
+    void assign() {
+      _contadorVegetacao = filtradas
+          .where((n) => (n.descricao?.toUpperCase() ?? '').startsWith('PD'))
+          .length;
+      _contadorTrator = filtradas
+          .where((n) => (n.descricao?.toUpperCase() ?? '').startsWith('TR'))
+          .length;
+      _contadorManutencao = filtradas
+          .where((n) => (n.descricao?.toUpperCase() ?? '').startsWith('MT'))
+          .length;
+      _todasNotasOrdenadas = filtradas;
+      _todasNotas = List<NotaSAP>.from(filtradas);
+      _paginaAtual = paginaAjustada;
+      _notas = pagina;
+      _totalNotas = total;
+      _isLoading = false;
+      _falhaConsultaNotas = false;
+      _listaInicialCarregada = true;
+    }
+
+    if (notifySetState && mounted) {
+      setState(assign);
+    } else {
+      assign();
+    }
   }
 
   static const String _filterCacheKey = 'notas_sap';
@@ -532,9 +767,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         saved,
         'filtroTags',
       );
-      _filtroAnaliseStatus = ScreenFilterCacheService.readNullableString(
-        saved,
-        'filtroAnaliseStatus',
+      _filtroAnaliseStatus = _normalizarFiltroAnaliseStatus(
+        ScreenFilterCacheService.readNullableString(
+          saved,
+          'filtroAnaliseStatus',
+        ),
       );
       _filtroComAnexos = ScreenFilterCacheService.readBool(
         saved,
@@ -548,9 +785,18 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         saved,
         'filtroComMateriais',
       );
+      _filtroCentroTrabalho = ScreenFilterCacheService.readNullableString(
+        saved,
+        'filtroCentroTrabalho',
+      );
       _filtrosExpandidos = ScreenFilterCacheService.readBool(
         saved,
         'filtrosExpandidos',
+      );
+      _filtroPeriodoVencimento = _lerPeriodoSalvo(
+        saved,
+        'filtroPeriodoVencimentoInicio',
+        'filtroPeriodoVencimentoFim',
       );
     });
     if (_filtrosExpandidos && _opcoesFiltrosEstaoVazias()) {
@@ -559,6 +805,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
   void _saveSavedFilters() {
+    if (_usaListaEmMemoria) return;
     ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
       'filtroTipoNota': _filtroTipoNota,
       'filtroProgramacao': _filtroProgramacao,
@@ -579,8 +826,453 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       'filtroComAnexos': _filtroComAnexos,
       'filtroComComentarios': _filtroComComentarios,
       'filtroComMateriais': _filtroComMateriais,
+      'filtroCentroTrabalho': _filtroCentroTrabalho,
       'filtrosExpandidos': _filtrosExpandidos,
+      'filtroPeriodoVencimentoInicio': _filtroPeriodoVencimento != null
+          ? _formatIsoDate(_filtroPeriodoVencimento!.start)
+          : null,
+      'filtroPeriodoVencimentoFim': _filtroPeriodoVencimento != null
+          ? _formatIsoDate(_filtroPeriodoVencimento!.end)
+          : null,
     });
+  }
+
+  static DateTime _dataCivil(DateTime data) =>
+      DateTime(data.year, data.month, data.day);
+
+  static String _formatIsoDate(DateTime data) {
+    final civil = _dataCivil(data);
+    return '${civil.year.toString().padLeft(4, '0')}-${civil.month.toString().padLeft(2, '0')}-${civil.day.toString().padLeft(2, '0')}';
+  }
+
+  static DateTimeRange? _lerPeriodoSalvo(
+    Map<String, dynamic> saved,
+    String inicioKey,
+    String fimKey,
+  ) {
+    final inicioStr = ScreenFilterCacheService.readNullableString(saved, inicioKey);
+    final fimStr = ScreenFilterCacheService.readNullableString(saved, fimKey);
+    if (inicioStr == null || fimStr == null) return null;
+    final inicio = DateTime.tryParse(inicioStr);
+    final fim = DateTime.tryParse(fimStr);
+    if (inicio == null || fim == null) return null;
+    final iniCivil = _dataCivil(inicio);
+    final fimCivil = _dataCivil(fim);
+    return iniCivil.isAfter(fimCivil)
+        ? DateTimeRange(start: fimCivil, end: iniCivil)
+        : DateTimeRange(start: iniCivil, end: fimCivil);
+  }
+
+  static bool _dataNoPeriodoCivil(DateTime? data, DateTimeRange? periodo) {
+    if (periodo == null) return true;
+    if (data == null) return false;
+    final alvo = _dataCivil(data);
+    final ini = _dataCivil(periodo.start);
+    final fim = _dataCivil(periodo.end);
+    final inicioEfetivo = ini.isAfter(fim) ? fim : ini;
+    final fimEfetivo = ini.isAfter(fim) ? ini : fim;
+    return !alvo.isBefore(inicioEfetivo) && !alvo.isAfter(fimEfetivo);
+  }
+
+  static const Set<String> _analiseStatusDropdownValues = {
+    'sem_analise',
+    'em_analise',
+    'aguardando_informacao',
+    'concluida',
+    'cancelada',
+  };
+
+  static String? _normalizarFiltroAnaliseStatus(String? status) {
+    final cleaned = status?.trim();
+    if (cleaned == null || cleaned.isEmpty) return null;
+    switch (cleaned) {
+      case 'sem_analise':
+      case 'nao_iniciada':
+      case 'naoIniciada':
+        return 'sem_analise';
+      case 'em_analise':
+      case 'emAnalise':
+        return 'em_analise';
+      case 'aguardando_informacao':
+      case 'aguardandoInformacao':
+        return 'aguardando_informacao';
+      case 'concluida':
+        return 'concluida';
+      case 'cancelada':
+        return 'cancelada';
+      default:
+        return cleaned;
+    }
+  }
+
+  static bool _statusAnaliseCorresponde(
+    NotaSapResumoAnalise? resumo,
+    String filtroStatus,
+  ) {
+    final normalizado = _normalizarFiltroAnaliseStatus(filtroStatus);
+    switch (normalizado) {
+      case 'sem_analise':
+        return resumo == null || resumo.status == NotaAnaliseStatus.naoIniciada;
+      case 'em_analise':
+        return resumo?.status == NotaAnaliseStatus.emAnalise;
+      case 'aguardando_informacao':
+        return resumo?.status == NotaAnaliseStatus.aguardandoInformacao;
+      case 'concluida':
+        return resumo?.status == NotaAnaliseStatus.concluida;
+      case 'cancelada':
+        return resumo?.status == NotaAnaliseStatus.cancelada;
+      default:
+        return resumo?.status.name == filtroStatus;
+    }
+  }
+
+  List<NotaSAP> _aplicarFiltrosAnaliseEmMemoria(List<NotaSAP> lista) {
+    return lista.where((nota) {
+      final resumo = _resumosAnalise[nota.id];
+
+      if (_filtroAnaliseStatus != null &&
+          !_statusAnaliseCorresponde(resumo, _filtroAnaliseStatus!)) {
+        return false;
+      }
+      if (_filtroComAnexos && (resumo == null || resumo.totalAnexos == 0)) {
+        return false;
+      }
+      if (_filtroComComentarios && (resumo == null || resumo.totalComentarios == 0)) {
+        return false;
+      }
+      if (_filtroComMateriais && (resumo == null || resumo.totalMateriais == 0)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<NotaSAP> _aplicarFiltroCentroTrabalho(List<NotaSAP> lista) {
+    final alvo = _filtroCentroTrabalho?.trim();
+    if (alvo == null || alvo.isEmpty) return lista;
+    final alvoLower = alvo.toLowerCase();
+    if (alvoLower == 'não informado' || alvoLower == 'nao informado') {
+      return lista.where((nota) {
+        final ct = nota.centroTrabalhoResponsavel?.trim() ?? '';
+        return ct.isEmpty;
+      }).toList();
+    }
+    return lista.where((nota) {
+      final ct = nota.centroTrabalhoResponsavel?.trim().toLowerCase() ?? '';
+      return ct == alvoLower;
+    }).toList();
+  }
+
+  List<NotaSAP> _aplicarFiltroPeriodoVencimento(List<NotaSAP> lista) {
+    if (_filtroPeriodoVencimento == null) return lista;
+    return lista
+        .where((nota) => _dataNoPeriodoCivil(nota.dataVencimento, _filtroPeriodoVencimento))
+        .toList();
+  }
+
+  String _formatarPeriodo(DateTimeRange range) {
+    final inicio = _dataCivil(range.start);
+    final fim = _dataCivil(range.end);
+    if (inicio == fim) {
+      return _formatDate(inicio);
+    }
+    return '${_formatDate(inicio)} – ${_formatDate(fim)}';
+  }
+
+  void _reaplicarFiltrosLocaisSobreBaseCarregada() {
+    var todasNotas = List<NotaSAP>.from(_notasBaseCarregadas);
+
+    if (_filtroProgramacao != null) {
+      todasNotas = todasNotas.where((nota) {
+        final isProgramada = _notasProgramadasIds.contains(nota.id) ||
+            (nota.tarefaId != null && nota.tarefaId!.isNotEmpty);
+        if (_filtroProgramacao == 'programadas') {
+          return isProgramada;
+        } else if (_filtroProgramacao == 'nao_programadas') {
+          return !isProgramada;
+        }
+        return true;
+      }).toList();
+    }
+
+    if (_tipoFiltro != null) {
+      todasNotas = todasNotas.where((nota) {
+        final descricao = nota.descricao?.toUpperCase() ?? '';
+        switch (_tipoFiltro) {
+          case 'vegetacao':
+            return descricao.startsWith('PD');
+          case 'trator':
+            return descricao.startsWith('TR');
+          case 'manutencao':
+            return descricao.startsWith('MT');
+          default:
+            return true;
+        }
+      }).toList();
+    }
+
+    if (_searchQuery.isNotEmpty) {
+      final lowerQuery = _searchQuery.toLowerCase();
+      todasNotas = todasNotas.where((nota) {
+        return (nota.nota.toLowerCase().contains(lowerQuery)) ||
+            (nota.ordem?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.descricao?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.localInstalacao?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.local?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.tipo?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.textPrioridade?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.statusUsuario?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.denominacaoExecutor?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.gpm?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.statusSistema?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.centroTrabalhoResponsavel?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.equipamento?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.tarefaStatus?.toLowerCase().contains(lowerQuery) ?? false) ||
+            (nota.tarefaNome?.toLowerCase().contains(lowerQuery) ?? false);
+      }).toList();
+    }
+
+    todasNotas = _aplicarFiltroCentroTrabalho(todasNotas);
+    todasNotas = _aplicarFiltrosTarefasVinculadas(todasNotas);
+    todasNotas = _aplicarFiltroPeriodoVencimento(todasNotas);
+
+    _ordenarNotas(todasNotas);
+
+    final total = todasNotas.length;
+    final totalPaginas = SapTableStyle.calculateTotalPages(total, _itensPorPagina);
+    final paginaAjustada = _paginaAtual.clamp(0, totalPaginas - 1);
+    final inicio = paginaAjustada * _itensPorPagina;
+    final fim = (inicio + _itensPorPagina).clamp(0, total);
+    final pagina = inicio < total ? todasNotas.sublist(inicio, fim) : <NotaSAP>[];
+
+    setState(() {
+      _contadorVegetacao = todasNotas
+          .where((n) => (n.descricao?.toUpperCase() ?? '').startsWith('PD'))
+          .length;
+      _contadorTrator = todasNotas
+          .where((n) => (n.descricao?.toUpperCase() ?? '').startsWith('TR'))
+          .length;
+      _contadorManutencao = todasNotas
+          .where((n) => (n.descricao?.toUpperCase() ?? '').startsWith('MT'))
+          .length;
+      _todasNotasOrdenadas = todasNotas;
+      _todasNotas = List<NotaSAP>.from(todasNotas);
+      _paginaAtual = paginaAjustada;
+      _notas = pagina;
+      _totalNotas = total;
+    });
+
+    if (_tableVerticalScrollController.hasClients) {
+      _tableVerticalScrollController.jumpTo(0);
+    }
+  }
+
+  void _aplicarAlteracaoPeriodoVencimento(DateTimeRange? novoPeriodo) {
+    setState(() {
+      _filtroPeriodoVencimento = novoPeriodo;
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    if (_usaListaEmMemoria) {
+      _aplicarFiltrosEmMemoria();
+      if (_tableVerticalScrollController.hasClients) {
+        _tableVerticalScrollController.jumpTo(0);
+      }
+      return;
+    }
+    final temFiltroAssincrono = _filtroAnaliseStatus != null ||
+        _filtroComAnexos ||
+        _filtroComComentarios ||
+        _filtroComMateriais ||
+        _filtroTags.isNotEmpty;
+    if (_listaInicialCarregada && !_isLoading && !_falhaConsultaNotas && !temFiltroAssincrono) {
+      _reaplicarFiltrosLocaisSobreBaseCarregada();
+    } else {
+      _loadNotas();
+    }
+  }
+
+  Future<void> _selecionarPeriodoVencimento() async {
+    final hoje = widget.clock?.call() ?? DateTime.now();
+    final initialRange = _filtroPeriodoVencimento ??
+        DateTimeRange(
+          start: DateTime(hoje.year, hoje.month, 1),
+          end: DateTime(hoje.year, hoje.month + 1, 0),
+        );
+    final firstDate = DateTime(2020);
+    final lastDate = DateTime(2035, 12, 31);
+    final clampedStart = initialRange.start.isBefore(firstDate)
+        ? firstDate
+        : (initialRange.start.isAfter(lastDate) ? lastDate : initialRange.start);
+    final clampedEnd = initialRange.end.isAfter(lastDate)
+        ? lastDate
+        : (initialRange.end.isBefore(clampedStart) ? clampedStart : initialRange.end);
+
+    final selecionado = await showTFPeriodoPicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: clampedStart, end: clampedEnd),
+      firstDate: firstDate,
+      lastDate: lastDate,
+      clock: widget.clock,
+    );
+
+    if (selecionado == null || !mounted) return;
+    final inicioCivil = _dataCivil(selecionado.start);
+    final fimCivil = _dataCivil(selecionado.end);
+    final normalizado = inicioCivil.isAfter(fimCivil)
+        ? DateTimeRange(start: fimCivil, end: inicioCivil)
+        : DateTimeRange(start: inicioCivil, end: fimCivil);
+
+    _aplicarAlteracaoPeriodoVencimento(normalizado);
+  }
+
+  void _limparPeriodoVencimento() {
+    if (_filtroPeriodoVencimento == null) return;
+    _aplicarAlteracaoPeriodoVencimento(null);
+  }
+
+  static const String _tooltipPeriodoVencimento =
+      'Filtra pelo vencimento da nota, que corresponde ao prazo calculado da nota.';
+
+  Widget _buildPeriodoVencimentoFilterField() {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final activeColor = isDark ? const Color(0xFF93C5FD) : accent;
+    final isActive = _filtroPeriodoVencimento != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: _tooltipPeriodoVencimento,
+          child: InkWell(
+            key: const ValueKey('notas_filtro_periodo_vencimento'),
+            onTap: _selecionarPeriodoVencimento,
+            borderRadius: BorderRadius.circular(TFRadius.r8),
+            child: InputDecorator(
+              decoration: SapTableStyle.filterFieldDecoration(
+                context,
+                label: 'Vencimento da nota',
+                isActive: isActive,
+              ).copyWith(
+                suffixIcon: Icon(
+                  Icons.date_range,
+                  size: 18,
+                  color: isActive ? activeColor : colors.textPrimary,
+                ),
+              ),
+              child: Text(
+                isActive ? _formatarPeriodo(_filtroPeriodoVencimento!) : 'Todos',
+                style: typography.bodyMedium.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                  color: colors.textPrimary,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        if (isActive)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: TextButton.icon(
+              key: const ValueKey('notas_limpar_periodo_vencimento'),
+              onPressed: _limparPeriodoVencimento,
+              icon: Icon(Icons.close, size: 14, color: activeColor),
+              label: Text(
+                'Limpar período',
+                style: typography.labelSmall.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: activeColor,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: const Size(44, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPeriodoVencimentoAtivoBadge() {
+    final periodo = _filtroPeriodoVencimento;
+    if (periodo == null) return const SizedBox.shrink();
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final fg = isDark ? Colors.white : accent;
+    final maxWidth = (MediaQuery.sizeOf(context).width - 24).clamp(180.0, 520.0);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Tooltip(
+        message: _tooltipPeriodoVencimento,
+        child: Container(
+          key: const ValueKey('notas_periodo_vencimento_badge'),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+            borderRadius: BorderRadius.circular(TFRadius.r8),
+            border: Border.all(
+              color: accent.withValues(alpha: isDark ? 0.50 : 0.35),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: InkWell(
+                  onTap: _selecionarPeriodoVencimento,
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.date_range, size: 14, color: fg),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'Vencimento da nota: ${_formatarPeriodo(periodo)}',
+                          style: typography.caption.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Tooltip(
+                message: 'Limpar período',
+                child: InkWell(
+                  key: const ValueKey('notas_badge_limpar_periodo_vencimento'),
+                  onTap: _limparPeriodoVencimento,
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(Icons.close, size: 14, color: fg),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -693,14 +1385,22 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   @override
   void didUpdateWidget(NotasSAPView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.notasIniciais != null &&
+        !_mesmaListaNotas(widget.notasIniciais, oldWidget.notasIniciais)) {
+      _carregarNotasDaListaEmMemoria(widget.notasIniciais!);
+    }
     // Atualizar busca quando o searchQuery mudar
     if (widget.searchQuery != oldWidget.searchQuery) {
       setState(() {
         _searchQuery = widget.searchQuery ?? '';
         _paginaAtual = 0;
       });
-      _loadNotas();
-      _loadTodasNotasParaEstatisticas();
+      if (_usaListaEmMemoria) {
+        _aplicarFiltrosEmMemoria();
+      } else {
+        _loadNotas();
+        _loadTodasNotasParaEstatisticas();
+      }
     }
     if (widget.modoVisualizacao != oldWidget.modoVisualizacao &&
         widget.modoVisualizacao != null) {
@@ -777,6 +1477,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
 
   Future<void> _loadNotasProgramadas() async {
+    if (_usaListaEmMemoria) return;
     try {
       final mapaVinculos = await _service.carregarMapaVinculosTarefas();
       final ids = mapaVinculos.keys.toSet();
@@ -829,6 +1530,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
   Future<void> _loadFiltros({bool forceRefresh = false}) async {
+    if (_usaListaEmMemoria) {
+      _popularOpcoesFiltrosDaLista(_notasOriginaisEmMemoria);
+      return;
+    }
     // Usa getValoresFiltros com lógica exclude-self (atendeFiltrosExceto):
     // cada filtro mantém todas as suas próprias opções disponíveis para seleção
     // múltipla, enquanto os demais filtros exibem apenas combinações possíveis
@@ -951,6 +1656,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
   Future<void> _carregarTagsNotasVisiveis({bool forceRefresh = false}) async {
+    if (_usaListaEmMemoria) return;
     final notasAlvo = _modoVisualizacao == 'dashboard'
         ? _todasNotasOrdenadas
         : _notas;
@@ -1262,20 +1968,28 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
   Future<void> _loadNotas({bool forceRefreshResumos = false}) async {
+    final consulta = ++_consultaNotas;
+    if (_usaListaEmMemoria) {
+      _aplicarFiltrosEmMemoria();
+      return;
+    }
     final totalSw = Stopwatch()..start();
     print('⏱ [NotasSAPView] _loadNotas iniciado | pagina=$_paginaAtual | itensPorPagina=$_itensPorPagina');
     
     if (!mounted) return;
     setState(() {
       _isLoading = true;
+      _falhaConsultaNotas = false;
     });
 
     try {
       // Garantir que as vinculações estejam carregadas para status e filtros de programação
       if (_notasProgramadasIds.isEmpty) {
         await _loadNotasProgramadas();
+        if (!_consultaNotasValida(consulta)) return;
       }
       final querySw = Stopwatch()..start();
+      widget.onConsultaNotas?.call();
       // Carregar TODAS as notas (sem paginação) para ordenar corretamente
       var todasNotas = await _service.getAllNotas(
         filtroTipoNota: _filtroTipoNota,
@@ -1290,9 +2004,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         limit: null, // Sem limite para carregar todas
         offset: null, // Sem offset
       );
+      if (!_consultaNotasValida(consulta)) return;
 
       querySw.stop();
       print('⏱ [NotasSAPView] Query getAllNotas concluída em ${querySw.elapsedMilliseconds}ms | notas=${todasNotas.length}');
+      _notasBaseCarregadas = List<NotaSAP>.from(todasNotas);
 
       final filterSw = Stopwatch()..start();
       // Aplicar filtro de programação (programadas/não programadas)
@@ -1360,47 +2076,21 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             idsTodas,
             forceRefresh: forceRefreshResumos,
           );
+          if (!_consultaNotasValida(consulta)) return;
           _resumosAnalise = {
             ..._resumosAnalise,
             ...resumos,
           };
 
-          todasNotas = todasNotas.where((nota) {
-            final resumo = _resumosAnalise[nota.id];
-            
-            if (_filtroAnaliseStatus != null) {
-              if (_filtroAnaliseStatus == 'sem_analise') {
-                if (resumo != null && resumo.status != NotaAnaliseStatus.naoIniciada) {
-                  return false;
-                }
-              } else if (_filtroAnaliseStatus == 'nao_iniciada') {
-                if (resumo != null && resumo.status != NotaAnaliseStatus.naoIniciada) {
-                  return false;
-                }
-              } else {
-                final statusStr = resumo?.status.name;
-                if (statusStr != _filtroAnaliseStatus) {
-                  return false;
-                }
-              }
-            }
-
-            if (_filtroComAnexos && (resumo == null || resumo.totalAnexos == 0)) {
-              return false;
-            }
-            if (_filtroComComentarios && (resumo == null || resumo.totalComentarios == 0)) {
-              return false;
-            }
-            if (_filtroComMateriais && (resumo == null || resumo.totalMateriais == 0)) {
-              return false;
-            }
-
-            return true;
-          }).toList();
+          todasNotas = _aplicarFiltrosAnaliseEmMemoria(todasNotas);
         } catch (e) {
+          if (!_consultaNotasValida(consulta)) return;
           print('⚠️ [NotasSAPView] Erro ao carregar resumos para filtro de análise: $e');
         }
       }
+
+      // Aplicar filtro por Centro de Trabalho (drill-down de análise técnica)
+      todasNotas = _aplicarFiltroCentroTrabalho(todasNotas);
 
       // Aplicar filtro de Tags caso ativo (Requisitos 44, 45, 46, 47, 48)
       if (_filtroTags.isNotEmpty && todasNotas.isNotEmpty) {
@@ -1410,6 +2100,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             idsTodas,
             forceRefresh: forceRefreshResumos,
           );
+          if (!_consultaNotasValida(consulta)) return;
           _tagsMap = {
             ..._tagsMap,
             ...tagsMap,
@@ -1423,39 +2114,22 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                 (t.id != null && _filtroTags.contains(t.id)));
           }).toList();
         } catch (e) {
+          if (!_consultaNotasValida(consulta)) return;
           print('⚠️ [NotasSAPView] Erro ao aplicar filtro de tags: $e');
         }
       }
 
       // Aplicar filtros de tarefas vinculadas (Status, Equipes com executores, Executores)
       todasNotas = _aplicarFiltrosTarefasVinculadas(todasNotas);
+      // Aplicar filtro de período pelo vencimento calculado (preserva dataVencimento após enriquecimento)
+      todasNotas = _aplicarFiltroPeriodoVencimento(todasNotas);
 
       filterSw.stop();
       print('⏱ [NotasSAPView] Filtros aplicados em ${filterSw.elapsedMilliseconds}ms | notas=${todasNotas.length}');
 
       final sortSw = Stopwatch()..start();
-      // Ordenar TODAS as notas por prazo: pelos dias restantes em ordem crescente
-      // Isso coloca automaticamente:
-      // 1. Vencidas (negativas) primeiro: -219, -145, -114, -51 (do mais negativo para o menos negativo)
-      // 2. Depois as que ainda não venceram (positivas): 49, 54, 54, 54 (em ordem crescente)
-      // 3. Por último as sem prazo (NULL)
-      todasNotas.sort((a, b) {
-        final diasA = a.diasRestantes;
-        final diasB = b.diasRestantes;
-        
-        // Se ambos são NULL, manter ordem original
-        if (diasA == null && diasB == null) return 0;
-        
-        // Se A é NULL, A vai para o final
-        if (diasA == null) return 1;
-        
-        // Se B é NULL, B vai para o final
-        if (diasB == null) return -1;
-        
-        // Ambos têm prazo - ordenar pelos dias restantes em ordem crescente
-        // compareTo já faz: negativos vêm antes de positivos, e ordena corretamente dentro de cada grupo
-        return diasA.compareTo(diasB);
-      });
+      // Preservar ordenação ativa (padrão: coluna 9 = Prazo ascendente)
+      _ordenarNotas(todasNotas);
       sortSw.stop();
       print('⏱ [NotasSAPView] Ordenação concluída em ${sortSw.elapsedMilliseconds}ms');
 
@@ -1481,6 +2155,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
       // Salvar todas as notas ordenadas para paginação
       _todasNotasOrdenadas = todasNotas;
+      _listaInicialCarregada = true;
       countSw.stop();
       print('⏱ [NotasSAPView] Contadores calculados em ${countSw.elapsedMilliseconds}ms');
 
@@ -1489,15 +2164,19 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
       final paginationSw = Stopwatch()..start();
       // Aplicar paginação manualmente após ordenação
-      final inicio = _paginaAtual * _itensPorPagina;
+      final totalPaginas = SapTableStyle.calculateTotalPages(total, _itensPorPagina);
+      final paginaAjustada = _paginaAtual.clamp(0, totalPaginas - 1);
+      final inicio = paginaAjustada * _itensPorPagina;
       final fim = (inicio + _itensPorPagina).clamp(0, todasNotas.length);
-      final notas = todasNotas.sublist(inicio, fim);
+      final notas = inicio < todasNotas.length
+          ? todasNotas.sublist(inicio, fim)
+          : <NotaSAP>[];
       paginationSw.stop();
-      print('⏱ [NotasSAPView] Paginação aplicada em ${paginationSw.elapsedMilliseconds}ms | página $_paginaAtual: notas ${inicio + 1} a $fim de $total');
+      print('⏱ [NotasSAPView] Paginação aplicada em ${paginationSw.elapsedMilliseconds}ms | página $paginaAjustada: notas ${inicio + 1} a $fim de $total');
 
-      if (!mounted) return;
       final setStateSw = Stopwatch()..start();
       setState(() {
+        _paginaAtual = paginaAjustada;
         _notas = notas;
         _totalNotas = total;
         _isLoading = false;
@@ -1517,11 +2196,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       // Carregar tags das notas visíveis em segundo momento (não bloqueante)
       _carregarTagsNotasVisiveis(forceRefresh: forceRefreshResumos);
     } catch (e, stackTrace) {
+      if (!_consultaNotasValida(consulta)) return;
       print('❌ DEBUG _loadNotas: Erro: $e');
       print('   Stack trace: $stackTrace');
-      if (!mounted) return;
       setState(() {
         _isLoading = false;
+        _falhaConsultaNotas = true;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1534,6 +2214,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
   /// Carrega os resumos das notas atualmente visíveis na tela em segundo plano.
   Future<void> _carregarResumosNotasVisiveis({bool forceRefresh = false}) async {
+    if (_usaListaEmMemoria) return;
     final notasAlvo = _modoVisualizacao == 'dashboard'
         ? _todasNotasOrdenadas
         : _notas;
@@ -1578,15 +2259,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     }
   }
 
-  // Aplicar ordenação e paginação nas notas já carregadas
-  void _aplicarOrdenacaoEPaginacao() {
-    if (_todasNotasOrdenadas.isEmpty) {
-      _loadNotas();
-      return;
-    }
-
-    // Ordenar todas as notas pela coluna selecionada
-    _todasNotasOrdenadas.sort((a, b) {
+  void _ordenarNotas(List<NotaSAP> lista) {
+    lista.sort((a, b) {
       int cmp;
       switch (_sortColumnIndex) {
         case 2: // Análise Técnica
@@ -1619,8 +2293,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           final diasA = a.diasRestantes;
           final diasB = b.diasRestantes;
           if (diasA == null && diasB == null) return 0;
-          if (diasA == null) return _ordenacaoAscendente ? 1 : -1;
-          if (diasB == null) return _ordenacaoAscendente ? -1 : 1;
+          if (diasA == null) return 1;
+          if (diasB == null) return -1;
           cmp = diasA.compareTo(diasB);
           break;
         case 10: // Nota (número)
@@ -1662,18 +2336,68 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       }
       return _ordenacaoAscendente ? cmp : -cmp;
     });
+  }
 
-    // Aplicar paginação
-    final inicio = _paginaAtual * _itensPorPagina;
-    final fim = (inicio + _itensPorPagina).clamp(0, _todasNotasOrdenadas.length);
-    final notas = _todasNotasOrdenadas.sublist(inicio, fim);
+  void _paginarNotasEmMemoria({
+    int? novaPagina,
+    int? novosItensPorPagina,
+    bool resetarScroll = false,
+  }) {
+    final itensPorPagina = novosItensPorPagina ?? _itensPorPagina;
+    final total = _todasNotasOrdenadas.length;
+    final totalPaginas = SapTableStyle.calculateTotalPages(total, itensPorPagina);
+    final paginaSolicitada = novaPagina ?? _paginaAtual;
+    final paginaAjustada = paginaSolicitada.clamp(0, totalPaginas - 1);
+    final inicio = paginaAjustada * itensPorPagina;
+    final fim = (inicio + itensPorPagina).clamp(0, total);
+    final notas = inicio < total
+        ? _todasNotasOrdenadas.sublist(inicio, fim)
+        : <NotaSAP>[];
 
     setState(() {
+      _itensPorPagina = itensPorPagina;
+      _paginaAtual = paginaAjustada;
       _notas = notas;
+      _totalNotas = total;
     });
 
-    // Atualizar resumos para a nova página
-    _carregarResumosNotasVisiveis();
+    if (resetarScroll && _tableVerticalScrollController.hasClients) {
+      _tableVerticalScrollController.jumpTo(0);
+    }
+
+    if (!_usaListaEmMemoria && notas.isNotEmpty) {
+      _carregarResumosNotasVisiveis();
+    }
+  }
+
+  void _alterarItensPorPagina(int novoValor) {
+    if (novoValor == _itensPorPagina) return;
+    _paginarNotasEmMemoria(
+      novaPagina: 0,
+      novosItensPorPagina: novoValor,
+      resetarScroll: true,
+    );
+  }
+
+  void _irParaPagina(int novaPagina) {
+    _paginarNotasEmMemoria(
+      novaPagina: novaPagina,
+      resetarScroll: true,
+    );
+  }
+
+  // Aplicar ordenação e paginação nas notas já carregadas
+  void _aplicarOrdenacaoEPaginacao() {
+    if (!_listaInicialCarregada && !_usaListaEmMemoria) {
+      _loadNotas();
+      return;
+    }
+
+    // Ordenar todas as notas pela coluna selecionada
+    _ordenarNotas(_todasNotasOrdenadas);
+
+    // Aplicar paginação preservando o total filtrado
+    _paginarNotasEmMemoria(resetarScroll: false);
   }
 
   // Função auxiliar para decodificar bytes como UTF-8
@@ -1685,8 +2409,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       // Isso evita uma segunda chamada ao getAllNotas que estava duplicando o tempo de carregamento
       List<NotaSAP> todasNotas;
       
-      if (_todasNotasOrdenadas.isNotEmpty) {
-        // Reutilizar notas já carregadas e filtradas
+      if (_usaListaEmMemoria || _listaInicialCarregada || _todasNotasOrdenadas.isNotEmpty) {
+        // Reutilizar notas já carregadas e filtradas (mesmo quando filtradas para 0 itens)
         todasNotas = List.from(_todasNotasOrdenadas);
         print('⏱ [NotasSAPView] _loadTodasNotasParaEstatisticas: Reutilizando ${todasNotas.length} notas já carregadas');
       } else {
@@ -1719,8 +2443,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         }
       }
 
-      // Aplicar filtros de tarefas vinculadas (Status, Equipes com executores, Executores)
+      // Aplicar filtros de centro de trabalho e tarefas vinculadas (Status, Equipes com executores, Executores)
+      todasNotas = _aplicarFiltroCentroTrabalho(todasNotas);
       todasNotas = _aplicarFiltrosTarefasVinculadas(todasNotas);
+      todasNotas = _aplicarFiltroPeriodoVencimento(todasNotas);
 
       if (mounted) {
         setState(() {
@@ -1770,12 +2496,408 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final typography = context.tfTypography;
     final spacing = context.tfSpacing;
     final isClaro = _isTemaClaroAtivo(context);
+    final exibirMetricas = !_isLoading && !_falhaConsultaNotas;
 
     return Scaffold(
       backgroundColor: colors.background,
-      body: Column(
-        children: [
-          // Header com filtros principais organizados em 3 grupos responsivos
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final availableHeight = constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : MediaQuery.sizeOf(context).height;
+          final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+          final usarPainelFlexivel = isCompact || textScale > 1.2;
+          const painelFlex = 3;
+          final conteudoFlex = availableHeight <= 700 ? 1 : 2;
+          final maxAlturaPainel = (availableHeight * 0.45).clamp(160.0, 420.0);
+          final mostrarPainelFiltros =
+              _modoVisualizacao != 'planejamento_macro' && _filtrosExpandidos;
+
+          final painelFiltrosConteudo = SingleChildScrollView(
+            key: const ValueKey('notas_painel_filtros_scroll'),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 16,
+              children: [
+                SizedBox(
+                  width: isMobile ? double.infinity : 230,
+                  child: _buildPeriodoVencimentoFilterField(),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 220,
+                  child: _buildMultiSelectFilterField(
+                    'Local',
+                    _filtroLocais,
+                    _locaisDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroLocais = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar local...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Sala',
+                    _filtroSalas,
+                    _salasDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroSalas = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar sala...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Tipo',
+                    _filtroTipos,
+                    _tiposDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroTipos = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar tipo...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Nota',
+                    _filtroNotas,
+                    _notasDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroNotas = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar nota...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Prioridade',
+                    _filtroPrioridades,
+                    _prioridadesDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroPrioridades = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar prioridade...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Status Usuário',
+                    _filtroStatusUsuario,
+                    _statusUsuarioDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroStatusUsuario = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar status usuário...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 220,
+                  child: _buildMultiSelectFilterField(
+                    'Responsável',
+                    _filtroResponsaveis,
+                    _responsaveisDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroResponsaveis = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar responsável...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 150,
+                  child: _buildMultiSelectFilterField(
+                    'GPM',
+                    _filtroGPMs,
+                    _gpmsDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroGPMs = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar GPM...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 150,
+                  child: _buildMultiSelectFilterField(
+                    'Status (Tarefa)',
+                    _filtroStatusTarefa,
+                    _statusTarefaDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroStatusTarefa = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar status da tarefa...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Equipe (Tarefa)',
+                    _filtroEquipesTarefa,
+                    _equipesTarefaDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroEquipesTarefa = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar equipe da tarefa...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 180,
+                  child: _buildMultiSelectFilterField(
+                    'Executor (Tarefa)',
+                    _filtroExecutoresTarefa,
+                    _executoresTarefaDisponiveis,
+                    (values) {
+                      setState(() {
+                        _filtroExecutoresTarefa = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar executor da tarefa...',
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 150,
+                  child: _buildMultiSelectFilterField(
+                    'Tags',
+                    _filtroTags,
+                    _tagsDisponiveisParaFiltro,
+                    (values) {
+                      setState(() {
+                        _filtroTags = values;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                      _loadTodasNotasParaEstatisticas();
+                    },
+                    searchHint: 'Pesquisar tag...',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('notas_limpar_filtros_button'),
+                  onPressed: () {
+                    setState(() {
+                      _filtroLocais.clear();
+                      _filtroSalas.clear();
+                      _filtroTipos.clear();
+                      _filtroNotas.clear();
+                      _filtroPrioridades.clear();
+                      _filtroStatusUsuario.clear();
+                      _filtroResponsaveis.clear();
+                      _filtroGPMs.clear();
+                      _filtroStatusTarefa.clear();
+                      _filtroEquipesTarefa.clear();
+                      _filtroExecutoresTarefa.clear();
+                      _filtroTags.clear();
+                      _filtroPeriodoVencimento = null;
+                      _filtroAnaliseStatus = null;
+                      _filtroComAnexos = false;
+                      _filtroComComentarios = false;
+                      _filtroComMateriais = false;
+                      _filtroCentroTrabalho = null;
+                      _paginaAtual = 0;
+                    });
+                    _saveSavedFilters();
+                    _loadNotas();
+                    _loadTodasNotasParaEstatisticas();
+                  },
+                  icon: Icon(Icons.clear, size: 16, color: colors.textSecondary),
+                  label: Text(
+                    'Limpar filtros',
+                    style: typography.labelMedium.copyWith(color: colors.textPrimary),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: colors.borderSubtle),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
+                  ),
+                ),
+                SizedBox(
+                  width: isMobile ? double.infinity : 190,
+                  child: DropdownButtonFormField<String?>(
+                    key: ValueKey('notas_filtro_analise_status_$_filtroAnaliseStatus'),
+                    initialValue: _analiseStatusDropdownValues.contains(_filtroAnaliseStatus)
+                        ? _filtroAnaliseStatus
+                        : null,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Análise Técnica',
+                      labelStyle: typography.labelMedium.copyWith(color: colors.textSecondary),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(TFRadius.r8),
+                        borderSide: BorderSide(color: colors.borderSubtle),
+                      ),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: null, child: Text('Todas análises')),
+                      DropdownMenuItem(value: 'sem_analise', child: Text('Sem análise')),
+                      DropdownMenuItem(value: 'em_analise', child: Text('Em análise')),
+                      DropdownMenuItem(value: 'aguardando_informacao', child: Text('Aguardando info')),
+                      DropdownMenuItem(value: 'concluida', child: Text('Concluídas')),
+                      DropdownMenuItem(value: 'cancelada', child: Text('Análise cancelada')),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        _filtroAnaliseStatus = val;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                    },
+                  ),
+                ),
+                FilterChip(
+                  selected: _filtroComAnexos,
+                  avatar: Icon(Icons.attach_file, size: 16, color: _filtroComAnexos ? Colors.white : colors.textSecondary),
+                  label: const Text('Com anexos'),
+                  onSelected: (val) {
+                    setState(() {
+                      _filtroComAnexos = val;
+                      _paginaAtual = 0;
+                    });
+                    _saveSavedFilters();
+                    _loadNotas();
+                  },
+                ),
+                FilterChip(
+                  selected: _filtroComComentarios,
+                  avatar: Icon(Icons.chat_bubble_outline, size: 16, color: _filtroComComentarios ? Colors.white : colors.textSecondary),
+                  label: const Text('Com comentários'),
+                  onSelected: (val) {
+                    setState(() {
+                      _filtroComComentarios = val;
+                      _paginaAtual = 0;
+                    });
+                    _saveSavedFilters();
+                    _loadNotas();
+                  },
+                ),
+                FilterChip(
+                  selected: _filtroComMateriais,
+                  avatar: Icon(Icons.inventory_2_outlined, size: 16, color: _filtroComMateriais ? Colors.white : colors.textSecondary),
+                  label: const Text('Com materiais'),
+                  onSelected: (val) {
+                    setState(() {
+                      _filtroComMateriais = val;
+                      _paginaAtual = 0;
+                    });
+                    _saveSavedFilters();
+                    _loadNotas();
+                  },
+                ),
+                if (_filtroCentroTrabalho != null &&
+                    _filtroCentroTrabalho!.trim().isNotEmpty)
+                  FilterChip(
+                    key: const ValueKey('notas_filtro_centro_trabalho_chip'),
+                    selected: true,
+                    avatar: const Icon(
+                      Icons.business_outlined,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                    label: Text('CT: ${_filtroCentroTrabalho!.trim()}'),
+                    onSelected: (_) {
+                      setState(() {
+                        _filtroCentroTrabalho = null;
+                        _paginaAtual = 0;
+                      });
+                      _saveSavedFilters();
+                      _loadNotas();
+                    },
+                  ),
+              ],
+            ),
+          );
+
+          final painelFiltros = Container(
+            key: const ValueKey('notas_painel_filtros'),
+            width: double.infinity,
+            padding: EdgeInsets.all(isMobile ? 8 : 16),
+            decoration: BoxDecoration(
+              color: colors.surfaceSecondary,
+              border: Border(
+                bottom: BorderSide(color: colors.borderSubtle),
+              ),
+            ),
+            child: usarPainelFlexivel
+                ? painelFiltrosConteudo
+                : ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxAlturaPainel),
+                    child: painelFiltrosConteudo,
+                  ),
+          );
+
+          return Column(
+            children: [
+              // Header com filtros principais organizados em 3 grupos responsivos
           Container(
             width: double.infinity,
             padding: EdgeInsets.symmetric(
@@ -1975,32 +3097,20 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  OutlinedButton.icon(
-                    icon: Icon(
-                      Icons.filter_list,
-                      size: 15,
-                      color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                          ? SapTableStyle.toolbarAccent(context)
-                          : colors.textPrimary,
-                    ),
-                    label: isCompact
-                        ? const SizedBox.shrink()
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Filtros',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                                      ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
-                                      : colors.textPrimary,
-                                ),
-                              ),
-                              if (_totalFiltrosAtivos() > 0) ...[
-                                const SizedBox(width: 5),
-                                Container(
+                  Tooltip(
+                    message: 'Filtros',
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('notas_filtros_button'),
+                      icon: Icon(
+                        Icons.filter_list,
+                        size: 15,
+                        color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                            ? SapTableStyle.toolbarAccent(context)
+                            : colors.textPrimary,
+                      ),
+                      label: isCompact
+                          ? (_totalFiltrosAtivos() > 0
+                              ? Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                   decoration: BoxDecoration(
                                     color: SapTableStyle.toolbarAccent(context),
@@ -2010,40 +3120,68 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                     '${_totalFiltrosAtivos()}',
                                     style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
                                   ),
+                                )
+                              : const SizedBox.shrink())
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Filtros',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                                        ? (Theme.of(context).brightness == Brightness.dark ? Colors.white : SapTableStyle.toolbarAccent(context))
+                                        : colors.textPrimary,
+                                  ),
                                 ),
+                                if (_totalFiltrosAtivos() > 0) ...[
+                                  const SizedBox(width: 5),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: SapTableStyle.toolbarAccent(context),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${_totalFiltrosAtivos()}',
+                                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
-                          ),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                          ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
-                          : colors.surface,
-                      foregroundColor: colors.textPrimary,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      side: BorderSide(
-                        color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
-                            ? SapTableStyle.toolbarAccent(context)
-                            : SapTableStyle.enabledBorderColor(context),
+                            ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                            ? SapTableStyle.toolbarAccent(context).withValues(alpha: 0.10)
+                            : colors.surface,
+                        foregroundColor: colors.textPrimary,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        side: BorderSide(
+                          color: (_filtrosExpandidos || _totalFiltrosAtivos() > 0)
+                              ? SapTableStyle.toolbarAccent(context)
+                              : SapTableStyle.enabledBorderColor(context),
+                        ),
+                        minimumSize: Size(isCompact ? 34 : 0, 32),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isCompact ? 8 : 10,
+                          vertical: 5,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                        ),
                       ),
-                      minimumSize: Size(isCompact ? 34 : 0, 32),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 8 : 10,
-                        vertical: 5,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                      ),
+                      onPressed: () {
+                        final willExpand = !_filtrosExpandidos;
+                        setState(() {
+                          _filtrosExpandidos = willExpand;
+                        });
+                        _saveSavedFilters();
+                        if (willExpand && _opcoesFiltrosEstaoVazias()) {
+                          _loadFiltros();
+                        }
+                      },
                     ),
-                    onPressed: () {
-                      final willExpand = !_filtrosExpandidos;
-                      setState(() {
-                        _filtrosExpandidos = willExpand;
-                      });
-                      _saveSavedFilters();
-                      if (willExpand && _opcoesFiltrosEstaoVazias()) {
-                        _loadFiltros();
-                      }
-                    },
                   ),
                   const SizedBox(width: 6),
                   OutlinedButton.icon(
@@ -2074,7 +3212,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                     ),
                     onPressed: _exportarNotas,
                   ),
-                  if (_authService.currentUser?.isRoot == true) ...[
+                  if (_authServiceOrNull?.currentUser?.isRoot == true) ...[
                     const SizedBox(width: 6),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.sell_outlined, size: 15),
@@ -2106,379 +3244,48 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             ),
           ),
 
-          // Filtros (versão revertida; pode gerar overflow no mobile)
-          if (_modoVisualizacao != 'planejamento_macro')
-            AnimatedCrossFade(
-            firstChild: const SizedBox.shrink(),
-            secondChild: Container(
-              padding: EdgeInsets.all(isMobile ? 8 : 16),
-              decoration: BoxDecoration(
-                color: colors.surfaceSecondary,
-                border: Border(
-                  bottom: BorderSide(color: colors.borderSubtle),
-                ),
-              ),
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-              SizedBox(
-                width: isMobile ? double.infinity : 220,
-                child: _buildMultiSelectFilterField(
-                        'Local',
-                        _filtroLocais,
-                        _locaisDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroLocais = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar local...',
-                      ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 180,
-                child: _buildMultiSelectFilterField(
-                  'Sala',
-                  _filtroSalas,
-                  _salasDisponiveis,
-                  (values) {
-                    setState(() {
-                      _filtroSalas = values;
-                      _paginaAtual = 0;
-                    });
-                    _saveSavedFilters();
-                    _loadNotas();
-                    _loadTodasNotasParaEstatisticas();
-                  },
-                  searchHint: 'Pesquisar sala...',
-                ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 180,
-                child: _buildMultiSelectFilterField(
-                        'Tipo',
-                        _filtroTipos,
-                        _tiposDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroTipos = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar tipo...',
-                      ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 180,
-                child: _buildMultiSelectFilterField(
-                        'Nota',
-                        _filtroNotas,
-                        _notasDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroNotas = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar nota...',
-                      ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 180,
-                child: _buildMultiSelectFilterField(
-                        'Prioridade',
-                        _filtroPrioridades,
-                        _prioridadesDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroPrioridades = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar prioridade...',
-                      ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 180,
-                child: _buildMultiSelectFilterField(
-                        'Status Usuário',
-                        _filtroStatusUsuario,
-                        _statusUsuarioDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroStatusUsuario = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar status usuário...',
-                      ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 220,
-                child: _buildMultiSelectFilterField(
-                        'Responsável',
-                        _filtroResponsaveis,
-                        _responsaveisDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroResponsaveis = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar responsável...',
-                      ),
-              ),
-              SizedBox(
-                width: isMobile ? double.infinity : 150,
-                child: _buildMultiSelectFilterField(
-                        'GPM',
-                        _filtroGPMs,
-                        _gpmsDisponiveis,
-                        (values) {
-                          setState(() {
-                            _filtroGPMs = values;
-                            _paginaAtual = 0;
-                          });
-                          _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
-                        },
-                        searchHint: 'Pesquisar GPM...',
-                      ),
-              ),
-                SizedBox(
-                  width: isMobile ? double.infinity : 150,
-                  child: _buildMultiSelectFilterField(
-                    'Status (Tarefa)',
-                    _filtroStatusTarefa,
-                    _statusTarefaDisponiveis,
-                    (values) {
-                      setState(() {
-                        _filtroStatusTarefa = values;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    searchHint: 'Pesquisar status da tarefa...',
-                  ),
-                ),
-                SizedBox(
-                  width: isMobile ? double.infinity : 180,
-                  child: _buildMultiSelectFilterField(
-                    'Equipe (Tarefa)',
-                    _filtroEquipesTarefa,
-                    _equipesTarefaDisponiveis,
-                    (values) {
-                      setState(() {
-                        _filtroEquipesTarefa = values;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    searchHint: 'Pesquisar equipe da tarefa...',
-                  ),
-                ),
-                SizedBox(
-                  width: isMobile ? double.infinity : 180,
-                  child: _buildMultiSelectFilterField(
-                    'Executor (Tarefa)',
-                    _filtroExecutoresTarefa,
-                    _executoresTarefaDisponiveis,
-                    (values) {
-                      setState(() {
-                        _filtroExecutoresTarefa = values;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    searchHint: 'Pesquisar executor da tarefa...',
-                  ),
-                ),
-                SizedBox(
-                  width: isMobile ? double.infinity : 150,
-                  child: _buildMultiSelectFilterField(
-                    'Tags',
-                    _filtroTags,
-                    _tagsDisponiveisParaFiltro,
-                    (values) {
-                      setState(() {
-                        _filtroTags = values;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    searchHint: 'Pesquisar tag...',
-                  ),
-                ),
-              OutlinedButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _filtroLocais.clear();
-                        _filtroSalas.clear();
-                        _filtroTipos.clear();
-                        _filtroNotas.clear();
-                        _filtroPrioridades.clear();
-                        _filtroStatusUsuario.clear();
-                        _filtroResponsaveis.clear();
-                        _filtroGPMs.clear();
-                        _filtroStatusTarefa.clear();
-                        _filtroEquipesTarefa.clear();
-                        _filtroExecutoresTarefa.clear();
-                        _filtroTags.clear();
-                        _filtroAnaliseStatus = null;
-                        _filtroComAnexos = false;
-                        _filtroComComentarios = false;
-                        _filtroComMateriais = false;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                      _loadTodasNotasParaEstatisticas();
-                    },
-                    icon: Icon(Icons.clear, size: 16, color: colors.textSecondary),
-                label: Text('Limpar filtros', style: typography.labelMedium.copyWith(color: colors.textPrimary)),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: colors.borderSubtle),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                ),
-                  ),
-                SizedBox(
-                  width: isMobile ? double.infinity : 190,
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _filtroAnaliseStatus,
-                    decoration: InputDecoration(
-                      labelText: 'Análise Técnica',
-                      labelStyle: typography.labelMedium.copyWith(color: colors.textSecondary),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(TFRadius.r8),
-                        borderSide: BorderSide(color: colors.borderSubtle),
-                      ),
-                      isDense: true,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: null, child: Text('Todas análises')),
-                      DropdownMenuItem(value: 'sem_analise', child: Text('Sem análise')),
-                      DropdownMenuItem(value: 'em_analise', child: Text('Em análise')),
-                      DropdownMenuItem(value: 'aguardando_informacao', child: Text('Aguardando info')),
-                      DropdownMenuItem(value: 'concluida', child: Text('Concluídas')),
-                      DropdownMenuItem(value: 'cancelada', child: Text('Análise cancelada')),
-                    ],
-                    onChanged: (val) {
-                      setState(() {
-                        _filtroAnaliseStatus = val;
-                        _paginaAtual = 0;
-                      });
-                      _saveSavedFilters();
-                      _loadNotas();
-                    },
-                  ),
-                ),
-                FilterChip(
-                  selected: _filtroComAnexos,
-                  avatar: Icon(Icons.attach_file, size: 16, color: _filtroComAnexos ? Colors.white : colors.textSecondary),
-                  label: const Text('Com anexos'),
-                  onSelected: (val) {
-                    setState(() {
-                      _filtroComAnexos = val;
-                      _paginaAtual = 0;
-                    });
-                    _saveSavedFilters();
-                    _loadNotas();
-                  },
-                ),
-                FilterChip(
-                  selected: _filtroComComentarios,
-                  avatar: Icon(Icons.chat_bubble_outline, size: 16, color: _filtroComComentarios ? Colors.white : colors.textSecondary),
-                  label: const Text('Com comentários'),
-                  onSelected: (val) {
-                    setState(() {
-                      _filtroComComentarios = val;
-                      _paginaAtual = 0;
-                    });
-                    _saveSavedFilters();
-                    _loadNotas();
-                  },
-                ),
-                FilterChip(
-                  selected: _filtroComMateriais,
-                  avatar: Icon(Icons.inventory_2_outlined, size: 16, color: _filtroComMateriais ? Colors.white : colors.textSecondary),
-                  label: const Text('Com materiais'),
-                  onSelected: (val) {
-                    setState(() {
-                      _filtroComMateriais = val;
-                      _paginaAtual = 0;
-                    });
-                    _saveSavedFilters();
-                    _loadNotas();
-                  },
-                ),
-              ],
-            ),
-        ),
-        crossFadeState: _filtrosExpandidos ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-        duration: const Duration(milliseconds: 200),
-          ),
+          // Filtros (painel rolável para manter filtros alcançáveis no mobile/zoom)
+          if (mostrarPainelFiltros)
+            usarPainelFlexivel
+                ? Flexible(
+                    flex: painelFlex,
+                    fit: FlexFit.loose,
+                    child: painelFiltros,
+                  )
+                : painelFiltros,
 
-          // Barra de contexto unificada (ADD-03) com paginação rápida
-          if (_modoVisualizacao != 'dashboard' && _modoVisualizacao != 'planejamento_macro' && !Responsive.isMobile(context))
+          // Barra de contexto unificada (ADD-03) com seletor de linhas e paginação rápida
+          if (exibirMetricas &&
+              ((_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') ||
+                  (_modoVisualizacao == 'calendario' && !Responsive.isMobile(context))))
             SapTableStyle.contextBar(
               context,
               entityLabel: 'notas',
+              singularEntityLabel: 'nota',
               totalCount: _totalNotas,
               pageCount: _notas.length,
               currentPage: _paginaAtual + 1,
-              totalPages: (_totalNotas / _itensPorPagina).ceil(),
-              onPreviousPage: _totalNotas > _itensPorPagina && _paginaAtual > 0
-                  ? () {
-                      setState(() => _paginaAtual--);
-                      if (_todasNotasOrdenadas.isNotEmpty) {
-                        _aplicarOrdenacaoEPaginacao();
-                      } else {
-                        _loadNotas();
-                      }
-                    }
+              totalPages: SapTableStyle.calculateTotalPages(_totalNotas, _itensPorPagina),
+              rowsPerPage: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards')
+                  ? _itensPorPagina
                   : null,
-              onNextPage: _totalNotas > _itensPorPagina && (_paginaAtual + 1) * _itensPorPagina < _totalNotas
-                  ? () {
-                      setState(() => _paginaAtual++);
-                      if (_todasNotasOrdenadas.isNotEmpty) {
-                        _aplicarOrdenacaoEPaginacao();
-                      } else {
-                        _loadNotas();
-                      }
-                    }
+              onRowsPerPageChanged: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards')
+                  ? _alterarItensPorPagina
+                  : null,
+              rowsPerPageKey: const ValueKey('notas_rows_per_page_dropdown'),
+              onPreviousPage: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+                      _totalNotas > _itensPorPagina &&
+                      _paginaAtual > 0
+                  ? () => _irParaPagina(_paginaAtual - 1)
+                  : null,
+              onNextPage: (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+                      _totalNotas > _itensPorPagina &&
+                      (_paginaAtual + 1) * _itensPorPagina < _totalNotas
+                  ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
               extraLeading: [
+                if (!_filtrosExpandidos && _filtroPeriodoVencimento != null)
+                  _buildPeriodoVencimentoAtivoBadge(),
                 if (_notasSelecionadas.isNotEmpty) ...[
                   const SizedBox(width: 12),
                   Container(
@@ -2532,31 +3339,57 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
           // Lista de notas (Cards ou Tabela)
           Expanded(
+            flex: (mostrarPainelFiltros && usarPainelFlexivel) ? conteudoFlex : 1,
             child: _isLoading
                 ? const Center(child: TFLoading(message: 'Carregando notas SAP...'))
-                : _notas.isEmpty
+                : _falhaConsultaNotas
                     ? Center(
-                        child: TFEmptyState(
+                        child: SingleChildScrollView(
+                          child: TFEmptyState(
+                            icon: Icons.error_outline,
+                            title: 'Não foi possível carregar as notas',
+                            action: OutlinedButton(
+                              onPressed: _loadNotas,
+                              child: const Text('Tentar novamente'),
+                            ),
+                          ),
+                        ),
+                      )
+                    : _notas.isEmpty
+                    ? Center(
+                        child: SingleChildScrollView(
+                          child: TFEmptyState(
                           icon: Icons.description_outlined,
                           title: 'Nenhuma nota encontrada',
                           description: _totalNotas == 0
                               ? 'Não há notas cadastradas ou você não tem permissão para visualizá-las.'
                               : 'Nenhuma nota corresponde aos filtros selecionados (Total: $_totalNotas notas).',
-                          action: (_filtroTipoNota != null ||
-                                  _filtroLocais.isNotEmpty || _filtroTipos.isNotEmpty || _filtroNotas.isNotEmpty || _filtroPrioridades.isNotEmpty ||
-                                  _filtroStatusUsuario.isNotEmpty || _filtroResponsaveis.isNotEmpty || _filtroGPMs.isNotEmpty)
+                          action: (_totalFiltrosAtivos() > 0 ||
+                                  _filtroTipoNota != null ||
+                                  _filtroProgramacao != null)
                               ? ElevatedButton.icon(
                                   onPressed: () {
                                     setState(() {
                                       _filtroTipoNota = null;
                                       _filtroProgramacao = null;
                                       _filtroLocais.clear();
+                                      _filtroSalas.clear();
                                       _filtroTipos.clear();
                                       _filtroNotas.clear();
                                       _filtroPrioridades.clear();
                                       _filtroStatusUsuario.clear();
                                       _filtroResponsaveis.clear();
                                       _filtroGPMs.clear();
+                                      _filtroStatusTarefa.clear();
+                                      _filtroEquipesTarefa.clear();
+                                      _filtroExecutoresTarefa.clear();
+                                      _filtroTags.clear();
+                                      _filtroPeriodoVencimento = null;
+                                      _filtroAnaliseStatus = null;
+                                      _filtroComAnexos = false;
+                                      _filtroComComentarios = false;
+                                      _filtroComMateriais = false;
+                                      _filtroCentroTrabalho = null;
                                       _paginaAtual = 0;
                                     });
                                     _saveSavedFilters();
@@ -2567,6 +3400,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                   label: const Text('Limpar Filtros'),
                                 )
                               : null,
+                          ),
                         ),
                       )
                     : _modoVisualizacao == 'planejamento_macro'
@@ -2594,12 +3428,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           )
                         : _modoVisualizacao == 'calendario'
                         ? NotasSAPCalendarView(
+                            mesInicial:
+                                _filtroPeriodoVencimento?.start ?? widget.mesReferenciaProgramacao,
                             notas: _todasNotasOrdenadas,
                             onNotaTap: (nota) => _mostrarDetalhesNota(nota),
                           )
                         : _modoVisualizacao == 'dashboard'
                             ? NotasSAPDashboardView(
-                                key: ValueKey('dashboard_${_todasNotasOrdenadas.length}_${_filtroTipoNota}_${_filtroLocais.length}_${_filtroTipos.length}_${_filtroNotas.length}_${_filtroPrioridades.length}_${_filtroStatusUsuario.length}_${_filtroResponsaveis.length}_${_filtroGPMs.length}_$_searchQuery'),
+                                key: ValueKey('dashboard_${_todasNotasOrdenadas.length}_${_filtroTipoNota}_${_filtroLocais.length}_${_filtroTipos.length}_${_filtroNotas.length}_${_filtroPrioridades.length}_${_filtroStatusUsuario.length}_${_filtroResponsaveis.length}_${_filtroGPMs.length}_${_filtroAnaliseStatus}_${_filtroComAnexos}_${_filtroComComentarios}_${_filtroComMateriais}_${_filtroCentroTrabalho}_${_filtroPeriodoVencimento?.start.toIso8601String()}_${_filtroPeriodoVencimento?.end.toIso8601String()}_$_searchQuery'),
                                 notas: _todasNotasOrdenadas,
                                 resumosAnalise: _resumosAnalise,
                                 notasProgramadasIds: _notasProgramadasIds,
@@ -2614,7 +3450,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                     _modoVisualizacao = 'tabela';
                                     _visualizacaoTabela = true;
                                     if (statusAnalise != null) {
-                                      _filtroAnaliseStatus = statusAnalise;
+                                      _filtroAnaliseStatus =
+                                          _normalizarFiltroAnaliseStatus(statusAnalise);
                                     }
                                     if (comAnexos != null) {
                                       _filtroComAnexos = comAnexos;
@@ -2626,16 +3463,15 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                       _filtroComComentarios = comComentarios;
                                     }
                                     if (centroTrabalho != null &&
-                                        centroTrabalho.trim().isNotEmpty &&
-                                        centroTrabalho != 'Não informado') {
-                                      _filtroResponsaveis.clear();
-                                      _filtroResponsaveis.add(centroTrabalho);
+                                        centroTrabalho.trim().isNotEmpty) {
+                                      _filtroCentroTrabalho = centroTrabalho.trim();
                                     }
-                                     _paginaAtual = 0;
-                                     _aplicarOrdenacaoEPaginacao();
-                                   });
-                                   _saveSavedFilters();
-                                 },
+                                    _paginaAtual = 0;
+                                  });
+                                  widget.onModoChange?.call(_modoVisualizacao);
+                                  _saveSavedFilters();
+                                  _loadNotas();
+                                },
                                 onRefresh: () {
                                   _loadNotas(forceRefreshResumos: true);
                                 },
@@ -2656,34 +3492,23 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                               ),
           ),
 
-          // Paginação inferior compacta (36px)
-          if (_modoVisualizacao != 'dashboard' && _modoVisualizacao != 'planejamento_macro' && _totalNotas > _itensPorPagina)
+          // Paginação inferior compacta (mín. 36px)
+          if (exibirMetricas && (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+              _totalNotas > _itensPorPagina)
             SapTableStyle.compactPaginationBar(
               context,
               currentPage: _paginaAtual + 1,
-              totalPages: (_totalNotas / _itensPorPagina).ceil(),
+              totalPages: SapTableStyle.calculateTotalPages(_totalNotas, _itensPorPagina),
               onPrevious: _paginaAtual > 0
-                  ? () {
-                      setState(() => _paginaAtual--);
-                      if (_todasNotasOrdenadas.isNotEmpty) {
-                        _aplicarOrdenacaoEPaginacao();
-                      } else {
-                        _loadNotas();
-                      }
-                    }
+                  ? () => _irParaPagina(_paginaAtual - 1)
                   : null,
               onNext: (_paginaAtual + 1) * _itensPorPagina < _totalNotas
-                  ? () {
-                      setState(() => _paginaAtual++);
-                      if (_todasNotasOrdenadas.isNotEmpty) {
-                        _aplicarOrdenacaoEPaginacao();
-                      } else {
-                        _loadNotas();
-                      }
-                    }
+                  ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
             ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -3800,7 +4625,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     return InkWell(
       onTap: () async {
         // Se for o filtro de Tags, garantir sincronização das opções do catálogo
-        if (label == 'Tags') {
+        if (label == 'Tags' && !_usaListaEmMemoria) {
           await _atualizarTagsDisponiveisFiltro();
         }
         // Usar as opções carregadas por _loadFiltros() (lógica exclude-self):
@@ -4191,6 +5016,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final typography = context.tfTypography;
     final headerStyle = SapTableStyle.headerTextStyle(context);
     final isClaro = _isTemaClaroAtivo(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+    final headingRowHeight = textScale > 1.2
+        ? SapTableStyle.headingRowHeight * textScale.clamp(1.0, 1.5)
+        : SapTableStyle.headingRowHeight;
 
     return Scrollbar(
       controller: _tableHorizontalScrollController,
@@ -4221,9 +5050,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           sortAscending: _ordenacaoAscendente,
           border: SapTableStyle.tableBorder(context),
           headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
-          headingRowHeight: SapTableStyle.headingRowHeight,
+          headingRowHeight: headingRowHeight,
           dataRowMinHeight: SapTableStyle.dataRowMinHeight(context),
-          dataRowMaxHeight: isClaro
+          dataRowMaxHeight: (isClaro || textScale > 1.2)
               ? double.infinity
               : SapTableStyle.dataRowMaxHeight(context),
           columnSpacing: SapTableStyle.columnSpacing,
@@ -5251,78 +6080,22 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       // Usar o local da primeira nota para filtrar tarefas (ou todas se não houver local)
       final localComum = notasSelecionadas.first.local;
       
-      // Buscar tarefas disponíveis
-      final taskService = TaskService();
-      final todasTarefas = await taskService.getAllTasks();
-
-      if (todasTarefas.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            const SnackBar(
-              content: Text('Não há tarefas disponíveis para vincular'),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-
-      // Filtrar tarefas já vinculadas a qualquer uma das notas selecionadas
-      final tarefasVinculadasSet = <String>{};
-      for (final nota in notasSelecionadas) {
-        final tarefasVinculadas = await _service.getTarefasPorNota(nota.id);
-        tarefasVinculadasSet.addAll(tarefasVinculadas);
-      }
-
-      var tarefasDisponiveis = todasTarefas
-          .where((t) => !tarefasVinculadasSet.contains(t.id))
-          .toList();
-
-      // Filtrar tarefas do mesmo local (se houver local comum)
-      if (localComum != null && localComum.isNotEmpty) {
-        tarefasDisponiveis = tarefasDisponiveis
-            .where((t) => t.locais.contains(localComum))
-            .toList();
-      }
-
-      if (tarefasDisponiveis.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                localComum != null && localComum.isNotEmpty
-                    ? 'Não há tarefas disponíveis do mesmo local ($localComum) para vincular'
-                    : 'Todas as tarefas já estão vinculadas às notas selecionadas',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-
-      // Remover do conjunto de processamento antes de abrir o diálogo
-      if (mounted) {
-        setState(() {
-          for (final id in notaIds) {
-            _notasVinculando.remove(id);
+      final tarefaSelecionada = await TaskSelectionDialog.openWithLoading(
+        context,
+        loadTasks: () async {
+          final todasTarefas = await TaskService().getTasksForSelection();
+          if (todasTarefas.isEmpty) return todasTarefas;
+          final vinculadas = <String>{};
+          for (final nota in notasSelecionadas) {
+            vinculadas.addAll(
+              await _service.getTarefasPorNota(nota.id, propagarErro: true),
+            );
           }
-        });
-      }
-
-      if (!mounted) {
-        return;
-      }
-
-      // Mostrar diálogo de seleção de tarefa
-      final tarefaSelecionada = await showDialog<Task>(
-        context: context,
-        barrierDismissible: true,
-        builder: (context) => TaskSelectionDialog(
-          tasks: tarefasDisponiveis,
-          title: 'Vincular ${notaIds.length} Nota${notaIds.length > 1 ? 's' : ''} a Tarefa',
-          notaSapNumero: notasSelecionadas.length == 1 ? notasSelecionadas.first.nota : null,
-        ),
+          return _tarefasElegiveisParaNotas(todasTarefas, vinculadas, localComum);
+        },
+        title: 'Vincular ${notaIds.length} Nota${notaIds.length > 1 ? 's' : ''} a Tarefa',
+        notaSapNumero: notasSelecionadas.length == 1 ? notasSelecionadas.first.nota : null,
+        emptyMessage: 'Não há tarefas disponíveis para vincular às notas selecionadas.',
       );
 
       if (tarefaSelecionada != null && mounted) {
@@ -5556,6 +6329,15 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
   // Vincular nota a uma tarefa existente
+  List<Task> _tarefasElegiveisParaNotas(
+    List<Task> tarefas,
+    Set<String> vinculadas,
+    String? local,
+  ) => tarefas.where((task) {
+    return !vinculadas.contains(task.id) &&
+        (local == null || local.isEmpty || task.locais.contains(local));
+  }).toList();
+
   Future<void> _vincularNotaATarefaExistente(NotaSAP nota) async {
     if (!mounted || _notasVinculando.contains(nota.id)) {
       return;
@@ -5576,78 +6358,24 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     
     try {
-      // Executar operações em paralelo para ser mais rápido
-      final taskService = TaskService();
-      final results = await Future.wait([
-        taskService.getAllTasks(),
-        _service.getTarefasPorNota(notaIdParaVincular),
-      ]);
-      
-      final todasTarefas = results[0] as List<Task>;
-      final tarefasVinculadas = results[1] as List<String>;
-      
-      if (todasTarefas.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            const SnackBar(
-              content: Text('Não há tarefas disponíveis para vincular'),
-              backgroundColor: Colors.orange,
-            ),
+      final tarefaSelecionada = await TaskSelectionDialog.openWithLoading(
+        context,
+        loadTasks: () async {
+          final resultados = await Future.wait<Object>([
+            TaskService().getTasksForSelection(),
+            _service.getTarefasPorNota(notaIdParaVincular, propagarErro: true),
+          ]);
+          final tarefas = resultados[0] as List<Task>;
+          final vinculadas = resultados[1] as List<String>;
+          return _tarefasElegiveisParaNotas(
+            tarefas, vinculadas.toSet(), notaLocalParaFiltro,
           );
-        }
-        return;
-      }
-      
-      // Filtrar tarefas já vinculadas
-      var tarefasDisponiveis = todasTarefas
-          .where((t) => !tarefasVinculadas.contains(t.id))
-          .toList();
-      
-      // Filtrar tarefas do mesmo local da nota (se a nota tiver local)
-      if (notaLocalParaFiltro != null && notaLocalParaFiltro.isNotEmpty) {
-        tarefasDisponiveis = tarefasDisponiveis
-            .where((t) => t.locais.contains(notaLocalParaFiltro))
-            .toList();
-      }
-      
-      if (tarefasDisponiveis.isEmpty) {
-        if (mounted) {
-          scaffoldMessenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                notaLocalParaFiltro != null && notaLocalParaFiltro.isNotEmpty
-                    ? 'Não há tarefas disponíveis do mesmo local ($notaLocalParaFiltro) para vincular'
-                    : 'Todas as tarefas já estão vinculadas a esta nota',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
-        return;
-      }
-      
-      // Remover do conjunto de processamento antes de abrir o diálogo
-      if (mounted) {
-        setState(() {
-          _notasVinculando.remove(notaIdParaVincular);
-        });
-      }
-      
-      // Mostrar diálogo imediatamente
-      if (!mounted) {
-        return;
-      }
-      
-      final tarefaSelecionada = await showDialog<Task>(
-        context: context,
-        barrierDismissible: true,
-        builder: (context) => TaskSelectionDialog(
-          tasks: tarefasDisponiveis,
-          title: 'Vincular Nota a Tarefa',
-          notaSapNumero: notaNumeroParaVincular,
-        ),
+        },
+        title: 'Vincular Nota a Tarefa',
+        notaSapNumero: notaNumeroParaVincular,
+        emptyMessage: 'Não há tarefas disponíveis para vincular a esta nota.',
       );
-      
+
       if (tarefaSelecionada != null && mounted) {
         try {
           // Mostrar diálogo de progresso

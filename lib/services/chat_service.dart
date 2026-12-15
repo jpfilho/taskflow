@@ -603,7 +603,10 @@ class ChatService {
     }
   }
 
-  Future<List<GrupoChat>> obterGruposPorTarefasIds(List<String> tarefasIds) async {
+  Future<List<GrupoChat>> obterGruposPorTarefasIds(
+    List<String> tarefasIds, {
+    bool propagarErro = false,
+  }) async {
     if (tarefasIds.isEmpty) return [];
     try {
       const int chunkSize = 100;
@@ -626,6 +629,7 @@ class ChatService {
       return todosGrupos;
     } catch (e) {
       print('Erro ao obter múltiplos grupos por tarefas IDs: $e');
+      if (propagarErro) rethrow;
       return [];
     }
   }
@@ -885,13 +889,20 @@ class ChatService {
   }
 
   // Listar mensagens de um grupo
-  Future<List<Mensagem>> listarMensagens(String grupoId, {int? limit}) async {
+  Future<List<Mensagem>> listarMensagens(
+    String grupoId, {
+    int? limit,
+    bool apenasAtivas = false,
+  }) async {
     try {
-      var query = _supabase
+      var filtro = _supabase
           .from('mensagens')
           .select()
-          .eq('grupo_id', grupoId)
-          .order('created_at', ascending: false);
+          .eq('grupo_id', grupoId);
+      if (apenasAtivas) {
+        filtro = filtro.isFilter('deleted_at', null);
+      }
+      var query = filtro.order('created_at', ascending: false);
 
       if (limit != null) {
         query = query.limit(limit);

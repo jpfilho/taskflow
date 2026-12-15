@@ -25,35 +25,65 @@ void showWarningsPanel({
   if (warnings.isEmpty) return;
   if (!context.mounted) return;
 
-  final isNarrow = MediaQuery.of(context).size.width < 600;
+  final isNarrow = MediaQuery.sizeOf(context).width < 600;
 
   void open() {
     if (!context.mounted) return;
-    final panel = WarningsDetailPanel(
-      taskTarefaLabel: taskTarefaLabel,
-      warnings: warnings,
-      task: task,
-      allTasks: allTasks,
-      onClose: () => Navigator.of(context).pop(),
-      onUpdateStatus: onUpdateStatus,
-      onAdjustDates: onAdjustDates,
-      onSnooze: onSnooze,
-      debugTaskId: debugTaskId,
-      debugTaskStatus: debugTaskStatus,
-      debugTaskStatusId: debugTaskStatusId,
-    );
     if (isNarrow) {
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (ctx) => DraggableScrollableSheet(
-          initialChildSize: 0.6,
-          minChildSize: 0.3,
-          maxChildSize: 0.95,
-          expand: false,
-          builder: (_, scrollController) => panel,
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
+        builder: (sheetContext) {
+          final viewportHeight = MediaQuery.sizeOf(sheetContext).height;
+          final textScale = MediaQuery.textScalerOf(sheetContext).scale(14) / 14;
+          final hasActions =
+              onUpdateStatus != null ||
+              onAdjustDates != null ||
+              onSnooze != null;
+
+          final double initialChildSize;
+          if (viewportHeight <= 680 || textScale >= 1.8) {
+            initialChildSize = 0.88;
+          } else if (textScale >= 1.4 || viewportHeight <= 760) {
+            initialChildSize = 0.82;
+          } else if (textScale >= 1.15 || hasActions) {
+            initialChildSize = 0.72;
+          } else {
+            initialChildSize = 0.65;
+          }
+
+          final double minChildSize = viewportHeight <= 680 ? 0.35 : 0.3;
+          const double maxChildSize = 0.96;
+
+          return DraggableScrollableSheet(
+            initialChildSize: initialChildSize,
+            minChildSize: minChildSize,
+            maxChildSize: maxChildSize,
+            expand: false,
+            builder: (ctx, scrollController) => WarningsDetailPanel(
+              taskTarefaLabel: taskTarefaLabel,
+              warnings: warnings,
+              task: task,
+              allTasks: allTasks,
+              scrollController: scrollController,
+              onClose: () {
+                final nav = Navigator.of(ctx);
+                if (nav.canPop()) nav.pop();
+              },
+              onUpdateStatus: onUpdateStatus,
+              onAdjustDates: onAdjustDates,
+              onSnooze: onSnooze,
+              debugTaskId: debugTaskId,
+              debugTaskStatus: debugTaskStatus,
+              debugTaskStatusId: debugTaskStatusId,
+            ),
+          );
+        },
       );
     } else {
       showGeneralDialog<void>(
@@ -62,23 +92,42 @@ void showWarningsPanel({
         barrierLabel: 'Fechar alertas',
         barrierColor: Colors.black54,
         transitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (_, __, ___) => Align(
-          alignment: Alignment.centerRight,
-          child: Material(
-            elevation: 8,
-            borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(12),
-            ),
-            child: Container(
-              width: 448,
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.85,
+        pageBuilder: (dialogContext, _, _) {
+          final viewport = MediaQuery.sizeOf(dialogContext);
+          return Align(
+            alignment: Alignment.centerRight,
+            child: Material(
+              elevation: 8,
+              clipBehavior: Clip.antiAlias,
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(12),
               ),
-              child: panel,
+              child: Container(
+                width: viewport.width < 448 ? viewport.width : 448,
+                constraints: BoxConstraints(
+                  maxHeight: viewport.height * 0.85,
+                ),
+                child: WarningsDetailPanel(
+                  taskTarefaLabel: taskTarefaLabel,
+                  warnings: warnings,
+                  task: task,
+                  allTasks: allTasks,
+                  onClose: () {
+                    final nav = Navigator.of(dialogContext);
+                    if (nav.canPop()) nav.pop();
+                  },
+                  onUpdateStatus: onUpdateStatus,
+                  onAdjustDates: onAdjustDates,
+                  onSnooze: onSnooze,
+                  debugTaskId: debugTaskId,
+                  debugTaskStatus: debugTaskStatus,
+                  debugTaskStatusId: debugTaskStatusId,
+                ),
+              ),
             ),
-          ),
-        ),
-        transitionBuilder: (_, animation, __, child) {
+          );
+        },
+        transitionBuilder: (_, animation, _, child) {
           return SlideTransition(
             position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
                 .animate(

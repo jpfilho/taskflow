@@ -26,6 +26,8 @@ class SupressaoVegetacaoView extends StatefulWidget {
   State<SupressaoVegetacaoView> createState() => _SupressaoVegetacaoViewState();
 }
 
+enum _EstadoConsultaVaos { inicial, carregando, concluida, falhou }
+
 class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
   final _formKey = GlobalKey<FormState>();
   final _linhaController = TextEditingController();
@@ -40,7 +42,11 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
   String? _lastResult;
   List<String> _avisos = [];
   List<String> _erros = [];
-  bool _isLoadingTabela = false;
+  _EstadoConsultaVaos _estadoConsultaVaos = _EstadoConsultaVaos.inicial;
+  int _consultaVaosAtual = 0;
+  bool _importandoTabela = false;
+  bool get _isLoadingTabela =>
+      _importandoTabela || _estadoConsultaVaos == _EstadoConsultaVaos.carregando;
   List<Map<String, dynamic>> _vaos = [];
   List<Map<String, dynamic>> _linhas = [];
   List<String> _ltEstruturas = [];
@@ -71,6 +77,7 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
     try {
       final linhas = await _service.listarLinhasTransmissao();
       final lts = await _service.listarLtEstruturasDistinct();
+      if (!mounted) return;
       setState(() {
         _linhas = linhas;
         _ltEstruturas = lts;
@@ -78,46 +85,42 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
         _loadingLinhas = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loadingLinhas = false;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar linhas: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erro ao carregar linhas: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
   Future<void> _carregarVaos() async {
+    if (!mounted) return;
+    final consulta = ++_consultaVaosAtual;
     setState(() {
-      _isLoadingTabela = true;
+      _estadoConsultaVaos = _EstadoConsultaVaos.carregando;
     });
     try {
       final dados = await _service.listarMapeamentoCompleto(
         ltNome: _selectedLinhaNomeTabela,
         limit: null, // sem limite para trazer todos da LT
       );
+      if (!mounted || consulta != _consultaVaosAtual) return;
       setState(() {
         _vaos = dados;
-        _isLoadingTabela = false;
+        _estadoConsultaVaos = _EstadoConsultaVaos.concluida;
         _currentPage = 0;
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted || consulta != _consultaVaosAtual) return;
       setState(() {
-        _isLoadingTabela = false;
+        _vaos = [];
+        _estadoConsultaVaos = _EstadoConsultaVaos.falhou;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar vãos: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
     }
   }
 
@@ -224,11 +227,9 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
   }
 
   Future<void> _importarDaTabela() async {
+    final linhaSelecionada = _selectedLinhaNomeTabela;
+    setState(() => _importandoTabela = true);
     try {
-      setState(() {
-        _isLoadingTabela = true;
-      });
-
       // withData: true para Web / desktop funcionar perfeitamente
       FilePickerResult? result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -236,37 +237,27 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
         withData: true,
       );
 
-      if (result == null || result.files.isEmpty) {
-        setState(() {
-          _isLoadingTabela = false;
-        });
-        return;
-      }
+      if (!mounted || result == null || result.files.isEmpty) return;
 
       final file = result.files.single;
       final bytes = await readFileBytes(file);
+      if (!mounted) return;
       if (bytes == null || bytes.isEmpty) {
-        setState(() {
-          _isLoadingTabela = false;
-        });
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Arquivo vazio ou não foi possível ler. Tente novamente.',
-              ),
-              backgroundColor: Colors.red,
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Arquivo vazio ou não foi possível ler. Tente novamente.',
             ),
-          );
-        }
+            backgroundColor: Colors.red,
+          ),
+        );
         return;
       }
 
       final res = await _service.importarXlsx(
         bytes: bytes,
         filename: file.name,
-        linhaNome:
-            _selectedLinhaNomeTabela, // Pode ser vazio se for 'Todas as linhas', o DB agora pega do Excel
+        linhaNome: linhaSelecionada,
       );
 
       if (mounted) {
@@ -281,12 +272,11 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
       }
 
       // Recarrega a view
-      await _carregarLinhas();
-      await _carregarVaos();
+      if (mounted) {
+        await _carregarLinhas();
+        await _carregarVaos();
+      }
     } catch (e) {
-      setState(() {
-        _isLoadingTabela = false;
-      });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -295,6 +285,8 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _importandoTabela = false);
     }
   }
 
@@ -1104,7 +1096,9 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
           style: primaryButtonStyle,
           icon: Icon(Icons.refresh, size: isClaro ? 18 : null),
           label: Text(
-            _isLoadingTabela ? 'Carregando...' : 'Atualizar',
+            _estadoConsultaVaos == _EstadoConsultaVaos.carregando
+                ? 'Carregando...'
+                : 'Atualizar',
             softWrap: isClaro ? true : null,
           ),
         ),
@@ -1188,12 +1182,12 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
                       ),
                     )
                     .toList(),
-                onChanged: (val) {
-                  setState(() {
-                    _selectedLinhaNomeTabela = val ?? '';
-                  });
-                  _carregarVaos();
-                },
+                onChanged: _importandoTabela
+                    ? null
+                    : (val) {
+                        _selectedLinhaNomeTabela = val ?? '';
+                        _carregarVaos();
+                      },
               );
             },
           );
@@ -1234,7 +1228,9 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
                                 ),
                                 softWrap: true,
                               ),
-                              if (_vaos.isNotEmpty)
+                              if (_estadoConsultaVaos ==
+                                      _EstadoConsultaVaos.concluida &&
+                                  _vaos.isNotEmpty)
                                 Text(
                                   '${_vaos.length} ${_vaos.length == 1 ? 'vão carregado' : 'vãos carregados'}',
                                   style: typography.caption.copyWith(
@@ -1305,15 +1301,27 @@ class _SupressaoVegetacaoViewState extends State<SupressaoVegetacaoView> {
                 filterField,
               ],
               SizedBox(height: isClaro ? spacing.md : 12),
-              if (_isLoadingTabela)
-                isClaro
-                    ? const TFLoading(message: 'Carregando vãos...')
-                    : const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(16.0),
-                          child: CircularProgressIndicator(),
-                        ),
-                      )
+              if (_estadoConsultaVaos == _EstadoConsultaVaos.carregando)
+                const TFLoading(message: 'Carregando vãos...')
+              else if (_importandoTabela)
+                const TFLoading(message: 'Importando planilha...')
+              else if (_estadoConsultaVaos == _EstadoConsultaVaos.inicial)
+                const TFEmptyState(
+                  icon: Icons.table_rows_outlined,
+                  title: 'Vãos ainda não carregados',
+                  description:
+                      'Selecione uma linha ou clique em Atualizar para carregar os vãos.',
+                )
+              else if (_estadoConsultaVaos == _EstadoConsultaVaos.falhou)
+                TFEmptyState(
+                  icon: Icons.error_outline,
+                  title: 'Não foi possível carregar os vãos',
+                  description: 'Tente novamente para consultar a linha selecionada.',
+                  action: OutlinedButton(
+                    onPressed: _carregarVaos,
+                    child: const Text('Tentar novamente'),
+                  ),
+                )
               else
                 _VaosTable(
                   vaos: _vaos,

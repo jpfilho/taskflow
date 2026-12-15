@@ -6,19 +6,108 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../design_system/taskflow_design_system.dart';
 import '../services/app_download_service.dart';
 
+/// Adaptador opcional para operações de links e ações de instalação mobile.
+/// Por padrão delega diretamente para [AppDownloadService.instance], permitindo
+/// também injeção de serviço fictício em testes offline sem alterar produção.
+abstract class AppDownloadQrServiceAdapter {
+  String get defaultAndroidUrl;
+  String get defaultIosUrl;
+  Future<String> getAndroidUrl();
+  Future<String> getIosUrl();
+  Future<String> getIpaUrl();
+  Future<bool> downloadAndroid();
+  Future<bool> openIosInstall();
+  Future<void> setUrls({
+    String? androidUrl,
+    String? ipaUrl,
+    String? iosUrl,
+  });
+}
+
+class _DefaultAppDownloadQrServiceAdapter
+    implements AppDownloadQrServiceAdapter {
+  const _DefaultAppDownloadQrServiceAdapter();
+
+  AppDownloadService get _service => AppDownloadService.instance;
+
+  @override
+  String get defaultAndroidUrl => AppDownloadService.defaultAndroidUrl;
+
+  @override
+  String get defaultIosUrl => AppDownloadService.defaultIosUrl;
+
+  @override
+  Future<String> getAndroidUrl() => _service.getAndroidUrl();
+
+  @override
+  Future<String> getIosUrl() => _service.getIosUrl();
+
+  @override
+  Future<String> getIpaUrl() => _service.getIpaUrl();
+
+  @override
+  Future<bool> downloadAndroid() => _service.downloadAndroid();
+
+  @override
+  Future<bool> openIosInstall() => _service.openIosInstall();
+
+  @override
+  Future<void> setUrls({
+    String? androidUrl,
+    String? ipaUrl,
+    String? iosUrl,
+  }) =>
+      _service.setUrls(
+        androidUrl: androidUrl,
+        ipaUrl: ipaUrl,
+        iosUrl: iosUrl,
+      );
+}
+
+TFSemanticColors _resolveDialogColors(BuildContext context) {
+  final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
+  if (ext != null) return ext.colors;
+  return Theme.of(context).brightness == Brightness.dark
+      ? TFSemanticColors.dark()
+      : TFSemanticColors.light();
+}
+
+bool _isClaroDialogTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness != Brightness.light) return false;
+  final colors = _resolveDialogColors(context);
+  if (colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite ||
+      theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+      theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy ||
+      theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite) {
+    return false;
+  }
+  return true;
+}
+
 class AppDownloadQrDialog extends StatefulWidget {
   final String? initialTab; // 'android' ou 'ios'
+  final AppDownloadQrServiceAdapter? service;
 
   const AppDownloadQrDialog({
     super.key,
     this.initialTab,
+    this.service,
   });
 
-  static Future<void> show(BuildContext context, {String? initialTab}) {
+  static Future<void> show(
+    BuildContext context, {
+    String? initialTab,
+    AppDownloadQrServiceAdapter? service,
+  }) {
     return showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => AppDownloadQrDialog(initialTab: initialTab),
+      builder: (ctx) => AppDownloadQrDialog(
+        initialTab: initialTab,
+        service: service,
+      ),
     );
   }
 
@@ -27,46 +116,562 @@ class AppDownloadQrDialog extends StatefulWidget {
 }
 
 class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
-  final _downloadService = AppDownloadService.instance;
+  late final AppDownloadQrServiceAdapter _downloadService;
   String _androidUrl = '';
   String _iosUrl = '';
   bool _carregando = true;
+  bool _carregandoConfiguracao = false;
 
   @override
   void initState() {
     super.initState();
+    _downloadService =
+        widget.service ?? const _DefaultAppDownloadQrServiceAdapter();
     _carregarUrls();
   }
 
-  Future<void> _carregarUrls() async {
-    final android = await _downloadService.getAndroidUrl();
-    final ios = await _downloadService.getIosUrl();
-    if (mounted) {
+  Future<void> _carregarUrls({bool showLoading = true}) async {
+    if (showLoading && mounted && !_carregando) {
+      setState(() => _carregando = true);
+    }
+    try {
+      final android = await _downloadService.getAndroidUrl();
+      final ios = await _downloadService.getIosUrl();
+      if (!mounted) return;
       setState(() {
-        _androidUrl = android;
-        _iosUrl = ios;
+        _androidUrl = android.trim();
+        _iosUrl = ios.trim();
         _carregando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _carregando = false);
+    }
+  }
+
+  Future<void> _mostrarDialogConfigurarLinks() async {
+    if (_carregandoConfiguracao) return;
+    setState(() => _carregandoConfiguracao = true);
+
+    late final String currentAndroidUrl;
+    late final String currentIpaUrl;
+    late final String currentIosUrl;
+    try {
+      currentAndroidUrl = await _downloadService.getAndroidUrl();
+      currentIpaUrl = await _downloadService.getIpaUrl();
+      currentIosUrl = await _downloadService.getIosUrl();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _carregandoConfiguracao = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível carregar os links de download.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _carregandoConfiguracao = false);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => _ConfigureDownloadLinksDialog(
+        initialAndroidUrl: currentAndroidUrl,
+        initialIpaUrl: currentIpaUrl,
+        initialIosUrl: currentIosUrl,
+        defaultAndroidUrl: _downloadService.defaultAndroidUrl,
+        defaultIosUrl: _downloadService.defaultIosUrl,
+        onSave: ({
+          required String androidUrl,
+          required String ipaUrl,
+          required String iosUrl,
+        }) =>
+            _downloadService.setUrls(
+          androidUrl: androidUrl,
+          ipaUrl: ipaUrl,
+          iosUrl: iosUrl,
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      await _carregarUrls(showLoading: false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDownloadQrDialogView(
+      initialTab: widget.initialTab,
+      isLoading: _carregando,
+      isConfiguringLinks: _carregandoConfiguracao,
+      androidUrl: _androidUrl,
+      iosUrl: _iosUrl,
+      onDownloadAndroid: () {
+        if (_androidUrl.trim().isEmpty) return;
+        _downloadService.downloadAndroid();
+      },
+      onOpenIosInstall: () {
+        if (_iosUrl.trim().isEmpty) return;
+        _downloadService.openIosInstall();
+      },
+      onConfigureLinks: _mostrarDialogConfigurarLinks,
+      onClose: () => Navigator.of(context).pop(),
+    );
+  }
+}
+
+class _ConfigureDownloadLinksDialog extends StatefulWidget {
+  final String initialAndroidUrl;
+  final String initialIpaUrl;
+  final String initialIosUrl;
+  final String defaultAndroidUrl;
+  final String defaultIosUrl;
+  final Future<void> Function({
+    required String androidUrl,
+    required String ipaUrl,
+    required String iosUrl,
+  }) onSave;
+
+  const _ConfigureDownloadLinksDialog({
+    required this.initialAndroidUrl,
+    required this.initialIpaUrl,
+    required this.initialIosUrl,
+    required this.defaultAndroidUrl,
+    required this.defaultIosUrl,
+    required this.onSave,
+  });
+
+  @override
+  State<_ConfigureDownloadLinksDialog> createState() =>
+      _ConfigureDownloadLinksDialogState();
+}
+
+class _ConfigureDownloadLinksDialogState
+    extends State<_ConfigureDownloadLinksDialog> {
+  late final TextEditingController _androidController;
+  late final TextEditingController _ipaController;
+  late final TextEditingController _iosController;
+  bool _isSaving = false;
+  String? _saveError;
+
+  @override
+  void initState() {
+    super.initState();
+    _androidController = TextEditingController(text: widget.initialAndroidUrl);
+    _ipaController = TextEditingController(text: widget.initialIpaUrl);
+    _iosController = TextEditingController(text: widget.initialIosUrl);
+  }
+
+  @override
+  void dispose() {
+    _androidController.dispose();
+    _ipaController.dispose();
+    _iosController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (_isSaving) return;
+    setState(() {
+      _isSaving = true;
+      _saveError = null;
+    });
+    try {
+      await widget.onSave(
+        androidUrl: _androidController.text.trim(),
+        ipaUrl: _ipaController.text.trim(),
+        iosUrl: _iosController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _saveError = 'Não foi possível salvar os links. Tente novamente.';
       });
     }
   }
 
-  void _mostrarDialogConfigurarLinks() async {
-    final currentAndroidUrl = await _downloadService.getAndroidUrl();
-    final currentIpaUrl = await _downloadService.getIpaUrl();
-    final currentIosUrl = await _downloadService.getIosUrl();
+  @override
+  Widget build(BuildContext context) {
+    final isClaro = _isClaroDialogTheme(context);
+    if (!isClaro) {
+      return _buildLegacyEditorDialog(context);
+    }
+    return _buildClaroEditorDialog(context);
+  }
 
-    if (!mounted) return;
+  Widget _buildClaroEditorDialog(BuildContext context) {
+    final colors = _resolveDialogColors(context);
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final radius = context.tfRadius;
+    final elevation = context.tfElevation;
 
-    final androidController = TextEditingController(text: currentAndroidUrl);
-    final ipaController = TextEditingController(text: currentIpaUrl);
-    final iosController = TextEditingController(text: currentIosUrl);
+    final screenSize = MediaQuery.sizeOf(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final isCompact = screenSize.width < 600;
+    final isTightViewport =
+        (screenSize.height <= 680 || screenSize.width <= 360) &&
+            textScale >= 1.5;
 
-    showDialog(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    final insetH = isCompact ? spacing.sm : spacing.lg;
+    final insetV =
+        isTightViewport ? spacing.sm : (isCompact ? spacing.md : spacing.xl);
+    final maxHeight = isTightViewport
+        ? math.max(300.0, screenSize.height - (insetV * 2))
+        : screenSize.height * (isCompact ? 0.92 : 0.88);
+    final contentPadding = isCompact ? spacing.md : spacing.xl;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(horizontal: insetH, vertical: insetV),
+      child: Center(
         child: Container(
-          width: 540,
+          constraints: BoxConstraints(
+            maxWidth: 540,
+            maxHeight: maxHeight,
+          ),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(radius.lg),
+            border: Border.all(color: colors.borderDefault),
+            boxShadow: elevation.overlay,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    contentPadding,
+                    isCompact ? spacing.md : spacing.lg,
+                    spacing.xs,
+                    isCompact ? spacing.sm + spacing.xxs : spacing.md,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: EdgeInsets.all(spacing.sm),
+                        decoration: BoxDecoration(
+                          color: colors.infoBackground,
+                          borderRadius: BorderRadius.circular(radius.md),
+                        ),
+                        child: Icon(
+                          Icons.link_rounded,
+                          color: colors.primary,
+                          size: 20,
+                        ),
+                      ),
+                      SizedBox(width: spacing.sm + spacing.xxs),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(top: spacing.xxs),
+                          child: Text(
+                            'Configurar Links de Download Mobile',
+                            softWrap: true,
+                            style: typography.sectionTitle.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Fechar',
+                        icon: Icon(
+                          Icons.close,
+                          size: 20,
+                          color: colors.textSecondary,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        onPressed: _isSaving
+                            ? null
+                            : () => Navigator.of(context).pop(false),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(contentPadding),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Ajuste as URLs utilizadas nos QR Codes e links diretos do aplicativo.',
+                          style: typography.bodySmall.copyWith(
+                            color: colors.textSecondary,
+                            height: 1.35,
+                          ),
+                        ),
+                        SizedBox(height: spacing.lg),
+                        Text(
+                          'URL do APK Android (Instalação Direta):',
+                          style: typography.labelMedium.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: spacing.xs + spacing.xxs),
+                        TextField(
+                          key: const ValueKey('config_android_url_field'),
+                          controller: _androidController,
+                          enabled: !_isSaving,
+                          decoration: InputDecoration(
+                            hintText: 'https://.../taskflow.apk',
+                            filled: true,
+                            fillColor: colors.background,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(radius.sm),
+                              borderSide: BorderSide(
+                                color: colors.borderDefault,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(radius.sm),
+                              borderSide: BorderSide(
+                                color: colors.borderDefault,
+                              ),
+                            ),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: spacing.md,
+                              vertical: spacing.sm + spacing.xxs,
+                            ),
+                            suffixIcon: IconButton(
+                              tooltip: 'Restaurar padrão',
+                              icon: Icon(
+                                Icons.restore,
+                                size: 18,
+                                color: colors.textSecondary,
+                              ),
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => _androidController.text =
+                                      widget.defaultAndroidUrl,
+                            ),
+                          ),
+                          style: typography.bodySmall.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: spacing.md),
+                        Text(
+                          'URL do TestFlight iOS (Apple):',
+                          style: typography.labelMedium.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: spacing.xs + spacing.xxs),
+                        TextField(
+                          key: const ValueKey('config_ios_url_field'),
+                          controller: _iosController,
+                          enabled: !_isSaving,
+                          decoration: InputDecoration(
+                            hintText: 'https://testflight.apple.com/join/...',
+                            filled: true,
+                            fillColor: colors.background,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(radius.sm),
+                              borderSide: BorderSide(
+                                color: colors.borderDefault,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(radius.sm),
+                              borderSide: BorderSide(
+                                color: colors.borderDefault,
+                              ),
+                            ),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: spacing.md,
+                              vertical: spacing.sm + spacing.xxs,
+                            ),
+                            suffixIcon: IconButton(
+                              tooltip: 'Restaurar padrão',
+                              icon: Icon(
+                                Icons.restore,
+                                size: 18,
+                                color: colors.textSecondary,
+                              ),
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => _iosController.text =
+                                      widget.defaultIosUrl,
+                            ),
+                          ),
+                          style: typography.bodySmall.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        if (_saveError != null) ...[
+                          SizedBox(height: spacing.md),
+                          Container(
+                            padding: EdgeInsets.all(spacing.sm + spacing.xxs),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(radius.sm),
+                              border: Border.all(
+                                color: const Color(0xFFFECACA),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 1),
+                                  child: Icon(
+                                    Icons.error_outline_rounded,
+                                    size: 16,
+                                    color: Color(0xFFB91C1C),
+                                  ),
+                                ),
+                                SizedBox(width: spacing.xs + spacing.xxs),
+                                Expanded(
+                                  child: Text(
+                                    _saveError!,
+                                    style: typography.caption.copyWith(
+                                      color: const Color(0xFFB91C1C),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: contentPadding,
+                    vertical: isCompact ? spacing.sm + spacing.xxs : spacing.md,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.background,
+                    border: Border(
+                      top: BorderSide(color: colors.borderSubtle),
+                    ),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, footerConstraints) {
+                      final availableWidth = footerConstraints.maxWidth;
+                      final stackFooter = availableWidth < 300 ||
+                          (textScale > 1.25 && availableWidth < 460);
+
+                      final cancelButton = TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.textSecondary,
+                          minimumSize: const Size(0, 44),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.md,
+                            vertical: spacing.sm,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(radius.sm),
+                          ),
+                        ),
+                        onPressed: _isSaving
+                            ? null
+                            : () => Navigator.of(context).pop(false),
+                        child: Text(
+                          'Cancelar',
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: typography.labelMedium.copyWith(
+                            color: colors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      );
+
+                      final saveButton = ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colors.primary,
+                          foregroundColor: colors.primaryForeground,
+                          disabledBackgroundColor: colors.surfaceSecondary,
+                          disabledForegroundColor:
+                              colors.textSecondary.withValues(alpha: 0.7),
+                          elevation: 0,
+                          minimumSize: const Size(0, 44),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.lg,
+                            vertical: spacing.sm + spacing.xxs,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(radius.sm),
+                          ),
+                        ),
+                        onPressed: _isSaving ? null : _handleSave,
+                        child: Text(
+                          _isSaving ? 'Salvando...' : 'Salvar Alterações',
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: typography.labelMedium.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: _isSaving
+                                ? colors.textSecondary.withValues(alpha: 0.7)
+                                : colors.primaryForeground,
+                          ),
+                        ),
+                      );
+
+                      if (stackFooter) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            cancelButton,
+                            SizedBox(height: spacing.xs + spacing.xxs),
+                            saveButton,
+                          ],
+                        );
+                      }
+
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Flexible(child: cancelButton),
+                          SizedBox(width: spacing.sm),
+                          Flexible(child: saveButton),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLegacyEditorDialog(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540),
+        child: Padding(
           padding: const EdgeInsets.all(24),
           child: SingleChildScrollView(
             child: Column(
@@ -81,18 +686,26 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
                         color: Colors.blue.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.link_rounded, color: Color(0xFF2563EB)),
+                      child: const Icon(
+                        Icons.link_rounded,
+                        color: Color(0xFF2563EB),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
                         'Configurar Links de Download Mobile',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.of(context).pop(false),
                     ),
                   ],
                 ),
@@ -108,15 +721,25 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
                 ),
                 const SizedBox(height: 6),
                 TextField(
-                  controller: androidController,
+                  key: const ValueKey('config_android_url_field'),
+                  controller: _androidController,
+                  enabled: !_isSaving,
                   decoration: InputDecoration(
                     hintText: 'https://.../taskflow.apk',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     suffixIcon: IconButton(
                       tooltip: 'Restaurar padrão',
                       icon: const Icon(Icons.restore, size: 18),
-                      onPressed: () => androidController.text = AppDownloadService.defaultAndroidUrl,
+                      onPressed: _isSaving
+                          ? null
+                          : () => _androidController.text =
+                              widget.defaultAndroidUrl,
                     ),
                   ),
                   style: const TextStyle(fontSize: 12),
@@ -128,48 +751,63 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
                 ),
                 const SizedBox(height: 6),
                 TextField(
-                  controller: iosController,
+                  key: const ValueKey('config_ios_url_field'),
+                  controller: _iosController,
+                  enabled: !_isSaving,
                   decoration: InputDecoration(
                     hintText: 'https://testflight.apple.com/join/...',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     suffixIcon: IconButton(
                       tooltip: 'Restaurar padrão',
                       icon: const Icon(Icons.restore, size: 18),
-                      onPressed: () => iosController.text = AppDownloadService.defaultIosUrl,
+                      onPressed: _isSaving
+                          ? null
+                          : () => _iosController.text = widget.defaultIosUrl,
                     ),
                   ),
                   style: const TextStyle(fontSize: 12),
                 ),
+                if (_saveError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _saveError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFB91C1C),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     TextButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.of(context).pop(false),
                       child: const Text('Cancelar'),
                     ),
-                    const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF2563EB),
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
-                      onPressed: () async {
-                        await _downloadService.setUrls(
-                          androidUrl: androidController.text.trim(),
-                          ipaUrl: ipaController.text.trim(),
-                          iosUrl: iosController.text.trim(),
-                        );
-                        if (dialogContext.mounted) {
-                          Navigator.of(dialogContext).pop();
-                          if (mounted) {
-                            AppDownloadQrDialog.show(context);
-                          }
-                        }
-                      },
-                      child: const Text('Salvar Alterações'),
+                      onPressed: _isSaving ? null : _handleSave,
+                      child: Text(
+                        _isSaving ? 'Salvando...' : 'Salvar Alterações',
+                      ),
                     ),
                   ],
                 ),
@@ -178,23 +816,6 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
           ),
         ),
       ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AppDownloadQrDialogView(
-      initialTab: widget.initialTab,
-      isLoading: _carregando,
-      androidUrl: _androidUrl,
-      iosUrl: _iosUrl,
-      onDownloadAndroid: () => _downloadService.downloadAndroid(),
-      onOpenIosInstall: () => _downloadService.openIosInstall(),
-      onConfigureLinks: () {
-        Navigator.of(context).pop();
-        _mostrarDialogConfigurarLinks();
-      },
-      onClose: () => Navigator.of(context).pop(),
     );
   }
 }
@@ -206,6 +827,7 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
 class AppDownloadQrDialogView extends StatefulWidget {
   final String? initialTab; // 'android' ou 'ios'
   final bool isLoading;
+  final bool isConfiguringLinks;
   final String androidUrl;
   final String iosUrl;
   final VoidCallback onDownloadAndroid;
@@ -217,6 +839,7 @@ class AppDownloadQrDialogView extends StatefulWidget {
     super.key,
     this.initialTab,
     this.isLoading = false,
+    this.isConfiguringLinks = false,
     required this.androidUrl,
     required this.iosUrl,
     required this.onDownloadAndroid,
@@ -232,7 +855,11 @@ class AppDownloadQrDialogView extends StatefulWidget {
 class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
     with SingleTickerProviderStateMixin {
   String? _linkCopiadoFeedback;
+  String? _copiandoPlataforma;
+  String? _erroCopiaPlataforma;
+  String? _erroCopiaMensagem;
   Timer? _copyFeedbackTimer;
+  int _copyRequestSeq = 0;
   late TabController _tabController;
 
   @override
@@ -246,33 +873,28 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
   }
 
   @override
+  void didUpdateWidget(covariant AppDownloadQrDialogView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.androidUrl != widget.androidUrl ||
+        oldWidget.iosUrl != widget.iosUrl) {
+      _copyFeedbackTimer?.cancel();
+      _linkCopiadoFeedback = null;
+      _erroCopiaPlataforma = null;
+      _erroCopiaMensagem = null;
+    }
+  }
+
+  @override
   void dispose() {
     _copyFeedbackTimer?.cancel();
     _tabController.dispose();
     super.dispose();
   }
 
-  TFSemanticColors _resolveColors(BuildContext context) {
-    final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
-    if (ext != null) return ext.colors;
-    return Theme.of(context).brightness == Brightness.dark
-        ? TFSemanticColors.dark()
-        : TFSemanticColors.light();
-  }
+  TFSemanticColors _resolveColors(BuildContext context) =>
+      _resolveDialogColors(context);
 
-  bool _isClaroTheme(BuildContext context) {
-    final theme = Theme.of(context);
-    if (theme.brightness != Brightness.light) return false;
-    final colors = _resolveColors(context);
-    if (colors.primary == TFPrimitiveColors.axiaBlue ||
-        colors.background == TFPrimitiveColors.axiaOffWhite ||
-        theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
-        theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy ||
-        theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite) {
-      return false;
-    }
-    return true;
-  }
+  bool _isClaroTheme(BuildContext context) => _isClaroDialogTheme(context);
 
   void _handleClose() {
     if (widget.onClose != null) {
@@ -287,54 +909,134 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
     setState(() => _tabController.index = index);
   }
 
-  void _copiarParaClipboard(String url, String platformName) {
-    Clipboard.setData(ClipboardData(text: url));
-    setState(() => _linkCopiadoFeedback = platformName);
+  Future<void> _copiarParaClipboard(String url, String platformName) async {
+    final sanitizedUrl = url.trim();
+    if (sanitizedUrl.isEmpty) {
+      return;
+    }
+    if (_copiandoPlataforma == platformName) {
+      return;
+    }
 
+    final requestId = ++_copyRequestSeq;
+    _copyFeedbackTimer?.cancel();
+    setState(() {
+      _copiandoPlataforma = platformName;
+      if (_linkCopiadoFeedback == platformName) {
+        _linkCopiadoFeedback = null;
+      }
+      if (_erroCopiaPlataforma == platformName) {
+        _erroCopiaPlataforma = null;
+        _erroCopiaMensagem = null;
+      }
+    });
+
+    try {
+      await Clipboard.setData(ClipboardData(text: sanitizedUrl));
+      if (!mounted || _copyRequestSeq != requestId) return;
+
+      setState(() {
+        _copiandoPlataforma = null;
+        _erroCopiaPlataforma = null;
+        _erroCopiaMensagem = null;
+        _linkCopiadoFeedback = platformName;
+      });
+
+      _mostrarSnackBarCopia(
+        platformName: platformName,
+        sucesso: true,
+      );
+
+      _copyFeedbackTimer?.cancel();
+      _copyFeedbackTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && _linkCopiadoFeedback == platformName) {
+          setState(() => _linkCopiadoFeedback = null);
+        }
+      });
+    } catch (_) {
+      if (!mounted || _copyRequestSeq != requestId) return;
+
+      const erroMsg = 'Não foi possível copiar o link. Tente novamente.';
+      setState(() {
+        _copiandoPlataforma = null;
+        _linkCopiadoFeedback = null;
+        _erroCopiaPlataforma = platformName;
+        _erroCopiaMensagem = erroMsg;
+      });
+
+      _mostrarSnackBarCopia(
+        platformName: platformName,
+        sucesso: false,
+      );
+
+      _copyFeedbackTimer?.cancel();
+      _copyFeedbackTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && _erroCopiaPlataforma == platformName) {
+          setState(() {
+            _erroCopiaPlataforma = null;
+            _erroCopiaMensagem = null;
+          });
+        }
+      });
+    }
+  }
+
+  void _mostrarSnackBarCopia({
+    required String platformName,
+    required bool sucesso,
+  }) {
     final isClaro = _isClaroTheme(context);
     final colors = _resolveColors(context);
     final typography = context.tfTypography;
     final spacing = context.tfSpacing;
     final radius = context.tfRadius;
 
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(
-              Icons.check_circle_rounded,
-              color: isClaro ? colors.textInverse : Colors.white,
-              size: 20,
-            ),
-            SizedBox(width: isClaro ? spacing.sm : 8),
-            Expanded(
-              child: Text(
-                'Link do $platformName copiado para a área de transferência!',
-                style: isClaro
-                    ? typography.bodySmall.copyWith(
-                        color: colors.textInverse,
-                        fontWeight: FontWeight.w500,
-                      )
-                    : const TextStyle(fontWeight: FontWeight.w500),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: isClaro ? colors.textPrimary : const Color(0xFF1E293B),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 3),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(isClaro ? radius.sm : 8),
-        ),
-      ),
-    );
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
 
-    _copyFeedbackTimer?.cancel();
-    _copyFeedbackTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && _linkCopiadoFeedback == platformName) {
-        setState(() => _linkCopiadoFeedback = null);
-      }
-    });
+    final message = sucesso
+        ? 'Link do $platformName copiado para a área de transferência!'
+        : 'Não foi possível copiar o link do $platformName.';
+    final backgroundColor = sucesso
+        ? (isClaro ? colors.textPrimary : const Color(0xFF1E293B))
+        : const Color(0xFFB91C1C);
+    final foregroundColor = isClaro ? colors.textInverse : Colors.white;
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(
+                sucesso
+                    ? Icons.check_circle_rounded
+                    : Icons.error_outline_rounded,
+                color: foregroundColor,
+                size: 20,
+              ),
+              SizedBox(width: isClaro ? spacing.sm : 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: isClaro
+                      ? typography.bodySmall.copyWith(
+                          color: foregroundColor,
+                          fontWeight: FontWeight.w500,
+                        )
+                      : const TextStyle(fontWeight: FontWeight.w500),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: backgroundColor,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(isClaro ? radius.sm : 8),
+          ),
+        ),
+      );
   }
 
   List<_PlatformCardItem> _buildPlatformItems(
@@ -344,6 +1046,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
     final colors = _resolveColors(context);
     return [
       _PlatformCardItem(
+        platformKey: 'android',
         title: 'Android',
         badgeText: 'Instalação Direta (.APK)',
         badgeColor: isClaro ? TFPrimitiveColors.green700 : const Color(0xFF2E7D32),
@@ -358,8 +1061,12 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
         onActionPressed: widget.onDownloadAndroid,
         tipText:
             'Ao baixar, autorize a instalação de fontes desconhecidas se solicitado pelo navegador.',
+        unavailableStatusTitle: 'Link indisponível para Android',
+        unavailableStatusDescription:
+            'Defina uma URL em Configurar Links para habilitar o QR Code, a cópia e o download do APK.',
       ),
       _PlatformCardItem(
+        platformKey: 'ios',
         title: 'iOS (iPhone / iPad)',
         badgeText: 'Apple TestFlight',
         badgeColor: isClaro ? colors.primaryHover : const Color(0xFF1D4ED8),
@@ -374,6 +1081,9 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
         onActionPressed: widget.onOpenIosInstall,
         tipText:
             'Requer o aplicativo TestFlight instalado pela App Store para aceitar o convite público.',
+        unavailableStatusTitle: 'Link indisponível para iOS',
+        unavailableStatusDescription:
+            'Defina uma URL em Configurar Links para habilitar o QR Code, a cópia e o acesso ao TestFlight.',
       ),
     ];
   }
@@ -474,6 +1184,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                                 Expanded(
                                   child: _buildClaroPlatformCard(
                                     item: items[0],
+                                    showAvailabilityBadge:
+                                        !items[0].hasUrl || !items[1].hasUrl,
                                     colors: colors,
                                     typography: typography,
                                     spacing: spacing,
@@ -486,6 +1198,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                                 Expanded(
                                   child: _buildClaroPlatformCard(
                                     item: items[1],
+                                    showAvailabilityBadge:
+                                        !items[0].hasUrl || !items[1].hasUrl,
                                     colors: colors,
                                     typography: typography,
                                     spacing: spacing,
@@ -639,6 +1353,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
     required double textScale,
     required bool isTightViewport,
   }) {
+    final anyUnavailable = !items[0].hasUrl || !items[1].hasUrl;
+
     return AnimatedBuilder(
       animation: _tabController,
       builder: (context, _) {
@@ -663,6 +1379,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                   iconColor: TFPrimitiveColors.green700,
                   label: 'Android (APK)',
                   isSelected: selectedIndex == 0,
+                  isAvailable: items[0].hasUrl,
+                  showAvailabilityStatus: anyUnavailable,
                   onTap: () => _selectMobileTab(0),
                 );
 
@@ -676,6 +1394,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                   iconColor: colors.textPrimary,
                   label: 'iOS (TestFlight)',
                   isSelected: selectedIndex == 1,
+                  isAvailable: items[1].hasUrl,
+                  showAvailabilityStatus: anyUnavailable,
                   onTap: () => _selectMobileTab(1),
                 );
 
@@ -719,6 +1439,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
             SizedBox(height: isTightViewport ? spacing.md : spacing.lg),
             _buildClaroPlatformCard(
               item: items[selectedIndex],
+              showAvailabilityBadge: anyUnavailable,
               colors: colors,
               typography: typography,
               spacing: spacing,
@@ -742,6 +1463,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
     required Color iconColor,
     required String label,
     required bool isSelected,
+    required bool isAvailable,
+    required bool showAvailabilityStatus,
     required VoidCallback onTap,
   }) {
     final borderRadius = BorderRadius.circular(radius.sm);
@@ -771,25 +1494,50 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 horizontal: spacing.md,
                 vertical: spacing.sm,
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, size: 18, color: iconColor),
-                  SizedBox(width: spacing.xs + spacing.xxs),
-                  Flexible(
-                    child: Text(
-                      label,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 18,
+                        color: isAvailable ? iconColor : colors.textSecondary,
+                      ),
+                      SizedBox(width: spacing.xs + spacing.xxs),
+                      Flexible(
+                        child: Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: typography.labelMedium.copyWith(
+                            fontSize: 13,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w600,
+                            color: isSelected
+                                ? colors.textPrimary
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (showAvailabilityStatus) ...[
+                    SizedBox(height: spacing.xxs),
+                    Text(
+                      isAvailable ? 'Disponível' : 'Indisponível',
                       textAlign: TextAlign.center,
                       softWrap: true,
-                      style: typography.labelMedium.copyWith(
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                        color: isSelected
-                            ? colors.textPrimary
-                            : colors.textSecondary,
+                      style: typography.caption.copyWith(
+                        color: isAvailable
+                            ? TFPrimitiveColors.green700
+                            : const Color(0xFF92400E),
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -801,6 +1549,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
 
   Widget _buildClaroPlatformCard({
     required _PlatformCardItem item,
+    required bool showAvailabilityBadge,
     required TFSemanticColors colors,
     required TFTypography typography,
     required TFSpacing spacing,
@@ -808,9 +1557,15 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
     required double textScale,
     required bool isCompact,
   }) {
-    final linkCopiado = _linkCopiadoFeedback == item.title;
+    final trimmedUrl = item.url.trim();
+    final hasUrl = trimmedUrl.isNotEmpty;
+    final linkCopiado = hasUrl && _linkCopiadoFeedback == item.title;
+    final copiando = hasUrl && _copiandoPlataforma == item.title;
+    final erroCopia = hasUrl && _erroCopiaPlataforma == item.title;
+    final disabledFg = colors.textSecondary.withValues(alpha: 0.72);
 
     return Container(
+      key: ValueKey('qr_platform_card_${item.platformKey}'),
       padding: EdgeInsets.all(isCompact ? spacing.md : spacing.lg + spacing.xxs),
       decoration: BoxDecoration(
         color: colors.background,
@@ -827,18 +1582,45 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
           final stackActions = availableWidth < 290 ||
               (textScale > 1.25 && availableWidth < 360);
 
+          final copyButtonEnabled = hasUrl && !copiando;
+          final copyLabel = linkCopiado
+              ? 'Copiado!'
+              : (copiando ? 'Copiando...' : 'Copiar Link');
+          final copyIcon = linkCopiado
+              ? Icons.check_circle_rounded
+              : (erroCopia ? Icons.error_outline_rounded : Icons.copy_rounded);
+          final copyFg = !hasUrl
+              ? disabledFg
+              : (linkCopiado
+                  ? TFPrimitiveColors.green700
+                  : (erroCopia ? const Color(0xFFB91C1C) : colors.textPrimary));
+          final copyIconColor = !hasUrl
+              ? disabledFg
+              : (linkCopiado
+                  ? TFPrimitiveColors.green700
+                  : (erroCopia
+                      ? const Color(0xFFB91C1C)
+                      : colors.textSecondary));
+          final copyBorderColor = !hasUrl
+              ? colors.borderSubtle
+              : (linkCopiado
+                  ? TFPrimitiveColors.green700
+                  : (erroCopia
+                      ? const Color(0xFFFCA5A5)
+                      : colors.borderDefault));
+          final copyBgColor = !hasUrl
+              ? colors.surfaceSecondary
+              : (linkCopiado
+                  ? colors.successBackground
+                  : (erroCopia ? const Color(0xFFFEF2F2) : colors.surface));
+
           final copyButton = OutlinedButton(
             style: OutlinedButton.styleFrom(
-              backgroundColor:
-                  linkCopiado ? colors.successBackground : colors.surface,
-              foregroundColor: linkCopiado
-                  ? TFPrimitiveColors.green700
-                  : colors.textPrimary,
-              side: BorderSide(
-                color: linkCopiado
-                    ? TFPrimitiveColors.green700
-                    : colors.borderDefault,
-              ),
+              backgroundColor: copyBgColor,
+              foregroundColor: copyFg,
+              disabledBackgroundColor: colors.surfaceSecondary,
+              disabledForegroundColor: disabledFg,
+              side: BorderSide(color: copyBorderColor),
               minimumSize: const Size(0, 44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               padding: EdgeInsets.symmetric(
@@ -849,29 +1631,27 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 borderRadius: BorderRadius.circular(radius.sm),
               ),
             ),
-            onPressed: () => _copiarParaClipboard(item.url, item.title),
+            onPressed: copyButtonEnabled
+                ? () => _copiarParaClipboard(trimmedUrl, item.title)
+                : null,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  linkCopiado ? Icons.check_circle_rounded : Icons.copy_rounded,
+                  copyIcon,
                   size: 16,
-                  color: linkCopiado
-                      ? TFPrimitiveColors.green700
-                      : colors.textSecondary,
+                  color: copyIconColor,
                 ),
                 SizedBox(width: spacing.xs + spacing.xxs),
                 Flexible(
                   child: Text(
-                    linkCopiado ? 'Copiado!' : 'Copiar Link',
+                    copyLabel,
                     textAlign: TextAlign.center,
                     softWrap: true,
                     style: typography.labelMedium.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: linkCopiado
-                          ? TFPrimitiveColors.green700
-                          : colors.textPrimary,
+                      color: copyFg,
                     ),
                   ),
                 ),
@@ -883,6 +1663,8 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
             style: ElevatedButton.styleFrom(
               backgroundColor: item.actionButtonColor,
               foregroundColor: item.actionButtonForeground,
+              disabledBackgroundColor: colors.surfaceSecondary,
+              disabledForegroundColor: disabledFg,
               elevation: 0,
               minimumSize: const Size(0, 44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -894,12 +1676,16 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 borderRadius: BorderRadius.circular(radius.sm),
               ),
             ),
-            onPressed: item.onActionPressed,
+            onPressed: hasUrl ? item.onActionPressed : null,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(item.actionButtonIcon, size: 16),
+                Icon(
+                  item.actionButtonIcon,
+                  size: 16,
+                  color: hasUrl ? item.actionButtonForeground : disabledFg,
+                ),
                 SizedBox(width: spacing.xs + spacing.xxs),
                 Flexible(
                   child: Text(
@@ -908,7 +1694,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                     softWrap: true,
                     style: typography.labelMedium.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: item.actionButtonForeground,
+                      color: hasUrl ? item.actionButtonForeground : disabledFg,
                     ),
                   ),
                 ),
@@ -922,7 +1708,11 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(item.icon, color: item.iconColor, size: 22),
+                  Icon(
+                    item.icon,
+                    color: hasUrl ? item.iconColor : colors.textSecondary,
+                    size: 22,
+                  ),
                   SizedBox(width: spacing.sm),
                   Flexible(
                     child: Text(
@@ -957,45 +1747,166 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                   ),
                 ),
               ),
+              if (showAvailabilityBadge) ...[
+                SizedBox(height: spacing.xs + spacing.xxs),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: spacing.sm + spacing.xxs,
+                    vertical: spacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: hasUrl
+                        ? colors.successBackground
+                        : const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(radius.full),
+                    border: Border.all(
+                      color: hasUrl
+                          ? TFPrimitiveColors.green700.withValues(alpha: 0.25)
+                          : const Color(0xFFFDE68A),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        hasUrl
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.warning_amber_rounded,
+                        size: 14,
+                        color: hasUrl
+                            ? TFPrimitiveColors.green700
+                            : const Color(0xFF92400E),
+                      ),
+                      SizedBox(width: spacing.xs),
+                      Flexible(
+                        child: Text(
+                          hasUrl ? 'Link disponível' : 'Link indisponível',
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: typography.labelSmall.copyWith(
+                            color: hasUrl
+                                ? TFPrimitiveColors.green700
+                                : const Color(0xFF92400E),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               SizedBox(height: spacing.lg),
               Container(
                 padding: EdgeInsets.all(spacing.md),
                 decoration: BoxDecoration(
-                  color: colors.surface,
+                  color: hasUrl ? colors.surface : colors.surfaceSecondary,
                   borderRadius: BorderRadius.circular(radius.md),
-                  border: Border.all(color: colors.borderSubtle),
+                  border: Border.all(
+                    color: hasUrl
+                        ? colors.borderSubtle
+                        : colors.borderDefault,
+                  ),
                 ),
-                child: item.url.isNotEmpty
+                child: hasUrl
                     ? QrImageView(
-                        data: item.url,
+                        data: trimmedUrl,
                         version: QrVersions.auto,
                         size: qrSize,
                         backgroundColor: Colors.white,
                         errorCorrectionLevel: QrErrorCorrectLevel.M,
                       )
-                    : SizedBox(
-                        width: qrSize,
-                        height: qrSize,
+                    : ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minWidth: qrSize,
+                          maxWidth: qrSize,
+                          minHeight: qrSize,
+                        ),
                         child: Center(
-                          child: Text(
-                            'URL não definida',
-                            textAlign: TextAlign.center,
-                            style: typography.bodySmall.copyWith(
-                              color: colors.textSecondary,
+                          child: Padding(
+                            padding: EdgeInsets.all(spacing.sm),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.link_off_rounded,
+                                  size: 28,
+                                  color: colors.textSecondary,
+                                ),
+                                SizedBox(height: spacing.xs + spacing.xxs),
+                                Text(
+                                  'URL não definida',
+                                  textAlign: TextAlign.center,
+                                  softWrap: true,
+                                  style: typography.bodySmall.copyWith(
+                                    color: colors.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
               ),
               SizedBox(height: spacing.md),
-              Text(
-                'Escaneie com a câmera do celular',
-                textAlign: TextAlign.center,
-                style: typography.caption.copyWith(
-                  color: colors.textSecondary,
-                  fontWeight: FontWeight.w500,
+              if (hasUrl)
+                Text(
+                  'Escaneie com a câmera do celular',
+                  textAlign: TextAlign.center,
+                  style: typography.caption.copyWith(
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(spacing.sm + spacing.xxs),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(radius.sm),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                      SizedBox(width: spacing.xs + spacing.xxs),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              item.unavailableStatusTitle,
+                              softWrap: true,
+                              style: typography.labelSmall.copyWith(
+                                color: const Color(0xFF92400E),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            SizedBox(height: spacing.xxs),
+                            Text(
+                              item.unavailableStatusDescription,
+                              softWrap: true,
+                              style: typography.caption.copyWith(
+                                color: const Color(0xFF78350F),
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               SizedBox(height: spacing.lg),
               if (stackActions)
                 Column(
@@ -1015,6 +1926,43 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                     Expanded(child: actionButton),
                   ],
                 ),
+              if (erroCopia && _erroCopiaMensagem != null) ...[
+                SizedBox(height: spacing.sm),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(spacing.sm + spacing.xxs),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(radius.sm),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFB91C1C),
+                        ),
+                      ),
+                      SizedBox(width: spacing.xs + spacing.xxs),
+                      Expanded(
+                        child: Text(
+                          _erroCopiaMensagem!,
+                          softWrap: true,
+                          style: typography.caption.copyWith(
+                            color: const Color(0xFFB91C1C),
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               SizedBox(height: spacing.md),
               Container(
                 padding: EdgeInsets.all(spacing.sm + spacing.xxs),
@@ -1117,9 +2065,12 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
           final stackFooterActions = availableWidth < 300 ||
               (textScale > 1.25 && availableWidth < 460);
 
+          final configDisabled = widget.isLoading || widget.isConfiguringLinks;
           final configButton = TextButton(
             style: TextButton.styleFrom(
               foregroundColor: colors.textSecondary,
+              disabledForegroundColor:
+                  colors.textSecondary.withValues(alpha: 0.6),
               minimumSize: const Size(0, 44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               padding: EdgeInsets.symmetric(
@@ -1130,7 +2081,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 borderRadius: BorderRadius.circular(radius.sm),
               ),
             ),
-            onPressed: widget.onConfigureLinks,
+            onPressed: configDisabled ? null : widget.onConfigureLinks,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1138,16 +2089,22 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 Icon(
                   Icons.settings_outlined,
                   size: 16,
-                  color: colors.textSecondary,
+                  color: configDisabled
+                      ? colors.textSecondary.withValues(alpha: 0.6)
+                      : colors.textSecondary,
                 ),
                 SizedBox(width: spacing.xs + spacing.xxs),
                 Flexible(
                   child: Text(
-                    'Configurar Links',
+                    widget.isConfiguringLinks
+                        ? 'Carregando links...'
+                        : 'Configurar Links',
                     textAlign: TextAlign.center,
                     softWrap: true,
                     style: typography.labelMedium.copyWith(
-                      color: colors.textSecondary,
+                      color: configDisabled
+                          ? colors.textSecondary.withValues(alpha: 0.6)
+                          : colors.textSecondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1409,7 +2366,10 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
   }
 
   Widget _buildLegacyPlatformCard(_PlatformCardItem item) {
-    final bool linkCopiado = _linkCopiadoFeedback == item.title;
+    final trimmedUrl = item.url.trim();
+    final hasUrl = trimmedUrl.isNotEmpty;
+    final bool linkCopiado = hasUrl && _linkCopiadoFeedback == item.title;
+    final bool copiando = hasUrl && _copiandoPlataforma == item.title;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -1467,9 +2427,9 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 ),
               ],
             ),
-            child: item.url.isNotEmpty
+            child: hasUrl
                 ? QrImageView(
-                    data: item.url,
+                    data: trimmedUrl,
                     version: QrVersions.auto,
                     size: 160.0,
                     backgroundColor: Colors.white,
@@ -1488,7 +2448,9 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
           ),
           const SizedBox(height: 12),
           Text(
-            'Escaneie com a câmera do celular',
+            hasUrl
+                ? 'Escaneie com a câmera do celular'
+                : item.unavailableStatusTitle,
             style: TextStyle(
               fontSize: 11,
               color: Colors.grey[600],
@@ -1503,18 +2465,24 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                   icon: Icon(
                     linkCopiado ? Icons.check_circle_rounded : Icons.copy_rounded,
                     size: 15,
-                    color: linkCopiado
-                        ? const Color(0xFF2E7D32)
-                        : const Color(0xFF475569),
+                    color: !hasUrl
+                        ? const Color(0xFF94A3B8)
+                        : (linkCopiado
+                            ? const Color(0xFF2E7D32)
+                            : const Color(0xFF475569)),
                   ),
                   label: Text(
-                    linkCopiado ? 'Copiado!' : 'Copiar Link',
+                    linkCopiado
+                        ? 'Copiado!'
+                        : (copiando ? 'Copiando...' : 'Copiar Link'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: linkCopiado
-                          ? const Color(0xFF2E7D32)
-                          : const Color(0xFF475569),
+                      color: !hasUrl
+                          ? const Color(0xFF94A3B8)
+                          : (linkCopiado
+                              ? const Color(0xFF2E7D32)
+                              : const Color(0xFF475569)),
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
@@ -1530,7 +2498,9 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  onPressed: () => _copiarParaClipboard(item.url, item.title),
+                  onPressed: hasUrl && !copiando
+                      ? () => _copiarParaClipboard(trimmedUrl, item.title)
+                      : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1553,7 +2523,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  onPressed: item.onActionPressed,
+                  onPressed: hasUrl ? item.onActionPressed : null,
                 ),
               ),
             ],
@@ -1630,11 +2600,15 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
               size: 16,
               color: Color(0xFF64748B),
             ),
-            label: const Text(
-              'Configurar Links',
-              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            label: Text(
+              widget.isConfiguringLinks
+                  ? 'Carregando links...'
+                  : 'Configurar Links',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
-            onPressed: widget.onConfigureLinks,
+            onPressed: (widget.isLoading || widget.isConfiguringLinks)
+                ? null
+                : widget.onConfigureLinks,
           ),
           const Spacer(),
           ElevatedButton(
@@ -1659,6 +2633,7 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
 }
 
 class _PlatformCardItem {
+  final String platformKey;
   final String title;
   final String badgeText;
   final Color badgeColor;
@@ -1672,8 +2647,13 @@ class _PlatformCardItem {
   final Color actionButtonForeground;
   final VoidCallback onActionPressed;
   final String tipText;
+  final String unavailableStatusTitle;
+  final String unavailableStatusDescription;
+
+  bool get hasUrl => url.trim().isNotEmpty;
 
   const _PlatformCardItem({
+    required this.platformKey,
     required this.title,
     required this.badgeText,
     required this.badgeColor,
@@ -1687,5 +2667,7 @@ class _PlatformCardItem {
     required this.actionButtonForeground,
     required this.onActionPressed,
     required this.tipText,
+    required this.unavailableStatusTitle,
+    required this.unavailableStatusDescription,
   });
 }

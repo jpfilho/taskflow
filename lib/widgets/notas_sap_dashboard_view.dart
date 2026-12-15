@@ -201,6 +201,11 @@ class NotasSAPDashboardView extends StatelessWidget {
     };
   }
 
+  double _effectiveTextScale(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+    return scale < 1.0 ? 1.0 : scale;
+  }
+
   Widget _buildOverviewCards(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
 
@@ -265,19 +270,61 @@ class NotasSAPDashboardView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth < TFBreakpoints.sm
-            ? 2
-            : (constraints.maxWidth < TFBreakpoints.lg ? 4 : 7);
-        return GridView.count(
+        final effectiveWidth = constraints.maxWidth / _effectiveTextScale(context);
+        final crossAxisCount = effectiveWidth < 190
+            ? 1
+            : (effectiveWidth < 420
+                ? 2
+                : (effectiveWidth < TFBreakpoints.lg ? 4 : 7));
+        return _buildResponsiveOverviewGrid(
+          cards: cards,
           crossAxisCount: crossAxisCount,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: TFSpacing.s8,
-          crossAxisSpacing: TFSpacing.s8,
-          childAspectRatio: isMobile ? 1.4 : 1.6,
-          children: cards,
         );
       },
+    );
+  }
+
+  Widget _buildResponsiveOverviewGrid({
+    required List<Widget> cards,
+    required int crossAxisCount,
+  }) {
+    final rows = <Widget>[];
+    for (var i = 0; i < cards.length; i += crossAxisCount) {
+      final end = (i + crossAxisCount) > cards.length
+          ? cards.length
+          : (i + crossAxisCount);
+      final rowCards = cards.sublist(i, end);
+      if (rows.isNotEmpty) {
+        rows.add(const SizedBox(height: TFSpacing.s8));
+      }
+      if (crossAxisCount == 1) {
+        rows.add(rowCards.first);
+      } else {
+        final rowChildren = <Widget>[];
+        for (var j = 0; j < crossAxisCount; j++) {
+          if (j > 0) {
+            rowChildren.add(const SizedBox(width: TFSpacing.s8));
+          }
+          rowChildren.add(
+            Expanded(
+              child: j < rowCards.length ? rowCards[j] : const SizedBox.shrink(),
+            ),
+          );
+        }
+        rows.add(
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rowChildren,
+            ),
+          ),
+        );
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: rows,
     );
   }
 
@@ -293,10 +340,7 @@ class NotasSAPDashboardView extends StatelessWidget {
     final colors = context.tfColors;
 
     return TFCard(
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? TFSpacing.s4 : TFSpacing.s8,
-        vertical: isMobile ? TFSpacing.s4 : TFSpacing.s8,
-      ),
+      padding: const EdgeInsets.all(TFSpacing.s8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -308,10 +352,11 @@ class NotasSAPDashboardView extends StatelessWidget {
             ),
             child: Icon(icon, color: color, size: isMobile ? 16 : 18),
           ),
-          const SizedBox(width: TFSpacing.s4),
+          const SizedBox(width: TFSpacing.s8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
@@ -322,15 +367,17 @@ class NotasSAPDashboardView extends StatelessWidget {
                     color: color,
                     height: 1.1,
                   ),
+                  softWrap: true,
                 ),
+                const SizedBox(height: 2),
                 Text(
                   title,
                   style: typography.caption.copyWith(
                     fontSize: isMobile ? 10 : 11,
                     color: colors.textSecondary,
-                    height: 1.1,
+                    height: 1.15,
                   ),
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                 ),
               ],
             ),
@@ -383,6 +430,9 @@ class NotasSAPDashboardView extends StatelessWidget {
       'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
     ];
     
+    final textScale = _effectiveTextScale(context);
+    final expandHeight = isMobile || textScale > 1.15;
+
     return _buildChartCard(
       context,
       'Notas que Vencem em $anoAtual',
@@ -396,9 +446,11 @@ class NotasSAPDashboardView extends StatelessWidget {
         maxValue,
         _getColorForMonth,
         isMobile,
+        expandHeight: expandHeight,
       ),
       null,
       isMobile,
+      expandHeight: expandHeight,
     );
   }
   
@@ -427,91 +479,109 @@ class NotasSAPDashboardView extends StatelessWidget {
     List<String> nomesMeses,
     double maxValue,
     Color Function(int) getColor,
-    bool isMobile,
-  ) {
+    bool isMobile, {
+    bool expandHeight = false,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final clampedScale = _effectiveTextScale(context).clamp(1.0, 2.0);
+    final labelWidth = ((isMobile ? 36.0 : 40.0) * clampedScale).ceilToDouble();
+    final countWidth = ((isMobile ? 30.0 : 35.0) * clampedScale).ceilToDouble();
+    final barHeight = ((isMobile ? 24.0 : 28.0) * clampedScale).ceilToDouble();
+
+    final rows = meses.asMap().entries.map((entry) {
+      final index = entry.key;
+      final mes = entry.value;
+      final valor = valores[index];
+      final percentage = maxValue > 0 ? (valor / maxValue) : 0.0;
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            SizedBox(
+              width: labelWidth,
+              child: Text(
+                nomesMeses[mes - 1],
+                style: typography.caption.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: SizedBox(
+                height: barHeight,
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Container(
+                      height: barHeight,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(TFRadius.r4),
+                      ),
+                    ),
+                    if (percentage > 0)
+                      FractionallySizedBox(
+                        widthFactor: percentage,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          height: barHeight,
+                          decoration: BoxDecoration(
+                            color: getColor(mes),
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                          ),
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: (!expandHeight && valor > 0)
+                              ? Text(
+                                  valor.toInt().toString(),
+                                  style: typography.caption.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: countWidth,
+              child: Text(
+                valor.toInt().toString(),
+                style: typography.caption.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
+          ],
+        ),
+      );
+    }).toList();
+
+    if (expandHeight) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: rows,
+      );
+    }
 
     return SizedBox(
       height: isMobile ? 380 : 460,
       child: ListView(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        children: meses.asMap().entries.map((entry) {
-          final index = entry.key;
-          final mes = entry.value;
-          final valor = valores[index];
-          final percentage = maxValue > 0 ? (valor / maxValue) : 0.0;
-          
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: isMobile ? 35 : 40,
-                  child: Text(
-                    nomesMeses[mes - 1],
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: isMobile ? 24 : 28,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Container(
-                          height: isMobile ? 24 : 28,
-                          decoration: BoxDecoration(
-                            color: colors.surfaceSecondary,
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                          ),
-                        ),
-                        if (percentage > 0)
-                          FractionallySizedBox(
-                            widthFactor: percentage,
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              height: isMobile ? 24 : 28,
-                              decoration: BoxDecoration(
-                                color: getColor(mes),
-                                borderRadius: BorderRadius.circular(TFRadius.r4),
-                              ),
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: valor > 0
-                                  ? Text(
-                                      valor.toInt().toString(),
-                                      style: typography.caption.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: isMobile ? 30 : 35,
-                  child: Text(
-                    valor.toInt().toString(),
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                    textAlign: TextAlign.right,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }).toList(),
+        children: rows,
       ),
     );
   }
@@ -576,6 +646,7 @@ class NotasSAPDashboardView extends StatelessWidget {
     final sortedEntries = porPrioridade.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final topEntries = sortedEntries.take(5).toList();
+    final axisScale = _effectiveTextScale(context).clamp(1.0, 1.5);
 
     return _buildChartCard(
       context,
@@ -615,13 +686,13 @@ class NotasSAPDashboardView extends StatelessWidget {
                     ),
                   );
                 },
-                reservedSize: 40,
+                reservedSize: (40 * axisScale).ceilToDouble(),
               ),
             ),
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: isMobile ? 40 : 50,
+                reservedSize: ((isMobile ? 40 : 50) * axisScale).ceilToDouble(),
                 getTitlesWidget: (value, meta) {
                   return Text(
                     value.toInt().toString(),
@@ -694,6 +765,7 @@ class NotasSAPDashboardView extends StatelessWidget {
     final sortedEntries = porTipo.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final topEntries = sortedEntries.take(6).toList();
+    final axisScale = _effectiveTextScale(context).clamp(1.0, 1.5);
 
     return _buildChartCard(
       context,
@@ -733,13 +805,13 @@ class NotasSAPDashboardView extends StatelessWidget {
                     ),
                   );
                 },
-                reservedSize: 40,
+                reservedSize: (40 * axisScale).ceilToDouble(),
               ),
             ),
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: isMobile ? 40 : 50,
+                reservedSize: ((isMobile ? 40 : 50) * axisScale).ceilToDouble(),
                 getTitlesWidget: (value, meta) {
                   return Text(
                     value.toInt().toString(),
@@ -862,6 +934,7 @@ class NotasSAPDashboardView extends StatelessWidget {
               ),
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Icon(icon, color: color, size: 24),
                 const SizedBox(width: TFSpacing.s8),
@@ -871,8 +944,10 @@ class NotasSAPDashboardView extends StatelessWidget {
                     style: typography.cardTitle.copyWith(
                       fontSize: isMobile ? 16 : 18,
                     ),
+                    softWrap: true,
                   ),
                 ),
+                const SizedBox(width: TFSpacing.s8),
                 TFStatusBadge(
                   label: '${notas.length}',
                   severity: color == context.tfColors.danger ? TFStatusSeverity.danger : TFStatusSeverity.warning,
@@ -897,6 +972,33 @@ class NotasSAPDashboardView extends StatelessWidget {
   Widget _buildNotaTile(BuildContext context, NotaSAP nota, int diasRestantes, bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final accentColor = diasRestantes <= 0 ? colors.danger : colors.warning;
+    final prazoBadge = TFStatusBadge(
+      label: diasRestantes < 0
+          ? '${diasRestantes.abs()}d atrasada'
+          : diasRestantes == 0
+              ? 'Vence hoje'
+              : '$diasRestantes dias',
+      severity: diasRestantes <= 0 ? TFStatusSeverity.danger : TFStatusSeverity.warning,
+    );
+    final notaHeader = Wrap(
+      spacing: TFSpacing.s8,
+      runSpacing: TFSpacing.s4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          nota.nota,
+          style: typography.bodyMedium.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        if (nota.tipo != null && nota.tipo!.isNotEmpty)
+          TFStatusBadge(
+            label: nota.tipo!,
+            severity: TFStatusSeverity.neutral,
+          ),
+      ],
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: TFSpacing.s4),
@@ -906,79 +1008,130 @@ class NotasSAPDashboardView extends StatelessWidget {
         borderRadius: BorderRadius.circular(TFRadius.r4),
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 4,
-            height: 50,
-            decoration: BoxDecoration(
-              color: diasRestantes <= 0 ? colors.danger : colors.warning,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      nota.nota,
-                      style: typography.bodyMedium.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackVertically =
+              (constraints.maxWidth / _effectiveTextScale(context)) < 360;
+
+          if (stackVertically) {
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 4,
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(2),
                     ),
-                    const SizedBox(width: 8),
-                    if (nota.tipo != null && nota.tipo!.isNotEmpty)
-                      TFStatusBadge(
-                        label: nota.tipo!,
-                        severity: TFStatusSeverity.neutral,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  nota.descricao ?? '',
-                  style: typography.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (nota.localInstalacao != null && nota.localInstalacao!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    'Local: ${nota.localInstalacao}',
-                    style: typography.caption.copyWith(
-                      color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: TFSpacing.s12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        notaHeader,
+                        const SizedBox(height: TFSpacing.s4),
+                        Wrap(
+                          spacing: TFSpacing.s8,
+                          runSpacing: TFSpacing.s4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            prazoBadge,
+                            if (nota.dataVencimento != null)
+                              Text(
+                                _formatDate(nota.dataVencimento!),
+                                style: typography.caption.copyWith(
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                          ],
+                        ),
+                        if ((nota.descricao ?? '').isNotEmpty) ...[
+                          const SizedBox(height: TFSpacing.s4),
+                          Text(
+                            nota.descricao!,
+                            style: typography.bodySmall,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: true,
+                          ),
+                        ],
+                        if (nota.localInstalacao != null &&
+                            nota.localInstalacao!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Local: ${nota.localInstalacao}',
+                            style: typography.caption.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                            softWrap: true,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              TFStatusBadge(
-                label: diasRestantes < 0
-                    ? '${diasRestantes.abs()}d atrasada'
-                    : diasRestantes == 0
-                        ? 'Vence hoje'
-                        : '$diasRestantes dias',
-                severity: diasRestantes <= 0 ? TFStatusSeverity.danger : TFStatusSeverity.warning,
               ),
-              if (nota.dataVencimento != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _formatDate(nota.dataVencimento!),
-                  style: typography.caption.copyWith(
-                    color: colors.textSecondary,
-                  ),
+            );
+          }
+
+          return Row(
+            children: [
+              Container(
+                width: 4,
+                height: 50,
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  borderRadius: BorderRadius.circular(2),
                 ),
-              ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    notaHeader,
+                    const SizedBox(height: 4),
+                    Text(
+                      nota.descricao ?? '',
+                      style: typography.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (nota.localInstalacao != null && nota.localInstalacao!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Local: ${nota.localInstalacao}',
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                        softWrap: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: TFSpacing.s8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  prazoBadge,
+                  if (nota.dataVencimento != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      _formatDate(nota.dataVencimento!),
+                      style: typography.caption.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1032,10 +1185,13 @@ class NotasSAPDashboardView extends StatelessWidget {
               children: [
                 Icon(icon, color: color, size: 20),
                 const SizedBox(width: TFSpacing.s4),
-                Text(
-                  title,
-                  style: typography.cardTitle.copyWith(
-                    fontSize: isMobile ? 16 : 18,
+                Expanded(
+                  child: Text(
+                    title,
+                    style: typography.cardTitle.copyWith(
+                      fontSize: isMobile ? 16 : 18,
+                    ),
+                    softWrap: true,
                   ),
                 ),
               ],
@@ -1043,67 +1199,83 @@ class NotasSAPDashboardView extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(TFSpacing.s12),
-            child: Column(
-              children: sortedItems.take(5).toList().asMap().entries.map((entry) {
-                final index = entry.key;
-                final item = entry.value;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: TFSpacing.s4),
-                  padding: const EdgeInsets.all(TFSpacing.s8),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceSecondary,
-                    borderRadius: BorderRadius.circular(TFRadius.r4),
-                    border: Border.all(color: colors.borderSubtle),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(TFRadius.r4),
-                        ),
-                        child: Center(
-                          child: Text(
-                            '${index + 1}',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final allowWrap =
+                    (constraints.maxWidth / _effectiveTextScale(context)) < 360;
+                return Column(
+                  children: sortedItems.take(5).toList().asMap().entries.map((entry) {
+                    final index = entry.key;
+                    final item = entry.value;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: TFSpacing.s4),
+                      padding: const EdgeInsets.all(TFSpacing.s8),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(TFRadius.r4),
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: allowWrap
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(TFRadius.r4),
+                            ),
+                            child: Text(
+                              '${index + 1}',
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          item.key,
-                          style: typography.bodySmall.copyWith(
-                            fontWeight: FontWeight.w500,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              item.key,
+                              style: typography.bodySmall.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                              softWrap: true,
+                              overflow: allowWrap ? null : TextOverflow.ellipsis,
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: BorderRadius.circular(TFRadius.r4),
-                        ),
-                        child: Text(
-                          '${item.value}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                          const SizedBox(width: TFSpacing.s8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(TFRadius.r4),
+                            ),
+                            child: Text(
+                              '${item.value}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
-                  ),
+                    );
+                  }).toList(),
                 );
-              }).toList(),
+              },
             ),
           ),
         ],
@@ -1118,8 +1290,9 @@ class NotasSAPDashboardView extends StatelessWidget {
     Color color,
     Widget chart,
     Widget? legend,
-    bool isMobile,
-  ) {
+    bool isMobile, {
+    bool expandHeight = false,
+  }) {
     final typography = context.tfTypography;
 
     return TFCard(
@@ -1146,6 +1319,7 @@ class NotasSAPDashboardView extends StatelessWidget {
                     style: typography.cardTitle.copyWith(
                       fontSize: isMobile ? 16 : 18,
                     ),
+                    softWrap: true,
                   ),
                 ),
               ],
@@ -1153,10 +1327,12 @@ class NotasSAPDashboardView extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(TFSpacing.s12),
-            child: SizedBox(
-              height: isMobile ? 320 : 400,
-              child: chart,
-            ),
+            child: expandHeight
+                ? chart
+                : SizedBox(
+                    height: isMobile ? 320 : 400,
+                    child: chart,
+                  ),
           ),
           if (legend != null) ...[
             const Divider(height: 1),
@@ -1214,9 +1390,12 @@ class NotasSAPDashboardView extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Text(
-              item.key,
-              style: typography.caption,
+            Flexible(
+              child: Text(
+                item.key,
+                style: typography.caption,
+                softWrap: true,
+              ),
             ),
             const SizedBox(width: 4),
             Text(

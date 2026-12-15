@@ -1146,19 +1146,29 @@ class OrdemService {
     }
   }
 
-  // Buscar tarefas vinculadas a uma ordem
-  Future<List<String>> getTarefasPorOrdem(String ordemId) async {
-    try {
-      final response = await _supabase
-          .from('tasks_ordens')
-          .select('task_id')
-          .eq('ordem_id', ordemId);
+  /// Consulta todos os vínculos antes de oferecer tarefas para seleção.
+  Future<Set<String>> getTarefasPorOrdens(List<String> ordemIds) async {
+    const tamanhoLote = 50;
+    const tamanhoPagina = 100;
+    final tarefas = <String>{};
 
-      return (response as List).map((item) => item['task_id'] as String).toList();
-    } catch (e) {
-      print('❌ Erro ao buscar tarefas da ordem: $e');
-      return [];
+    for (var inicio = 0; inicio < ordemIds.length; inicio += tamanhoLote) {
+      final lote = ordemIds.skip(inicio).take(tamanhoLote).toList();
+      for (var offset = 0; ; offset += tamanhoPagina) {
+        final pagina = await _supabase
+            .from('tasks_ordens')
+            .select('task_id')
+            .inFilter('ordem_id', lote)
+            .order('task_id', ascending: true)
+            .order('ordem_id', ascending: true)
+            .range(offset, offset + tamanhoPagina - 1)
+            .timeout(const Duration(seconds: 30));
+
+        tarefas.addAll(pagina.map((vinculo) => vinculo['task_id'] as String));
+        if (pagina.length < tamanhoPagina) break;
+      }
     }
+    return tarefas;
   }
 
   // Buscar ordens programadas (vinculadas a tarefas) com informações das tarefas

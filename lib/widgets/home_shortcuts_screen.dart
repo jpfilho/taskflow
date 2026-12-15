@@ -116,7 +116,7 @@ class HomeShortcutsScreen extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isClaroEstreito =
-            ThemeService.getCurrentTheme() == AppTheme.light &&
+            _isClaroTheme(context, colors) &&
             constraints.maxWidth < TFBreakpoints.xs;
 
         final roleBadge = Container(
@@ -192,13 +192,29 @@ class HomeShortcutsScreen extends StatelessWidget {
                           ),
                         ),
                         child: Center(
-                          child: Text(
-                            displayName.isNotEmpty ? displayName.substring(0, 1).toUpperCase() : 'U',
-                            style: typography.cardTitle.copyWith(
-                              color: colors.primary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          child: isClaroEstreito
+                              ? FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Text(
+                                      displayName.isNotEmpty
+                                          ? displayName.substring(0, 1).toUpperCase()
+                                          : 'U',
+                                      style: typography.cardTitle.copyWith(
+                                        color: colors.primary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  displayName.isNotEmpty ? displayName.substring(0, 1).toUpperCase() : 'U',
+                                  style: typography.cardTitle.copyWith(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                         ),
                       ),
                       SizedBox(width: spacing.md),
@@ -263,47 +279,11 @@ class HomeShortcutsScreen extends StatelessWidget {
                     children: [
                       // Card de Alertas Críticos (quando houver)
                       if (criticalAlertsCount != null && criticalAlertsCount! > 0) ...[
-                        TFCard(
-                          variant: TFCardVariant.interactive,
-                          onTap: () => onShortcutTap(9),
-                          padding: EdgeInsets.all(spacing.md),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: EdgeInsets.all(spacing.sm),
-                                decoration: BoxDecoration(
-                                  color: colors.danger.withValues(alpha: 0.12),
-                                  borderRadius: TFRadius.borderRadiusSm,
-                                ),
-                                child: Icon(TFIcons.warning, color: colors.danger, size: 22),
-                              ),
-                              SizedBox(width: spacing.md),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'PENDÊNCIAS CRÍTICAS',
-                                      style: typography.labelSmall.copyWith(
-                                        color: colors.danger,
-                                        fontWeight: FontWeight.bold,
-                                        letterSpacing: 0.8,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '$criticalAlertsCount atividades requerem atenção imediata.',
-                                      style: typography.bodySmall.copyWith(
-                                        color: colors.textPrimary,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(TFIcons.chevronRight, color: colors.textMuted, size: 18),
-                            ],
-                          ),
+                        _buildCriticalAlertsCard(
+                          colors: colors,
+                          typography: typography,
+                          spacing: spacing,
+                          focusableForClaro: isClaroEstreito,
                         ),
                         SizedBox(height: spacing.lg),
                       ],
@@ -455,79 +435,86 @@ class HomeShortcutsScreen extends StatelessWidget {
                 ),
               ],
             ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: isClaroEstreito
-                    ? const EdgeInsets.symmetric(horizontal: 4, vertical: 8)
-                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: isClaroEstreito
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 18,
-                            child: _NavButton(
-                              icon: Icons.home_rounded,
-                              label: 'Início',
-                              isSelected: true,
-                              colors: colors,
-                              typography: typography,
-                              compact: true,
-                              onTap: () {},
+            child: isClaroEstreito
+                ? Material(
+                    type: MaterialType.transparency,
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 18,
+                              child: _NavButton(
+                                icon: Icons.home_rounded,
+                                label: 'Início',
+                                isSelected: true,
+                                colors: colors,
+                                typography: typography,
+                                compact: true,
+                                onTap: () {},
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            flex: 34,
-                            child: _NavButton(
-                              icon: Icons.grid_view_rounded,
-                              label: 'Programação',
-                              isSelected: false,
-                              colors: colors,
-                              typography: typography,
-                              compact: true,
-                              onTap: () => onShortcutTap(0),
+                            Expanded(
+                              flex: 34,
+                              child: _NavButton(
+                                icon: Icons.grid_view_rounded,
+                                label: 'Programação',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                compact: true,
+                                onTap: () => onShortcutTap(0),
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            flex: 15,
-                            child: _NavButton(
-                              icon: Icons.dynamic_feed_rounded,
-                              label: 'Feed',
-                              isSelected: false,
-                              colors: colors,
-                              typography: typography,
-                              compact: true,
-                              onTap: () => onShortcutTap(0, viewMode: 'feed', selectedTab: 4),
+                            Expanded(
+                              flex: 15,
+                              child: _NavButton(
+                                icon: Icons.dynamic_feed_rounded,
+                                label: 'Feed',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                compact: true,
+                                onTap: () => onShortcutTap(0, viewMode: 'feed', selectedTab: 4),
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            flex: 15,
-                            child: _NavButton(
-                              icon: Icons.chat_bubble_outline_rounded,
-                              label: 'Chat',
-                              isSelected: false,
-                              colors: colors,
-                              typography: typography,
-                              compact: true,
-                              onTap: () => onShortcutTap(15),
+                            Expanded(
+                              flex: 15,
+                              child: _NavButton(
+                                icon: Icons.chat_bubble_outline_rounded,
+                                label: 'Chat',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                compact: true,
+                                onTap: () => onShortcutTap(15),
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            flex: 18,
-                            child: _NavButton(
-                              icon: Icons.settings_rounded,
-                              label: 'Config',
-                              isSelected: false,
-                              colors: colors,
-                              typography: typography,
-                              compact: true,
-                              onTap: () => onShortcutTap(14),
+                            Expanded(
+                              flex: 18,
+                              child: _NavButton(
+                                icon: Icons.settings_rounded,
+                                label: 'Config',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                compact: true,
+                                onTap: () => onShortcutTap(14),
+                              ),
                             ),
-                          ),
-                        ],
-                      )
-                    : Row(
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
                           _NavButton(
@@ -572,11 +559,71 @@ class HomeShortcutsScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-              ),
-            ),
+                    ),
+                  ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildCriticalAlertsCard({
+    required TFSemanticColors colors,
+    required TFTypography typography,
+    required TFSpacing spacing,
+    required bool focusableForClaro,
+  }) {
+    final card = TFCard(
+      variant: TFCardVariant.interactive,
+      onTap: () => onShortcutTap(9),
+      padding: EdgeInsets.all(spacing.md),
+      child: Row(
+        children: [
+          Container(
+            padding: EdgeInsets.all(spacing.sm),
+            decoration: BoxDecoration(
+              color: colors.danger.withValues(alpha: 0.12),
+              borderRadius: TFRadius.borderRadiusSm,
+            ),
+            child: Icon(TFIcons.warning, color: colors.danger, size: 22),
+          ),
+          SizedBox(width: spacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PENDÊNCIAS CRÍTICAS',
+                  style: typography.labelSmall.copyWith(
+                    color: colors.danger,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$criticalAlertsCount atividades requerem atenção imediata.',
+                  style: typography.bodySmall.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(TFIcons.chevronRight, color: colors.textMuted, size: 18),
+        ],
+      ),
+    );
+
+    if (!focusableForClaro) {
+      return card;
+    }
+
+    return _ClaroFocusableCard(
+      colors: colors,
+      onActivate: () => onShortcutTap(9),
+      child: card,
     );
   }
 
@@ -641,86 +688,109 @@ class HomeShortcutsScreen extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 112),
-      child: TFCard(
-        variant: TFCardVariant.interactive,
-        onTap: () => onShortcutTap(item.index),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Linha superior: Ícone com fundo temático + badge opcional
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: moduleColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
+      child: _ClaroFocusableCard(
+        colors: colors,
+        onActivate: () => onShortcutTap(item.index),
+        child: TFCard(
+          variant: TFCardVariant.interactive,
+          onTap: () => onShortcutTap(item.index),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // Linha superior: Ícone com fundo temático + badge opcional
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: moduleColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      item.icon,
+                      color: moduleColor,
+                      size: 20,
+                    ),
                   ),
-                  child: Icon(
-                    item.icon,
-                    color: moduleColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                if (hasAlert)
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: colors.danger,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '$criticalAlertsCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                  const SizedBox(width: 6),
+                  if (hasAlert)
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: colors.danger,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '$criticalAlertsCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
+                    )
+                  else
+                    Icon(
+                      TFIcons.chevronRight,
+                      color: colors.textMuted.withValues(alpha: 0.5),
+                      size: 16,
                     ),
-                  )
-                else
-                  Icon(
-                    TFIcons.chevronRight,
-                    color: colors.textMuted.withValues(alpha: 0.5),
-                    size: 16,
-                  ),
-              ],
-            ),
-            // Informações do Módulo (sem elipse no Claro estreito)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.label,
-                    style: typography.bodyMedium.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: typography.labelSmall.copyWith(
-                      color: colors.textSecondary,
-                      fontSize: 11,
-                    ),
-                  ),
                 ],
               ),
-            ),
-          ],
+              // Informações do Módulo (sem elipse no Claro estreito)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.label,
+                      style: typography.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: typography.labelSmall.copyWith(
+                        color: colors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  static bool _isClaroTheme(BuildContext context, TFSemanticColors colors) {
+    if (ThemeService.getCurrentTheme() != AppTheme.light) {
+      return false;
+    }
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) {
+      return false;
+    }
+    if (colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+        theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy ||
+        theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite ||
+        theme.appBarTheme.backgroundColor == TFPrimitiveColors.axiaNavy) {
+      return false;
+    }
+    return true;
   }
 
   static String _displayName(String? nome, String? email) {
@@ -735,6 +805,71 @@ class HomeShortcutsScreen extends StatelessWidget {
       }
     }
     return 'Usuário';
+  }
+}
+
+class _ClaroFocusableCard extends StatefulWidget {
+  final VoidCallback onActivate;
+  final TFSemanticColors colors;
+  final Widget child;
+
+  const _ClaroFocusableCard({
+    required this.onActivate,
+    required this.colors,
+    required this.child,
+  });
+
+  @override
+  State<_ClaroFocusableCard> createState() => _ClaroFocusableCardState();
+}
+
+class _ClaroFocusableCardState extends State<_ClaroFocusableCard> {
+  bool _hasFocusHighlight = false;
+
+  void _handleActivate() {
+    widget.onActivate();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      child: FocusableActionDetector(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (ActivateIntent intent) {
+              _handleActivate();
+              return null;
+            },
+          ),
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (ButtonActivateIntent intent) {
+              _handleActivate();
+              return null;
+            },
+          ),
+        },
+        onShowFocusHighlight: (bool focused) {
+          if (_hasFocusHighlight != focused) {
+            setState(() => _hasFocusHighlight = focused);
+          }
+        },
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: _hasFocusHighlight
+              ? BoxDecoration(
+                  borderRadius: TFRadius.borderRadiusMd,
+                  border: Border.all(
+                    color: widget.colors.borderFocus,
+                    width: 2,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: widget.child,
+        ),
+      ),
+    );
   }
 }
 
@@ -768,7 +903,7 @@ class _NavButton extends StatelessWidget {
       fontSize: 11,
     );
 
-    return InkWell(
+    final button = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
@@ -801,5 +936,16 @@ class _NavButton extends StatelessWidget {
         ),
       ),
     );
+
+    if (compact) {
+      return Semantics(
+        container: true,
+        button: true,
+        selected: isSelected,
+        child: button,
+      );
+    }
+
+    return button;
   }
 }

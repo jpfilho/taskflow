@@ -57,6 +57,7 @@ class HorasSAPViewState extends State<HorasSAPView> {
   String _searchQuery = '';
   String _modoVisualizacao = 'metas'; // 'tabela' ou 'metas'
   int _metasViewKey = 0; // Key para forçar rebuild do HorasMetasView
+  int _loadRequestId = 0;
 
   @override
   void initState() {
@@ -70,9 +71,10 @@ class HorasSAPViewState extends State<HorasSAPView> {
   @override
   void didUpdateWidget(HorasSAPView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.searchQuery != oldWidget.searchQuery) {
+    final nextSearchQuery = widget.searchQuery ?? '';
+    if (nextSearchQuery != _searchQuery) {
       setState(() {
-        _searchQuery = widget.searchQuery ?? '';
+        _searchQuery = nextSearchQuery;
         _paginaAtual = 0;
       });
       _loadHoras();
@@ -84,6 +86,25 @@ class HorasSAPViewState extends State<HorasSAPView> {
         _modoVisualizacao = widget.modoVisualizacao!;
       });
     }
+  }
+
+  void _irParaPagina(int novaPagina) {
+    if (novaPagina < 0 || novaPagina == _paginaAtual) return;
+    setState(() {
+      _paginaAtual = novaPagina;
+    });
+    _loadHoras();
+  }
+
+  bool _isLoadRequestCurrent({
+    required int requestId,
+    required String searchQuery,
+    required int pagina,
+  }) {
+    return mounted &&
+        requestId == _loadRequestId &&
+        searchQuery == _searchQuery &&
+        pagina == _paginaAtual;
   }
 
   /// Chamado pelo HeaderBar (botão Atualizar) para recarregar dados.
@@ -101,53 +122,79 @@ class HorasSAPViewState extends State<HorasSAPView> {
   }
 
   Future<void> _loadHoras() async {
+    final requestId = ++_loadRequestId;
+    final searchQuerySnapshot = _searchQuery;
+    final paginaSnapshot = _paginaAtual;
+    final inicioSnapshot = paginaSnapshot * _itensPorPagina;
+    final temBusca = searchQuerySnapshot.isNotEmpty;
+
+    // Janela padrão: últimos 3 meses (reduz volume para evitar timeouts)
+    final agora = DateTime.now();
+    final DateTime? dataInicioSnapshot =
+        temBusca ? null : DateTime(agora.year, agora.month - 3, 1);
+    final DateTime? dataFimSnapshot = temBusca ? null : agora;
+    final String? termoBuscaSnapshot = temBusca ? searchQuerySnapshot : null;
+
     setState(() {
       _isLoading = true;
     });
 
     try {
-      // Janela padrão: últimos 3 meses (reduz volume para evitar timeouts)
-      final agora = DateTime.now();
-      final dataInicioPadrao = DateTime(agora.year, agora.month - 3, 1);
-      final dataFimPadrao = agora;
-      final inicio = _paginaAtual * _itensPorPagina;
-
       // Buscar página no backend com paginação (e busca textual se houver)
       final horasPagina = await _service.getAllHoras(
         limit: _itensPorPagina,
-        offset: inicio,
-        dataLancamentoInicio: _searchQuery.isNotEmpty ? null : dataInicioPadrao,
-        dataLancamentoFim: _searchQuery.isNotEmpty ? null : dataFimPadrao,
-        searchQuery: _searchQuery.isNotEmpty ? _searchQuery : null,
+        offset: inicioSnapshot,
+        dataLancamentoInicio: dataInicioSnapshot,
+        dataLancamentoFim: dataFimSnapshot,
+        searchQuery: termoBuscaSnapshot,
       );
 
-      // Contar total no backend (para paginação)
+      if (!_isLoadRequestCurrent(
+        requestId: requestId,
+        searchQuery: searchQuerySnapshot,
+        pagina: paginaSnapshot,
+      )) {
+        return;
+      }
+
+      // Contar total no backend (para paginação) com a mesma captura de busca e janela
       final total = await _service.contarHoras(
-        dataLancamentoInicio: _searchQuery.isNotEmpty ? null : dataInicioPadrao,
-        dataLancamentoFim: _searchQuery.isNotEmpty ? null : dataFimPadrao,
-        searchQuery: _searchQuery.isNotEmpty ? _searchQuery : null,
+        dataLancamentoInicio: dataInicioSnapshot,
+        dataLancamentoFim: dataFimSnapshot,
+        searchQuery: termoBuscaSnapshot,
       );
 
-      if (mounted) {
-        setState(() {
-          _horas = horasPagina;
-          _totalHoras = total;
-          _isLoading = false;
-        });
+      if (!_isLoadRequestCurrent(
+        requestId: requestId,
+        searchQuery: searchQuerySnapshot,
+        pagina: paginaSnapshot,
+      )) {
+        return;
       }
+
+      setState(() {
+        _horas = horasPagina;
+        _totalHoras = total;
+        _isLoading = false;
+      });
     } catch (e) {
-      if (kDebugMode) debugPrint('❌ Erro ao carregar horas: $e');
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar horas (últimos 3 meses): $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+      if (!_isLoadRequestCurrent(
+        requestId: requestId,
+        searchQuery: searchQuerySnapshot,
+        pagina: paginaSnapshot,
+      )) {
+        return;
       }
+      if (kDebugMode) debugPrint('❌ Erro ao carregar horas: $e');
+      setState(() {
+        _isLoading = false;
+      });
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text('Erro ao carregar horas (últimos 3 meses): $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -165,6 +212,13 @@ class HorasSAPViewState extends State<HorasSAPView> {
         colors.background == TFPrimitiveColors.axiaOffWhite ||
         colors.textPrimary == TFPrimitiveColors.axiaNavy;
     return !isAxia;
+  }
+
+  bool _usarPaginacaoUnica(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final isCompact = media.size.width < TFBreakpoints.sm;
+    final isHighTextScale = media.textScaler.scale(1.0) >= 1.3;
+    return _isTemaClaroExclusivo(context) || isCompact || isHighTextScale;
   }
 
   Future<void> _usarNaConfirmacao(BuildContext dialogContext, HoraSAP hora) async {
@@ -328,6 +382,11 @@ class HorasSAPViewState extends State<HorasSAPView> {
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
+    final exibirPaginacaoRodape =
+        !_usarPaginacaoUnica(context) &&
+        !_isLoading &&
+        _modoVisualizacao == 'tabela' &&
+        _totalHoras > _itensPorPagina;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -358,9 +417,8 @@ class HorasSAPViewState extends State<HorasSAPView> {
                   )
                 : _buildTabelaView(),
           ),
-          // Paginação (apenas para visualização de tabela)
-          if (_modoVisualizacao == 'tabela' && _totalHoras > _itensPorPagina)
-            _buildPagination(),
+          // Paginação de rodapé (mantida apenas fora do Tema Claro e layouts compactos)
+          if (exibirPaginacaoRodape) _buildPagination(),
         ],
       ),
     );
@@ -373,16 +431,10 @@ class HorasSAPViewState extends State<HorasSAPView> {
       currentPage: _paginaAtual + 1,
       totalPages: totalPages,
       onPrevious: _paginaAtual > 0
-          ? () {
-              setState(() => _paginaAtual--);
-              _loadHoras();
-            }
+          ? () => _irParaPagina(_paginaAtual - 1)
           : null,
       onNext: (_paginaAtual + 1) * _itensPorPagina < _totalHoras
-          ? () {
-              setState(() => _paginaAtual++);
-              _loadHoras();
-            }
+          ? () => _irParaPagina(_paginaAtual + 1)
           : null,
     );
   }
@@ -459,43 +511,43 @@ class HorasSAPViewState extends State<HorasSAPView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Barra de contexto unificada com contador e paginação rápida
-        SapTableStyle.contextBar(
-          context,
-          entityLabel: 'apontamentos',
-          totalCount: _totalHoras,
-          pageCount: _horas.length,
-          currentPage: _paginaAtual + 1,
-          totalPages: totalPages,
-          onPreviousPage: _totalHoras > _itensPorPagina && _paginaAtual > 0
-              ? () {
-                  setState(() => _paginaAtual--);
-                  _loadHoras();
-                }
-              : null,
-          onNextPage: _totalHoras > _itensPorPagina && (_paginaAtual + 1) * _itensPorPagina < _totalHoras
-              ? () {
-                  setState(() => _paginaAtual++);
-                  _loadHoras();
-                }
-              : null,
-          extraLeading: [
-            const SizedBox(width: 12),
-            Icon(
-              _searchQuery.isNotEmpty ? Icons.search : Icons.date_range,
-              size: 14,
-              color: _searchQuery.isNotEmpty ? SapTableStyle.linkColor(context) : colors.warning,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              _searchQuery.isNotEmpty
-                  ? 'Busca: "$_searchQuery" (todo o histórico)'
-                  : 'Últimos 3 meses (use a busca para registros antigos)',
-              style: typography.caption.copyWith(
-                color: colors.textSecondary,
-                fontWeight: FontWeight.w500,
+        KeyedSubtree(
+          key: const ValueKey('horas_sap_context_bar'),
+          child: SapTableStyle.contextBar(
+            context,
+            entityLabel: 'apontamentos',
+            singularEntityLabel: 'apontamento',
+            totalCount: _totalHoras,
+            pageCount: _horas.length,
+            currentPage: _paginaAtual + 1,
+            totalPages: totalPages,
+            onPreviousPage: _paginaAtual > 0
+                ? () => _irParaPagina(_paginaAtual - 1)
+                : null,
+            onNextPage: (_paginaAtual + 1) * _itensPorPagina < _totalHoras
+                ? () => _irParaPagina(_paginaAtual + 1)
+                : null,
+            extraLeading: [
+              const SizedBox(width: 12),
+              Icon(
+                _searchQuery.isNotEmpty ? Icons.search : Icons.date_range,
+                size: 14,
+                color: _searchQuery.isNotEmpty
+                    ? SapTableStyle.linkColor(context)
+                    : colors.warning,
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Text(
+                _searchQuery.isNotEmpty
+                    ? 'Busca: "$_searchQuery" (todo o histórico)'
+                    : 'Últimos 3 meses (use a busca para registros antigos)',
+                style: typography.caption.copyWith(
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
         Expanded(
           child: Container(

@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui show ImageByteFormat;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +12,8 @@ import '../../../../design_system/components/buttons/tf_icon_button.dart';
 import '../../../../design_system/components/dialogs/tf_modal_dialog.dart';
 import '../../../../design_system/components/feedback/tf_empty_state.dart';
 import '../../../../design_system/components/feedback/tf_loading.dart';
+import '../../../../design_system/foundations/tf_colors.dart';
+import '../../../../design_system/foundations/tf_density.dart';
 import '../../../../design_system/foundations/tf_icons.dart';
 import '../../../../design_system/foundations/tf_radius.dart';
 import '../../../../design_system/theme/taskflow_theme_extension.dart';
@@ -27,10 +31,29 @@ import 'package:url_launcher/url_launcher.dart';
 
 class DetailPage extends StatefulWidget {
   final String imageId;
+  final MediaImage? initialImage;
+  final Future<MediaImage?> Function(String imageId)? loadImageOverride;
+  final Future<List<Map<String, dynamic>>> Function(String imageId)?
+      checkAnalysisUsageOverride;
+  final Future<void> Function(MediaImage image)? deleteImageOverride;
+  final VoidCallback? onShare;
+  final VoidCallback? onAnnotate;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDownload;
+  final ImageProvider<Object> Function(String url)? imageProviderBuilder;
 
   const DetailPage({
     super.key,
     required this.imageId,
+    this.initialImage,
+    this.loadImageOverride,
+    this.checkAnalysisUsageOverride,
+    this.deleteImageOverride,
+    this.onShare,
+    this.onAnnotate,
+    this.onEdit,
+    this.onDownload,
+    this.imageProviderBuilder,
   });
 
   @override
@@ -38,7 +61,9 @@ class DetailPage extends StatefulWidget {
 }
 
 class _DetailPageState extends State<DetailPage> {
-  final SupabaseMediaRepository _repository = SupabaseMediaRepository();
+  SupabaseMediaRepository? _repositoryInstance;
+  SupabaseMediaRepository get _repository =>
+      _repositoryInstance ??= SupabaseMediaRepository();
   final PhotoViewController _photoViewController = PhotoViewController();
   final PhotoViewScaleStateController _scaleStateController = PhotoViewScaleStateController();
   MediaImage? _image;
@@ -53,16 +78,52 @@ class _DetailPageState extends State<DetailPage> {
   AnnotationController? _annotationController;
   final GlobalKey _annotationRepaintKey = GlobalKey();
 
-  String? get _displayImageUrl {
-    if (_image == null) return null;
-    if (_showAnnotated && _image!.annotatedFileUrl != null) return _image!.annotatedFileUrl;
-    return _image!.fileUrl;
+  String? get _displayImageUrl =>
+      _showAnnotated ? _urlAnotada ?? _urlOriginal : _urlOriginal;
+
+  String? get _urlAnotada {
+    final url = _image?.annotatedFileUrl?.trim();
+    return url != null && url.isNotEmpty ? url : null;
+  }
+
+  String? get _urlOriginal {
+    final url = _image?.fileUrl?.trim();
+    return url != null && url.isNotEmpty ? url : null;
+  }
+
+  ImageProvider<Object> _resolveImageProvider(String url) {
+    return widget.imageProviderBuilder?.call(url) ??
+        (kIsWeb ? NetworkImage(url) : CachedNetworkImageProvider(url));
+  }
+
+  bool _isClaroTheme(BuildContext context) {
+    if (Theme.of(context).brightness != Brightness.light) {
+      return false;
+    }
+    final colors = context.tfColors;
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  String _formatDate(DateTime date) {
+    try {
+      return DateFormat('dd/MM/yyyy \'às\' HH:mm', 'pt_BR').format(date);
+    } catch (_) {
+      return DateFormat('dd/MM/yyyy \'às\' HH:mm').format(date);
+    }
   }
 
   @override
   void initState() {
     super.initState();
-    _loadImage();
+    if (widget.initialImage != null) {
+      _image = widget.initialImage;
+      _isLoading = false;
+    } else {
+      _loadImage();
+    }
   }
 
   @override
@@ -74,6 +135,10 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _openAnnotationMode() async {
     if (_image == null) return;
+    if (widget.onAnnotate != null) {
+      widget.onAnnotate!();
+      return;
+    }
     String? urlToUse;
     try {
       urlToUse = await _repository.getSignedUrl(_image!.filePath, expiresIn: 3600);
@@ -192,12 +257,16 @@ class _DetailPageState extends State<DetailPage> {
     });
 
     try {
-      final image = await _repository.getMediaImageById(widget.imageId);
+      final image = widget.loadImageOverride != null
+          ? await widget.loadImageOverride!(widget.imageId)
+          : await _repository.getMediaImageById(widget.imageId);
+      if (!mounted) return;
       setState(() {
         _image = image;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _isLoading = false;
@@ -207,6 +276,10 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _editImage() async {
     if (_image == null) return;
+    if (widget.onEdit != null) {
+      widget.onEdit!();
+      return;
+    }
 
     final updated = await showDialog<MediaImage>(
       context: context,
@@ -238,12 +311,161 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
+  double _measureSingleLineWidth(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  bool _confirmButtonsFitInRow(
+    BuildContext context, {
+    required double maxWidth,
+    required String cancelLabel,
+    required String confirmLabel,
+  }) {
+    if (!maxWidth.isFinite) {
+      return true;
+    }
+    if (cancelLabel.contains('\n') || confirmLabel.contains('\n')) {
+      return false;
+    }
+
+    final spacing = context.tfSpacing;
+    final typography = context.tfTypography;
+    final density = context.tfDensity;
+
+    final double buttonHeight = switch (density.mode) {
+      TFDensityMode.dense => 34.0,
+      TFDensityMode.comfortable => 44.0,
+      TFDensityMode.compact => 40.0,
+    };
+    final double horizontalButtonPadding = spacing.base * 2;
+    final effectiveLabelStyle =
+        DefaultTextStyle.of(context).style.merge(typography.labelMedium);
+
+    final cancelTextWidth = _measureSingleLineWidth(
+      context,
+      cancelLabel,
+      effectiveLabelStyle,
+    );
+    final confirmTextWidth = _measureSingleLineWidth(
+      context,
+      confirmLabel,
+      effectiveLabelStyle,
+    );
+
+    final cancelButtonWidth = math.max(
+      buttonHeight,
+      cancelTextWidth + horizontalButtonPadding + 2.0,
+    );
+    final confirmButtonWidth = math.max(
+      buttonHeight,
+      confirmTextWidth + horizontalButtonPadding + 2.0,
+    );
+
+    final neededWidth = cancelButtonWidth + spacing.sm + confirmButtonWidth + 4.0;
+    return neededWidth <= maxWidth;
+  }
+
+  Widget _buildClaroConfirmActions(BuildContext dialogContext) {
+    final spacing = dialogContext.tfSpacing;
+    const cancelLabel = 'Cancelar';
+    const confirmLabel = 'Excluir Imagem';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fitsInRow = _confirmButtonsFitInRow(
+          context,
+          maxWidth: constraints.maxWidth,
+          cancelLabel: cancelLabel,
+          confirmLabel: confirmLabel,
+        );
+
+        if (fitsInRow) {
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TFButton(
+                label: cancelLabel,
+                variant: TFButtonVariant.ghost,
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+              ),
+              SizedBox(width: spacing.sm),
+              TFButton(
+                label: confirmLabel,
+                variant: TFButtonVariant.danger,
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+              ),
+            ],
+          );
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TFButton(
+              label: cancelLabel,
+              variant: TFButtonVariant.ghost,
+              fullWidth: true,
+              allowMultiline: true,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+            SizedBox(height: spacing.sm),
+            TFButton(
+              label: confirmLabel,
+              variant: TFButtonVariant.danger,
+              fullWidth: true,
+              allowMultiline: true,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<bool> _confirmDeleteInClaro(BuildContext context) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => TFModalDialog(
+        title: 'Excluir Imagem',
+        icon: TFIcons.delete,
+        severity: TFDialogSeverity.danger,
+        size: TFDialogSize.small,
+        content: const Text(
+          'Tem certeza que deseja excluir esta imagem permanentemente? Esta ação não pode ser desfeita.',
+        ),
+        primaryAction: Expanded(
+          child: _buildClaroConfirmActions(dialogContext),
+        ),
+        onClose: () => Navigator.of(dialogContext).pop(false),
+      ),
+    );
+    return result ?? false;
+  }
+
   Future<void> _deleteImage() async {
     if (_image == null) return;
 
     // 1. Pré-checagem de uso em Análises Técnicas (UX amigável)
-    final usos = await _repository.verificarUsoEmAnalises(_image!.id);
+    final usos = widget.checkAnalysisUsageOverride != null
+        ? await widget.checkAnalysisUsageOverride!(_image!.id)
+        : await _repository.verificarUsoEmAnalises(_image!.id);
     if (!mounted) return;
+
+    final isClaro = _isClaroTheme(context);
 
     if (usos.isNotEmpty) {
       final buffer = StringBuffer();
@@ -262,20 +484,34 @@ class _DetailPageState extends State<DetailPage> {
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.shield_outlined, color: Colors.amber, size: 24),
-              SizedBox(width: 8),
-              Text(
-                'Fotografia Vinculada à Análise',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
+              const Icon(Icons.shield_outlined, color: Colors.amber, size: 24),
+              const SizedBox(width: 8),
+              isClaro
+                  ? const Expanded(
+                      child: Text(
+                        'Fotografia Vinculada à Análise',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    )
+                  : const Text(
+                      'Fotografia Vinculada à Análise',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
             ],
           ),
-          content: Text(
-            buffer.toString(),
-            style: const TextStyle(fontSize: 13, height: 1.4),
-          ),
+          content: isClaro
+              ? SingleChildScrollView(
+                  child: Text(
+                    buffer.toString(),
+                    style: const TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                )
+              : Text(
+                  buffer.toString(),
+                  style: const TextStyle(fontSize: 13, height: 1.4),
+                ),
           actions: [
             ElevatedButton(
               onPressed: () => Navigator.of(ctx).pop(),
@@ -288,18 +524,24 @@ class _DetailPageState extends State<DetailPage> {
     }
 
     // 2. Confirmação do usuário
-    final confirmed = await TFModalDialog.confirm(
-      context: context,
-      title: 'Excluir Imagem',
-      message: 'Tem certeza que deseja excluir esta imagem permanentemente? Esta ação não pode ser desfeita.',
-      confirmLabel: 'Excluir Imagem',
-      isDestructive: true,
-    );
+    final confirmed = isClaro
+        ? await _confirmDeleteInClaro(context)
+        : await TFModalDialog.confirm(
+            context: context,
+            title: 'Excluir Imagem',
+            message: 'Tem certeza que deseja excluir esta imagem permanentemente? Esta ação não pode ser desfeita.',
+            confirmLabel: 'Excluir Imagem',
+            isDestructive: true,
+          );
 
     if (confirmed == true) {
       try {
         // 3. Ordem race-safe: banco primeiro -> storage depois
-        await _repository.deleteMediaImageSafe(_image!);
+        if (widget.deleteImageOverride != null) {
+          await widget.deleteImageOverride!(_image!);
+        } else {
+          await _repository.deleteMediaImageSafe(_image!);
+        }
 
         if (mounted) {
           Navigator.of(context).pop(true);
@@ -325,6 +567,10 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _shareImage() async {
     if (_displayImageUrl == null) return;
+    if (widget.onShare != null) {
+      widget.onShare!();
+      return;
+    }
 
     try {
       if (Theme.of(context).platform == TargetPlatform.iOS ||
@@ -461,14 +707,125 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
+  Widget _buildClaroAnnotationToggle(BuildContext context) {
+    final spacing = context.tfSpacing;
+
+    return Padding(
+      padding: EdgeInsets.only(top: spacing.xs, bottom: spacing.xxs),
+      child: Wrap(
+        spacing: spacing.xs,
+        runSpacing: spacing.xs,
+        children: [
+          Semantics(
+            selected: _showAnnotated,
+            child: TFButton(
+              label: 'Com anotações',
+              leadingIcon: Icons.draw_rounded,
+              size: TFButtonSize.small,
+              variant: _showAnnotated
+                  ? TFButtonVariant.primary
+                  : TFButtonVariant.secondary,
+              allowMultiline: true,
+              onPressed: () {
+                if (!_showAnnotated) {
+                  setState(() => _showAnnotated = true);
+                }
+              },
+            ),
+          ),
+          Semantics(
+            selected: !_showAnnotated,
+            child: TFButton(
+              label: 'Original',
+              leadingIcon: Icons.image_rounded,
+              size: TFButtonSize.small,
+              variant: !_showAnnotated
+                  ? TFButtonVariant.primary
+                  : TFButtonVariant.secondary,
+              allowMultiline: true,
+              onPressed: () {
+                if (_showAnnotated) {
+                  setState(() => _showAnnotated = false);
+                }
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildHeader(BuildContext context, bool isMobile) {
     final colors = context.tfColors;
     final spacing = context.tfSpacing;
     final typography = context.tfTypography;
+    final isClaro = _isClaroTheme(context);
+    final width = MediaQuery.of(context).size.width;
+    final textScale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+    final hasAnnotatedVersion = _urlAnotada != null;
+    final showCompactVersionToggle = isClaro &&
+        hasAnnotatedVersion &&
+        (isMobile || textScale > 1.35 || (width < 1024 && textScale > 1.2));
 
     final shortTitle = _image!.title.length > 35
         ? '${_image!.title.substring(0, 35)}...'
         : _image!.title;
+
+    final topRow = Row(
+      children: [
+        TFIconButton(
+          icon: Icons.arrow_back_rounded,
+          tooltip: 'Voltar',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        SizedBox(width: spacing.sm),
+        Expanded(
+          child: Text(
+            shortTitle,
+            style: typography.cardTitle.copyWith(color: colors.textPrimary),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (hasAnnotatedVersion && !isMobile && !showCompactVersionToggle) ...[
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('Com anotações'), icon: Icon(Icons.draw_rounded, size: 16)),
+              ButtonSegment(value: false, label: Text('Original'), icon: Icon(Icons.image_rounded, size: 16)),
+            ],
+            selected: {_showAnnotated},
+            onSelectionChanged: (Set<bool> selected) {
+              setState(() => _showAnnotated = selected.first);
+            },
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStateProperty.all(typography.caption),
+            ),
+          ),
+          SizedBox(width: spacing.sm),
+        ],
+        TFIconButton(
+          icon: Icons.share_rounded,
+          tooltip: 'Compartilhar',
+          onPressed: _shareImage,
+        ),
+        TFIconButton(
+          icon: Icons.draw_rounded,
+          tooltip: 'Anotar / Desenhar',
+          onPressed: _openAnnotationMode,
+        ),
+        TFIconButton(
+          icon: TFIcons.edit,
+          tooltip: 'Editar Metadados',
+          onPressed: _editImage,
+        ),
+        TFIconButton(
+          icon: TFIcons.delete,
+          tooltip: 'Excluir Imagem',
+          onPressed: _deleteImage,
+        ),
+      ],
+    );
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: spacing.md, vertical: spacing.xs),
@@ -476,61 +833,16 @@ class _DetailPageState extends State<DetailPage> {
         color: colors.surface,
         border: Border(bottom: BorderSide(color: colors.borderSubtle)),
       ),
-      child: Row(
-        children: [
-          TFIconButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: 'Voltar',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          SizedBox(width: spacing.sm),
-          Expanded(
-            child: Text(
-              shortTitle,
-              style: typography.cardTitle.copyWith(color: colors.textPrimary),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (_image!.annotatedFileUrl != null && !isMobile) ...[
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: true, label: Text('Com anotações'), icon: Icon(Icons.draw_rounded, size: 16)),
-                ButtonSegment(value: false, label: Text('Original'), icon: Icon(Icons.image_rounded, size: 16)),
+      child: showCompactVersionToggle
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                topRow,
+                _buildClaroAnnotationToggle(context),
               ],
-              selected: {_showAnnotated},
-              onSelectionChanged: (Set<bool> selected) {
-                setState(() => _showAnnotated = selected.first);
-              },
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                textStyle: WidgetStateProperty.all(typography.caption),
-              ),
-            ),
-            SizedBox(width: spacing.sm),
-          ],
-          TFIconButton(
-            icon: Icons.share_rounded,
-            tooltip: 'Compartilhar',
-            onPressed: _shareImage,
-          ),
-          TFIconButton(
-            icon: Icons.draw_rounded,
-            tooltip: 'Anotar / Desenhar',
-            onPressed: _openAnnotationMode,
-          ),
-          TFIconButton(
-            icon: TFIcons.edit,
-            tooltip: 'Editar Metadados',
-            onPressed: _editImage,
-          ),
-          TFIconButton(
-            icon: TFIcons.delete,
-            tooltip: 'Excluir Imagem',
-            onPressed: _deleteImage,
-          ),
-        ],
-      ),
+            )
+          : topRow,
     );
   }
 
@@ -588,6 +900,37 @@ class _DetailPageState extends State<DetailPage> {
         : _buildNormalViewer();
   }
 
+  Widget _buildFalhaDaImagem(BuildContext context, Object error, StackTrace? trace) {
+    final vendoAnotada = _showAnnotated && _urlAnotada != null;
+    final podeVerOriginal =
+        vendoAnotada && _urlOriginal != null && _urlOriginal != _urlAnotada;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              vendoAnotada
+                  ? 'A imagem com anotações não carregou.'
+                  : 'A imagem original não carregou.',
+              textAlign: TextAlign.center,
+              style: context.tfTypography.bodyMedium.copyWith(color: Colors.white),
+            ),
+            if (podeVerOriginal)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: FilledButton(
+                  onPressed: () => setState(() => _showAnnotated = false),
+                  child: const Text('Ver original'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildNormalViewer() {
     final colors = context.tfColors;
     final spacing = context.tfSpacing;
@@ -614,7 +957,8 @@ class _DetailPageState extends State<DetailPage> {
                   }
                 },
                 child: PhotoView(
-                  imageProvider: CachedNetworkImageProvider(_displayImageUrl!),
+                  imageProvider: _resolveImageProvider(_displayImageUrl!),
+                  errorBuilder: _buildFalhaDaImagem,
                   controller: _photoViewController,
                   scaleStateController: _scaleStateController,
                   minScale: PhotoViewComputedScale.contained,
@@ -691,7 +1035,8 @@ class _DetailPageState extends State<DetailPage> {
             width: double.infinity,
             height: double.infinity,
             child: PhotoView(
-              imageProvider: CachedNetworkImageProvider(_displayImageUrl!),
+              imageProvider: _resolveImageProvider(_displayImageUrl!),
+              errorBuilder: _buildFalhaDaImagem,
               controller: _photoViewController,
               scaleStateController: _scaleStateController,
               minScale: PhotoViewComputedScale.contained,
@@ -777,7 +1122,38 @@ class _DetailPageState extends State<DetailPage> {
     final colors = context.tfColors;
     final spacing = context.tfSpacing;
     final typography = context.tfTypography;
-    final dateFormat = DateFormat('dd/MM/yyyy \'às\' HH:mm', 'pt_BR');
+    final isClaro = _isClaroTheme(context);
+
+    final statusAndId = isClaro
+        ? Wrap(
+            spacing: spacing.sm,
+            runSpacing: spacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StatusBadge(
+                status: _image!.status,
+                statusAlbum: _image!.statusAlbum,
+              ),
+              Text(
+                'ID: #${_image!.id.length > 8 ? _image!.id.substring(0, 8) : _image!.id}',
+                softWrap: true,
+                style: typography.caption.copyWith(color: colors.textSecondary),
+              ),
+            ],
+          )
+        : Row(
+            children: [
+              StatusBadge(
+                status: _image!.status,
+                statusAlbum: _image!.statusAlbum,
+              ),
+              SizedBox(width: spacing.sm),
+              Text(
+                'ID: #${_image!.id.length > 8 ? _image!.id.substring(0, 8) : _image!.id}',
+                style: typography.caption.copyWith(color: colors.textSecondary),
+              ),
+            ],
+          );
 
     return Container(
       decoration: BoxDecoration(
@@ -792,19 +1168,7 @@ class _DetailPageState extends State<DetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      StatusBadge(
-                        status: _image!.status,
-                        statusAlbum: _image!.statusAlbum,
-                      ),
-                      SizedBox(width: spacing.sm),
-                      Text(
-                        'ID: #${_image!.id.length > 8 ? _image!.id.substring(0, 8) : _image!.id}',
-                        style: typography.caption.copyWith(color: colors.textSecondary),
-                      ),
-                    ],
-                  ),
+                  statusAndId,
                   SizedBox(height: spacing.sm),
                   Text(
                     _image!.title,
@@ -866,8 +1230,8 @@ class _DetailPageState extends State<DetailPage> {
                     ),
                   ),
                   SizedBox(height: spacing.xs),
-                  _buildMetaRow(context, Icons.calendar_today_rounded, 'Criado em:', dateFormat.format(_image!.createdAt)),
-                  _buildMetaRow(context, Icons.update_rounded, 'Atualizado em:', dateFormat.format(_image!.updatedAt)),
+                  _buildMetaRow(context, Icons.calendar_today_rounded, 'Criado em:', _formatDate(_image!.createdAt)),
+                  _buildMetaRow(context, Icons.update_rounded, 'Atualizado em:', _formatDate(_image!.updatedAt)),
                   _buildMetaRow(context, Icons.person_outline_rounded, 'Cadastrado por:', _image!.creatorName ?? '—'),
                   if (_image!.annotatorName != null && _image!.annotatorName!.isNotEmpty)
                     _buildMetaRow(context, Icons.draw_rounded, 'Anotado por:', _image!.annotatorName!),
@@ -915,6 +1279,8 @@ class _DetailPageState extends State<DetailPage> {
               child: TFButton(
                 label: 'Baixar Imagem HD',
                 leadingIcon: TFIcons.download,
+                fullWidth: isClaro,
+                allowMultiline: isClaro,
                 onPressed: _displayImageUrl != null ? _downloadImage : null,
               ),
             ),
@@ -928,6 +1294,44 @@ class _DetailPageState extends State<DetailPage> {
     final colors = context.tfColors;
     final spacing = context.tfSpacing;
     final typography = context.tfTypography;
+    final isClaro = _isClaroTheme(context);
+
+    if (isClaro) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: spacing.xxs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2.0),
+              child: Icon(icon, size: 16, color: colors.primary),
+            ),
+            SizedBox(width: spacing.xs),
+            Expanded(
+              child: Wrap(
+                spacing: spacing.xxs,
+                runSpacing: spacing.xxs,
+                children: [
+                  Text(
+                    '$label: ',
+                    softWrap: true,
+                    style: typography.bodySmall.copyWith(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    value,
+                    softWrap: true,
+                    style: typography.bodySmall.copyWith(color: colors.textPrimary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: spacing.xxs),
@@ -959,6 +1363,44 @@ class _DetailPageState extends State<DetailPage> {
     final colors = context.tfColors;
     final spacing = context.tfSpacing;
     final typography = context.tfTypography;
+    final isClaro = _isClaroTheme(context);
+
+    if (isClaro) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: spacing.xxs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2.0),
+              child: Icon(icon, size: 16, color: colors.textSecondary),
+            ),
+            SizedBox(width: spacing.xs),
+            Expanded(
+              child: Wrap(
+                spacing: spacing.xxs,
+                runSpacing: spacing.xxs,
+                children: [
+                  Text(
+                    '$label ',
+                    softWrap: true,
+                    style: typography.caption.copyWith(color: colors.textSecondary),
+                  ),
+                  Text(
+                    value,
+                    softWrap: true,
+                    style: typography.caption.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: spacing.xxs),
@@ -986,6 +1428,10 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _downloadImage() async {
     if (_displayImageUrl == null) return;
+    if (widget.onDownload != null) {
+      widget.onDownload!();
+      return;
+    }
     try {
       final uri = Uri.parse(_displayImageUrl!);
       if (await canLaunchUrl(uri)) {

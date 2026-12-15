@@ -1,4 +1,4 @@
-import '../../../../models/task.dart';
+import '../../../models/task.dart';
 import '../domain/engine/task_apoio_compatibility_engine.dart';
 import '../domain/enums/task_apoio_enums.dart';
 import '../domain/models/task_apoio_historico.dart';

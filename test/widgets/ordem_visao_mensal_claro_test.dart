@@ -6,6 +6,8 @@ import 'package:task2026/models/ordem.dart';
 import 'package:task2026/services/theme_service.dart';
 import 'package:task2026/widgets/ordem_visao_mensal_view.dart';
 
+import '../integracao_local/captura_r3.dart';
+
 const String _localLongo =
     'Subestação Regional Norte — Pátio 230kV Transformação Setor B';
 
@@ -177,6 +179,39 @@ void main() {
 
   group('UI-SAP-009 Visão Mensal de Ordens — Tema Claro e preservação legada',
       () {
+    for (final viewport in const [Size(390, 844), Size(1440, 900)]) {
+      testWidgets('filtro de tolerância pode ser removido no ano sem resultado em $viewport', (tester) async {
+        await prepararCapturaR3(tester);
+        await _pumpVisaoMensal(
+          tester,
+          viewportSize: viewport,
+          appTheme: AppTheme.light,
+          ordens: _criarOrdensFicticias(anoBase),
+          ordensProgramadasInfo: _criarVinculosFicticios(anoBase),
+        );
+
+        await tester.tap(find.widgetWithText(FilterChip, '1 acima da tolerância'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Próximo ano'));
+        await tester.pumpAndSettle();
+
+        final chip = find.widgetWithText(FilterChip, '0 acima da tolerância');
+        expect(tester.widget<FilterChip>(chip).selected, isTrue);
+        expect(find.text('Nenhuma ordem acima da tolerância em $anoProximo'), findsOneWidget);
+        expect(find.text('ORD-9004'), findsNothing);
+        await capturarR3(tester, 'ordens-mensal-filtro-ativo');
+
+        final limpar = find.text('Limpar filtro de tolerância');
+        await tester.ensureVisible(limpar);
+        await tester.tap(limpar);
+        await tester.pumpAndSettle();
+        expect(find.text('Programação Global — $anoProximo'), findsOneWidget);
+        expect(find.text('ORD-9004'), findsOneWidget);
+        expect(chip, findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets(
       'fluxos reais em 390 px no Claro: mês e limpar, ano, tolerância, local longo e callback',
       (tester) async {

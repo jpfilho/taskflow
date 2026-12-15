@@ -3,6 +3,7 @@ import '../../../../design_system/components/buttons/tf_button.dart';
 import '../../../../design_system/components/feedback/tf_empty_state.dart';
 import '../../../../design_system/components/feedback/tf_loading.dart';
 import '../../../../design_system/foundations/tf_breakpoints.dart';
+import '../../../../design_system/foundations/tf_colors.dart';
 import '../../../../design_system/foundations/tf_radius.dart';
 import '../../../../design_system/theme/taskflow_theme_extension.dart';
 import '../../data/models/media_image.dart';
@@ -73,6 +74,44 @@ class _AlbumGroupListState extends State<AlbumGroupList> {
     return 1;
   }
 
+  bool _isClaroTheme(BuildContext context) {
+    if (Theme.of(context).brightness != Brightness.light) {
+      return false;
+    }
+    final colors = context.tfColors;
+    final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+        colors.background == TFPrimitiveColors.axiaOffWhite ||
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
+  Widget _wrapExpansionSurface(
+    BuildContext context, {
+    required BorderRadiusGeometry borderRadius,
+    required Widget child,
+  }) {
+    final colors = context.tfColors;
+    final content = _isClaroTheme(context)
+        ? Theme(
+            data: Theme.of(context).copyWith(
+              hoverColor: colors.primary.withValues(alpha: 0.06),
+              focusColor: colors.primary.withValues(alpha: 0.12),
+              splashColor: colors.primary.withValues(alpha: 0.12),
+              highlightColor: colors.primary.withValues(alpha: 0.08),
+            ),
+            child: child,
+          )
+        : child;
+
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: Material(
+        type: MaterialType.transparency,
+        child: content,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final spacing = context.tfSpacing;
@@ -141,8 +180,9 @@ class _AlbumGroupListState extends State<AlbumGroupList> {
         borderRadius: TFRadius.borderRadiusMd,
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: Material(
-        type: MaterialType.transparency,
+      child: _wrapExpansionSurface(
+        context,
+        borderRadius: TFRadius.borderRadiusMd,
         child: ExpansionTile(
           key: PageStorageKey<String>('group_$groupName'),
           initiallyExpanded: groupExpanded,
@@ -198,8 +238,11 @@ class _AlbumGroupListState extends State<AlbumGroupList> {
                     borderRadius: TFRadius.borderRadiusSm,
                     border: Border.all(color: colors.borderSubtle.withValues(alpha: 0.6)),
                   ),
-                  child: ExpansionTile(
-                    key: PageStorageKey<String>('room_$roomKey'),
+                  child: _wrapExpansionSurface(
+                    context,
+                    borderRadius: TFRadius.borderRadiusSm,
+                    child: ExpansionTile(
+                      key: PageStorageKey<String>('room_$roomKey'),
                     initiallyExpanded: roomExpanded,
                     onExpansionChanged: (isExpanded) {
                       setState(() => _expandedRooms[roomKey] = isExpanded);
@@ -267,6 +310,8 @@ class _AlbumGroupListState extends State<AlbumGroupList> {
                           builder: (context, constraints) {
                             final crossCount = _getCrossAxisCount(constraints.maxWidth);
                             final itemWidth = (constraints.maxWidth - (crossCount - 1) * spacing.xs - spacing.sm * 2) / crossCount;
+                            final cardStorageScope =
+                                '${Uri.encodeComponent(groupName)}/${Uri.encodeComponent(roomName)}';
 
                             return Padding(
                               padding: EdgeInsets.all(spacing.sm),
@@ -274,14 +319,17 @@ class _AlbumGroupListState extends State<AlbumGroupList> {
                                 spacing: spacing.xs,
                                 runSpacing: spacing.xs,
                                 children: List.generate(displayImgs.length, (idx) {
+                                  final image = displayImgs[idx];
                                   return SizedBox(
+                                    key: ValueKey(image.id),
                                     width: itemWidth,
                                     height: itemWidth * 1.15,
                                     child: MediaCard(
-                                      image: displayImgs[idx],
-                                      onTap: () => widget.onImageTap(displayImgs[idx]),
+                                      image: image,
+                                      scrollStorageScope: cardStorageScope,
+                                      onTap: () => widget.onImageTap(image),
                                       onDelete: widget.onImageDelete != null
-                                          ? () => widget.onImageDelete!(displayImgs[idx])
+                                          ? () => widget.onImageDelete!(image)
                                           : null,
                                     ),
                                   );
@@ -291,6 +339,7 @@ class _AlbumGroupListState extends State<AlbumGroupList> {
                           },
                         ),
                     ],
+                  ),
                   ),
                 ),
               );

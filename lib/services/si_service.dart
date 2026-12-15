@@ -371,7 +371,10 @@ class SIService {
       return (response as List).map((map) => SI.fromMap(map)).toList();
     } catch (e) {
       print('❌ Erro ao buscar SIs: $e');
-      return [];
+      // A lista paginada diferencia falhas de consultas vazias. Os consumidores
+      // que pedem apenas uma amostra ou a lista geral mantêm o retorno anterior.
+      if (offset == null) return [];
+      rethrow;
     }
   }
 
@@ -470,7 +473,7 @@ class SIService {
       return (response as List).length;
     } catch (e) {
       print('❌ Erro ao contar SIs: $e');
-      return 0;
+      rethrow;
     }
   }
 

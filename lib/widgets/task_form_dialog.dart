@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -63,6 +64,43 @@ import '../features/apoios_operacionais/presentation/task_apoio_ui_controller.da
 import '../features/apoios_operacionais/presentation/widgets/task_apoio_form_section.dart';
 import '../features/apoios_operacionais/presentation/widgets/task_apoio_solicitar_dialog.dart';
 
+/// Resolve o status inicial para criação no [TaskFormDialog].
+/// Se [initialStatusId] ou [initialStatusCode] corresponder a um status válido
+/// do catálogo [statuses], retorna esse status; caso contrário mantém o padrão
+/// atual (`PROG` ou o primeiro item do catálogo).
+@visibleForTesting
+Status? resolveInitialTaskFormStatus(
+  List<Status> statuses, {
+  String? initialStatusId,
+  String? initialStatusCode,
+}) {
+  if (statuses.isEmpty) return null;
+
+  final requestedId = initialStatusId?.trim();
+  if (requestedId != null && requestedId.isNotEmpty) {
+    for (final status in statuses) {
+      if (status.id == requestedId) {
+        return status;
+      }
+    }
+  }
+
+  final requestedCode = initialStatusCode?.trim();
+  if (requestedCode != null && requestedCode.isNotEmpty) {
+    final upperCode = requestedCode.toUpperCase();
+    for (final status in statuses) {
+      if (status.codigo.toUpperCase() == upperCode) {
+        return status;
+      }
+    }
+  }
+
+  return statuses.firstWhere(
+    (s) => s.codigo == 'PROG',
+    orElse: () => statuses.first,
+  );
+}
+
 class TaskFormDialog extends StatefulWidget {
   final Task? task; // null para criar, Task para editar
   final DateTime startDate;
@@ -70,8 +108,12 @@ class TaskFormDialog extends StatefulWidget {
   final String? parentTaskId; // ID da tarefa pai (se for criar subtarefa)
   final NotaSAP? notaSAP; // Nota SAP para pré-preencher o formulário
   final List<NotaSAP>? notasSAPIniciais; // Grupo ou lista de notas SAP a vincular
+  final NotaSAPService? notaSapService;
+  final SI? siOrigem;
   final Ordem? ordem; // Ordem para pré-preencher o formulário
   final TaskApoioSolicitacao? apoioSolicitacao; // Solicitação de apoio para pré-preencher
+  final String? initialStatusId; // Status inicial opcional na criação (ex.: coluna do Planner)
+  final String? initialStatusCode; // Código de status inicial opcional na criação
 
   const TaskFormDialog({
     super.key,
@@ -81,8 +123,12 @@ class TaskFormDialog extends StatefulWidget {
     this.parentTaskId,
     this.notaSAP,
     this.notasSAPIniciais,
+    this.notaSapService,
+    this.siOrigem,
     this.ordem,
     this.apoioSolicitacao,
+    this.initialStatusId,
+    this.initialStatusCode,
     this.initialTabIndex,
     this.initialExecutorIdToEdit,
     this.initialFrotaIdToEdit,
@@ -104,7 +150,18 @@ class TaskFormDialog extends StatefulWidget {
 
 class _TaskFormDialogState extends State<TaskFormDialog>
     with SingleTickerProviderStateMixin {
+  static const _localRequiredMessage = 'Selecione pelo menos um local';
   final _formKey = GlobalKey<FormState>();
+  final _statusField = GlobalKey();
+  final _regionalField = GlobalKey();
+  final _divisaoField = GlobalKey();
+  final _segmentoField = GlobalKey();
+  final _tipoField = GlobalKey();
+  final _locaisField = GlobalKey();
+  final _tarefaField = GlobalKey();
+  final _equipeField = GlobalKey();
+  bool _initialValuesReady = false;
+  bool _showValidation = false;
   late TabController _tabController;
   bool _isUserRoot = false; // Flag para verificar se usuário é root
 
@@ -235,7 +292,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   final TipoAtividadeService _tipoAtividadeService = TipoAtividadeService();
   final ChatService _chatService = ChatService();
   final TaskService _taskService = TaskService();
-  final NotaSAPService _notaSAPService = NotaSAPService();
+  late final NotaSAPService _notaSAPService =
+      widget.notaSapService ?? NotaSAPService();
   final AuthServiceSimples _authService = AuthServiceSimples();
   final UsuarioService _usuarioService = UsuarioService();
   final FrotaService _frotaService = FrotaService();
@@ -324,6 +382,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   List<NotaSAP> _notasSAPVinculadas = [];
   bool _isLoadingNotasSAP = false;
   bool _isAdicionandoNotaSAP = false;
+  String? _avisoAdicionarNotaSAP;
 
   // Integração com Grupos de Notas SAP e Previsão Macro
   final NotaSapGrupoService _notaGrupoService = NotaSapGrupoService();
@@ -589,18 +648,25 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
     _tarefaController = TextEditingController(text: _tarefa);
     _observacoesController = TextEditingController(text: _observacoes ?? '');
-    _tarefaController.addListener(() => _tarefa = _tarefaController.text);
+    _tarefaController.addListener(() {
+      final valor = _tarefaController.text;
+      final alterouValidade = _tarefa.trim().isEmpty != valor.trim().isEmpty;
+      _tarefa = valor;
+      if (mounted && _showValidation && alterouValidade) setState(() {});
+    });
     _observacoesController.addListener(() => _observacoes = _observacoesController.text);
 
     // Carregar dados e, se for subtarefa, herdar campos da tarefa pai
     // Usar WidgetsBinding para garantir que o primeiro frame foi renderizado
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _loadData();
+      if (!mounted) return;
 
       // Se for criar subtarefa, carregar tarefa pai e herdar campos
       // IMPORTANTE: Aguardar _loadData() terminar antes de carregar tarefa pai
       if (widget.parentTaskId != null && widget.task == null) {
         await _loadParentTask();
+        if (!mounted) return;
       }
 
       // Inicializar segmentos para nova tarefa (apenas se não for subtarefa)
@@ -617,6 +683,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           ),
         ];
       }
+
+      setState(() => _initialValuesReady = true);
 
       // Se iniciou a partir de uma nota SAP, carregar grupo ativo em background
       if (widget.notaSAP != null) {
@@ -713,6 +781,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     print('📋 Carregando notas SAP para tarefa ${widget.task!.id}...');
     setState(() {
       _isLoadingNotasSAP = true;
+      if (!_isAdicionandoNotaSAP) _avisoAdicionarNotaSAP = null;
     });
 
     try {
@@ -1488,9 +1557,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           // Caso contrário, usar valores padrão
           if (widget.parentTaskId == null && widget.apoioSolicitacao == null) {
             if (_statusList.isNotEmpty) {
-              _selectedStatus = _statusList.firstWhere(
-                (s) => s.codigo == 'PROG',
-                orElse: () => _statusList.first,
+              _selectedStatus = resolveInitialTaskFormStatus(
+                _statusList,
+                initialStatusId: widget.initialStatusId,
+                initialStatusCode: widget.initialStatusCode,
               );
             }
             if (_regionaisList.isNotEmpty) {
@@ -2197,6 +2267,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     final tabAccent = isDark ? colors.info : colors.primary;
     final primaryBtnBg =
         isDark ? const Color(0xFF1D4ED8) : SapTableStyle.headerNavy(context);
+    final pendencia = _showValidation ? _firstPendingField : null;
     final isSubtask = widget.parentTaskId != null;
     final title = widget.task == null
         ? (isSubtask ? 'Criar Subtarefa' : 'Criar Tarefa')
@@ -2485,6 +2556,14 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             Flexible(
               child: Form(
                 key: _formKey,
+                // `AutovalidateMode.always` no Form agenda callbacks por campo
+                // que acessam estado ja descartado quando o TabBarView desmonta
+                // a aba (assercao "RestorableStringN used after being disposed").
+                // Por isso a validacao e disparada explicitamente em `_save` e,
+                // depois disso, so revalida campos com erro quando o usuario edita.
+                autovalidateMode: _showValidation
+                    ? AutovalidateMode.onUserInteractionIfError
+                    : AutovalidateMode.disabled,
                 child: TabBarView(
                   controller: _tabController,
                   children: [
@@ -2572,6 +2651,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                 SizedBox(height: basicSectionGap),
                                 // Card: Locais
                                 Container(
+                                  key: _locaisField,
                                   padding: basicCardPadding,
                                   decoration: _tfSectionCardDecoration(context),
                                   child: _buildLocalDropdown(),
@@ -2579,6 +2659,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                                 SizedBox(height: basicSectionGap),
                                 // Card: Tarefa
                                 Container(
+                                  key: _tarefaField,
                                   padding: basicCardPadding,
                                   decoration: _tfSectionCardDecoration(context),
                                   child: _buildTextField(
@@ -2615,7 +2696,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _buildExecutorEquipeDropdown(),
+                            KeyedSubtree(
+                              key: _equipeField,
+                              child: _buildExecutorEquipeDropdown(),
+                            ),
                             const SizedBox(height: 16),
                             _buildCoordenadorDropdown(),
                           ],
@@ -2828,6 +2912,30 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 ),
               ),
             ),
+            if (!_initialValuesReady || pendencia != null)
+              Semantics(
+                liveRegion: true,
+                child: Container(
+                  width: double.infinity,
+                  color: pendencia != null
+                      ? colors.dangerBackground
+                      : colors.surfaceSecondary,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: footerHorizontalPadding,
+                    vertical: spacing.sm,
+                  ),
+                  child: Text(
+                    !_initialValuesReady
+                        ? 'Preparando o formulário…'
+                        : pendencia?.tab == 1
+                            ? 'Confira a seleção de equipe em Responsáveis.'
+                            : 'Confira os campos destacados em Básicas.',
+                    style: (Theme.of(context).textTheme.bodySmall ??
+                            const TextStyle())
+                        .copyWith(color: colors.textPrimary),
+                  ),
+                ),
+              ),
             // Footer moderno
             Container(
               width: isClaro ? double.infinity : null,
@@ -2874,7 +2982,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                           ),
                         ),
                         ElevatedButton(
-                          onPressed: _save,
+                          onPressed: _initialValuesReady ? _save : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryBtnBg,
                             foregroundColor: Colors.white,
@@ -2938,7 +3046,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                         ),
                         const SizedBox(width: 12),
                         ElevatedButton(
-                          onPressed: _save,
+                          onPressed: _initialValuesReady ? _save : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryBtnBg,
                             foregroundColor: Colors.white,
@@ -2984,25 +3092,53 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     );
   }
 
-  Widget _buildStatusDropdown() {
-    // Verificar se o valor selecionado está na lista (comparar por ID)
-    // Se não estiver, definir como null para evitar erro de assertion
-    Status? statusValue;
-    if (_selectedStatus != null && _statusList.isNotEmpty) {
-      try {
-        final found = _statusList.firstWhere(
-          (s) => s.id == _selectedStatus!.id,
-        );
-        statusValue = found;
-      } catch (e) {
-        statusValue = null;
-      }
+  Status? get _statusNoFormulario =>
+      _statusList.where((s) => s.id == _selectedStatus?.id).firstOrNull;
+
+  Regional? get _regionalNoFormulario =>
+      _regionaisList.where((r) => r.id == _selectedRegional?.id).firstOrNull;
+
+  Divisao? get _divisaoNoFormulario =>
+      _divisoesList.where((d) => d.id == _selectedDivisao?.id).firstOrNull;
+
+  Segmento? get _segmentoNoFormulario =>
+      _segmentosList.where((s) => s.id == _selectedSegmento?.id).firstOrNull;
+
+  TipoAtividade? get _tipoNoFormulario =>
+      _tiposAtividadeList.where((t) => t.codigo == _tipo).firstOrNull;
+
+  Equipe? get _equipeNoFormulario =>
+      _equipesList.where((e) => e.id == _selectedEquipe?.id).firstOrNull;
+
+  String? get _modoResponsavel {
+    if (_tipoExecutorEquipe != null) return _tipoExecutorEquipe;
+    if (_selectedEquipe != null || _usarEquipe || _selectedEquipeIds.isNotEmpty) {
+      return 'equipe';
     }
+    if (_executor.isNotEmpty || _selectedExecutorIds.isNotEmpty) return 'executor';
+    return null;
+  }
 
-    // Criar uma cópia da lista de itens para evitar problemas de referência
-    final itemsList = List<Status>.from(_statusList);
+  bool get _equipePendente =>
+      _modoResponsavel == 'equipe' &&
+      _equipesList.isNotEmpty &&
+      _equipeNoFormulario == null;
 
+  ({int tab, GlobalKey field})? get _firstPendingField {
+    if (_statusNoFormulario == null) return (tab: 0, field: _statusField);
+    if (_regionalNoFormulario == null) return (tab: 0, field: _regionalField);
+    if (_divisaoNoFormulario == null) return (tab: 0, field: _divisaoField);
+    if (_segmentoNoFormulario == null) return (tab: 0, field: _segmentoField);
+    if (_tipoNoFormulario == null) return (tab: 0, field: _tipoField);
+    if (_selectedLocalIds.isEmpty) return (tab: 0, field: _locaisField);
+    if (_tarefa.trim().isEmpty) return (tab: 0, field: _tarefaField);
+    if (_equipePendente) return (tab: 1, field: _equipeField);
+    return null;
+  }
+
+  Widget _buildStatusDropdown() {
     return DropdownSearch<Status>(
+      key: _statusField,
       popupProps: PopupProps.menu(
         showSearchBox: true,
         searchFieldProps: TextFieldProps(
@@ -3024,9 +3160,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         ),
       ),
       items: (String filter, LoadProps? loadProps) async {
-        return List<Status>.from(itemsList);
+        return List<Status>.from(_statusList);
       },
-      selectedItem: statusValue,
+      selectedItem: _statusNoFormulario,
       onChanged: (Status? value) {
         setState(() {
           _selectedStatus = value;
@@ -3113,23 +3249,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildRegionalDropdown() {
-    // Verificar se o valor selecionado está na lista (comparar por ID)
-    // Se não estiver, definir como null para evitar erro de assertion
-    Regional? regionalValue;
-    if (_selectedRegional != null && _regionaisList.isNotEmpty) {
-      try {
-        final found = _regionaisList.firstWhere(
-          (r) => r.id == _selectedRegional!.id,
-        );
-        regionalValue = found;
-      } catch (e) {
-        regionalValue = null;
-      }
-    }
-
     return _buildSearchableDropdown<Regional>(
       label: 'Regional',
-      value: regionalValue,
+      key: _regionalField,
+      value: _regionalNoFormulario,
       items: _regionaisList,
       getDisplayText: (regional) => regional.regional,
       onChanged: (Regional? value) {
@@ -3158,23 +3281,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildDivisaoDropdown() {
-    // Verificar se o valor selecionado está na lista (comparar por ID)
-    // Se não estiver, definir como null para evitar erro de assertion
-    Divisao? divisaoValue;
-    if (_selectedDivisao != null && _divisoesList.isNotEmpty) {
-      try {
-        final found = _divisoesList.firstWhere(
-          (d) => d.id == _selectedDivisao!.id,
-        );
-        divisaoValue = found;
-      } catch (e) {
-        divisaoValue = null;
-      }
-    }
-
     return _buildSearchableDropdown<Divisao>(
       label: 'Divisão',
-      value: divisaoValue,
+      key: _divisaoField,
+      value: _divisaoNoFormulario,
       items: _divisoesList,
       getDisplayText: (divisao) => divisao.divisao,
       onChanged: (Divisao? value) async {
@@ -3261,6 +3371,19 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           ],
         ),
         const SizedBox(height: 8),
+        if (_showValidation && _selectedLocalIds.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              _localRequiredMessage,
+              style: TextStyle(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? context.tfColors.textPrimary
+                    : TFPrimitiveColors.red700,
+                fontSize: 12,
+              ),
+            ),
+          ),
         // Lista de dropdowns lado a lado
         Builder(
           builder: (context) {
@@ -3617,23 +3740,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildSegmentoDropdown() {
-    // Verificar se o valor selecionado está na lista (comparar por ID)
-    // Se não estiver, definir como null para evitar erro de assertion
-    Segmento? segmentoValue;
-    if (_selectedSegmento != null && _segmentosList.isNotEmpty) {
-      try {
-        final found = _segmentosList.firstWhere(
-          (s) => s.id == _selectedSegmento!.id,
-        );
-        segmentoValue = found;
-      } catch (e) {
-        segmentoValue = null;
-      }
-    }
-
     return _buildSearchableDropdown<Segmento>(
       label: 'Segmento',
-      value: segmentoValue,
+      key: _segmentoField,
+      value: _segmentoNoFormulario,
       items: _segmentosList,
       getDisplayText: (segmento) => segmento.segmento,
       onChanged: (Segmento? value) {
@@ -3957,24 +4067,10 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildTipoAtividadeDropdown() {
-    TipoAtividade? tipoSelecionado;
-
-    // Tentar encontrar o tipo selecionado na lista
-    // Se não encontrar ou a lista estiver vazia, usar null
-    if (_tipo.isNotEmpty && _tiposAtividadeList.isNotEmpty) {
-      try {
-        final found = _tiposAtividadeList.firstWhere((t) => t.codigo == _tipo);
-        tipoSelecionado = found;
-      } catch (e) {
-        tipoSelecionado = null;
-      }
-    } else {
-      tipoSelecionado = null;
-    }
-
     return _buildSearchableDropdown<TipoAtividade>(
       label: 'Tipo',
-      value: tipoSelecionado,
+      key: _tipoField,
+      value: _tipoNoFormulario,
       items: _tiposAtividadeList,
       getDisplayText: (tipo) => '${tipo.codigo} - ${tipo.descricao}',
       onChanged: (TipoAtividade? value) {
@@ -4139,6 +4235,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
 
   // Widget genérico de dropdown com busca usando dropdown_search
   Widget _buildSearchableDropdown<T extends Object>({
+    Key? key,
     required String label,
     required T? value,
     required List<T> items,
@@ -4154,6 +4251,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     final itemsList = List<T>.from(items);
 
     return DropdownSearch<T>(
+      key: key,
       popupProps: PopupProps.menu(
         showSearchBox: true,
         searchFieldProps: TextFieldProps(
@@ -4229,14 +4327,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       onChanged: onChanged,
       style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
           .copyWith(fontSize: 14, color: colors.textPrimary),
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          if (label == 'Tarefa') {
-            return 'Campo obrigatório';
-          }
-        }
-        return null;
-      },
+      validator: label == 'Tarefa'
+          ? (value) => value == null || value.trim().isEmpty
+              ? 'Campo obrigatório'
+              : null
+          : null,
     );
   }
 
@@ -4340,19 +4435,44 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     );
   }
 
-  Future<void> _save() async {
-    // Validar se pelo menos um local foi selecionado
-    if (_selectedLocalIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Selecione pelo menos um local'),
-          backgroundColor: Colors.red,
-        ),
+  /// Aguarda a aba da pendencia ser montada pelo TabBarView (que anima a troca)
+  /// e entao valida os campos visiveis e rola ate o primeiro campo pendente.
+  void _revelarPendencia(
+    ({int tab, GlobalKey field}) pendencia, {
+    int tentativa = 0,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _tabController.index != pendencia.tab) return;
+      final fieldContext = pendencia.field.currentContext;
+      if (fieldContext == null || _tabController.indexIsChanging) {
+        if (tentativa < 60) {
+          _revelarPendencia(pendencia, tentativa: tentativa + 1);
+          WidgetsBinding.instance.scheduleFrame();
+        }
+        return;
+      }
+      _formKey.currentState?.validate();
+      Scrollable.ensureVisible(
+        fieldContext,
+        alignment: 0.12,
+        duration: const Duration(milliseconds: 220),
       );
+    });
+  }
+
+  Future<void> _save() async {
+    if (!_initialValuesReady) return;
+    final pendencia = _firstPendingField;
+    if (pendencia != null) {
+      if (!_showValidation) setState(() => _showValidation = true);
+      FocusManager.instance.primaryFocus?.unfocus();
+      _tabController.index = pendencia.tab;
+      _revelarPendencia(pendencia);
       return;
     }
 
     if (_formKey.currentState!.validate()) {
+      final modoResponsavel = _modoResponsavel;
       // Criar segmento inicial apenas para novas tarefas
       // Cada tarefa precisa ter pelo menos um segmento representando o período de execução
       List<GanttSegment> ganttSegments;
@@ -4387,7 +4507,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       }
 
       // Filtrar períodos específicos por executor para conter apenas os selecionados
-      if (_tipoExecutorEquipe == 'executor') {
+      if (modoResponsavel == 'executor') {
         _executorPeriods = _executorPeriods
             .where((ep) => _selectedExecutorIds.contains(ep.executorId))
             .toList();
@@ -4435,11 +4555,11 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         divisaoId: _divisaoId,
         segmentoId: _segmentoId,
         localIds: _selectedLocalIds.toList(),
-        executorIds: _tipoExecutorEquipe == 'executor'
+        executorIds: modoResponsavel == 'executor'
             ? _selectedExecutorIds.toList()
             : [],
         frotaIds: _selectedFrotaIds.toList(),
-        equipeIds: _tipoExecutorEquipe == 'equipe'
+        equipeIds: modoResponsavel == 'equipe'
             ? _selectedEquipeIds.toList()
             : [],
         localId: _selectedLocalIds.isNotEmpty
@@ -4459,20 +4579,20 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         tipo: _tipo,
         ordem: _ordem,
         tarefa: _tarefa,
-        executores: _tipoExecutorEquipe == 'executor'
+        executores: modoResponsavel == 'executor'
             ? _executoresList
                   .where((e) => _selectedExecutorIds.contains(e.id))
                   .map((e) => e.nome)
                   .toList() // Salvar apenas o nome
             : [],
-        equipes: _tipoExecutorEquipe == 'equipe'
+        equipes: modoResponsavel == 'equipe'
             ? _equipesList
                   .where((e) => _selectedEquipeIds.contains(e.id))
                   .map((e) => e.nome)
                   .toList()
             : [],
         executor:
-            _tipoExecutorEquipe == 'executor' && _selectedExecutorIds.isNotEmpty
+            modoResponsavel == 'executor' && _selectedExecutorIds.isNotEmpty
             ? _executoresList
                   .where((e) => _selectedExecutorIds.contains(e.id))
                   .map((e) => e.nome)
@@ -4554,20 +4674,13 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildExecutorEquipeDropdown() {
-    // Inicializar tipoSelecionado se ainda não foi definido
-    if (_tipoExecutorEquipe == null) {
-      if (_selectedEquipe != null || _usarEquipe) {
-        _tipoExecutorEquipe = 'equipe';
-      } else if (_executor.isNotEmpty) {
-        _tipoExecutorEquipe = 'executor';
-      }
-    }
+    final modoResponsavel = _modoResponsavel;
 
     Executor? executorSelecionado;
 
     // Tentar encontrar o executor na lista se já houver um selecionado
     // Sempre verificar se está na lista antes de usar para evitar erro de assertion
-    if (_tipoExecutorEquipe == 'executor' && _executoresList.isNotEmpty) {
+    if (modoResponsavel == 'executor' && _executoresList.isNotEmpty) {
       // Primeiro tentar por ID
       if (_selectedExecutorIds.isNotEmpty) {
         try {
@@ -4613,7 +4726,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           const CircularProgressIndicator()
         else
           DropdownButtonFormField<String>(
-            initialValue: _tipoExecutorEquipe,
+            initialValue: modoResponsavel,
             isExpanded: isClaro,
             dropdownColor: colors.surface,
             style: TextStyle(fontSize: 14, color: colors.textPrimary),
@@ -4675,9 +4788,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             },
           ),
         const SizedBox(height: 12),
-        if (_tipoExecutorEquipe == 'executor')
+        if (modoResponsavel == 'executor')
           _buildExecutoresDropdown()
-        else if (_tipoExecutorEquipe == 'equipe')
+        else if (modoResponsavel == 'equipe')
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -4690,25 +4803,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                 )
               else
                 DropdownButtonFormField<Equipe>(
-                  initialValue:
-                      _equipesList.isEmpty ||
-                          (_selectedEquipe != null &&
-                              !_equipesList.any(
-                                (e) => e.id == _selectedEquipe!.id,
-                              ))
-                      ? null
-                      : _selectedEquipe,
+                  initialValue: _equipeNoFormulario,
                   isExpanded: isClaro,
                   dropdownColor: colors.surface,
                   style: TextStyle(fontSize: 14, color: colors.textPrimary),
                   decoration: _tfInputDecoration(label: 'Equipe *').copyWith(
-                    errorText: _equipesList.isEmpty
-                        ? null
-                        : (_tipoExecutorEquipe == 'equipe' &&
-                                  _selectedEquipe == null &&
-                                  _equipesList.isNotEmpty
-                              ? 'Selecione uma equipe'
-                              : null),
+                    errorText: _equipePendente ? 'Selecione uma equipe' : null,
                   ),
                   items: _equipesList.isEmpty
                       ? [
@@ -4803,9 +4903,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                           });
                         },
                   validator: (value) {
-                    if (_tipoExecutorEquipe == 'equipe' &&
-                        value == null &&
-                        _equipesList.isNotEmpty) {
+                    if (_equipePendente) {
                       return 'Selecione uma equipe';
                     }
                     return null;
@@ -6938,6 +7036,8 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Widget _buildNotasSAPSection() {
+    final colors = context.tfColors;
+    final aviso = _avisoAdicionarNotaSAP;
     final notasTitle = Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -7021,6 +7121,21 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             ),
           ),
           const SizedBox(height: 16),
+          if (aviso != null) ...[
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colors.borderDefault),
+                ),
+                child: Text(aviso, style: TextStyle(color: colors.textPrimary)),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (_isLoadingNotasSAP)
             const Center(child: CircularProgressIndicator())
           else if (_notasSAPVinculadas.isEmpty)
@@ -7165,21 +7280,20 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   }
 
   Future<void> _adicionarNotaSAP() async {
-    if (widget.task == null) return;
+    if (widget.task == null || _isAdicionandoNotaSAP) return;
+    var repetirConsulta = false;
     setState(() {
       _isAdicionandoNotaSAP = true;
+      _avisoAdicionarNotaSAP = null;
     });
     try {
-      // Buscar todas as notas disponíveis
-      final todasNotas = await _notaSAPService.getAllNotas(limit: 1000);
+      final (todasNotas, notasVinculadas) = await (
+        _notaSAPService.getAllNotas(limit: 1000, propagarErro: true),
+        _notaSAPService.getNotasPorTarefa(widget.task!.id),
+      ).wait;
+      if (!mounted) return;
 
-      // Filtrar notas já vinculadas
-      var notasDisponiveis = todasNotas
-          .where((n) => !_notasSAPVinculadas.any((v) => v.id == n.id))
-          .toList();
-
-      // Excluir notas cujo status_sistema contenha MSEN (concluídas)
-      notasDisponiveis = notasDisponiveis.where((n) {
+      var notasElegiveis = todasNotas.where((n) {
         final status = n.statusSistema?.toUpperCase() ?? '';
         return !status.contains('MSEN');
       }).toList();
@@ -7191,7 +7305,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             .map((l) => l.trim().toLowerCase())
             .where((l) => l.isNotEmpty)
             .toSet();
-        notasDisponiveis = notasDisponiveis.where((n) {
+        notasElegiveis = notasElegiveis.where((n) {
           final notaLocalRaw = (n.local ?? n.localInstalacao ?? '')
               .trim()
               .toLowerCase();
@@ -7202,19 +7316,21 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         }).toList();
       }
 
-      if (notasDisponiveis.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Todas as notas já estão vinculadas ou não há notas disponíveis para este local',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
+      final vinculadas = notasVinculadas.map((nota) => nota.id).toSet();
+      final notasDisponiveis = notasElegiveis
+          .where((nota) => !vinculadas.contains(nota.id))
+          .toList();
+      setState(() {
+        _notasSAPVinculadas = notasVinculadas;
+        if (notasDisponiveis.isEmpty) {
+          _avisoAdicionarNotaSAP = notasElegiveis.isNotEmpty
+              ? 'Todas as notas elegíveis encontradas já estão vinculadas a esta tarefa.'
+              : locaisTarefa.isEmpty
+                  ? 'Nenhuma nota elegível encontrada.'
+                  : 'Nenhuma nota elegível encontrada para os locais da tarefa.';
         }
-        return;
-      }
+      });
+      if (notasDisponiveis.isEmpty) return;
 
       // Mostrar diálogo melhorado para selecionar nota(s)
       final notasSelecionadas = await showDialog<List<NotaSAP>>(
@@ -7226,7 +7342,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         ),
       );
 
-      if (notasSelecionadas != null && notasSelecionadas.isNotEmpty) {
+      if (mounted && notasSelecionadas != null && notasSelecionadas.isNotEmpty) {
         try {
           // Vincular todas as notas selecionadas
           for (final nota in notasSelecionadas) {
@@ -7256,6 +7372,26 @@ class _TaskFormDialogState extends State<TaskFormDialog>
           }
         }
       }
+    } catch (_) {
+      if (mounted) {
+        repetirConsulta = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Adicionar Nota SAP'),
+            content: const Text('Não foi possível carregar as notas SAP.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Tentar novamente'),
+              ),
+            ],
+          ),
+        ) ?? false;
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -7265,6 +7401,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         _isAdicionandoNotaSAP = false;
       }
     }
+    if (repetirConsulta && mounted) await _adicionarNotaSAP();
   }
 
   Future<void> _removerTodosVinculos<T>({
@@ -8673,6 +8810,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
   Widget _buildSAPGroupContent() {
     if (widget.task == null) {
       final colors = context.tfColors;
+      final siOrigem = widget.siOrigem;
       return SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Container(
@@ -8687,8 +8825,21 @@ class _TaskFormDialogState extends State<TaskFormDialog>
             children: [
               Icon(Icons.inventory_2, size: 64, color: colors.textMuted),
               const SizedBox(height: 16),
+              if (siOrigem != null) ...[
+                Text(
+                  'SI de origem · ${siOrigem.solicitacao}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               Text(
-                'Itens SAP podem ser vinculados após criar a tarefa',
+                siOrigem == null
+                    ? 'Itens SAP podem ser vinculados após criar a tarefa'
+                    : 'O vínculo com esta SI será tentado após criar a tarefa.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: colors.textSecondary),
               ),

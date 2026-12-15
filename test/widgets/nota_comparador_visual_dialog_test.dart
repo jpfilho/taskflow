@@ -10,6 +10,7 @@ import 'package:task2026/models/nota_historico_visual.dart';
 import 'package:task2026/features/media_albums/data/models/media_image.dart';
 import 'package:task2026/services/nota_sap_analise_service.dart';
 import 'package:task2026/widgets/nota_workspace/nota_comparador_visual_dialog.dart';
+import 'package:task2026/widgets/nota_workspace/nota_historico_visual_viewer_dialog.dart';
 
 final kTransparentImage = Uint8List.fromList([
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
@@ -241,6 +242,64 @@ void main() {
   }
 
   group('NotaComparadorVisualDialog - Suíte de Testes Obrigatória', () {
+    testWidgets('Esc fecha comparador e histórico um por vez e devolve o foco', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final focoHistorico = FocusNode();
+      addTearDown(focoHistorico.dispose);
+
+      await tester.pumpWidget(buildAppWrapper(
+        child: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Análise de demonstração'),
+                actions: [
+                  TextButton(
+                    focusNode: focoHistorico,
+                    autofocus: true,
+                    onPressed: () => NotaHistoricoVisualViewerDialog.abrir(
+                      context: context,
+                      itens: [itemAlbum1, itemAlbum2],
+                      indiceInicial: 0,
+                      notaAtual: notaAtual,
+                      anexosAtuais: [anexoFotoAtual1],
+                      analiseService: mockService,
+                    ),
+                    child: const Text('Abrir histórico'),
+                  ),
+                ],
+              ),
+            ),
+            child: const Text('Abrir análise'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Abrir análise'));
+      await tester.pumpAndSettle();
+      expect(focoHistorico.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaHistoricoVisualViewerDialog), findsOneWidget);
+      expect(focoHistorico.hasPrimaryFocus, isFalse);
+
+      await tester.tap(find.text('Comparar com Atual'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(NotaComparadorVisualDialog), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaComparadorVisualDialog), findsNothing);
+      expect(find.byType(NotaHistoricoVisualViewerDialog), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(NotaHistoricoVisualViewerDialog), findsNothing);
+      expect(find.text('Análise de demonstração'), findsOneWidget);
+      expect(focoHistorico.hasPrimaryFocus, isTrue);
+    });
+
     // 1. Abertura do diálogo
     testWidgets('1. Deve abrir o diálogo de comparação visual com sucesso', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 800));
@@ -266,7 +325,8 @@ void main() {
       );
 
       await tester.tap(find.text('Abrir'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.byType(NotaComparadorVisualDialog), findsOneWidget);
       expect(find.text('Comparação Visual'), findsOneWidget);

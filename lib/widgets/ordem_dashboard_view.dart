@@ -16,6 +16,9 @@ class OrdemDashboardView extends StatelessWidget {
   static const Key ordensAbertasLocalLegacyListKey = Key(
     'ordens_abertas_locais_legacy_list',
   );
+  static const Key prazoSectionCardKey = Key('ordens_criticas_atrasadas_card');
+  static const Key topLocaisCardKey = Key('top_5_locais_card');
+  static const Key topGpmsCardKey = Key('top_5_gpms_card');
 
   static Key ordensAbertasLocalRowKey(int index) =>
       ValueKey<String>('ordens_abertas_local_row_$index');
@@ -62,6 +65,10 @@ class OrdemDashboardView extends StatelessWidget {
     return status.contains('ENCE') || status.contains('ENTE');
   }
 
+  double _effectiveTextScale(BuildContext context) {
+    return MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+  }
+
   bool _isClaroNarrow(BuildContext context, bool isMobile) {
     final effectiveTheme = appTheme ?? ThemeService.getCurrentTheme();
     return isMobile &&
@@ -69,6 +76,15 @@ class OrdemDashboardView extends StatelessWidget {
           appTheme: effectiveTheme,
           viewportWidth: MediaQuery.sizeOf(context).width,
         );
+  }
+
+  bool _shouldUseStackedLocalsInClaro(BuildContext context, bool isMobile) {
+    if (_isClaroNarrow(context, isMobile)) return true;
+    final effectiveTheme = appTheme ?? ThemeService.getCurrentTheme();
+    if (effectiveTheme != AppTheme.light) return false;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    return viewportWidth < TFBreakpoints.lg &&
+        _effectiveTextScale(context) >= 1.3;
   }
 
   Map<String, dynamic> _calculateStats(List<Ordem> ordens) {
@@ -285,16 +301,20 @@ class OrdemDashboardView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final textScale = _effectiveTextScale(context);
         final crossAxisCount = constraints.maxWidth < TFBreakpoints.sm
             ? 2
             : (constraints.maxWidth < TFBreakpoints.lg ? 4 : 7);
+        final childAspectRatio = isMobile && textScale >= 1.8
+            ? 1.4
+            : (isMobile ? 1.6 : 1.9);
         return GridView.count(
           crossAxisCount: crossAxisCount,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: TFSpacing.s8,
           crossAxisSpacing: TFSpacing.s8,
-          childAspectRatio: isMobile ? 1.6 : 1.9,
+          childAspectRatio: childAspectRatio,
           children: cards,
         );
       },
@@ -311,56 +331,98 @@ class OrdemDashboardView extends StatelessWidget {
   ) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
+    final textScale = _effectiveTextScale(context);
+    final useStackedHeader = textScale >= 1.6;
 
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? TFSpacing.s8 : TFSpacing.s12,
-        vertical: isMobile ? TFSpacing.s8 : TFSpacing.s8,
-      ),
+    final iconBadge = Container(
+      padding: EdgeInsets.all(useStackedHeader ? 4 : (isMobile ? 6 : 8)),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(TFRadius.r8),
-        border: Border.all(color: colors.borderSubtle),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            padding: EdgeInsets.all(isMobile ? 6 : 8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-            ),
-            child: Icon(icon, color: color, size: isMobile ? 18 : 20),
-          ),
-          SizedBox(width: isMobile ? TFSpacing.s4 : TFSpacing.s8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  value,
-                  style: typography.sectionTitle.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colors.textPrimary,
-                    fontSize: isMobile ? 16 : 18,
-                    height: 1.1,
+      child: Icon(
+        icon,
+        color: color,
+        size: useStackedHeader ? 16 : (isMobile ? 18 : 20),
+      ),
+    );
+
+    final valueText = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        value,
+        maxLines: 1,
+        style: typography.sectionTitle.copyWith(
+          fontWeight: FontWeight.bold,
+          color: colors.textPrimary,
+          fontSize: isMobile ? 16 : 18,
+          height: 1.1,
+        ),
+      ),
+    );
+
+    final titleText = Text(
+      title,
+      style: typography.caption.copyWith(
+        fontSize: isMobile ? 10 : 11,
+        color: colors.textSecondary,
+        height: 1.1,
+      ),
+      maxLines: 2,
+      softWrap: true,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    return Tooltip(
+      message: title,
+      excludeFromSemantics: true,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile
+              ? (textScale >= 1.8 ? 6 : TFSpacing.s8)
+              : TFSpacing.s12,
+          vertical: TFSpacing.s8,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: useStackedHeader
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      iconBadge,
+                      const SizedBox(width: 6),
+                      Expanded(child: valueText),
+                    ],
                   ),
-                ),
-                Text(
-                  title,
-                  style: typography.caption.copyWith(
-                    fontSize: isMobile ? 10 : 11,
-                    color: colors.textSecondary,
-                    height: 1.1,
+                  const SizedBox(height: TFSpacing.s4),
+                  titleText,
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  iconBadge,
+                  SizedBox(width: isMobile ? TFSpacing.s4 : TFSpacing.s8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        valueText,
+                        titleText,
+                      ],
+                    ),
                   ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
+                ],
+              ),
       ),
     );
   }
@@ -392,7 +454,7 @@ class OrdemDashboardView extends StatelessWidget {
         ? topEntries.map((e) => e.value).reduce((a, b) => a > b ? a : b).toDouble()
         : 1.0;
 
-    final useClaroNarrow = _isClaroNarrow(context, isMobile);
+    final useClaroStacked = _shouldUseStackedLocalsInClaro(context, isMobile);
 
     return _buildChartCard(
       context,
@@ -404,8 +466,8 @@ class OrdemDashboardView extends StatelessWidget {
         topEntries,
         maxValue,
         isMobile,
-        useStackedLayout: useClaroNarrow,
-        listKey: useClaroNarrow
+        useStackedLayout: useClaroStacked,
+        listKey: useClaroStacked
             ? ordensAbertasLocalClaroListKey
             : ordensAbertasLocalLegacyListKey,
         attachLocalTestKeys: true,
@@ -599,16 +661,20 @@ class OrdemDashboardView extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             children: [
-              SizedBox(
-                width: isMobile ? 65 : 85,
-                child: Text(
-                  local,
-                  style: typography.caption.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontSize: isMobile ? 10 : 12,
-                    color: colors.textPrimary,
+              Tooltip(
+                message: local,
+                excludeFromSemantics: true,
+                child: SizedBox(
+                  width: isMobile ? 65 : 85,
+                  child: Text(
+                    local,
+                    style: typography.caption.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontSize: isMobile ? 10 : 12,
+                      color: colors.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 8),
@@ -623,8 +689,8 @@ class OrdemDashboardView extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              SizedBox(
-                width: 35,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 35),
                 child: Text(
                   count.toString(),
                   style: typography.caption.copyWith(
@@ -667,8 +733,8 @@ class OrdemDashboardView extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(
             children: [
-              SizedBox(
-                width: isMobile ? 32 : 40,
+              ConstrainedBox(
+                constraints: BoxConstraints(minWidth: isMobile ? 32 : 40),
                 child: Text(
                   labelText,
                   style: typography.caption.copyWith(
@@ -703,8 +769,8 @@ class OrdemDashboardView extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              SizedBox(
-                width: 35,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 35),
                 child: Text(
                   value.toInt().toString(),
                   style: typography.caption.copyWith(
@@ -769,47 +835,43 @@ class OrdemDashboardView extends StatelessWidget {
   Widget _buildPrazoSection(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    final useClaroNarrow = _isClaroNarrow(context, isMobile);
+    final textScale = _effectiveTextScale(context);
     final ordensVencidas = stats['ordensVencidas'] as List<Ordem>;
     final ordensEmRisco = stats['ordensEmRisco'] as List<Ordem>;
 
     return Container(
+      key: prazoSectionCardKey,
       padding: const EdgeInsets.all(TFSpacing.s16),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(TFRadius.r8),
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackHeader = constraints.maxWidth < 460 * textScale;
+          final stackRows = constraints.maxWidth < 680 * textScale;
+
+          final titleRow = Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Icon(Icons.warning_amber, color: colors.danger, size: 20),
               const SizedBox(width: 8),
-              if (useClaroNarrow)
-                Expanded(
-                  child: Text(
-                    'Ordens Críticas / Atrasadas (${ordensVencidas.length})',
-                    style: typography.sectionTitle.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                )
-              else ...[
-                Text(
+              Expanded(
+                child: Text(
                   'Ordens Críticas / Atrasadas (${ordensVencidas.length})',
                   style: typography.sectionTitle.copyWith(
                     fontWeight: FontWeight.bold,
                     color: colors.textPrimary,
                   ),
+                  softWrap: true,
                 ),
-                const Spacer(),
-              ],
-              if (ordensEmRisco.isNotEmpty) ...[
-                if (useClaroNarrow) const SizedBox(width: 8),
-                Container(
+              ),
+            ],
+          );
+
+          final riskBadge = ordensEmRisco.isNotEmpty
+              ? Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: colors.warning.withValues(alpha: 0.12),
@@ -821,36 +883,58 @@ class OrdemDashboardView extends StatelessWidget {
                       color: colors.warning,
                       fontWeight: FontWeight.bold,
                     ),
+                    softWrap: true,
                   ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: TFSpacing.s12),
-          if (ordensVencidas.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: Text(
-                  'Nenhuma ordem aberta atrasada no momento! 🎉',
-                  style: typography.bodyMedium.copyWith(color: colors.success),
-                ),
-              ),
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: ordensVencidas.take(5).length,
-              separatorBuilder: (_, __) => const Divider(height: 16),
-              itemBuilder: (context, index) {
-                final o = ordensVencidas[index];
-                final prazo = o.tolerancia ?? o.fimBase;
-                final diasAtraso = prazo != null ? DateTime.now().difference(prazo).inDays : 0;
+                )
+              : null;
 
-                return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (riskBadge == null)
+                titleRow
+              else if (stackHeader)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
+                    titleRow,
+                    const SizedBox(height: TFSpacing.s8),
+                    riskBadge,
+                  ],
+                )
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: titleRow),
+                    const SizedBox(width: TFSpacing.s8),
+                    riskBadge,
+                  ],
+                ),
+              const SizedBox(height: TFSpacing.s12),
+              if (ordensVencidas.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Text(
+                      'Nenhuma ordem aberta atrasada no momento! 🎉',
+                      textAlign: TextAlign.center,
+                      style: typography.bodyMedium.copyWith(color: colors.success),
+                    ),
+                  ),
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: ordensVencidas.take(5).length,
+                  separatorBuilder: (_, __) => const Divider(height: 16),
+                  itemBuilder: (context, index) {
+                    final o = ordensVencidas[index];
+                    final prazo = o.tolerancia ?? o.fimBase;
+                    final diasAtraso = prazo != null ? DateTime.now().difference(prazo).inDays : 0;
+
+                    final ordemBadge = Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: colors.danger.withValues(alpha: 0.12),
@@ -862,42 +946,183 @@ class OrdemDashboardView extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                           color: colors.danger,
                         ),
+                        softWrap: true,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    if (o.local != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceSecondary,
-                          borderRadius: BorderRadius.circular(TFRadius.r4),
-                        ),
-                        child: Text(
-                          o.local!,
-                          style: typography.caption.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Text(
-                        o.textoBreve ?? o.denominacaoObjeto ?? '-',
-                        style: typography.bodySmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
+                    );
+
+                    final diasAtrasoText = Text(
                       '${diasAtraso}d atrasada',
                       style: typography.caption.copyWith(
                         color: colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
+                    );
+
+                    if (stackRows) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: TFSpacing.s8,
+                            runSpacing: TFSpacing.s4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              ordemBadge,
+                              diasAtrasoText,
+                            ],
+                          ),
+                          if (o.local != null) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                              ),
+                              child: Text(
+                                o.local!,
+                                style: typography.caption.copyWith(fontWeight: FontWeight.bold),
+                                softWrap: true,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 4),
+                          Text(
+                            o.textoBreve ?? o.denominacaoObjeto ?? '-',
+                            style: typography.bodySmall,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      );
+                    }
+
+                    return Row(
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.28,
+                          ),
+                          child: Tooltip(
+                            message: o.ordem,
+                            excludeFromSemantics: true,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: colors.danger.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                              ),
+                              child: Text(
+                                o.ordem,
+                                style: typography.caption.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.danger,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        if (o.local != null) ...[
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * 0.30,
+                            ),
+                            child: Tooltip(
+                              message: o.local!,
+                              excludeFromSemantics: true,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                                ),
+                                child: Text(
+                                  o.local!,
+                                  style: typography.caption.copyWith(fontWeight: FontWeight.bold),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            o.textoBreve ?? o.denominacaoObjeto ?? '-',
+                            style: typography.bodySmall,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        diasAtrasoText,
+                      ],
+                    );
+                  },
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTopRankingCard({
+    required BuildContext context,
+    required Key cardKey,
+    required String title,
+    required List<MapEntry<String, int>> entries,
+    required Color valueColor,
+  }) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+
+    return Container(
+      key: cardKey,
+      padding: const EdgeInsets.all(TFSpacing.s16),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: typography.sectionTitle.copyWith(fontWeight: FontWeight.bold),
+            softWrap: true,
+          ),
+          const SizedBox(height: 12),
+          ...entries.map(
+            (e) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      e.key,
+                      style: typography.bodyMedium,
+                      softWrap: true,
                     ),
-                  ],
-                );
-              },
+                  ),
+                  const SizedBox(width: TFSpacing.s12),
+                  Text(
+                    '${e.value}',
+                    style: typography.bodyMedium.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: valueColor,
+                    ),
+                    textAlign: TextAlign.end,
+                  ),
+                ],
+              ),
             ),
+          ),
         ],
       ),
     );
@@ -905,93 +1130,52 @@ class OrdemDashboardView extends StatelessWidget {
 
   Widget _buildTopLocaisGPMs(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
-    final typography = context.tfTypography;
-    final useClaroNarrow = _isClaroNarrow(context, isMobile);
+    final textScale = _effectiveTextScale(context);
     final porLocal = stats['porLocal'] as Map<String, int>;
     final porGPM = stats['porGPM'] as Map<String, int>;
 
     final topLocais = (porLocal.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(5).toList();
     final topGPMs = (porGPM.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(5).toList();
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(TFSpacing.s16),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-              border: Border.all(color: colors.borderSubtle),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Top 5 Locais com Mais Ordens', style: typography.sectionTitle.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                ...topLocais.map((e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (useClaroNarrow) ...[
-                        Expanded(
-                          child: Text(
-                            e.key,
-                            style: typography.bodyMedium,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: TFSpacing.s8),
-                      ] else
-                        Text(e.key, style: typography.bodyMedium),
-                      Text('${e.value}', style: typography.bodyMedium.copyWith(fontWeight: FontWeight.bold, color: colors.primary)),
-                    ],
-                  ),
-                )),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(TFSpacing.s16),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(TFRadius.r8),
-              border: Border.all(color: colors.borderSubtle),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Top 5 GPMs com Mais Ordens', style: typography.sectionTitle.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                ...topGPMs.map((e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (useClaroNarrow) ...[
-                        Expanded(
-                          child: Text(
-                            e.key,
-                            style: typography.bodyMedium,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: TFSpacing.s8),
-                      ] else
-                        Text(e.key, style: typography.bodyMedium),
-                      Text('${e.value}', style: typography.bodyMedium.copyWith(fontWeight: FontWeight.bold, color: colors.info)),
-                    ],
-                  ),
-                )),
-              ],
-            ),
-          ),
-        ),
-      ],
+    final locaisCard = _buildTopRankingCard(
+      context: context,
+      cardKey: topLocaisCardKey,
+      title: 'Top 5 Locais com Mais Ordens',
+      entries: topLocais,
+      valueColor: colors.primary,
+    );
+
+    final gpmsCard = _buildTopRankingCard(
+      context: context,
+      cardKey: topGpmsCardKey,
+      title: 'Top 5 GPMs com Mais Ordens',
+      entries: topGPMs,
+      valueColor: colors.info,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final shouldStack = isMobile || constraints.maxWidth < 560 * textScale;
+        if (shouldStack) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              locaisCard,
+              const SizedBox(height: TFSpacing.s12),
+              gpmsCard,
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: locaisCard),
+            const SizedBox(width: TFSpacing.s12),
+            Expanded(child: gpmsCard),
+          ],
+        );
+      },
     );
   }
 
@@ -1007,7 +1191,6 @@ class OrdemDashboardView extends StatelessWidget {
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    final useClaroNarrow = _isClaroNarrow(context, isMobile);
 
     return Container(
       key: cardKey,
@@ -1021,29 +1204,21 @@ class OrdemDashboardView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Icon(icon, color: iconColor, size: isMobile ? 18 : 20),
               SizedBox(width: isMobile ? TFSpacing.s8 : TFSpacing.s8),
-              if (useClaroNarrow)
-                Expanded(
-                  child: Text(
-                    title,
-                    style: typography.sectionTitle.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: isMobile ? 14 : 16,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                )
-              else
-                Text(
+              Expanded(
+                child: Text(
                   title,
                   style: typography.sectionTitle.copyWith(
                     fontWeight: FontWeight.bold,
                     fontSize: isMobile ? 14 : 16,
                     color: colors.textPrimary,
                   ),
+                  softWrap: true,
                 ),
+              ),
             ],
           ),
           SizedBox(height: isMobile ? TFSpacing.s12 : TFSpacing.s16),
@@ -1077,6 +1252,8 @@ class OrdemDashboardView extends StatelessWidget {
       child: Center(
         child: Text(
           'Sem dados para exibir em $title',
+          textAlign: TextAlign.center,
+          softWrap: true,
           style: typography.caption.copyWith(color: colors.textSecondary),
         ),
       ),

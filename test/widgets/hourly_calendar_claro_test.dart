@@ -63,6 +63,62 @@ Widget _wrapApp(
   );
 }
 
+class _HourlyRangeHarness extends StatefulWidget {
+  final List<Task> initialTasks;
+  final DateTime initialStartDate;
+  final DateTime initialEndDate;
+  final AppTheme theme;
+
+  const _HourlyRangeHarness({
+    super.key,
+    required this.initialTasks,
+    required this.initialStartDate,
+    required this.initialEndDate,
+    required this.theme,
+  });
+
+  @override
+  State<_HourlyRangeHarness> createState() => _HourlyRangeHarnessState();
+}
+
+class _HourlyRangeHarnessState extends State<_HourlyRangeHarness> {
+  late List<Task> _tasks;
+  late DateTime _startDate;
+  late DateTime _endDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _tasks = widget.initialTasks;
+    _startDate = widget.initialStartDate;
+    _endDate = widget.initialEndDate;
+  }
+
+  void updateRange({
+    required DateTime startDate,
+    required DateTime endDate,
+    required List<Task> tasks,
+  }) {
+    setState(() {
+      _startDate = startDate;
+      _endDate = endDate;
+      _tasks = tasks;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _wrapApp(
+      HourlyCalendarView(
+        tasks: _tasks,
+        startDate: _startDate,
+        endDate: _endDate,
+      ),
+      theme: widget.theme,
+    );
+  }
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -808,5 +864,674 @@ void main() {
         expect(blockColor, Colors.deepPurple.withAlpha(38));
       },
     );
+
+    testWidgets(
+      '${preservedTheme.name}: troca de intervalo no mesmo widget atualiza datas e preserva controlador e identidade legada',
+      (tester) async {
+        tester.view.physicalSize = const Size(1024, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await ThemeService.saveTheme(preservedTheme);
+
+        final harnessKey = GlobalKey<_HourlyRangeHarnessState>();
+        await tester.pumpWidget(
+          _HourlyRangeHarness(
+            key: harnessKey,
+            theme: preservedTheme,
+            initialStartDate: DateTime(2026, 12, 14),
+            initialEndDate: DateTime(2026, 12, 20),
+            initialTasks: [
+              _makeTask(
+                id: 'leg-sem-14',
+                tarefa: 'Legado Semana 14/12',
+                inicio: DateTime(2026, 12, 14, 8, 0),
+                fim: DateTime(2026, 12, 14, 10, 0),
+              ),
+            ],
+          ),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('14/12 • Seg'), findsOneWidget);
+        expect(find.text('20/12 • Dom'), findsOneWidget);
+        expect(find.text('21/12 • Seg'), findsNothing);
+        expect(find.text('Legado Semana 14/12'), findsOneWidget);
+
+        final stateBefore = tester.state(find.byType(HourlyCalendarView));
+        final horizontalFinder = find.byWidgetPredicate(
+          (widget) =>
+              widget is SingleChildScrollView &&
+              widget.scrollDirection == Axis.horizontal,
+        );
+        expect(horizontalFinder, findsOneWidget);
+        final hControllerBefore =
+            tester.widget<SingleChildScrollView>(horizontalFinder).controller!;
+        hControllerBefore.jumpTo(120.0);
+        await tester.pump();
+        expect(hControllerBefore.offset, closeTo(120.0, 0.01));
+
+        harnessKey.currentState!.updateRange(
+          startDate: DateTime(2026, 12, 21),
+          endDate: DateTime(2026, 12, 27),
+          tasks: [
+            _makeTask(
+              id: 'leg-sem-21',
+              tarefa: 'Legado Semana 21/12',
+              inicio: DateTime(2026, 12, 21, 10, 0),
+              fim: DateTime(2026, 12, 21, 12, 0),
+            ),
+          ],
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('14/12 • Seg'), findsNothing);
+        expect(find.text('20/12 • Dom'), findsNothing);
+        expect(find.text('21/12 • Seg'), findsOneWidget);
+        expect(find.text('27/12 • Dom'), findsOneWidget);
+        expect(find.text('Legado Semana 14/12'), findsNothing);
+        expect(find.text('Legado Semana 21/12'), findsOneWidget);
+
+        expect(
+          identical(tester.state(find.byType(HourlyCalendarView)), stateBefore),
+          isTrue,
+        );
+        final hControllerAfter =
+            tester.widget<SingleChildScrollView>(horizontalFinder).controller!;
+        expect(identical(hControllerAfter, hControllerBefore), isTrue);
+        expect(hControllerAfter.offset, closeTo(120.0, 0.01));
+
+        final headerContainer = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text('21/12 • Seg'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (headerContainer.decoration as BoxDecoration).color,
+          Colors.blue[50],
+        );
+        final blockContainer = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text('Legado Semana 21/12'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (blockContainer.decoration as BoxDecoration).color,
+          Colors.deepPurple.withAlpha(38),
+        );
+      },
+    );
+
+    testWidgets(
+      '${preservedTheme.name}: virada do dia e fim exato à meia-noite preservam geometria 24h e identidade legada',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await ThemeService.saveTheme(preservedTheme);
+
+        final tasks = [
+          _makeTask(
+            id: 'leg-virada',
+            tarefa: 'Noturna Legado 22h-02h',
+            inicio: DateTime(2026, 12, 14, 22, 0),
+            fim: DateTime(2026, 12, 15, 2, 0),
+          ),
+          _makeTask(
+            id: 'leg-meia-noite',
+            tarefa: 'Fim Meia-Noite Legado',
+            inicio: DateTime(2026, 12, 15, 22, 0),
+            fim: DateTime(2026, 12, 16, 0, 0),
+          ),
+          _makeTask(
+            id: 'leg-inicio-00',
+            tarefa: 'Início Meia-Noite Legado',
+            inicio: DateTime(2026, 12, 16, 0, 0),
+            fim: DateTime(2026, 12, 16, 2, 0),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          _wrapApp(
+            HourlyCalendarView(
+              tasks: tasks,
+              startDate: DateTime(2026, 12, 14),
+              endDate: DateTime(2026, 12, 16),
+            ),
+            theme: preservedTheme,
+          ),
+        );
+
+        expect(tester.takeException(), isNull);
+
+        for (var h = 0; h < 24; h++) {
+          expect(
+            find.text('${h.toString().padLeft(2, '0')}:00'),
+            findsOneWidget,
+          );
+        }
+
+        final header14Rect = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('14/12 • Seg'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        final header15Rect = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('15/12 • Ter'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        final header16Rect = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('16/12 • Qua'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+
+        final overnightTexts = find.text('Noturna Legado 22h-02h');
+        expect(overnightTexts, findsNWidgets(2));
+        final firstPartFinder = find
+            .ancestor(
+              of: overnightTexts.at(0),
+              matching: find.byType(Positioned),
+            )
+            .first;
+        final secondPartFinder = find
+            .ancestor(
+              of: overnightTexts.at(1),
+              matching: find.byType(Positioned),
+            )
+            .first;
+        final firstPartPos = tester.widget<Positioned>(firstPartFinder);
+        final secondPartPos = tester.widget<Positioned>(secondPartFinder);
+        final firstPartRect = tester.getRect(firstPartFinder);
+        final secondPartRect = tester.getRect(secondPartFinder);
+
+        expect(firstPartPos.top, 22 * 44.0);
+        expect(firstPartPos.height, 88.0);
+        expect(firstPartPos.left, 6.0);
+        expect(firstPartPos.right, 6.0);
+        expect(firstPartRect.left, greaterThanOrEqualTo(header14Rect.left));
+        expect(firstPartRect.right, lessThanOrEqualTo(header14Rect.right));
+
+        expect(secondPartPos.top, 0.0);
+        expect(secondPartPos.height, 88.0);
+        expect(secondPartPos.left, 6.0);
+        expect(secondPartPos.right, 6.0);
+        expect(secondPartRect.left, greaterThanOrEqualTo(header15Rect.left));
+        expect(secondPartRect.right, lessThanOrEqualTo(header15Rect.right));
+
+        // Encerramento exato à meia-noite: 2h em 15/12 e ausente em 16/12
+        final midnightEndFinder = find.text('Fim Meia-Noite Legado');
+        expect(midnightEndFinder, findsOneWidget);
+        final midnightEndPosFinder = find
+            .ancestor(
+              of: midnightEndFinder,
+              matching: find.byType(Positioned),
+            )
+            .first;
+        final midnightEndPos = tester.widget<Positioned>(midnightEndPosFinder);
+        final midnightEndRect = tester.getRect(midnightEndPosFinder);
+        expect(midnightEndPos.top, 22 * 44.0);
+        expect(midnightEndPos.height, 88.0);
+        expect(midnightEndRect.left, greaterThanOrEqualTo(header15Rect.left));
+        expect(midnightEndRect.right, lessThanOrEqualTo(header15Rect.right));
+
+        // Início exato à meia-noite: apenas em 16/12
+        final midnightStartFinder = find.text('Início Meia-Noite Legado');
+        expect(midnightStartFinder, findsOneWidget);
+        final midnightStartPosFinder = find
+            .ancestor(
+              of: midnightStartFinder,
+              matching: find.byType(Positioned),
+            )
+            .first;
+        final midnightStartPos =
+            tester.widget<Positioned>(midnightStartPosFinder);
+        final midnightStartRect = tester.getRect(midnightStartPosFinder);
+        expect(midnightStartPos.top, 0.0);
+        expect(midnightStartPos.height, 88.0);
+        expect(
+          midnightStartRect.left,
+          greaterThanOrEqualTo(header16Rect.left),
+        );
+        expect(
+          midnightStartRect.right,
+          lessThanOrEqualTo(header16Rect.right),
+        );
+
+        // Identidade visual legada intacta
+        final hourText = tester.widget<Text>(find.text('08:00'));
+        expect(hourText.style?.color, Colors.black54);
+        final headerContainer = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text('14/12 • Seg'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (headerContainer.decoration as BoxDecoration).color,
+          Colors.blue[50],
+        );
+        final blockContainer = tester.widget<Container>(
+          find
+              .ancestor(
+                of: midnightEndFinder,
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (blockContainer.decoration as BoxDecoration).color,
+          Colors.deepPurple.withAlpha(38),
+        );
+      },
+    );
   }
+
+  testWidgets(
+    'Claro: troca de intervalo no mesmo widget atualiza cabeçalhos, atividades e preserva controladores de rolagem',
+    (tester) async {
+      tester.view.physicalSize = const Size(1024, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final harnessKey = GlobalKey<_HourlyRangeHarnessState>();
+      await tester.pumpWidget(
+        _HourlyRangeHarness(
+          key: harnessKey,
+          theme: AppTheme.light,
+          initialStartDate: DateTime(2026, 12, 14),
+          initialEndDate: DateTime(2026, 12, 20),
+          initialTasks: [
+            _makeTask(
+              id: 'sem-14',
+              tarefa: 'Inspeção Semana 14/12',
+              inicio: DateTime(2026, 12, 14, 9, 0),
+              fim: DateTime(2026, 12, 14, 11, 0),
+            ),
+          ],
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('14/12 • Seg'), findsOneWidget);
+      expect(find.text('20/12 • Dom'), findsOneWidget);
+      expect(find.text('21/12 • Seg'), findsNothing);
+      expect(find.text('Inspeção Semana 14/12'), findsOneWidget);
+
+      final stateBefore = tester.state(find.byType(HourlyCalendarView));
+      final horizontalFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.horizontal,
+      );
+      final verticalFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.vertical,
+      );
+      expect(horizontalFinder, findsOneWidget);
+      expect(verticalFinder, findsOneWidget);
+
+      final hControllerBefore =
+          tester.widget<SingleChildScrollView>(horizontalFinder).controller!;
+      final vControllerBefore =
+          tester.widget<SingleChildScrollView>(verticalFinder).controller!;
+
+      hControllerBefore.jumpTo(120.0);
+      vControllerBefore.jumpTo(88.0);
+      await tester.pump();
+      expect(hControllerBefore.offset, closeTo(120.0, 0.01));
+      expect(vControllerBefore.offset, closeTo(88.0, 0.01));
+
+      harnessKey.currentState!.updateRange(
+        startDate: DateTime(2026, 12, 21),
+        endDate: DateTime(2026, 12, 27),
+        tasks: [
+          _makeTask(
+            id: 'sem-21',
+            tarefa: 'Manutenção Semana 21/12',
+            inicio: DateTime(2026, 12, 21, 10, 0),
+            fim: DateTime(2026, 12, 21, 12, 0),
+          ),
+        ],
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('14/12 • Seg'), findsNothing);
+      expect(find.text('20/12 • Dom'), findsNothing);
+      expect(find.text('21/12 • Seg'), findsOneWidget);
+      expect(find.text('27/12 • Dom'), findsOneWidget);
+      expect(find.text('Inspeção Semana 14/12'), findsNothing);
+      expect(find.text('Manutenção Semana 21/12'), findsOneWidget);
+
+      final taskPos = tester.widget<Positioned>(
+        find
+            .ancestor(
+              of: find.text('Manutenção Semana 21/12'),
+              matching: find.byType(Positioned),
+            )
+            .first,
+      );
+      expect(taskPos.top, 10 * 44.0);
+      expect(taskPos.height, 2 * 44.0);
+
+      expect(
+        identical(tester.state(find.byType(HourlyCalendarView)), stateBefore),
+        isTrue,
+      );
+      final hControllerAfter =
+          tester.widget<SingleChildScrollView>(horizontalFinder).controller!;
+      final vControllerAfter =
+          tester.widget<SingleChildScrollView>(verticalFinder).controller!;
+      expect(identical(hControllerAfter, hControllerBefore), isTrue);
+      expect(identical(vControllerAfter, vControllerBefore), isTrue);
+      expect(hControllerAfter.offset, closeTo(120.0, 0.01));
+      expect(vControllerAfter.offset, closeTo(88.0, 0.01));
+
+      for (var h = 0; h < 24; h++) {
+        expect(find.text('${h.toString().padLeft(2, '0')}:00'), findsOneWidget);
+      }
+
+      // Redução do intervalo para 2 dias mantém controladores e recalcula a grade sem erros
+      harnessKey.currentState!.updateRange(
+        startDate: DateTime(2026, 12, 28),
+        endDate: DateTime(2026, 12, 29),
+        tasks: [
+          _makeTask(
+            id: 'sem-29',
+            tarefa: 'Revisão 29/12',
+            inicio: DateTime(2026, 12, 29, 8, 0),
+            fim: DateTime(2026, 12, 29, 10, 0),
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('21/12 • Seg'), findsNothing);
+      expect(find.text('28/12 • Seg'), findsOneWidget);
+      expect(find.text('29/12 • Ter'), findsOneWidget);
+      expect(find.text('Manutenção Semana 21/12'), findsNothing);
+      expect(find.text('Revisão 29/12'), findsOneWidget);
+      expect(
+        identical(
+          tester.widget<SingleChildScrollView>(horizontalFinder).controller,
+          hControllerBefore,
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget<SingleChildScrollView>(verticalFinder).controller,
+          vControllerBefore,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'Claro: virada do dia usa 24h na meia-noite (antes, no momento e depois da virada) e preserva precedência',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final tasks = [
+        _makeTask(
+          id: 'virada-22-02',
+          tarefa: 'Inspeção Noturna 22h-02h',
+          inicio: DateTime(2026, 12, 14, 22, 0),
+          fim: DateTime(2026, 12, 15, 2, 0),
+        ),
+        _makeTask(
+          id: 'exec-virada',
+          tarefa: 'Executor Virada 21h-01h',
+          inicio: DateTime(2026, 12, 14, 12, 0),
+          fim: DateTime(2026, 12, 14, 14, 0),
+          ganttSegments: [
+            GanttSegment(
+              dataInicio: DateTime(2026, 12, 14, 8, 0),
+              dataFim: DateTime(2026, 12, 14, 10, 0),
+              label: 'Ignorado',
+              tipo: 'BEA',
+            ),
+          ],
+          executorPeriods: [
+            ExecutorPeriod(
+              executorId: 'ex-noturno',
+              executorNome: 'Maria',
+              periods: [
+                GanttSegment(
+                  dataInicio: DateTime(2026, 12, 14, 21, 0),
+                  dataFim: DateTime(2026, 12, 15, 1, 0),
+                  label: 'Exec Noturno',
+                  tipo: 'BEA',
+                ),
+              ],
+            ),
+          ],
+        ),
+        _makeTask(
+          id: 'fim-meia-noite',
+          tarefa: 'Encerramento Meia-Noite',
+          inicio: DateTime(2026, 12, 15, 22, 0),
+          fim: DateTime(2026, 12, 16, 0, 0),
+        ),
+        _makeTask(
+          id: 'inicio-meia-noite',
+          tarefa: 'Início Meia-Noite',
+          inicio: DateTime(2026, 12, 16, 0, 0),
+          fim: DateTime(2026, 12, 16, 2, 0),
+        ),
+        _makeTask(
+          id: 'seg-virada',
+          tarefa: 'Segmento Virada 22h-01h',
+          inicio: DateTime(2026, 12, 16, 10, 0),
+          fim: DateTime(2026, 12, 16, 12, 0),
+          ganttSegments: [
+            GanttSegment(
+              dataInicio: DateTime(2026, 12, 16, 22, 0),
+              dataFim: DateTime(2026, 12, 17, 1, 0),
+              label: 'Seg Noturno',
+              tipo: 'BEA',
+            ),
+          ],
+        ),
+        _makeTask(
+          id: 'curta-meia-noite',
+          tarefa: 'Checklist 15m Meia-Noite',
+          inicio: DateTime(2026, 12, 16, 23, 45),
+          fim: DateTime(2026, 12, 17, 0, 0),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        _wrapApp(
+          HourlyCalendarView(
+            tasks: tasks,
+            startDate: DateTime(2026, 12, 14),
+            endDate: DateTime(2026, 12, 17),
+          ),
+          theme: AppTheme.light,
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+
+      for (var h = 0; h < 24; h++) {
+        expect(find.text('${h.toString().padLeft(2, '0')}:00'), findsOneWidget);
+      }
+
+      Rect headerRect(String label) => tester.getRect(
+            find
+                .ancestor(
+                  of: find.text(label),
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
+
+      final header14 = headerRect('14/12 • Seg');
+      final header15 = headerRect('15/12 • Ter');
+      final header16 = headerRect('16/12 • Qua');
+      final header17 = headerRect('17/12 • Qui');
+
+      // 1. Atividade das 22h às 02h ocupa 2h (88px) em 14/12 e 2h (88px) em 15/12
+      final overnightTexts = find.text('Inspeção Noturna 22h-02h');
+      expect(overnightTexts, findsNWidgets(2));
+      final night14Finder = find
+          .ancestor(of: overnightTexts.at(0), matching: find.byType(Positioned))
+          .first;
+      final night15Finder = find
+          .ancestor(of: overnightTexts.at(1), matching: find.byType(Positioned))
+          .first;
+      final night14Pos = tester.widget<Positioned>(night14Finder);
+      final night15Pos = tester.widget<Positioned>(night15Finder);
+      final night14Rect = tester.getRect(night14Finder);
+      final night15Rect = tester.getRect(night15Finder);
+
+      expect(night14Pos.top, 22 * 44.0);
+      expect(night14Pos.height, 88.0);
+      expect(night14Rect.height, 88.0);
+      expect(night14Rect.left, greaterThanOrEqualTo(header14.left));
+      expect(night14Rect.right, lessThanOrEqualTo(header14.right));
+
+      expect(night15Pos.top, 0.0);
+      expect(night15Pos.height, 88.0);
+      expect(night15Rect.height, 88.0);
+      expect(night15Rect.left, greaterThanOrEqualTo(header15.left));
+      expect(night15Rect.right, lessThanOrEqualTo(header15.right));
+
+      // 2. Precedência de executorPeriods na virada (21h-01h) + separação de faixas com 22h-02h
+      expect(find.text('08:00 - 10:00'), findsNothing);
+      expect(find.text('12:00 - 14:00'), findsNothing);
+      final execTexts = find.text('Executor Virada 21h-01h');
+      expect(execTexts, findsNWidgets(2));
+      final exec14Finder = find
+          .ancestor(of: execTexts.at(0), matching: find.byType(Positioned))
+          .first;
+      final exec15Finder = find
+          .ancestor(of: execTexts.at(1), matching: find.byType(Positioned))
+          .first;
+      final exec14Pos = tester.widget<Positioned>(exec14Finder);
+      final exec15Pos = tester.widget<Positioned>(exec15Finder);
+      final exec14Rect = tester.getRect(exec14Finder);
+      final exec15Rect = tester.getRect(exec15Finder);
+
+      expect(exec14Pos.top, 21 * 44.0);
+      expect(exec14Pos.height, 3 * 44.0);
+      expect(night14Rect.right, lessThan(exec14Rect.left));
+
+      expect(exec15Pos.top, 0.0);
+      expect(exec15Pos.height, 44.0);
+      expect(night15Rect.right, lessThan(exec15Rect.left));
+
+      // 3. Atividade encerrada exatamente à meia-noite (22h-00h): 88px em 15/12 e ausente em 16/12
+      final midnightEndText = find.text('Encerramento Meia-Noite');
+      expect(midnightEndText, findsOneWidget);
+      final midnightEndFinder = find
+          .ancestor(of: midnightEndText, matching: find.byType(Positioned))
+          .first;
+      final midnightEndPos = tester.widget<Positioned>(midnightEndFinder);
+      final midnightEndRect = tester.getRect(midnightEndFinder);
+      expect(midnightEndPos.top, 22 * 44.0);
+      expect(midnightEndPos.height, 88.0);
+      expect(midnightEndPos.width, 208.0);
+      expect(midnightEndRect.left, greaterThanOrEqualTo(header15.left));
+      expect(midnightEndRect.right, lessThanOrEqualTo(header15.right));
+
+      // 4. Atividade iniciada exatamente à meia-noite (00h-02h): apenas em 16/12
+      final midnightStartText = find.text('Início Meia-Noite');
+      expect(midnightStartText, findsOneWidget);
+      final midnightStartFinder = find
+          .ancestor(of: midnightStartText, matching: find.byType(Positioned))
+          .first;
+      final midnightStartPos = tester.widget<Positioned>(midnightStartFinder);
+      final midnightStartRect = tester.getRect(midnightStartFinder);
+      expect(midnightStartPos.top, 0.0);
+      expect(midnightStartPos.height, 88.0);
+      expect(midnightStartPos.width, 208.0);
+      expect(midnightStartRect.left, greaterThanOrEqualTo(header16.left));
+      expect(midnightStartRect.right, lessThanOrEqualTo(header16.right));
+
+      // 5. Precedência de ganttSegments na virada (22h-01h) ignorando intervalo da tarefa (10h-12h)
+      expect(find.text('10:00 - 12:00'), findsNothing);
+      final segTexts = find.text('Segmento Virada 22h-01h');
+      expect(segTexts, findsNWidgets(2));
+      final seg16Finder = find
+          .ancestor(of: segTexts.at(0), matching: find.byType(Positioned))
+          .first;
+      final seg17Finder = find
+          .ancestor(of: segTexts.at(1), matching: find.byType(Positioned))
+          .first;
+      final seg16Pos = tester.widget<Positioned>(seg16Finder);
+      final seg17Pos = tester.widget<Positioned>(seg17Finder);
+      final seg16Rect = tester.getRect(seg16Finder);
+      final seg17Rect = tester.getRect(seg17Finder);
+
+      expect(seg16Pos.top, 22 * 44.0);
+      expect(seg16Pos.height, 88.0);
+      expect(seg16Rect.left, greaterThanOrEqualTo(header16.left));
+      expect(seg16Rect.right, lessThanOrEqualTo(header16.right));
+
+      expect(seg17Pos.top, 0.0);
+      expect(seg17Pos.height, 44.0);
+      expect(seg17Pos.width, 208.0);
+      expect(seg17Rect.left, greaterThanOrEqualTo(header17.left));
+      expect(seg17Rect.right, lessThanOrEqualTo(header17.right));
+
+      // 6. Atividade curta de 15 min encerrada na meia-noite (23:45-00:00): marca compacta e tooltip apenas em 16/12
+      expect(find.text('Checklist 15m Meia-Noite'), findsNothing);
+      final shortMidnightFinder = find.bySemanticsLabel(
+        'Checklist 15m Meia-Noite, 23:45 - 00:00',
+      );
+      expect(shortMidnightFinder, findsOneWidget);
+      final shortMidnightPosFinder = find
+          .ancestor(of: shortMidnightFinder, matching: find.byType(Positioned))
+          .first;
+      final shortMidnightPos = tester.widget<Positioned>(shortMidnightPosFinder);
+      final shortMidnightRect = tester.getRect(shortMidnightPosFinder);
+      expect(shortMidnightPos.top, 23.75 * 44.0);
+      expect(shortMidnightPos.height, 11.0);
+      expect(shortMidnightRect.left, greaterThanOrEqualTo(header16.left));
+      expect(shortMidnightRect.right, lessThanOrEqualTo(header16.right));
+      expect(seg16Rect.right, lessThan(shortMidnightRect.left));
+
+      await tester.tap(shortMidnightFinder);
+      await tester.pump();
+      expect(
+        find.text('Checklist 15m Meia-Noite\n23:45 - 00:00'),
+        findsOneWidget,
+      );
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+    },
+  );
 }

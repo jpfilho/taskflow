@@ -22,6 +22,7 @@ class WarningsDetailPanel extends StatelessWidget {
   final String? debugTaskId;
   final String? debugTaskStatus;
   final String? debugTaskStatusId;
+  final ScrollController? scrollController;
 
   const WarningsDetailPanel({
     super.key,
@@ -36,6 +37,7 @@ class WarningsDetailPanel extends StatelessWidget {
     this.debugTaskId,
     this.debugTaskStatus,
     this.debugTaskStatusId,
+    this.scrollController,
   });
 
   static const double _panelMaxWidth = 448;
@@ -61,45 +63,144 @@ class WarningsDetailPanel extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(maxWidth: _panelMaxWidth),
       decoration: BoxDecoration(color: bg),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(context, borderColor, isClaroMobile: isClaroMobile),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: isClaroMobile
-                  ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
-                  : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 0),
-                  ...warnings.map(
-                    (w) => _WarningCard(
-                      warning: w,
-                      isClaroMobile: isClaroMobile,
-                    ),
-                  ),
-                  SizedBox(height: isClaroMobile ? 12 : 24),
-                  if (debugTaskId != null ||
-                      debugTaskStatus != null ||
-                      debugTaskStatusId != null)
-                    _buildDebugSection(context),
-                  _buildNoOtherAlerts(theme, isClaroMobile: isClaroMobile),
-                ],
-              ),
-            ),
-          ),
-          _buildFooter(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final mediaQuery = MediaQuery.of(context);
+          final textScale = mediaQuery.textScaler.scale(14) / 14;
+          final availableHeight = constraints.hasBoundedHeight
+              ? constraints.maxHeight
+              : mediaQuery.size.height;
+          final availableWidth = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : mediaQuery.size.width;
+
+          final isCompactHeader =
+              isClaroMobile &&
+              (textScale >= 1.35 ||
+                  availableHeight < 680 ||
+                  availableWidth <= 360);
+
+          final moveSubtitleToBody =
+              taskTarefaLabel.isNotEmpty &&
+              (isCompactHeader ||
+                  textScale >= 1.5 ||
+                  availableHeight < 560 ||
+                  taskTarefaLabel.length > 90);
+
+          final actionButtons = _buildActionButtons(
             context,
-            borderColor,
-            bg,
-            primaryColor,
-            surface,
+            borderColor: borderColor,
+            primaryColor: primaryColor,
+            surface: surface,
             isClaroMobile: isClaroMobile,
-          ),
-        ],
+          );
+
+          final estimatedHeaderHeight =
+              (isCompactHeader ? 24.0 : 40.0) +
+              (isCompactHeader ? 42.0 : 56.0) * textScale +
+              (moveSubtitleToBody || taskTarefaLabel.isEmpty
+                  ? 0.0
+                  : 32.0 * textScale);
+
+          final estimatedFooterHeight = actionButtons.isEmpty
+              ? 0.0
+              : (isClaroMobile ? 28.0 : 48.0) +
+                  actionButtons.length * (34.0 * textScale + 24.0);
+
+          final pinFooter =
+              actionButtons.isNotEmpty &&
+              constraints.hasBoundedHeight &&
+              (availableHeight -
+                      estimatedHeaderHeight -
+                      estimatedFooterHeight >=
+                  220.0);
+
+          final bottomSafePadding = isClaroMobile
+              ? mediaQuery.padding.bottom
+              : 0.0;
+
+          final scrollPadding = isClaroMobile
+              ? EdgeInsets.fromLTRB(
+                  16,
+                  moveSubtitleToBody ? 12 : 16,
+                  16,
+                  16 + (pinFooter ? 0.0 : bottomSafePadding),
+                )
+              : EdgeInsets.fromLTRB(
+                  24,
+                  moveSubtitleToBody ? 16 : 24,
+                  24,
+                  24 + (pinFooter ? 0.0 : bottomSafePadding),
+                );
+
+          final scrollView = SingleChildScrollView(
+            controller: scrollController,
+            physics: scrollController != null
+                ? const AlwaysScrollableScrollPhysics()
+                : null,
+            padding: scrollPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (moveSubtitleToBody)
+                  _buildTaskLabelBanner(
+                    context,
+                    borderColor,
+                    surface,
+                    isClaroMobile: isClaroMobile,
+                  ),
+                ...warnings.map(
+                  (w) => _WarningCard(
+                    warning: w,
+                    isClaroMobile: isClaroMobile,
+                  ),
+                ),
+                SizedBox(height: isClaroMobile ? 12 : 24),
+                if (debugTaskId != null ||
+                    debugTaskStatus != null ||
+                    debugTaskStatusId != null)
+                  _buildDebugSection(context),
+                _buildNoOtherAlerts(theme, isClaroMobile: isClaroMobile),
+                if (actionButtons.isNotEmpty && !pinFooter) ...[
+                  SizedBox(height: isClaroMobile ? 8 : 16),
+                  _buildInlineActionsSection(
+                    context,
+                    borderColor: borderColor,
+                    actionButtons: actionButtons,
+                    isClaroMobile: isClaroMobile,
+                  ),
+                ],
+              ],
+            ),
+          );
+
+          return Column(
+            mainAxisSize: scrollController != null
+                ? MainAxisSize.max
+                : MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(
+                context,
+                borderColor,
+                isClaroMobile: isClaroMobile,
+                isCompactHeader: isCompactHeader,
+                showTaskLabelInHeader: !moveSubtitleToBody,
+              ),
+              Flexible(
+                fit: scrollController != null ? FlexFit.tight : FlexFit.loose,
+                child: scrollView,
+              ),
+              if (pinFooter)
+                _buildFooter(
+                  context,
+                  borderColor,
+                  actionButtons,
+                  isClaroMobile: isClaroMobile,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -330,40 +431,50 @@ class WarningsDetailPanel extends StatelessWidget {
     BuildContext context,
     Color borderColor, {
     required bool isClaroMobile,
+    required bool isCompactHeader,
+    required bool showTaskLabelInHeader,
   }) {
     final theme = Theme.of(context);
+    final titleStyle = isCompactHeader
+        ? theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.onSurface,
+          )
+        : theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.onSurface,
+          );
+
     return Container(
-      padding: isClaroMobile
-          ? const EdgeInsets.fromLTRB(16, 16, 12, 16)
-          : const EdgeInsets.fromLTRB(24, 20, 24, 20),
+      padding: isCompactHeader
+          ? const EdgeInsets.fromLTRB(16, 10, 10, 10)
+          : (isClaroMobile
+                ? const EdgeInsets.fromLTRB(16, 16, 12, 16)
+                : const EdgeInsets.fromLTRB(24, 20, 24, 20)),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: borderColor)),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: showTaskLabelInHeader && taskTarefaLabel.isNotEmpty
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: 32,
-            height: 32,
+            width: isCompactHeader ? 24 : 32,
+            height: isCompactHeader ? 24 : 32,
             child: Icon(
               Icons.warning_amber_rounded,
               color: isClaroMobile ? Colors.amber.shade700 : Colors.amber,
-              size: 28,
+              size: isCompactHeader ? 22 : 28,
             ),
           ),
-          SizedBox(width: isClaroMobile ? 12 : 16),
+          SizedBox(width: isCompactHeader ? 10 : (isClaroMobile ? 12 : 16)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Alertas da tarefa',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                ),
-                if (taskTarefaLabel.isNotEmpty) ...[
+                Text('Alertas da tarefa', style: titleStyle),
+                if (showTaskLabelInHeader && taskTarefaLabel.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   SelectableText(
                     taskTarefaLabel,
@@ -397,6 +508,35 @@ class WarningsDetailPanel extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildTaskLabelBanner(
+    BuildContext context,
+    Color borderColor,
+    Color surface, {
+    required bool isClaroMobile,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: EdgeInsets.only(bottom: isClaroMobile ? 12 : 16),
+      padding: EdgeInsets.symmetric(
+        horizontal: isClaroMobile ? 12 : 14,
+        vertical: isClaroMobile ? 10 : 12,
+      ),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: SelectableText(
+        taskTarefaLabel,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
+          height: 1.3,
+        ),
       ),
     );
   }
@@ -477,29 +617,18 @@ class WarningsDetailPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildFooter(
-    BuildContext context,
-    Color borderColor,
-    Color bg,
-    Color primaryColor,
-    Color surface, {
+  List<Widget> _buildActionButtons(
+    BuildContext context, {
+    required Color borderColor,
+    required Color primaryColor,
+    required Color surface,
     required bool isClaroMobile,
   }) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final footerBg = isDark
-        ? const Color(0xFF1F2937).withValues(alpha: 0.5)
-        : const Color(0xFFF9FAFB);
-
-    final buttonsColumn = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return [
+      if (onUpdateStatus != null)
         FilledButton.icon(
-          onPressed: () {
-            onUpdateStatus?.call();
-            if (onUpdateStatus == null) onClose?.call();
-          },
+          onPressed: onUpdateStatus,
           icon: const Icon(Icons.edit_outlined, size: 20),
           label: Text(
             'Atualizar Status',
@@ -516,12 +645,9 @@ class WarningsDetailPanel extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(height: isClaroMobile ? 8 : 12),
+      if (onAdjustDates != null)
         OutlinedButton.icon(
-          onPressed: () {
-            onAdjustDates?.call();
-            if (onAdjustDates == null) onClose?.call();
-          },
+          onPressed: onAdjustDates,
           icon: const Icon(Icons.calendar_today_outlined, size: 20),
           label: Text(
             'Ajustar Datas',
@@ -539,10 +665,10 @@ class WarningsDetailPanel extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(height: isClaroMobile ? 8 : 12),
+      if (onSnooze != null)
         TextButton(
           onPressed: () {
-            onSnooze?.call();
+            onSnooze!();
             onClose?.call();
           },
           style: isClaroMobile
@@ -567,7 +693,60 @@ class WarningsDetailPanel extends StatelessWidget {
             ),
           ),
         ),
-      ],
+    ];
+  }
+
+  static List<Widget> _withVerticalSpacing(List<Widget> items, double spacing) {
+    if (items.length <= 1) return items;
+    final result = <Widget>[];
+    for (var i = 0; i < items.length; i++) {
+      if (i > 0) result.add(SizedBox(height: spacing));
+      result.add(items[i]);
+    }
+    return result;
+  }
+
+  Widget _buildInlineActionsSection(
+    BuildContext context, {
+    required Color borderColor,
+    required List<Widget> actionButtons,
+    required bool isClaroMobile,
+  }) {
+    return Container(
+      padding: EdgeInsets.only(top: isClaroMobile ? 12 : 16),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: borderColor)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _withVerticalSpacing(
+          actionButtons,
+          isClaroMobile ? 8 : 12,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFooter(
+    BuildContext context,
+    Color borderColor,
+    List<Widget> actionButtons, {
+    required bool isClaroMobile,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final footerBg = isDark
+        ? const Color(0xFF1F2937).withValues(alpha: 0.5)
+        : const Color(0xFFF9FAFB);
+
+    final buttonsColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _withVerticalSpacing(
+        actionButtons,
+        isClaroMobile ? 8 : 12,
+      ),
     );
 
     return Container(

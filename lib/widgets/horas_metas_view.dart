@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +17,110 @@ import '../models/confirmacao.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'common/sap_table_style.dart';
 
+TFSemanticColors _horasResolveColors(BuildContext context) {
+  final ext = Theme.of(context).extension<TaskFlowThemeExtension>();
+  if (ext != null) return ext.colors;
+  return Theme.of(context).brightness == Brightness.dark
+      ? TFSemanticColors.dark()
+      : TFSemanticColors.light();
+}
+
+bool _isHorasClaroTheme(BuildContext context) {
+  if (Theme.of(context).brightness != Brightness.light) {
+    return false;
+  }
+  final colors = _horasResolveColors(context);
+  final isAxia = colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite ||
+      colors.textPrimary == TFPrimitiveColors.axiaNavy;
+  return !isAxia;
+}
+
+double _horasTextScale(BuildContext context) {
+  return MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+}
+
+const List<String> _kHorasMesesCompletos = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+const List<String> _kHorasMesesAbrev = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+];
+
+String _horasNomeMes(int mes) {
+  final idx = (mes - 1).clamp(0, 11);
+  return _kHorasMesesCompletos[idx];
+}
+
+String _horasFmtMilhar(num value, [int decimals = 0]) {
+  final str = value.toStringAsFixed(decimals);
+  if (decimals > 0) {
+    final parts = str.split('.');
+    final intPart = parts[0].replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
+    return '$intPart,${parts[1]}';
+  }
+  return str.replaceAllMapped(
+    RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+    (m) => '${m[1]}.',
+  );
+}
+
+int _horasDiasUteisNoMes(int ano, int mes) {
+  final lastDay = DateTime(ano, mes + 1, 0).day;
+  int count = 0;
+  for (int d = 1; d <= lastDay; d++) {
+    final dt = DateTime(ano, mes, d);
+    if (dt.weekday >= DateTime.monday && dt.weekday <= DateTime.friday) {
+      count++;
+    }
+  }
+  return count;
+}
+
+Color _horasCorStatus(
+  double horasApontadas,
+  double metaMensal,
+  bool semApontamento, {
+  required bool isClaro,
+}) {
+  if (isClaro) {
+    if (semApontamento) return TFPrimitiveColors.red700;
+    if (horasApontadas >= metaMensal) return TFPrimitiveColors.green700;
+    if (horasApontadas >= metaMensal * 0.75) return TFPrimitiveColors.amber700;
+    return TFPrimitiveColors.red700;
+  }
+  if (semApontamento) return DSColors.error;
+  if (horasApontadas >= metaMensal) return DSColors.success;
+  if (horasApontadas >= metaMensal * 0.75) return DSColors.warning;
+  return DSColors.error;
+}
+
 // Axia Design System tokens (cores principais)
 class DSColors {
   static const Color blue = Color(0xFF0000FF); // Primary Blue
@@ -31,16 +137,29 @@ class DSColors {
 
 class HorasMetasView extends StatefulWidget {
   final VoidCallback? onRefresh;
-  const HorasMetasView({super.key, this.onRefresh});
+  final HoraSAPService? service;
+  final DateTime? initialReferenceDate;
+  const HorasMetasView({
+    super.key,
+    this.onRefresh,
+    this.service,
+    this.initialReferenceDate,
+  });
 
   @override
   State<HorasMetasView> createState() => _HorasMetasViewState();
 }
 
-class _HorasMetasViewState extends State<HorasMetasView> {
-  final HoraSAPService _service = HoraSAPService();
+class _HorasMetasViewState extends State<HorasMetasView>
+    with SingleTickerProviderStateMixin {
+  late final HoraSAPService _service;
+  late final TabController _graficoTabController;
+  int _graficoTabIndex = 0;
+
+  DateTime get _now => widget.initialReferenceDate ?? DateTime.now();
+
   String _horaAgoraStr() {
-    final now = DateTime.now();
+    final now = _now;
     final hh = now.hour.toString().padLeft(2, '0');
     final mm = now.minute.toString().padLeft(2, '0');
     return '$hh:$mm';
@@ -55,107 +174,164 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
   /// Formata número com separador de milhar (ponto), ex.: 3120 -> "3.120"
   static String _fmtMilhar(num value, [int decimals = 0]) {
-    final str = value.toStringAsFixed(decimals);
-    if (decimals > 0) {
-      final parts = str.split('.');
-      final intPart = parts[0].replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]}.',
-      );
-      return '$intPart,$parts[1]';
-    }
-    return str.replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]}.',
-    );
+    return _horasFmtMilhar(value, decimals);
   }
 
   List<HorasEmpregadoMes> _dados = [];
   List<HorasEmpregadoMes> _dadosFiltrados = [];
   bool _isLoading = false;
+  bool _falhaAno = false;
+  int _consultaAno = 0;
+  int _consultaGrafico = 0;
+  bool _carregandoGrafico = false;
+  bool _falhaGrafico = false;
   bool _ocultarGraficos = false;
   static const String _prefHideChartsKey = 'horas_metas_hide_charts';
-  int _anoSelecionado = DateTime.now().year;
-  Set<int> _mesesSelecionados = {DateTime.now().month};
+  late int _anoSelecionado;
+  late Set<int> _mesesSelecionados;
 
-  // ... (inside initState or wherever appropriate, though initialization is done at declaration)
+  String _mesesFilterLabel() {
+    if (_mesesSelecionados.isEmpty) return 'Nenhum';
+    if (_mesesSelecionados.length == 12) return 'Todos';
+    if (_mesesSelecionados.length > 2) {
+      return '${_mesesSelecionados.length} meses';
+    }
+    final meses = _mesesSelecionados.toList()..sort();
+    return meses.map((m) => _kHorasMesesAbrev[m - 1]).join(', ');
+  }
 
   Widget _buildMesesFilter() {
-    final meses = [
-      'Janeiro',
-      'Fevereiro',
-      'Março',
-      'Abril',
-      'Maio',
-      'Junho',
-      'Julho',
-      'Agosto',
-      'Setembro',
-      'Outubro',
-      'Novembro',
-      'Dezembro',
-    ];
-    final options = List.generate(12, (i) => '${i + 1} - ${meses[i]}');
-    final selectedValues = _mesesSelecionados
-        .map((m) => '$m - ${meses[m - 1]}')
-        .toSet();
-
-    return GestureDetector(
-      onTap: () async {
-        final newSelection = await showDialog<Set<String>>(
-          context: context,
-          builder: (ctx) => MultiSelectFilterDialog(
-            title: 'Selecionar Meses',
-            options: options,
-            selectedValues: selectedValues,
-            onSelectionChanged: (values) {
-              setState(() {
-                _mesesSelecionados = values
-                    .map((v) => int.parse(v.split(' - ')[0]))
-                    .toSet();
-              });
-              _carregarDados();
-            },
-          ),
-        );
-      },
-      child: Container(
-        constraints: const BoxConstraints(
-          minHeight: 40,
-        ), // Match year dropdown height
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: context.tfColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: _mesesSelecionados.isNotEmpty
-                ? SapTableStyle.toolbarAccent(context)
-                : SapTableStyle.enabledBorderColor(context),
-          ),
-        ),
-        alignment: Alignment.centerLeft,
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                _mesesSelecionados.isEmpty
-                    ? 'Nenhum'
-                    : _mesesSelecionados.length == 12
-                    ? 'Todos'
-                    : _mesesSelecionados.length > 2
-                    ? '${_mesesSelecionados.length} meses'
-                    : _mesesSelecionados
-                          .map((m) => meses[m - 1].substring(0, 3))
-                          .join(', '),
-                style: TextStyle(fontSize: 13, color: context.tfColors.textPrimary, fontWeight: FontWeight.w500),
-                overflow: TextOverflow.ellipsis,
-              ),
+    final colors = _horasResolveColors(context);
+    final isClaro = _isHorasClaroTheme(context);
+    final hasSelection = _mesesSelecionados.isNotEmpty;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+      side: BorderSide(
+        color: hasSelection ? accent : SapTableStyle.enabledBorderColor(context),
+      ),
+    );
+    return Material(
+      color: isClaro && hasSelection
+          ? Color.alphaBlend(accent.withValues(alpha: 0.08), colors.surface)
+          : colors.surface,
+      shape: shape,
+      child: InkWell(
+        onTap: _abrirFiltroMeses,
+        customBorder: shape,
+        focusColor: accent.withValues(alpha: 0.22),
+        child: Semantics(
+          label: 'Meses',
+          child: Container(
+            constraints: BoxConstraints(minHeight: isClaro ? 42 : 40),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _mesesFilterLabel(),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colors.textPrimary,
+                      fontWeight: isClaro && hasSelection
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: colors.textPrimary,
+                ),
+              ],
             ),
-            Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: context.tfColors.textPrimary),
-          ],
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _abrirFiltroMeses() async {
+    final options = List.generate(
+      12,
+      (i) => '${i + 1} - ${_kHorasMesesCompletos[i]}',
+    );
+    final selectedValues = _mesesSelecionados
+        .map((m) => '$m - ${_horasNomeMes(m)}')
+        .toSet();
+    final isClaro = _isHorasClaroTheme(context);
+
+    await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => MultiSelectFilterDialog(
+        title: 'Selecionar Meses',
+        searchHint: 'Pesquisar mês...',
+        options: options,
+        selectedValues: selectedValues,
+        responsiveActions: isClaro,
+        onSelectionChanged: (values) {
+          final meses = values.map((v) => int.parse(v.split(' - ')[0])).toSet();
+          if (setEquals(meses, _mesesSelecionados)) return;
+          setState(() => _mesesSelecionados = meses);
+          _carregarGraficoMetas();
+        },
+      ),
+    );
+  }
+
+  Future<void> _abrirFiltroEmpregados() async {
+    final isClaro = _isHorasClaroTheme(context);
+    final selecionados = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => MultiSelectFilterDialog(
+        title: 'Selecionar Empregados',
+        options: _empregadosDisponiveis,
+        selectedValues: _filtroEmpregados,
+        responsiveActions: isClaro,
+        onSelectionChanged: (values) {
+          setState(() {
+            _filtroEmpregados = values;
+            _aplicarFiltros();
+          });
+        },
+        searchHint: 'Pesquisar empregado...',
+      ),
+    );
+    if (selecionados != null) {
+      setState(() {
+        _filtroEmpregados = selecionados;
+        _aplicarFiltros();
+      });
+      _carregarGraficoMetas();
+    }
+  }
+
+  Future<void> _abrirFiltroStatus() async {
+    final isClaro = _isHorasClaroTheme(context);
+    final selecionados = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => MultiSelectFilterDialog(
+        title: 'Selecionar Status',
+        options: _statusDisponiveis,
+        selectedValues: _filtroStatus,
+        responsiveActions: isClaro,
+        onSelectionChanged: (values) {
+          setState(() {
+            _filtroStatus = values;
+          });
+        },
+      ),
+    );
+    if (selecionados != null) {
+      setState(() {
+        _filtroStatus = selecionados;
+      });
+      _carregarGraficoMetas();
+    }
   }
 
   Set<String> _filtroEmpregados = {}; // Multi-seleção para empregados
@@ -173,8 +349,28 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   @override
   void initState() {
     super.initState();
+    _service = widget.service ?? HoraSAPService();
+    final refDate = _now;
+    _anoSelecionado = refDate.year;
+    _mesesSelecionados = {refDate.month};
+    _graficoTabController = TabController(length: 2, vsync: this);
+    _graficoTabController.addListener(_onGraficoTabChanged);
     _carregarPreferenciaGraficos();
     _carregarDados();
+  }
+
+  void _onGraficoTabChanged() {
+    if (!mounted) return;
+    if (_graficoTabIndex != _graficoTabController.index) {
+      setState(() => _graficoTabIndex = _graficoTabController.index);
+    }
+  }
+
+  @override
+  void dispose() {
+    _graficoTabController.removeListener(_onGraficoTabChanged);
+    _graficoTabController.dispose();
+    super.dispose();
   }
 
   Future<void> _carregarPreferenciaGraficos() async {
@@ -198,46 +394,44 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
   Future<void> _carregarDados() async {
     if (!mounted) return;
+    final consulta = ++_consultaAno;
+    final ano = _anoSelecionado;
+    _consultaGrafico++;
     setState(() {
       _isLoading = true;
+      _falhaAno = false;
+      _dados = [];
+      _dadosFiltrados = [];
+      _empregadosDisponiveis = [];
+      _horasPorDiaChart = null;
+      _carregandoGrafico = false;
+      _falhaGrafico = false;
     });
 
     try {
       // Carregar ano inteiro para o gráfico acumulado mês a mês; filtro por mês é aplicado na exibição
       final dados = await _service.getHorasPorEmpregadoMes(
-        ano: _anoSelecionado,
+        ano: ano,
         mes: null,
       );
 
-      if (mounted) {
-        setState(() {
-          _dados = dados;
-          _atualizarEmpregadosDisponiveis();
-          // Se houver apenas um empregado disponível, selecioná-lo automaticamente
-          if (_filtroEmpregados.isEmpty && _empregadosDisponiveis.length == 1) {
-            _filtroEmpregados = {_empregadosDisponiveis.first};
-          }
-          _aplicarFiltros();
-          _isLoading = false;
-        });
-        if (_mesesSelecionados.isEmpty && mounted) {
-          setState(() => _horasPorDiaChart = null);
-        } else {
-          _carregarGraficoMetas();
-        }
-      }
-    } catch (e) {
-      print('❌ Erro ao carregar dados de metas: $e');
-      if (!mounted) return;
+      if (!mounted || consulta != _consultaAno) return;
       setState(() {
+        _dados = dados;
+        _atualizarEmpregadosDisponiveis();
+        if (_filtroEmpregados.isEmpty && _empregadosDisponiveis.length == 1) {
+          _filtroEmpregados = {_empregadosDisponiveis.first};
+        }
+        _aplicarFiltros();
         _isLoading = false;
       });
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text('Erro ao carregar dados: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _carregarGraficoMetas();
+    } catch (_) {
+      if (!mounted || consulta != _consultaAno) return;
+      setState(() {
+        _isLoading = false;
+        _falhaAno = true;
+      });
     }
   }
 
@@ -478,7 +672,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     double percentualDeveriaAteHoje = 0.0;
     if (meses.isNotEmpty) {
       final ano = _anoSelecionado;
-      final agora = DateTime.now();
+      final agora = _now;
       for (var mes in meses) {
         final diasUteisMes = _diasUteisNoMes(ano, mes);
         double metaDesteMesTodosColaboradores = 0.0;
@@ -535,37 +729,45 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   Future<void> _carregarGraficoMetas() async {
-    if (_mesesSelecionados.isEmpty) {
-      if (mounted) setState(() => _horasPorDiaChart = null);
-      return;
-    }
-
+    if (!mounted || _isLoading || _falhaAno) return;
+    final consulta = ++_consultaGrafico;
+    final ano = _anoSelecionado;
+    final meses = _mesesSelecionados.toList()..sort();
     final matriculas = _dadosDoMesSelecionado
         .map((d) => d.matricula)
         .toSet()
         .toList();
-    if (matriculas.isEmpty) {
-      if (mounted) setState(() => _horasPorDiaChart = null);
-      return;
-    }
+    setState(() {
+      _horasPorDiaChart = null;
+      _carregandoGrafico = matriculas.isNotEmpty;
+      _falhaGrafico = false;
+    });
+    if (matriculas.isEmpty) return;
 
-    // Carregar dados para todos os meses selecionados e agregar
-    final Map<String, double> porDiaAgregado = {};
-
-    for (var mes in _mesesSelecionados) {
-      final porDiaMes = await _service.getHorasAlocadasPorDiaNoMes(
-        _anoSelecionado,
-        mes,
-        matriculas,
-      );
-
-      // Agregar os dados por dia
-      porDiaMes.forEach((data, horas) {
-        porDiaAgregado[data] = (porDiaAgregado[data] ?? 0.0) + horas;
+    final porDiaAgregado = <String, double>{};
+    try {
+      for (final mes in meses) {
+        final porDiaMes = await _service.getHorasAlocadasPorDiaNoMes(ano, mes, matriculas);
+        if (!mounted || consulta != _consultaGrafico) return;
+        for (final entry in porDiaMes.entries) {
+          porDiaAgregado.update(
+            entry.key,
+            (horas) => horas + entry.value,
+            ifAbsent: () => entry.value,
+          );
+        }
+      }
+      setState(() {
+        _horasPorDiaChart = porDiaAgregado;
+        _carregandoGrafico = false;
+      });
+    } catch (_) {
+      if (!mounted || consulta != _consultaGrafico) return;
+      setState(() {
+        _carregandoGrafico = false;
+        _falhaGrafico = true;
       });
     }
-
-    if (mounted) setState(() => _horasPorDiaChart = porDiaAgregado);
   }
 
   /// Abre o dialog com ordens programadas e horas apontadas por ordem (e ordens não programadas).
@@ -578,14 +780,15 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     List<OrdemProgramadaEmpregadoMes> ordensProgramadas = [];
     List<HorasApontadasOrdemMes> horasPorOrdem = [];
     try {
+      final mesConsulta = dado.mes > 0 ? dado.mes : null;
       ordensProgramadas = await _service.getOrdensProgramadasPorEmpregadoMes(
         ano: dado.ano,
-        mes: dado.mes,
+        mes: mesConsulta,
         matriculas: [dado.matricula],
       );
       horasPorOrdem = await _service.getHorasApontadasPorEmpregadoOrdemMes(
         ano: dado.ano,
-        mes: dado.mes,
+        mes: mesConsulta,
         matriculas: [dado.matricula],
       );
     } finally {
@@ -613,451 +816,45 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
     showDialog(
       context: context,
-      builder: (context) {
-        final selecionadas = <String>{};
-        final screenWidth = MediaQuery.of(context).size.width;
-        final screenHeight = MediaQuery.of(context).size.height;
-        final isMobile = Responsive.isMobile(context);
-        final isTablet = Responsive.isTablet(context);
-        // Largura maior e responsiva: mobile quase tela cheia, tablet 92%, desktop até 1400px
-        final dialogWidth = isMobile
-            ? (screenWidth * 0.96).clamp(320.0, screenWidth)
-            : isTablet
-            ? (screenWidth * 0.92).clamp(500.0, screenWidth)
-            : (screenWidth * 0.85).clamp(800.0, 1400.0);
-        final maxContentHeight = (screenHeight * 0.75).clamp(400.0, 800.0);
-        final colSel = isMobile ? 36.0 : 40.0;
-        final colTipo = isMobile ? 44.0 : 52.0;
-        final colOrdem = isMobile ? 82.0 : 100.0;
-        final colSala = isMobile ? 44.0 : 52.0;
-        final colLocal = isMobile ? 60.0 : 90.0;
-        final colTarefa = isMobile ? 100.0 : 140.0;
-        final colStatus = isMobile ? 44.0 : 52.0;
-        const colHoras = 48.0;
-        final colTextoBreve = isMobile
-            ? (dialogWidth -
-                      colTipo -
-                      colOrdem -
-                      colSala -
-                      colLocal -
-                      colTarefa -
-                      colStatus -
-                      colHoras -
-                      48)
-                  .clamp(100.0, 280.0)
-            : (isTablet ? 200.0 : 280.0);
-        return Dialog(
-          backgroundColor: Theme.of(context).dialogBackgroundColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          insetPadding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 12 : 24,
-            vertical: isMobile ? 24 : 48,
-          ),
-          child: SizedBox(
-            width: dialogWidth,
-            height: maxContentHeight,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 20, 8, 12),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.assignment, color: Colors.blue),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Ordens — ${dado.nomeEmpregado}',
-                          style: TextStyle(fontSize: isMobile ? 16 : 18),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 20),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
+      builder: (dialogContext) => HorasMetasOrdensDialogContent(
+        dado: dado,
+        ordensProgramadas: ordensProgramadas,
+        mapHorasPorOrdem: mapHorasPorOrdem,
+        ordensNaoProgramadas: ordensNaoProgramadas,
+        mapDetalhesNaoProgramadas: mapDetalhesNaoProgramadas,
+        onTapTarefa: (taskId) => _navegarParaTarefa(dialogContext, taskId),
+        onAdicionarConfirmacao: (selecionadas) async {
+          if (selecionadas.isEmpty) {
+            ScaffoldMessenger.of(dialogContext).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Selecione uma ordem programada para confirmar',
                 ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${_getNomeMes(dado.mes)}/${dado.ano}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey[700],
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Ordens programadas (atribuídas nas tarefas)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (ordensProgramadas.isEmpty)
-                          Text(
-                            'Nenhuma ordem programada.',
-                            style: TextStyle(
-                              color: Colors.grey[600],
-                              fontSize: 12,
-                            ),
-                          )
-                        else
-                          StatefulBuilder(
-                            builder: (context, setStateDialog) =>
-                                SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Table(
-                                    columnWidths: {
-                                      0: FixedColumnWidth(colSel),
-                                      1: FixedColumnWidth(colTipo),
-                                      2: FixedColumnWidth(colOrdem),
-                                      3: FixedColumnWidth(colSala),
-                                      4: FixedColumnWidth(
-                                        colTextoBreve > 0 ? colTextoBreve : 180,
-                                      ),
-                                      5: FixedColumnWidth(colLocal),
-                                      6: FixedColumnWidth(colTarefa),
-                                      7: FixedColumnWidth(colStatus),
-                                      8: FixedColumnWidth(colHoras),
-                                    },
-                                    border: TableBorder.all(
-                                      color: Colors.grey.shade300,
-                                      width: 0.5,
-                                    ),
-                                    children: [
-                                      TableRow(
-                                        decoration: BoxDecoration(
-                                          color: Colors.grey.shade200,
-                                        ),
-                                        children: [
-                                          _tableCell('Sel.', isHeader: true),
-                                          _tableCell('Tipo', isHeader: true),
-                                          _tableCell('Ordem', isHeader: true),
-                                          _tableCell('Sala', isHeader: true),
-                                          _tableCell(
-                                            'Texto breve',
-                                            isHeader: true,
-                                          ),
-                                          _tableCell('Local', isHeader: true),
-                                          _tableCell('Tarefa', isHeader: true),
-                                          _tableCell('Status', isHeader: true),
-                                          _tableCell('Horas', isHeader: true),
-                                        ],
-                                      ),
-                                      ...ordensProgramadas.map((dados) {
-                                        final horas =
-                                            mapHorasPorOrdem[dados.ordem] ??
-                                            0.0;
-                                        final status = (dados.taskStatus ?? '')
-                                            .toUpperCase()
-                                            .trim();
-                                        final statusBg =
-                                            _corFundoStatusPorStatus(
-                                              status,
-                                              horas,
-                                            );
-                                        final concSemAlocacao =
-                                            status.contains('CONC') &&
-                                            horas == 0;
-                                        return TableRow(
-                                          decoration: concSemAlocacao
-                                              ? BoxDecoration(
-                                                  color: Colors.red.shade50,
-                                                )
-                                              : null,
-                                          children: [
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 6,
-                                                  ),
-                                              child: Checkbox(
-                                                value: selecionadas.contains(
-                                                  dados.ordem,
-                                                ),
-                                                onChanged: (v) {
-                                                  setStateDialog(() {
-                                                    if (v == true) {
-                                                      selecionadas.add(
-                                                        dados.ordem,
-                                                      );
-                                                    } else {
-                                                      selecionadas.remove(
-                                                        dados.ordem,
-                                                      );
-                                                    }
-                                                  });
-                                                },
-                                              ),
-                                            ),
-                                            _tableCell(dados.tipo ?? '-'),
-                                            _tableCell(dados.ordem),
-                                            _tableCell(dados.sala ?? '-'),
-                                            _tableCell(dados.textoBreve ?? '-'),
-                                            _tableCell(
-                                              dados.localDetalhe ?? '-',
-                                            ),
-                                            _tableCellTarefaLink(
-                                              tarefa: dados.taskTarefa ?? '-',
-                                              taskId: dados.taskId,
-                                              onTap:
-                                                  dados.taskId != null &&
-                                                      dados.taskId!.isNotEmpty
-                                                  ? () => _navegarParaTarefa(
-                                                      context,
-                                                      dados.taskId!,
-                                                    )
-                                                  : null,
-                                            ),
-                                            _tableCell(
-                                              dados.taskStatus ?? '-',
-                                              backgroundColor: statusBg,
-                                            ),
-                                            _tableCell(
-                                              horas.toStringAsFixed(1),
-                                            ),
-                                          ],
-                                        );
-                                      }),
-                                    ],
-                                  ),
-                                ),
-                          ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Ordens não programadas (apontou mas não estava na tarefa)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (ordensNaoProgramadas.isEmpty)
-                          Text(
-                            'Nenhuma.',
-                            style: TextStyle(
-                              color: Colors.grey[600],
-                              fontSize: 12,
-                            ),
-                          )
-                        else
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Table(
-                              columnWidths: {
-                                0: FixedColumnWidth(colTipo),
-                                1: FixedColumnWidth(colOrdem),
-                                2: FixedColumnWidth(colSala),
-                                3: FixedColumnWidth(colLocal),
-                                4: FixedColumnWidth(
-                                  colTextoBreve > 0 ? colTextoBreve : 200,
-                                ),
-                                5: FixedColumnWidth(colHoras),
-                              },
-                              border: TableBorder.all(
-                                color: Colors.grey.shade300,
-                                width: 0.5,
-                              ),
-                              children: [
-                                TableRow(
-                                  decoration: BoxDecoration(
-                                    color: Colors.orange.shade100,
-                                  ),
-                                  children: [
-                                    _tableCell('Tipo', isHeader: true),
-                                    _tableCell('Ordem', isHeader: true),
-                                    _tableCell('Sala', isHeader: true),
-                                    _tableCell('Local', isHeader: true),
-                                    _tableCell('Texto breve', isHeader: true),
-                                    _tableCell('Horas', isHeader: true),
-                                  ],
-                                ),
-                                ...ordensNaoProgramadas.map((ordem) {
-                                  final horas = mapHorasPorOrdem[ordem] ?? 0.0;
-                                  final det = mapDetalhesNaoProgramadas[ordem];
-                                  return TableRow(
-                                    children: [
-                                      _tableCell(
-                                        det?['tipo'] ?? '-',
-                                        isOrange: true,
-                                      ),
-                                      _tableCell(ordem, isOrange: true),
-                                      _tableCell(
-                                        det?['sala'] ?? '-',
-                                        isOrange: true,
-                                      ),
-                                      _tableCell(
-                                        det?['local'] ?? '-',
-                                        isOrange: true,
-                                      ),
-                                      _tableCell(
-                                        det?['texto_breve'] ?? '-',
-                                        isOrange: true,
-                                      ),
-                                      _tableCell(
-                                        horas.toStringAsFixed(1),
-                                        isOrange: true,
-                                      ),
-                                    ],
-                                  );
-                                }),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      // Adicionar Confirmação para ordens selecionadas
-                      ElevatedButton.icon(
-                        onPressed: () async {
-                          if (selecionadas.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Selecione uma ordem programada para confirmar',
-                                ),
-                                backgroundColor: Colors.orange,
-                              ),
-                            );
-                            return;
-                          }
-                          final ordem = selecionadas.first;
-                          final conf = Confirmacao(
-                            id: 'new-${DateTime.now().millisecondsSinceEpoch}',
-                            ordem: ordem,
-                            nPessoal: dado.matricula,
-                            nomes: dado.nomeEmpregado,
-                            dataLancamento: DateTime.now(),
-                            unid: 'H',
-                          );
-                          await showDialog(
-                            context: context,
-                            builder: (_) =>
-                                ConfirmacaoFormDialog(confirmacao: conf),
-                          );
-                        },
-                        icon: const Icon(Icons.playlist_add),
-                        label: const Text('Adicionar Confirmação'),
-                      ),
-                      const SizedBox(width: 8),
-                      // Botão para abrir o Design System (HTML bundle em assets/ds)
-                      TextButton.icon(
-                        onPressed: () async {
-                          final uri = Uri.base.resolve(
-                            'assets/ds/design-system.html',
-                          );
-                          await launchUrl(uri, webOnlyWindowName: '_blank');
-                        },
-                        icon: const Icon(Icons.style, size: 18),
-                        label: const Text('Design System'),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Fechar'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// Cor de fundo da célula Status conforme cadastro: CONC+h>0 verde, PROG azul, ANDA laranja.
-  Color? _corFundoStatusPorStatus(String status, double horas) {
-    if (status.contains('CONC')) {
-      return horas > 0 ? Colors.green.shade50 : null;
-    }
-    if (status.contains('PROG')) return Colors.blue.shade50;
-    if (status.contains('ANDA')) return Colors.orange.shade50;
-    return null;
-  }
-
-  Widget _tableCell(
-    String text, {
-    bool isHeader = false,
-    bool isGreen = false,
-    bool isOrange = false,
-    Color? backgroundColor,
-  }) {
-    Color? textColor;
-    if (isHeader) {
-      textColor = Colors.grey[800];
-    } else if (isGreen)
-      textColor = Colors.green[700];
-    else if (isOrange)
-      textColor = Colors.orange[800];
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: isHeader ? FontWeight.w600 : FontWeight.normal,
-          color: textColor,
-        ),
-        overflow: TextOverflow.ellipsis,
-        maxLines: isHeader ? 1 : 2,
-      ),
-    );
-    if (backgroundColor != null) {
-      return Container(color: backgroundColor, child: content);
-    }
-    return content;
-  }
-
-  Widget _tableCellTarefaLink({
-    required String tarefa,
-    required String? taskId,
-    VoidCallback? onTap,
-  }) {
-    final isLink = onTap != null && (taskId ?? '').isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      child: isLink
-          ? InkWell(
-              onTap: onTap,
-              child: Text(
-                tarefa,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.blue[700],
-                  decoration: TextDecoration.underline,
-                  decorationColor: Colors.blue[700],
-                ),
-                overflow: TextOverflow.ellipsis,
-                maxLines: 2,
+                backgroundColor: Colors.orange,
               ),
-            )
-          : Text(
-              tarefa,
-              style: const TextStyle(fontSize: 12),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 2,
-            ),
+            );
+            return;
+          }
+          final ordem = selecionadas.first;
+          final conf = Confirmacao(
+            id: 'new-${_now.millisecondsSinceEpoch}',
+            ordem: ordem,
+            nPessoal: dado.matricula,
+            nomes: dado.nomeEmpregado,
+            dataLancamento: _now,
+            unid: 'H',
+          );
+          await showDialog(
+            context: dialogContext,
+            builder: (_) => ConfirmacaoFormDialog(confirmacao: conf),
+          );
+        },
+        onAbrirDesignSystem: () async {
+          final uri = Uri.base.resolve('assets/ds/design-system.html');
+          await launchUrl(uri, webOnlyWindowName: '_blank');
+        },
+        onFechar: () => Navigator.of(dialogContext).pop(),
+      ),
     );
   }
 
@@ -1095,21 +892,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   String _getNomeMes(int mes) {
-    const meses = [
-      'Janeiro',
-      'Fevereiro',
-      'Março',
-      'Abril',
-      'Maio',
-      'Junho',
-      'Julho',
-      'Agosto',
-      'Setembro',
-      'Outubro',
-      'Novembro',
-      'Dezembro',
-    ];
-    return meses[mes - 1];
+    return _horasNomeMes(mes);
   }
 
   Color _getCorStatus(
@@ -1205,7 +988,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
     if (_mesesSelecionados.isNotEmpty) {
       final ano = _anoSelecionado;
-      final agora = DateTime.now();
+      final agora = _now;
 
       // Para o cálculo "Até Hoje", precisamos somar o realizado e a meta proporcional de cada mês selecionado
       for (var mes in _mesesSelecionados) {
@@ -1293,8 +1076,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 600;
-    final now = DateTime.now();
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 600;
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
+    final now = _now;
+    final temDados = _dados.isNotEmpty;
     final Set<int> monthsAno = _anoSelecionado == now.year
         ? {for (var m = 1; m <= now.month; m++) m}
         : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
@@ -1327,23 +1114,59 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            children: [
-                              _buildFilterDropdown(
-                                label: 'ANO',
-                                width: 82,
-                                child: _buildAnoDropdown(),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _buildFilterDropdown(
-                                  label: 'MÊS',
-                                  width: double.infinity,
-                                  child: _buildMesesFilter(),
+                          if (isClaro && (screenWidth < 360 || textScale >= 1.75)) ...[
+                            _buildFilterDropdown(
+                              label: 'ANO',
+                              width: double.infinity,
+                              child: _buildAnoDropdown(),
+                            ),
+                            const SizedBox(height: 10),
+                            _buildFilterDropdown(
+                              label: 'MÊS',
+                              width: double.infinity,
+                              child: _buildMesesFilter(),
+                            ),
+                          ] else if (isClaro)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  flex: 4,
+                                  child: _buildFilterDropdown(
+                                    label: 'ANO',
+                                    width: double.infinity,
+                                    child: _buildAnoDropdown(),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 6,
+                                  child: _buildFilterDropdown(
+                                    label: 'MÊS',
+                                    width: double.infinity,
+                                    child: _buildMesesFilter(),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Row(
+                              children: [
+                                _buildFilterDropdown(
+                                  label: 'ANO',
+                                  width: 82,
+                                  child: _buildAnoDropdown(),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _buildFilterDropdown(
+                                    label: 'MÊS',
+                                    width: double.infinity,
+                                    child: _buildMesesFilter(),
+                                  ),
+                                ),
+                              ],
+                            ),
                           const SizedBox(height: 12),
                           _buildFilterDropdown(
                             label: 'EMPREGADOS',
@@ -1361,83 +1184,161 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     : LayoutBuilder(
                         builder: (context, constraints) {
                           final maxW = constraints.maxWidth;
-                          final cardAno = _buildResumoInvestCombinadoCard(
-                            metaTotal: (statsAno['metaTotalMes'] as num? ?? 0).toDouble(),
-                            horasAlocadas: (statsAno['horasTotais'] as num? ?? 0).toDouble(),
-                            horasInvestimento: (statsAno['horasInvestimento'] as num? ?? 0).toDouble(),
-                            horasCusteio: (statsAno['horasCusteio'] as num? ?? 0).toDouble(),
-                            scopeLabel: scopeLabelAno,
-                            compact: true,
-                          );
-                          final cardMes = _buildResumoInvestCombinadoCard(
-                            metaTotal: (statsMes['metaTotalMes'] as num? ?? 0).toDouble(),
-                            horasAlocadas: (statsMes['horasTotais'] as num? ?? 0).toDouble(),
-                            horasInvestimento: (statsMes['horasInvestimento'] as num? ?? 0).toDouble(),
-                            horasCusteio: (statsMes['horasCusteio'] as num? ?? 0).toDouble(),
-                            scopeLabel: scopeLabelMeses,
-                            compact: true,
-                          );
+                          final stackClaroCards =
+                              isClaro &&
+                              (maxW < 880 || (maxW < 1080 && textScale > 1.25));
+                          final claroTwoRowFilters =
+                              isClaro && (maxW < 920 && textScale > 1.25);
 
-                          // Em monitores amplos (>= 1560px): Ano | Filtros | Mês em 100% da largura
-                          if (maxW >= 1560) {
-                            return SizedBox(
-                              height: 152,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(flex: 5, child: cardAno),
-                                  const SizedBox(width: 12),
-                                  SizedBox(
-                                    width: 392,
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            _buildFilterDropdown(label: 'ANO', width: 104, child: _buildAnoDropdown()),
-                                            const SizedBox(width: 10),
-                                            Expanded(child: _buildFilterDropdown(label: 'MÊS', width: double.infinity, child: _buildMesesFilter())),
-                                            const SizedBox(width: 10),
-                                            Expanded(child: _buildFilterDropdown(label: 'STATUS', width: double.infinity, child: _buildStatusDropdown())),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        _buildFilterDropdown(label: 'EMPREGADOS', width: double.infinity, child: _buildEmpregadosDropdown()),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(flex: 5, child: cardMes),
-                                ],
-                              ),
+                          final Widget cardAno;
+                          final Widget cardMes;
+                          if (!temDados) {
+                            cardAno = const SizedBox.shrink();
+                            cardMes = const SizedBox.shrink();
+                          } else {
+                            cardAno = _buildResumoInvestCombinadoCard(
+                              metaTotal: (statsAno['metaTotalMes'] as num? ?? 0).toDouble(),
+                              horasAlocadas: (statsAno['horasTotais'] as num? ?? 0).toDouble(),
+                              horasInvestimento: (statsAno['horasInvestimento'] as num? ?? 0).toDouble(),
+                              horasCusteio: (statsAno['horasCusteio'] as num? ?? 0).toDouble(),
+                              scopeLabel: scopeLabelAno,
+                              compact: true,
+                              wrapInIntrinsicHeight: stackClaroCards,
+                            );
+                            cardMes = _buildResumoInvestCombinadoCard(
+                              metaTotal: (statsMes['metaTotalMes'] as num? ?? 0).toDouble(),
+                              horasAlocadas: (statsMes['horasTotais'] as num? ?? 0).toDouble(),
+                              horasInvestimento: (statsMes['horasInvestimento'] as num? ?? 0).toDouble(),
+                              horasCusteio: (statsMes['horasCusteio'] as num? ?? 0).toDouble(),
+                              scopeLabel: scopeLabelMeses,
+                              compact: true,
+                              wrapInIntrinsicHeight: stackClaroCards,
                             );
                           }
 
-                          // Em 1440x900, 1366x768 e Zoom 125%: Filtros em 1 faixa horizontal + Cards lado a lado (50%/50%)
+                          // Em monitores amplos (>= 1560px): Ano | Filtros | Mês em 100% da largura
+                          if (maxW >= 1560 && (!isClaro || textScale <= 1.25)) {
+                            final wideRow = Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: 5, child: cardAno),
+                                const SizedBox(width: 12),
+                                SizedBox(
+                                  width: 392,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          _buildFilterDropdown(label: 'ANO', width: 104, child: _buildAnoDropdown()),
+                                          const SizedBox(width: 10),
+                                          Expanded(child: _buildFilterDropdown(label: 'MÊS', width: double.infinity, child: _buildMesesFilter())),
+                                          const SizedBox(width: 10),
+                                          Expanded(child: _buildFilterDropdown(label: 'STATUS', width: double.infinity, child: _buildStatusDropdown())),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      _buildFilterDropdown(label: 'EMPREGADOS', width: double.infinity, child: _buildEmpregadosDropdown()),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(flex: 5, child: cardMes),
+                              ],
+                            );
+                            return isClaro
+                                ? ConstrainedBox(
+                                    constraints: const BoxConstraints(minHeight: 152),
+                                    child: IntrinsicHeight(child: wideRow),
+                                  )
+                                : SizedBox(height: 152, child: wideRow);
+                          }
+
+                          // Em 1440x900, 1366x768, 768x900 e Zoom 125%-160%
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  _buildFilterDropdown(label: 'ANO', width: 104, child: _buildAnoDropdown()),
-                                  const SizedBox(width: 10),
-                                  _buildFilterDropdown(label: 'MÊS', width: 144, child: _buildMesesFilter()),
-                                  const SizedBox(width: 10),
-                                  _buildFilterDropdown(label: 'STATUS', width: 150, child: _buildStatusDropdown()),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: _buildFilterDropdown(
-                                      label: 'EMPREGADOS',
-                                      width: double.infinity,
-                                      child: _buildEmpregadosDropdown(),
+                              if (claroTwoRowFilters) ...[
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Expanded(
+                                      flex: 2,
+                                      child: _buildFilterDropdown(
+                                        label: 'ANO',
+                                        width: double.infinity,
+                                        child: _buildAnoDropdown(),
+                                      ),
                                     ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      flex: 3,
+                                      child: _buildFilterDropdown(
+                                        label: 'MÊS',
+                                        width: double.infinity,
+                                        child: _buildMesesFilter(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      flex: 3,
+                                      child: _buildFilterDropdown(
+                                        label: 'STATUS',
+                                        width: double.infinity,
+                                        child: _buildStatusDropdown(),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                _buildFilterDropdown(
+                                  label: 'EMPREGADOS',
+                                  width: double.infinity,
+                                  child: _buildEmpregadosDropdown(),
+                                ),
+                              ] else
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    _buildFilterDropdown(label: 'ANO', width: 104, child: _buildAnoDropdown()),
+                                    const SizedBox(width: 10),
+                                    _buildFilterDropdown(label: 'MÊS', width: 144, child: _buildMesesFilter()),
+                                    const SizedBox(width: 10),
+                                    _buildFilterDropdown(label: 'STATUS', width: 150, child: _buildStatusDropdown()),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _buildFilterDropdown(
+                                        label: 'EMPREGADOS',
+                                        width: double.infinity,
+                                        child: _buildEmpregadosDropdown(),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              if (temDados) const SizedBox(height: 10),
+                              if (temDados && isClaro) ...[
+                                if (!stackClaroCards)
+                                  IntrinsicHeight(
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(child: cardAno),
+                                        const SizedBox(width: 12),
+                                        Expanded(child: cardMes),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      cardAno,
+                                      const SizedBox(height: 10),
+                                      cardMes,
+                                    ],
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              if (maxW >= 880)
+                              ] else if (temDados && maxW >= 880)
                                 SizedBox(
                                   height: 150,
                                   child: Row(
@@ -1449,7 +1350,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                     ],
                                   ),
                                 )
-                              else
+                              else if (temDados)
                                 Column(
                                   children: [
                                     SizedBox(height: 150, child: cardAno),
@@ -1462,7 +1363,16 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                         },
                       ),
               ),
-              Container(
+              if (!temDados)
+                _buildEstadoConsulta(
+                  _isLoading
+                      ? 'Carregando dados de $_anoSelecionado...'
+                      : _falhaAno
+                      ? 'Não foi possível carregar os dados de $_anoSelecionado.'
+                      : 'Nenhum dado encontrado para $_anoSelecionado.',
+                  tentarNovamente: _falhaAno ? _carregarDados : null,
+                )
+              else Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 color: colors.background,
                 child: Column(
@@ -1530,37 +1440,287 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     if (_mesesSelecionados.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       if (_ocultarGraficos)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.insert_chart_outlined, size: 16, color: colors.textSecondary),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Gráficos gerenciais recolhidos (${_dadosTabelaMetas.length} colaboradores exibidos abaixo)',
-                                style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w500),
-                              ),
-                              const Spacer(),
-                              TextButton.icon(
+                        isClaro
+                            ? LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final isNarrowBanner =
+                                      constraints.maxWidth < 520 ||
+                                      textScale > 1.3;
+                                  final summaryText = Text(
+                                    'Gráficos gerenciais recolhidos (${_dadosTabelaMetas.length} colaboradores exibidos abaixo)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.textSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    softWrap: true,
+                                  );
+                                  final expandBtn = TextButton.icon(
+                                    onPressed: _toggleOcultarGraficos,
+                                    icon: Icon(
+                                      Icons.unfold_more,
+                                      size: 16,
+                                      color: SapTableStyle.linkColor(context),
+                                    ),
+                                    label: Text(
+                                      'Expandir gráficos',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: SapTableStyle.linkColor(context),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                  );
+                                  return Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.surface,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: SapTableStyle.enabledBorderColor(
+                                          context,
+                                        ),
+                                      ),
+                                    ),
+                                    child: isNarrowBanner
+                                        ? Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          top: 2,
+                                                        ),
+                                                    child: Icon(
+                                                      Icons
+                                                          .insert_chart_outlined,
+                                                      size: 16,
+                                                      color:
+                                                          colors.textSecondary,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(child: summaryText),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: expandBtn,
+                                              ),
+                                            ],
+                                          )
+                                        : Row(
+                                            children: [
+                                              Icon(
+                                                Icons.insert_chart_outlined,
+                                                size: 16,
+                                                color: colors.textSecondary,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(child: summaryText),
+                                              const SizedBox(width: 8),
+                                              expandBtn,
+                                            ],
+                                          ),
+                                  );
+                                },
+                              )
+                            : Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.insert_chart_outlined, size: 16, color: colors.textSecondary),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Gráficos gerenciais recolhidos (${_dadosTabelaMetas.length} colaboradores exibidos abaixo)',
+                                      style: TextStyle(fontSize: 12, color: colors.textSecondary, fontWeight: FontWeight.w500),
+                                    ),
+                                    const Spacer(),
+                                    TextButton.icon(
+                                      onPressed: _toggleOcultarGraficos,
+                                      icon: Icon(Icons.unfold_more, size: 16, color: SapTableStyle.linkColor(context)),
+                                      label: Text(
+                                        'Expandir gráficos',
+                                        style: TextStyle(fontSize: 12, color: SapTableStyle.linkColor(context), fontWeight: FontWeight.w600),
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                      else if (isClaro)
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final availableW = constraints.maxWidth;
+                            final stackDualCharts =
+                                availableW < 1024 || textScale >= 1.5;
+                            final stackTabHeader =
+                                availableW < 920 || textScale > 1.25;
+                            final useScrollableTabs =
+                                availableW < 680 || textScale >= 1.35;
+
+                            final tabBar = TabBar(
+                              controller: _graficoTabController,
+                              isScrollable: useScrollableTabs,
+                              tabAlignment: useScrollableTabs
+                                  ? TabAlignment.start
+                                  : null,
+                              labelColor: SapTableStyle.toolbarAccent(context),
+                              unselectedLabelColor: colors.textSecondary,
+                              indicatorColor:
+                                  SapTableStyle.toolbarAccent(context),
+                              dividerColor: colors.borderSubtle,
+                              onTap: (index) {
+                                if (_graficoTabIndex != index) {
+                                  setState(() => _graficoTabIndex = index);
+                                }
+                              },
+                              tabs: const [
+                                Tab(text: 'Horas acumuladas no mês'),
+                                Tab(text: 'Horas Extras'),
+                              ],
+                            );
+
+                            final collapseButton = Tooltip(
+                              message:
+                                  'Recolher gráficos para ampliar a área da tabela de colaboradores',
+                              child: TextButton.icon(
                                 onPressed: _toggleOcultarGraficos,
-                                icon: Icon(Icons.unfold_more, size: 16, color: SapTableStyle.linkColor(context)),
+                                icon: Icon(
+                                  Icons.unfold_less,
+                                  size: 16,
+                                  color: colors.textSecondary,
+                                ),
                                 label: Text(
-                                  'Expandir gráficos',
-                                  style: TextStyle(fontSize: 12, color: SapTableStyle.linkColor(context), fontWeight: FontWeight.w600),
+                                  'Recolher gráficos',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: colors.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                   minimumSize: Size.zero,
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
                               ),
-                            ],
-                          ),
+                            );
+
+                            final Widget activeTabContent;
+                            if (_graficoTabIndex == 0) {
+                              if (!stackDualCharts) {
+                                activeTabContent = SizedBox(
+                                  height: 372.0,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        flex: 6,
+                                        child: _buildGraficoAcumuladoMes(
+                                          isMobile,
+                                          expandPlot: true,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        flex: 4,
+                                        child: _buildGraficoAnoCombinado(
+                                          isMobile,
+                                          expandPlot: true,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              } else {
+                                final chartPlotH = isMobile ? 224.0 : 256.0;
+                                activeTabContent = Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _buildGraficoAcumuladoMes(
+                                      isMobile,
+                                      expandPlot: false,
+                                      plotHeight: chartPlotH,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    _buildGraficoAnoCombinado(
+                                      isMobile,
+                                      expandPlot: false,
+                                      plotHeight: chartPlotH,
+                                    ),
+                                  ],
+                                );
+                              }
+                            } else {
+                              activeTabContent = _buildGraficoHoraExtra(
+                                isMobile,
+                                expandPlot: false,
+                                plotHeight: isMobile ? 236.0 : 280.0,
+                              );
+                            }
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (stackTabHeader) ...[
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: collapseButton,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  tabBar,
+                                ] else
+                                  Row(
+                                    children: [
+                                      Expanded(child: tabBar),
+                                      const SizedBox(width: 8),
+                                      collapseButton,
+                                    ],
+                                  ),
+                                const SizedBox(height: 8),
+                                activeTabContent,
+                              ],
+                            );
+                          },
                         )
                       else
                         SizedBox(
@@ -1637,14 +1797,9 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   ],
                 ),
               ),
-              Padding(
+              if (temDados) Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: _isLoading
-                    ? const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: CircularProgressIndicator(),
-                      )
-                    : _dadosTabelaMetas.isEmpty
+                child: _dadosTabelaMetas.isEmpty
                     ? Center(
                         child: Text(
                           'Nenhum dado encontrado',
@@ -1658,6 +1813,29 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEstadoConsulta(String mensagem, {VoidCallback? tentarNovamente}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                mensagem,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.tfColors.textSecondary),
+              ),
+            ),
+            if (tentarNovamente != null)
+              TextButton(onPressed: tentarNovamente, child: const Text('Tentar novamente')),
+          ],
         ),
       ),
     );
@@ -1755,198 +1933,278 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
     final headerStyle = SapTableStyle.headerTextStyle(context);
+    final double barTrackWidth = isClaro
+        ? ((isMobile ? 148.0 : 192.0) * textScale.clamp(1.0, 2.0)).roundToDouble()
+        : (isMobile ? 148.0 : 192.0);
+    final double ciMinWidth = isClaro
+        ? ((isMobile ? 78.0 : 92.0) * textScale.clamp(1.0, 1.6)).roundToDouble()
+        : (isMobile ? 70.0 : 88.0);
+    final double numColWidth = isClaro
+        ? ((isMobile ? 62.0 : 78.0) * textScale.clamp(1.0, 1.5)).roundToDouble()
+        : (isMobile ? 60.0 : 76.0);
+    final double effectiveHeadingRowHeight = isClaro
+        ? (SapTableStyle.headingRowHeight * math.max(1.0, textScale * 0.85))
+            .clamp(38.0, 64.0)
+        : SapTableStyle.headingRowHeight;
+    final double effectiveDataRowMinHeight = isClaro
+        ? (46.0 * textScale).clamp(46.0, 112.0)
+        : 46.0;
+    final double effectiveDataRowMaxHeight = isClaro ? double.infinity : 58.0;
 
-    return Container(
-      color: colors.surface,
-      child: SingleChildScrollView(
-        primary: false,
-        scrollDirection: Axis.horizontal,
-        child: SingleChildScrollView(
-          primary: false,
-          child: SapTableStyle.wrapDataTable(
-            context,
-            child: DataTable(
-              border: SapTableStyle.tableBorder(context),
-              headingRowHeight: SapTableStyle.headingRowHeight,
-              dataRowMinHeight: 46,
-              dataRowMaxHeight: 58,
-              columnSpacing: SapTableStyle.columnSpacing,
-              horizontalMargin: SapTableStyle.horizontalMargin,
-              dividerThickness: SapTableStyle.dividerThickness,
-              headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
-              columns: [
-                DataColumn(label: Text('Empregado', style: headerStyle)),
-                DataColumn(label: Text('Matrícula', style: headerStyle)),
-                DataColumn(label: Text('Mês', style: headerStyle)),
-                DataColumn(label: Text('Gráficos', style: headerStyle)),
-                DataColumn(label: Text('C/I', style: headerStyle)),
-                DataColumn(label: Text('Programado', style: headerStyle), numeric: true),
-                DataColumn(label: Text('Alocado', style: headerStyle), numeric: true),
-                DataColumn(label: Text('HCOOM', style: headerStyle), numeric: true),
-                DataColumn(label: Text('HHE050', style: headerStyle), numeric: true),
-                DataColumn(label: Text('HHE100', style: headerStyle), numeric: true),
-                DataColumn(label: Text('Horas Faltantes', style: headerStyle), numeric: true),
-                DataColumn(label: Text('Status', style: headerStyle)),
-                DataColumn(label: Text('Ordens', style: headerStyle)),
-              ],
-          rows: fonteLinhas.map((dado) {
-            final corStatus = _getCorStatus(
-              dado.horasApontadas,
-              dado.metaMensal,
-              dado.semApontamento,
+    final dataTableWidget = SapTableStyle.wrapDataTable(
+      context,
+      child: DataTable(
+        border: SapTableStyle.tableBorder(context),
+        headingRowHeight: effectiveHeadingRowHeight,
+        dataRowMinHeight: effectiveDataRowMinHeight,
+        dataRowMaxHeight: effectiveDataRowMaxHeight,
+        columnSpacing: SapTableStyle.columnSpacing,
+        horizontalMargin: SapTableStyle.horizontalMargin,
+        dividerThickness: SapTableStyle.dividerThickness,
+        headingRowColor: WidgetStateProperty.all(SapTableStyle.headerNavy(context)),
+        columns: [
+          DataColumn(label: Text('Empregado', style: headerStyle)),
+          DataColumn(label: Text('Matrícula', style: headerStyle)),
+          DataColumn(label: Text('Mês', style: headerStyle)),
+          DataColumn(label: Text('Gráficos', style: headerStyle)),
+          DataColumn(label: Text('C/I', style: headerStyle)),
+          DataColumn(label: Text('Programado', style: headerStyle), numeric: true),
+          DataColumn(label: Text('Alocado', style: headerStyle), numeric: true),
+          DataColumn(label: Text('HCOOM', style: headerStyle), numeric: true),
+          DataColumn(label: Text('HHE050', style: headerStyle), numeric: true),
+          DataColumn(label: Text('HHE100', style: headerStyle), numeric: true),
+          DataColumn(label: Text('Horas Faltantes', style: headerStyle), numeric: true),
+          DataColumn(label: Text('Status', style: headerStyle)),
+          DataColumn(label: Text('Ordens', style: headerStyle)),
+        ],
+        rows: fonteLinhas.map((dado) {
+          final corStatus = isClaro
+              ? _horasCorStatus(
+                  dado.horasApontadas,
+                  dado.metaMensal,
+                  dado.semApontamento,
+                  isClaro: true,
+                )
+              : _getCorStatus(
+                  dado.horasApontadas,
+                  dado.metaMensal,
+                  dado.semApontamento,
+                );
+          final statusText = dado.semApontamento
+              ? (dado.horasApontadas == 0
+                    ? 'Não alocou nada ainda'
+                    : 'Sem Apontamento')
+              : dado.horasApontadas >= dado.metaMensal
+              ? 'Meta Atingida'
+              : dado.horasApontadas >= dado.metaMensal * 0.75
+              ? 'Em Risco'
+              : 'Abaixo da Meta';
+
+          final custeioColor = isDark ? const Color(0xFFFB923C) : Colors.orange[800]!;
+          final investColor = isDark ? const Color(0xFFC084FC) : Colors.purple[600]!;
+          final linkBlue = SapTableStyle.linkColor(context);
+          final accentColor = SapTableStyle.toolbarAccent(context);
+          final missingHoursColor = dado.horasFaltantes > 0
+              ? (isClaro ? TFPrimitiveColors.amber700 : DSColors.warning)
+              : (isClaro ? TFPrimitiveColors.green700 : DSColors.success);
+
+          TextStyle numStyle(double v, Color semantic) {
+            final isZero = v.abs() < 0.005;
+            return TextStyle(
+              fontWeight: isZero ? FontWeight.w500 : FontWeight.w700,
+              color: isZero
+                  ? colors.textSecondary.withValues(alpha: isClaro ? 0.72 : 0.55)
+                  : semantic,
+              fontSize: isMobile ? 11 : 12,
+              fontFeatures: const [FontFeature.tabularFigures()],
             );
-            final statusText = dado.semApontamento
-                ? (dado.horasApontadas == 0
-                      ? 'Não alocou nada ainda'
-                      : 'Sem Apontamento')
-                : dado.horasApontadas >= dado.metaMensal
-                ? 'Meta Atingida'
-                : dado.horasApontadas >= dado.metaMensal * 0.75
-                ? 'Em Risco'
-                : 'Abaixo da Meta';
+          }
 
-            final custeioColor = isDark ? const Color(0xFFFB923C) : Colors.orange[800]!;
-            final investColor = isDark ? const Color(0xFFC084FC) : Colors.purple[600]!;
-            final linkBlue = SapTableStyle.linkColor(context);
+          Widget wrapColWidth(double minW, Widget child) {
+            return isClaro
+                ? ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: minW),
+                    child: child,
+                  )
+                : SizedBox(width: minW, child: child);
+          }
 
-            TextStyle numStyle(double v, Color semantic) {
-              final isZero = v.abs() < 0.005;
-              return TextStyle(
-                fontWeight: isZero ? FontWeight.w500 : FontWeight.w700,
-                color: isZero ? colors.textSecondary.withValues(alpha: 0.55) : semantic,
-                fontSize: isMobile ? 11 : 12,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              );
-            }
-
-            return DataRow(
-              // ADD-08C: fundo semântico suave + indicador lateral discreto (evita cansaço visual do fundo rosa forte)
-              color: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.hovered)) {
-                  return SapTableStyle.toolbarAccent(context).withValues(alpha: isDark ? 0.18 : 0.06);
-                }
-                if (dado.semApontamento) {
-                  return colors.danger.withValues(alpha: isDark ? 0.07 : 0.035);
-                }
-                if (dado.horasApontadas >= dado.metaMensal && dado.metaMensal > 0) {
-                  return colors.success.withValues(alpha: isDark ? 0.06 : 0.03);
-                }
-                return null;
-              }),
-              cells: [
-                DataCell(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Indicador lateral semântico ADD-08C (3px)
-                      Container(
-                        width: 3,
-                        height: 32,
-                        margin: const EdgeInsets.only(right: 8),
-                        decoration: BoxDecoration(
-                          color: corStatus,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+          return DataRow(
+            // ADD-08C: fundo semântico suave + indicador lateral discreto (evita cansaço visual do fundo rosa forte)
+            color: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered)) {
+                return SapTableStyle.toolbarAccent(context).withValues(alpha: isDark ? 0.18 : 0.06);
+              }
+              if (dado.semApontamento) {
+                return colors.danger.withValues(alpha: isDark ? 0.07 : 0.035);
+              }
+              if (dado.horasApontadas >= dado.metaMensal && dado.metaMensal > 0) {
+                return colors.success.withValues(alpha: isDark ? 0.06 : 0.03);
+              }
+              return null;
+            }),
+            cells: [
+              DataCell(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Indicador lateral semântico ADD-08C (3px)
+                    Container(
+                      width: 3,
+                      height: 32,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: corStatus,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      Icon(
-                        Icons.person_outline,
-                        size: 16,
-                        color: colors.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          dado.nomeEmpregado,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: colors.textPrimary,
-                            fontSize: isMobile ? 12 : 13,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                DataCell(
-                  Text(
-                    dado.matricula,
-                    style: TextStyle(
-                      fontSize: isMobile ? 12 : 13,
+                    ),
+                    Icon(
+                      Icons.person_outline,
+                      size: 16,
                       color: colors.textSecondary,
                     ),
-                  ),
-                ),
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: DSColors.blue.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      dado.mes == 0
-                          ? 'Selecionados/$_anoSelecionado'
-                          : '${_getNomeMes(dado.mes)}/${dado.ano}',
-                      style: TextStyle(
-                        fontSize: isMobile ? 11 : 12,
-                        fontWeight: FontWeight.w600,
-                        color: DSColors.blue1,
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        dado.nomeEmpregado,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                          fontSize: isMobile ? 12 : 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                  ],
+                ),
+              ),
+              DataCell(
+                Text(
+                  dado.matricula,
+                  style: TextStyle(
+                    fontSize: isMobile ? 12 : 13,
+                    color: colors.textSecondary,
                   ),
                 ),
-                DataCell(
-                  Tooltip(
-                    message:
-                        'Meta individual: ${dado.metaMensal.toStringAsFixed(0)} h\n'
-                        'Programado: ${dado.horasProgramadas.toStringAsFixed(1)} h\n'
-                        'Alocado: ${dado.horasApontadas.toStringAsFixed(2)} h'
-                        '${dado.horasExtras > 0 ? '\nHoras Extras: ${dado.horasExtras.toStringAsFixed(1)} h' : ''}',
+              ),
+              DataCell(
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (isClaro ? accentColor : DSColors.blue)
+                        .withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    dado.mes == 0
+                        ? 'Selecionados/$_anoSelecionado'
+                        : '${_getNomeMes(dado.mes)}/${dado.ano}',
+                    style: TextStyle(
+                      fontSize: isMobile ? 11 : 12,
+                      fontWeight: FontWeight.w600,
+                      color: isClaro ? accentColor : DSColors.blue1,
+                    ),
+                  ),
+                ),
+              ),
+              DataCell(
+                Tooltip(
+                  message:
+                      'Meta individual: ${dado.metaMensal.toStringAsFixed(0)} h\n'
+                      'Programado: ${dado.horasProgramadas.toStringAsFixed(1)} h\n'
+                      'Alocado: ${dado.horasApontadas.toStringAsFixed(2)} h'
+                      '${dado.horasExtras > 0 ? '\nHoras Extras: ${dado.horasExtras.toStringAsFixed(1)} h' : ''}',
+                  child: Padding(
+                    padding: isClaro
+                        ? const EdgeInsets.symmetric(vertical: 4)
+                        : EdgeInsets.zero,
                     child: SizedBox(
-                      width: isMobile ? 148 : 192,
+                      width: barTrackWidth,
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           // Topo: horas programadas / meta do mês
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                dado.horasProgramadas.toStringAsFixed(0),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: linkBlue,
-                                  fontSize: isMobile ? 12 : 13,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
+                          if (isClaro)
+                            Wrap(
+                              spacing: 4,
+                              runSpacing: 2,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  dado.horasProgramadas.toStringAsFixed(0),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: linkBlue,
+                                    fontSize: isMobile ? 12 : 13,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                '/ ${dado.metaMensal.toStringAsFixed(0)}h',
-                                style: TextStyle(
-                                  fontSize: isMobile ? 10.5 : 11.5,
-                                  color: colors.textSecondary,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                Text(
+                                  '/ ${dado.metaMensal.toStringAsFixed(0)}h',
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 10.5 : 11.5,
+                                    color: colors.textSecondary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                'Prog.',
-                                style: TextStyle(
-                                  fontSize: isMobile ? 10 : 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: colors.textSecondary,
+                                Text(
+                                  'Prog.',
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 10 : 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.textSecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            )
+                          else
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  dado.horasProgramadas.toStringAsFixed(0),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: linkBlue,
+                                    fontSize: isMobile ? 12 : 13,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  '/ ${dado.metaMensal.toStringAsFixed(0)}h',
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 10.5 : 11.5,
+                                    color: colors.textSecondary,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    'Prog.',
+                                    style: TextStyle(
+                                      fontSize: isMobile ? 10 : 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: colors.textSecondary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           const SizedBox(height: 2),
                           // Barra de horas programadas (azul)
                           SizedBox(
@@ -1971,7 +2229,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                           ((dado.horasProgramadas /
                                                   dado.metaMensal)
                                               .clamp(0.0, 1.0) *
-                                          (isMobile ? 148 : 192)),
+                                          barTrackWidth),
                                       height: 5,
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(3),
@@ -2005,7 +2263,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                       width:
                                           (dado.horasApontadas / dado.metaMensal)
                                               .clamp(0.0, 1.0) *
-                                          (isMobile ? 148 : 192),
+                                          barTrackWidth,
                                       height: 5,
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(3),
@@ -2018,16 +2276,20 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                                     left:
                                         (dado.horasApontadas / dado.metaMensal)
                                             .clamp(0.0, 1.0) *
-                                        (isMobile ? 148 : 192),
+                                        barTrackWidth,
                                     child: SizedBox(
                                       width:
                                           (dado.horasExtras / dado.metaMensal)
                                               .clamp(0.0, 1.0) *
-                                          (isMobile ? 148 : 192),
+                                          barTrackWidth,
                                       height: 5,
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(3),
-                                        child: Container(color: DSColors.warning),
+                                        child: Container(
+                                          color: isClaro
+                                              ? TFPrimitiveColors.amber600
+                                              : DSColors.warning,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -2036,261 +2298,331 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                           ),
                           const SizedBox(height: 2),
                           // Base: horas alocadas (apontadas) do mês
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                dado.horasApontadas.toStringAsFixed(2),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: corStatus,
-                                  fontSize: isMobile ? 11.5 : 12.5,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
+                          if (isClaro)
+                            Wrap(
+                              spacing: 4,
+                              runSpacing: 2,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  dado.horasApontadas.toStringAsFixed(2),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: corStatus,
+                                    fontSize: isMobile ? 11.5 : 12.5,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                '/ ${dado.metaMensal.toStringAsFixed(0)}h',
-                                style: TextStyle(
-                                  fontSize: isMobile ? 10.5 : 11.5,
-                                  color: colors.textSecondary,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                Text(
+                                  '/ ${dado.metaMensal.toStringAsFixed(0)}h',
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 10.5 : 11.5,
+                                    color: colors.textSecondary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                'Aloc.',
-                                style: TextStyle(
-                                  fontSize: isMobile ? 10 : 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: colors.textSecondary,
+                                Text(
+                                  'Aloc.',
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 10 : 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.textSecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            )
+                          else
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  dado.horasApontadas.toStringAsFixed(2),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: corStatus,
+                                    fontSize: isMobile ? 11.5 : 12.5,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  '/ ${dado.metaMensal.toStringAsFixed(0)}h',
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 10.5 : 11.5,
+                                    color: colors.textSecondary,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    'Aloc.',
+                                    style: TextStyle(
+                                      fontSize: isMobile ? 10 : 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: colors.textSecondary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
                   ),
                 ),
-                // Coluna C/I (Custeio / Investimento)
-                DataCell(
-                  SizedBox(
-                    width: isMobile ? 70 : 88,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Custeio',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: custeioColor,
-                            fontSize: isMobile ? 10 : 11,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          'Investimento',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: investColor,
-                            fontSize: isMobile ? 10 : 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Coluna Programado (duas linhas: Custeio e Investimento)
-                DataCell(
-                  SizedBox(
-                    width: isMobile ? 60 : 76,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          dado.horasProgramadasCusteio.toStringAsFixed(0),
-                          style: numStyle(dado.horasProgramadasCusteio, custeioColor),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          dado.horasProgramadasInvestimento.toStringAsFixed(0),
-                          style: numStyle(dado.horasProgramadasInvestimento, investColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Coluna Alocado (duas linhas: Custeio e Investimento)
-                DataCell(
-                  SizedBox(
-                    width: isMobile ? 60 : 76,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          dado.horasCusteio.toStringAsFixed(0),
-                          style: numStyle(dado.horasCusteio, custeioColor),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          dado.horasInvestimento.toStringAsFixed(0),
-                          style: numStyle(dado.horasInvestimento, investColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Coluna HCOOM (horas comuns = sem HHE)
-                DataCell(
-                  SizedBox(
-                    width: isMobile ? 60 : 76,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          ((dado.horasCusteio - dado.horasExtrasCusteio).clamp(0.0, double.infinity)).toStringAsFixed(0),
-                          style: numStyle((dado.horasCusteio - dado.horasExtrasCusteio).clamp(0.0, double.infinity), custeioColor),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          ((dado.horasInvestimento - dado.horasExtrasInvestimento).clamp(0.0, double.infinity)).toStringAsFixed(0),
-                          style: numStyle((dado.horasInvestimento - dado.horasExtrasInvestimento).clamp(0.0, double.infinity), investColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Coluna HHE050
-                DataCell(
-                  SizedBox(
-                    width: isMobile ? 60 : 76,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          dado.horasExtras50Custeio.toStringAsFixed(0),
-                          style: numStyle(dado.horasExtras50Custeio, custeioColor),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          dado.horasExtras50Investimento.toStringAsFixed(0),
-                          style: numStyle(dado.horasExtras50Investimento, investColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Coluna HHE100
-                DataCell(
-                  SizedBox(
-                    width: isMobile ? 60 : 76,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          dado.horasExtras100Custeio.toStringAsFixed(0),
-                          style: numStyle(dado.horasExtras100Custeio, custeioColor),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          dado.horasExtras100Investimento.toStringAsFixed(0),
-                          style: numStyle(dado.horasExtras100Investimento, investColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                DataCell(
-                  Row(
+              ),
+              // Coluna C/I (Custeio / Investimento)
+              DataCell(
+                wrapColWidth(
+                  ciMinWidth,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        dado.horasFaltantes > 0
-                            ? Icons.trending_down
-                            : Icons.check_circle,
-                        size: 16,
-                        color: dado.horasFaltantes > 0
-                            ? DSColors.warning
-                            : DSColors.success,
-                      ),
-                      const SizedBox(width: 4),
                       Text(
-                        dado.horasFaltantes.toStringAsFixed(2),
+                        'Custeio',
+                        maxLines: 1,
+                        softWrap: false,
                         style: TextStyle(
-                          color: dado.horasFaltantes > 0
-                              ? DSColors.warning
-                              : DSColors.success,
                           fontWeight: FontWeight.w600,
-                          fontSize: isMobile ? 12 : 14,
+                          color: custeioColor,
+                          fontSize: isMobile ? 10 : 11,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'Investimento',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: investColor,
+                          fontSize: isMobile ? 10 : 11,
                         ),
                       ),
                     ],
                   ),
                 ),
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: corStatus.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: corStatus, width: 1.5),
-                    ),
-                    child: Text(
-                      statusText,
-                      style: TextStyle(
-                        color: corStatus,
-                        fontSize: isMobile ? 10 : 11,
-                        fontWeight: FontWeight.bold,
+              ),
+              // Coluna Programado (duas linhas: Custeio e Investimento)
+              DataCell(
+                wrapColWidth(
+                  numColWidth,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dado.horasProgramadasCusteio.toStringAsFixed(0),
+                        style: numStyle(dado.horasProgramadasCusteio, custeioColor),
                       ),
-                    ),
+                      const SizedBox(height: 5),
+                      Text(
+                        dado.horasProgramadasInvestimento.toStringAsFixed(0),
+                        style: numStyle(dado.horasProgramadasInvestimento, investColor),
+                      ),
+                    ],
                   ),
                 ),
-                DataCell(
-                  TextButton.icon(
-                    onPressed: () => _mostrarOrdensEmpregadoMes(dado),
-                    icon: const Icon(
-                      Icons.assignment,
+              ),
+              // Coluna Alocado (duas linhas: Custeio e Investimento)
+              DataCell(
+                wrapColWidth(
+                  numColWidth,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dado.horasCusteio.toStringAsFixed(0),
+                        style: numStyle(dado.horasCusteio, custeioColor),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        dado.horasInvestimento.toStringAsFixed(0),
+                        style: numStyle(dado.horasInvestimento, investColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Coluna HCOOM (horas comuns = sem HHE)
+              DataCell(
+                wrapColWidth(
+                  numColWidth,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        ((dado.horasCusteio - dado.horasExtrasCusteio).clamp(0.0, double.infinity)).toStringAsFixed(0),
+                        style: numStyle((dado.horasCusteio - dado.horasExtrasCusteio).clamp(0.0, double.infinity), custeioColor),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        ((dado.horasInvestimento - dado.horasExtrasInvestimento).clamp(0.0, double.infinity)).toStringAsFixed(0),
+                        style: numStyle((dado.horasInvestimento - dado.horasExtrasInvestimento).clamp(0.0, double.infinity), investColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Coluna HHE050
+              DataCell(
+                wrapColWidth(
+                  numColWidth,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dado.horasExtras50Custeio.toStringAsFixed(0),
+                        style: numStyle(dado.horasExtras50Custeio, custeioColor),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        dado.horasExtras50Investimento.toStringAsFixed(0),
+                        style: numStyle(dado.horasExtras50Investimento, investColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Coluna HHE100
+              DataCell(
+                wrapColWidth(
+                  numColWidth,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dado.horasExtras100Custeio.toStringAsFixed(0),
+                        style: numStyle(dado.horasExtras100Custeio, custeioColor),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        dado.horasExtras100Investimento.toStringAsFixed(0),
+                        style: numStyle(dado.horasExtras100Investimento, investColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              DataCell(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      dado.horasFaltantes > 0
+                          ? Icons.trending_down
+                          : Icons.check_circle,
                       size: 16,
-                      color: DSColors.blue1,
+                      color: missingHoursColor,
                     ),
-                    label: Text(
-                      'Ver',
+                    const SizedBox(width: 4),
+                    Text(
+                      dado.horasFaltantes.toStringAsFixed(2),
                       style: TextStyle(
-                        fontSize: isMobile ? 11 : 12,
-                        color: DSColors.blue1,
+                        color: missingHoursColor,
+                        fontWeight: FontWeight.w600,
+                        fontSize: isMobile ? 12 : 14,
                       ),
+                    ),
+                  ],
+                ),
+              ),
+              DataCell(
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: corStatus.withValues(alpha: isClaro ? 0.12 : 0.15),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: corStatus, width: 1.5),
+                  ),
+                  child: Text(
+                    statusText,
+                    style: TextStyle(
+                      color: corStatus,
+                      fontSize: isMobile ? 10 : 11,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-              ],
-            );
-          }).toList(),
-            ),
-          ),
-        ),
+              ),
+              DataCell(
+                TextButton.icon(
+                  onPressed: () => _mostrarOrdensEmpregadoMes(dado),
+                  icon: Icon(
+                    Icons.assignment,
+                    size: 16,
+                    color: isClaro ? linkBlue : DSColors.blue1,
+                  ),
+                  label: Text(
+                    'Ver',
+                    style: TextStyle(
+                      fontSize: isMobile ? 11 : 12,
+                      fontWeight: isClaro ? FontWeight.w600 : FontWeight.normal,
+                      color: isClaro ? linkBlue : DSColors.blue1,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }).toList(),
+      ),
+    );
+
+    return Container(
+      color: colors.surface,
+      child: SingleChildScrollView(
+        primary: false,
+        scrollDirection: Axis.horizontal,
+        child: isClaro
+            ? dataTableWidget
+            : SingleChildScrollView(
+                primary: false,
+                child: dataTableWidget,
+              ),
       ),
     );
   }
 
-  Widget _buildGraficoAcumuladoMes(bool isMobile) {
+  Widget _buildGraficoAcumuladoMes(
+    bool isMobile, {
+    bool expandPlot = true,
+    double plotHeight = 230.0,
+  }) {
     final ano = _anoSelecionado;
     if (_mesesSelecionados.isEmpty) return const SizedBox.shrink();
+    if (_carregandoGrafico || _falhaGrafico) {
+      final estado = _buildEstadoConsulta(
+        _carregandoGrafico
+            ? 'Carregando horas por dia...'
+            : 'Não foi possível carregar as horas por dia.',
+        tentarNovamente: _falhaGrafico ? _carregarGraficoMetas : null,
+      );
+      return expandPlot ? estado : SizedBox(height: plotHeight, child: estado);
+    }
+
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
 
     // Para múltiplos meses, vamos concatenar os dias de cada mês no eixo X
     final numEmpregados = _dadosTabelaMetas
@@ -2310,7 +2642,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       (s, d) => s + d.horasInvestimento,
     );
 
-    final hoje = DateTime.now();
+    final hoje = _now;
 
     double acumPossivel = 0;
     double acumAlocado = 0;
@@ -2321,6 +2653,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
     // Labels para o eixo X (dia/mês)
     final Map<int, String> xLabels = {};
+    final Map<int, String> xLabelsCompact = {};
     int xPosition = 0;
 
     // Ordenar meses para exibição sequencial
@@ -2330,6 +2663,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       final lastDay = DateTime(ano, mes + 1, 0).day;
       final mesmoMesAno = hoje.year == ano && hoje.month == mes;
       final diaHoje = hoje.day;
+      final mesAbbr = _getNomeMes(mes).substring(0, 3);
 
       for (int d = 1; d <= lastDay; d++) {
         final dt = DateTime(ano, mes, d);
@@ -2363,11 +2697,23 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
         // Adicionar label a cada 5 dias ou no primeiro/último dia do mês
         if (d == 1 || d == lastDay || d % 5 == 0) {
-          xLabels[xPosition] = '$d/${_getNomeMes(mes).substring(0, 3)}';
+          xLabels[xPosition] = '$d/$mesAbbr';
+        }
+        if (mesesOrdenados.length == 1) {
+          if (d == 1 || d == 15 || d == lastDay) {
+            xLabelsCompact[xPosition] = '$d/$mesAbbr';
+          }
+        } else if (d == 1) {
+          xLabelsCompact[xPosition] = mesAbbr;
         }
 
         xPosition++;
       }
+    }
+    if (mesesOrdenados.length > 1 && xPosition > 0) {
+      final lastMes = mesesOrdenados.last;
+      xLabelsCompact[xPosition - 1] =
+          '${DateTime(ano, lastMes + 1, 0).day}/${_getNomeMes(lastMes).substring(0, 3)}';
     }
 
     final maxY = [
@@ -2387,44 +2733,583 @@ class _HorasMetasViewState extends State<HorasMetasView> {
         isCurved: false,
         color: Colors.indigo,
         barWidth: 3,
-        dotData: FlDotData(show: true),
+        dotData: FlDotData(show: !isClaro || xPosition <= 40),
       ),
       LineChartBarData(
         spots: spotsAlocado,
         isCurved: false,
         color: Colors.teal,
         barWidth: 3,
-        dotData: FlDotData(show: true),
+        dotData: FlDotData(show: !isClaro || xPosition <= 40),
       ),
       LineChartBarData(
         spots: spotsCusteio,
         isCurved: false,
         color: Colors.orange[800],
         barWidth: 2,
-        dotData: FlDotData(show: true),
+        dotData: FlDotData(show: !isClaro),
       ),
       LineChartBarData(
         spots: spotsInvestimento,
         isCurved: false,
         color: Colors.purple.shade600,
         barWidth: 2,
-        dotData: FlDotData(show: true),
+        dotData: FlDotData(show: !isClaro),
       ),
     ];
     const indiceBarraHoje =
         4; // 0=possível, 1=alocado, 2=custeio, 3=investimento, 4=hoje
 
     final colors = context.tfColors;
+
+    Widget buildClaroChartPlot() {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final h = constraints.maxHeight;
+          final leftReserved = (42.0 * textScale).clamp(42.0, 74.0);
+          final bottomReserved = (22.0 * textScale).clamp(22.0, 44.0);
+          final plotW = math.max(1.0, w - leftReserved);
+          final plotH = math.max(1.0, h - bottomReserved);
+          final useCompactTicks = plotW < 360 || textScale >= 1.45;
+          final activeXLabels = useCompactTicks ? xLabelsCompact : xLabels;
+          final maxXVal = math.max(1, xPosition - 1).toDouble();
+
+          final showOnlyPrimaryPills = w < 440 || textScale >= 1.5;
+          final pillH = (16.0 * textScale).clamp(16.0, 32.0);
+          final estPillW = (54.0 * textScale).clamp(52.0, 112.0);
+
+          final spotP = spotsPossivel.isNotEmpty ? spotsPossivel.last : null;
+          final spotA = spotsAlocado.isNotEmpty ? spotsAlocado.last : null;
+          final spotC = spotsCusteio.isNotEmpty ? spotsCusteio.last : null;
+          final spotI = spotsInvestimento.isNotEmpty
+              ? spotsInvestimento.last
+              : null;
+
+          double topFor(double y) => plotH - (y / maxYScale) * plotH;
+          double clampLeft(double x) =>
+              x.clamp(leftReserved + 4.0, math.max(leftReserved + 4.0, w - estPillW - 4.0));
+          double clampTop(double y) =>
+              y.clamp(2.0, math.max(2.0, plotH - pillH - 2.0));
+
+          final xUltimo = spotA == null
+              ? leftReserved
+              : leftReserved + (maxXVal > 0 ? (spotA.x / maxXVal) * plotW : 0);
+
+          Widget buildPill(String text, Color bg) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: bg.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(4),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 2,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 1,
+              softWrap: false,
+            ),
+          );
+
+          final topP = spotP != null ? clampTop(topFor(spotP.y) - 8) : 2.0;
+          double topA = spotA != null ? clampTop(topFor(spotA.y) - 8) : 2.0;
+          if ((topA - topP).abs() < pillH + 3) {
+            topA = clampTop(
+              topP + pillH + 4 <= plotH - pillH - 2
+                  ? topP + pillH + 4
+                  : topP - pillH - 4,
+            );
+          }
+
+          return Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: maxXVal,
+                  minY: 0,
+                  maxY: maxYScale,
+                  lineBarsData: lineBars,
+                  showingTooltipIndicators: const [],
+                  titlesData: FlTitlesData(
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: leftReserved,
+                        interval: intervalY,
+                        getTitlesWidget: (value, meta) => Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                _fmtMilhar(value),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: colors.textSecondary,
+                                ),
+                                maxLines: 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        interval: 1,
+                        reservedSize: bottomReserved,
+                        getTitlesWidget: (value, meta) {
+                          final xPos = value.toInt();
+                          if (activeXLabels.containsKey(xPos)) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  activeXLabels[xPos]!,
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: colors.textSecondary,
+                                  ),
+                                  maxLines: 1,
+                                ),
+                              ),
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        },
+                      ),
+                    ),
+                  ),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: intervalY,
+                    getDrawingHorizontalLine: (value) => FlLine(
+                      color: colors.borderSubtle,
+                      strokeWidth: 1,
+                    ),
+                  ),
+                  borderData: FlBorderData(show: false),
+                  lineTouchData: LineTouchData(
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipItems: (touchedSpots) =>
+                          touchedSpots.map((s) {
+                            if (s.barIndex == indiceBarraHoje) {
+                              return const LineTooltipItem(
+                                'Hoje',
+                                TextStyle(
+                                  color: Colors.orange,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                ),
+                              );
+                            }
+                            final color = s.barIndex == 0
+                                ? Colors.indigo
+                                : s.barIndex == 1
+                                ? Colors.teal
+                                : s.barIndex == 2
+                                ? Colors.orange[800]
+                                : Colors.purple.shade600;
+                            final label = s.barIndex == 0
+                                ? 'Possível'
+                                : s.barIndex == 1
+                                ? 'Alocado'
+                                : s.barIndex == 2
+                                ? 'Custeio'
+                                : 'Invest.';
+                            return LineTooltipItem(
+                              '$label: ${_fmtMilhar(s.y)} h',
+                              TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            );
+                          }).toList(),
+                    ),
+                  ),
+                ),
+              ),
+              if (spotP != null &&
+                  spotA != null &&
+                  maxYScale > 0 &&
+                  w >= 140 &&
+                  plotH >= pillH * 2 + 8) ...[
+                Positioned(
+                  left: clampLeft(xUltimo - estPillW - 4),
+                  top: topP,
+                  child: buildPill('${_fmtMilhar(spotP.y)} h', Colors.indigo),
+                ),
+                Positioned(
+                  left: clampLeft(xUltimo + 4),
+                  top: topA,
+                  child: buildPill('${_fmtMilhar(spotA.y)} h', Colors.teal),
+                ),
+                if (!showOnlyPrimaryPills && spotC != null)
+                  Positioned(
+                    left: clampLeft(xUltimo - estPillW - 4),
+                    top: clampTop(topFor(spotC.y) + 10),
+                    child: buildPill(
+                      '${_fmtMilhar(spotC.y)} h',
+                      Colors.orange[800]!,
+                    ),
+                  ),
+                if (!showOnlyPrimaryPills && spotI != null)
+                  Positioned(
+                    left: clampLeft(xUltimo + 4),
+                    top: clampTop(topFor(spotI.y) + 10),
+                    child: buildPill(
+                      '${_fmtMilhar(spotI.y)} h',
+                      Colors.purple.shade600,
+                    ),
+                  ),
+              ],
+            ],
+          );
+        },
+      );
+    }
+
+    final Widget plotWidget = isClaro
+        ? buildClaroChartPlot()
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: (xPosition - 1).toDouble(),
+                  minY: 0,
+                  maxY: maxYScale,
+                  lineBarsData: lineBars,
+                  showingTooltipIndicators: () {
+                    final list = <ShowingTooltipIndicators>[];
+                    if (spotsPossivel.isNotEmpty && spotsAlocado.isNotEmpty) {
+                      list.add(
+                        ShowingTooltipIndicators([
+                          LineBarSpot(lineBars[0], 0, spotsPossivel.last),
+                          LineBarSpot(lineBars[1], 1, spotsAlocado.last),
+                          LineBarSpot(lineBars[2], 2, spotsCusteio.last),
+                          LineBarSpot(lineBars[3], 3, spotsInvestimento.last),
+                        ]),
+                      );
+                    }
+                    return list;
+                  }(),
+                  titlesData: FlTitlesData(
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 40,
+                        interval: intervalY,
+                        getTitlesWidget: (value, meta) => Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            _fmtMilhar(value),
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        interval: 1,
+                        reservedSize: 20,
+                        getTitlesWidget: (value, meta) {
+                          final xPos = value.toInt();
+                          if (xLabels.containsKey(xPos)) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                xLabels[xPos]!,
+                                style: const TextStyle(fontSize: 8),
+                              ),
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        },
+                      ),
+                    ),
+                  ),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: true,
+                    verticalInterval: 1,
+                    horizontalInterval: intervalY,
+                  ),
+                  borderData: FlBorderData(show: false),
+                  lineTouchData: LineTouchData(
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipItems: (touchedSpots) =>
+                          touchedSpots.map((s) {
+                            if (s.barIndex == indiceBarraHoje) {
+                              return LineTooltipItem(
+                                'Hoje',
+                                TextStyle(
+                                  color: Colors.orange,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12,
+                                ),
+                              );
+                            }
+                            final color = s.barIndex == 0
+                                ? Colors.indigo
+                                : s.barIndex == 1
+                                ? Colors.teal
+                                : s.barIndex == 2
+                                ? Colors.orange[800]
+                                : Colors.purple.shade600;
+                            final label = s.barIndex == 0
+                                ? 'Possível'
+                                : s.barIndex == 1
+                                ? 'Alocado'
+                                : s.barIndex == 2
+                                ? 'Custeio'
+                                : 'Invest.';
+                            return LineTooltipItem(
+                              '$label: ${_fmtMilhar(s.y)} h',
+                              TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            );
+                          }).toList(),
+                    ),
+                  ),
+                ),
+              ),
+              // Rótulos nos últimos pontos (sempre visíveis)
+              if (spotsPossivel.isNotEmpty &&
+                  spotsAlocado.isNotEmpty &&
+                  maxYScale > 0)
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final w = constraints.maxWidth;
+                    final h = constraints.maxHeight;
+                    if (w < 50 || h < 50) return const SizedBox.shrink();
+                    const plotLeft = 40.0;
+                    const plotBottom = 20.0;
+                    final plotW = w - plotLeft;
+                    final plotH = h - plotBottom;
+                    if (plotW <= 0 || plotH <= 0) {
+                      return const SizedBox.shrink();
+                    }
+
+                    final maxX = (xPosition - 1).toDouble();
+                    final spotP = spotsPossivel.last;
+                    final spotA = spotsAlocado.last;
+                    final spotC = spotsCusteio.isNotEmpty
+                        ? spotsCusteio.last
+                        : null;
+                    final spotI = spotsInvestimento.isNotEmpty
+                        ? spotsInvestimento.last
+                        : null;
+
+                    final xUltimo =
+                        plotLeft + (maxX > 0 ? (spotA.x / maxX) * plotW : 0);
+                    double topFor(double y) =>
+                        plotH - (y / maxYScale) * plotH;
+
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Label Possível
+                        Positioned(
+                          left: xUltimo - 30,
+                          top: topFor(spotP.y) - 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.indigo.withOpacity(0.9),
+                              borderRadius: BorderRadius.circular(4),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black26,
+                                  blurRadius: 2,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              '${_fmtMilhar(spotP.y)} h',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Label Alocado
+                        Positioned(
+                          left: xUltimo + 4,
+                          top: topFor(spotA.y) - 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.withOpacity(0.9),
+                              borderRadius: BorderRadius.circular(4),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black26,
+                                  blurRadius: 2,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              '${_fmtMilhar(spotA.y)} h',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Label Custeio
+                        if (spotC != null)
+                          Positioned(
+                            left: xUltimo - 30,
+                            top: topFor(spotC.y) + 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.orange[800]!.withOpacity(0.9),
+                                borderRadius: BorderRadius.circular(4),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 2,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                '${_fmtMilhar(spotC.y)} h',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        // Label Investimento
+                        if (spotI != null)
+                          Positioned(
+                            left: xUltimo + 4,
+                            top: topFor(spotI.y) + 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.purple.shade600.withOpacity(0.9),
+                                borderRadius: BorderRadius.circular(4),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 2,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                '${_fmtMilhar(spotI.y)} h',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
+          );
+
+    Widget buildLegendChip(Color swatch, String label) {
+      final labelWidget = Text(
+        label,
+        style: TextStyle(
+          fontSize: isClaro ? 10.5 : 9,
+          fontWeight: isClaro ? FontWeight.w600 : FontWeight.normal,
+          color: isClaro ? colors.textPrimary : null,
+        ),
+        softWrap: isClaro ? true : false,
+      );
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: swatch,
+              borderRadius: BorderRadius.circular(isClaro ? 2 : 0),
+            ),
+            margin: EdgeInsets.only(right: isClaro ? 4 : 2),
+          ),
+          if (isClaro) Flexible(child: labelWidget) else labelWidget,
+        ],
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
-      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      padding: EdgeInsets.all(isMobile ? (isClaro ? 10 : 8) : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.max,
+        mainAxisSize: expandPlot ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Text(
             'Horas acumuladas no mês',
@@ -2433,346 +3318,42 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               fontWeight: FontWeight.w700,
               color: colors.textPrimary,
             ),
+            softWrap: true,
           ),
           const SizedBox(height: 8),
-          Expanded(
-            child: Stack(
-              clipBehavior: Clip.none,
+          if (expandPlot)
+            Expanded(child: plotWidget)
+          else
+            SizedBox(height: plotHeight, child: plotWidget),
+          const SizedBox(height: 6),
+          if (isClaro)
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  buildLegendChip(Colors.indigo, 'Possível'),
+                  buildLegendChip(Colors.teal, 'Alocado'),
+                  buildLegendChip(Colors.orange[800]!, 'Custeio'),
+                  buildLegendChip(Colors.purple.shade600, 'Investimento'),
+                ],
+              ),
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                LineChart(
-                  LineChartData(
-                    minX: 0,
-                    maxX: (xPosition - 1).toDouble(),
-                    minY: 0,
-                    maxY: maxYScale,
-                    lineBarsData: lineBars,
-                    showingTooltipIndicators: () {
-                      final list = <ShowingTooltipIndicators>[];
-                      if (spotsPossivel.isNotEmpty && spotsAlocado.isNotEmpty) {
-                        list.add(
-                          ShowingTooltipIndicators([
-                            LineBarSpot(lineBars[0], 0, spotsPossivel.last),
-                            LineBarSpot(lineBars[1], 1, spotsAlocado.last),
-                            LineBarSpot(lineBars[2], 2, spotsCusteio.last),
-                            LineBarSpot(lineBars[3], 3, spotsInvestimento.last),
-                          ]),
-                        );
-                      }
-                      return list;
-                    }(),
-                    titlesData: FlTitlesData(
-                      leftTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                          showTitles: true,
-                          reservedSize: 40,
-                          interval: intervalY,
-                          getTitlesWidget: (value, meta) => Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: Text(
-                              _fmtMilhar(value),
-                              style: const TextStyle(fontSize: 10),
-                            ),
-                          ),
-                        ),
-                      ),
-                      rightTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false),
-                      ),
-                      topTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false),
-                      ),
-                      bottomTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                          showTitles: true,
-                          interval: 1,
-                          reservedSize: 20,
-                          getTitlesWidget: (value, meta) {
-                            final xPos = value.toInt();
-                            if (xLabels.containsKey(xPos)) {
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  xLabels[xPos]!,
-                                  style: const TextStyle(fontSize: 8),
-                                ),
-                              );
-                            }
-                            return const SizedBox.shrink();
-                          },
-                        ),
-                      ),
-                    ),
-                    gridData: FlGridData(
-                      show: true,
-                      drawVerticalLine: true,
-                      verticalInterval: 1,
-                      horizontalInterval: intervalY,
-                    ),
-                    borderData: FlBorderData(show: false),
-                    lineTouchData: LineTouchData(
-                      touchTooltipData: LineTouchTooltipData(
-                        getTooltipItems: (touchedSpots) =>
-                            touchedSpots.map((s) {
-                              if (s.barIndex == indiceBarraHoje) {
-                                return LineTooltipItem(
-                                  'Hoje',
-                                  TextStyle(
-                                    color: Colors.orange,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 12,
-                                  ),
-                                );
-                              }
-                              final color = s.barIndex == 0
-                                  ? Colors.indigo
-                                  : s.barIndex == 1
-                                  ? Colors.teal
-                                  : s.barIndex == 2
-                                  ? Colors.orange[800]
-                                  : Colors.purple.shade600;
-                              final label = s.barIndex == 0
-                                  ? 'Possível'
-                                  : s.barIndex == 1
-                                  ? 'Alocado'
-                                  : s.barIndex == 2
-                                  ? 'Custeio'
-                                  : 'Invest.';
-                              return LineTooltipItem(
-                                '$label: ${_fmtMilhar(s.y)} h',
-                                TextStyle(
-                                  color: color,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 12,
-                                ),
-                              );
-                            }).toList(),
-                      ),
-                    ),
-                  ),
-                ),
-                // Rótulos nos últimos pontos (sempre visíveis)
-                if (spotsPossivel.isNotEmpty &&
-                    spotsAlocado.isNotEmpty &&
-                    maxYScale > 0)
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final w = constraints.maxWidth;
-                      final h = constraints.maxHeight;
-                      if (w < 50 || h < 50) return const SizedBox.shrink();
-                      const plotLeft = 40.0;
-                      const plotBottom = 20.0;
-                      final plotW = w - plotLeft;
-                      final plotH = h - plotBottom;
-                      if (plotW <= 0 || plotH <= 0) {
-                        return const SizedBox.shrink();
-                      }
-
-                      final maxX = (xPosition - 1).toDouble();
-                      final spotP = spotsPossivel.last;
-                      final spotA = spotsAlocado.last;
-                      final spotC = spotsCusteio.isNotEmpty
-                          ? spotsCusteio.last
-                          : null;
-                      final spotI = spotsInvestimento.isNotEmpty
-                          ? spotsInvestimento.last
-                          : null;
-
-                      final xUltimo =
-                          plotLeft + (maxX > 0 ? (spotA.x / maxX) * plotW : 0);
-                      double topFor(double y) =>
-                          plotH - (y / maxYScale) * plotH;
-
-                      return Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          // Label Possível
-                          Positioned(
-                            left: xUltimo - 30,
-                            top: topFor(spotP.y) - 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.indigo.withOpacity(0.9),
-                                borderRadius: BorderRadius.circular(4),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black26,
-                                    blurRadius: 2,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                '${_fmtMilhar(spotP.y)} h',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                          // Label Alocado
-                          Positioned(
-                            left: xUltimo + 4,
-                            top: topFor(spotA.y) - 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.teal.withOpacity(0.9),
-                                borderRadius: BorderRadius.circular(4),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black26,
-                                    blurRadius: 2,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                '${_fmtMilhar(spotA.y)} h',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                          // Label Custeio
-                          if (spotC != null)
-                            Positioned(
-                              left: xUltimo - 30,
-                              top: topFor(spotC.y) + 12,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.orange[800]!.withOpacity(0.9),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 2,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  '${_fmtMilhar(spotC.y)} h',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          // Label Investimento
-                          if (spotI != null)
-                            Positioned(
-                              left: xUltimo + 4,
-                              top: topFor(spotI.y) + 12,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.purple.shade600.withOpacity(
-                                    0.9,
-                                  ),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 2,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  '${_fmtMilhar(spotI.y)} h',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
+                buildLegendChip(Colors.indigo, 'Possível'),
+                const SizedBox(width: 8),
+                buildLegendChip(Colors.teal, 'Alocado'),
+                const SizedBox(width: 8),
+                buildLegendChip(Colors.orange[800]!, 'Custeio'),
+                const SizedBox(width: 8),
+                buildLegendChip(Colors.purple.shade600, 'Investimento'),
               ],
             ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    color: Colors.indigo,
-                    margin: const EdgeInsets.only(right: 2),
-                  ),
-                  const Text('Possível', style: TextStyle(fontSize: 9)),
-                ],
-              ),
-              const SizedBox(width: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    color: Colors.teal,
-                    margin: const EdgeInsets.only(right: 2),
-                  ),
-                  const Text('Alocado', style: TextStyle(fontSize: 9)),
-                ],
-              ),
-              const SizedBox(width: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    color: Colors.orange[800],
-                    margin: const EdgeInsets.only(right: 2),
-                  ),
-                  const Text('Custeio', style: TextStyle(fontSize: 9)),
-                ],
-              ),
-              const SizedBox(width: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    color: Colors.purple.shade600,
-                    margin: const EdgeInsets.only(right: 2),
-                  ),
-                  const Text('Investimento', style: TextStyle(fontSize: 9)),
-                ],
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -3136,11 +3717,18 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   /// Um único gráfico: linhas = acumulado no ano (Possíveis e Alocadas), barras = mês a mês (Possíveis e Alocadas). Eixo esq. = acumulado, eixo dir. = mês a mês.
-  Widget _buildGraficoAnoCombinado(bool isMobile) {
+  Widget _buildGraficoAnoCombinado(
+    bool isMobile, {
+    bool expandPlot = true,
+    double plotHeight = 230.0,
+  }) {
     final ano = _anoSelecionado;
-    final agora = DateTime.now();
+    final agora = _now;
     final int maxMes = (agora.year == ano) ? agora.month : 12;
     if (maxMes < 1) return const SizedBox.shrink();
+
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
 
     final horasPossivelPorMes = <int, double>{};
     final horasAlocadoPorMes = <int, double>{};
@@ -3232,16 +3820,344 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final lineMaxX = maxMes > 1 ? (maxMes - 1).toDouble() : 1.0;
 
     final colors = context.tfColors;
+    final plotArea = LayoutBuilder(
+      builder: (context, constraints) {
+        final double axisReserved = isClaro
+            ? (38.0 * textScale).clamp(36.0, 62.0)
+            : (isMobile ? 32.0 : 40.0);
+        final double plotBottom = isClaro
+            ? (20.0 * textScale).clamp(20.0, 42.0)
+            : 18.0;
+        final plotW = constraints.maxWidth - (axisReserved * 2);
+        final plotH = constraints.maxHeight - plotBottom;
+        final double rodW = isClaro
+            ? (((math.max(40.0, plotW) / math.max(1, maxMes)) - 6.0) / 2.6)
+                .clamp(4.0, 12.0)
+            : (isMobile ? 8.0 : 10.0);
+        final bool thinBottomTicks =
+            isClaro && maxMes > 6 && (plotW < 280 || textScale >= 1.5);
+        final double pillH = isClaro
+            ? (18.0 * textScale).clamp(18.0, 34.0)
+            : 20.0;
+
+        return Stack(
+          clipBehavior: isClaro ? Clip.hardEdge : Clip.none,
+          children: [
+            BarChart(
+              BarChartData(
+                alignment: BarChartAlignment.spaceAround,
+                maxY: 1.0,
+                barTouchData: BarTouchData(
+                  touchTooltipData: BarTouchTooltipData(
+                    getTooltipColor: (_) => Colors.grey[800]!,
+                    getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                      final m = group.x.toInt() + 1;
+                      final valor = rodIndex == 0
+                          ? (horasPossivelPorMes[m] ?? 0)
+                          : (horasAlocadoPorMes[m] ?? 0);
+                      final label = rodIndex == 0
+                          ? 'Possíveis (mês)'
+                          : 'Alocadas (mês)';
+                      return BarTooltipItem(
+                        '$label: ${valor.toStringAsFixed(0)} h',
+                        TextStyle(
+                          color: Colors.white,
+                          fontSize: isMobile ? 9 : 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                titlesData: FlTitlesData(
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: axisReserved,
+                      interval: 0.25,
+                      getTitlesWidget: (value, meta) {
+                        final real = (value * scaleAccum).round();
+                        final label = isClaro && real >= 1000
+                            ? '${(real / 1000).toStringAsFixed(1)}k'
+                            : real.toString();
+                        final textWidget = Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: isMobile ? 8 : 9,
+                            color: Colors.indigo[700],
+                          ),
+                          maxLines: 1,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 2),
+                          child: isClaro
+                              ? Align(
+                                  alignment: Alignment.centerRight,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: textWidget,
+                                  ),
+                                )
+                              : textWidget,
+                        );
+                      },
+                    ),
+                  ),
+                  rightTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: axisReserved,
+                      interval: 0.25,
+                      getTitlesWidget: (value, meta) {
+                        final real = (value * scaleMonth).round();
+                        final label = isClaro && real >= 1000
+                            ? '${(real / 1000).toStringAsFixed(1)}k'
+                            : real.toString();
+                        final textWidget = Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: isMobile ? 8 : 9,
+                            color: Colors.teal[700],
+                          ),
+                          maxLines: 1,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 2),
+                          child: isClaro
+                              ? Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: textWidget,
+                                  ),
+                                )
+                              : textWidget,
+                        );
+                      },
+                    ),
+                  ),
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: plotBottom,
+                      interval: 1,
+                      getTitlesWidget: (value, meta) {
+                        final idx = value.toInt();
+                        if (idx < 0 || idx >= maxMes) {
+                          return const SizedBox.shrink();
+                        }
+                        if (thinBottomTicks &&
+                            idx % 2 != 0 &&
+                            idx != maxMes - 1) {
+                          return const SizedBox.shrink();
+                        }
+                        final tick = Text(
+                          mesLabels[idx],
+                          style: TextStyle(
+                            fontSize: isClaro ? 9 : 8,
+                            color: isClaro ? colors.textSecondary : null,
+                          ),
+                          maxLines: 1,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: isClaro
+                              ? FittedBox(fit: BoxFit.scaleDown, child: tick)
+                              : tick,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: 0.25,
+                  getDrawingHorizontalLine: (value) => FlLine(
+                    color: isClaro ? colors.borderSubtle : Colors.grey[200]!,
+                    strokeWidth: 1,
+                  ),
+                ),
+                borderData: FlBorderData(show: false),
+                barGroups: List.generate(maxMes, (i) {
+                  final m = i + 1;
+                  final yPossivel = scaleMonth <= 0
+                      ? 0.0
+                      : ((horasPossivelPorMes[m] ?? 0) / scaleMonth)
+                            .clamp(0.0, 1.0);
+                  final yAlocado = scaleMonth <= 0
+                      ? 0.0
+                      : ((horasAlocadoPorMes[m] ?? 0) / scaleMonth)
+                            .clamp(0.0, 1.0);
+                  return BarChartGroupData(
+                    x: i,
+                    barRods: [
+                      BarChartRodData(
+                        toY: yPossivel,
+                        color: Colors.indigo.withValues(alpha: 0.7),
+                        width: rodW,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(3),
+                        ),
+                      ),
+                      BarChartRodData(
+                        toY: yAlocado,
+                        color: Colors.teal.withValues(alpha: 0.7),
+                        width: rodW,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(3),
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+              ),
+            ),
+            LineChart(
+              LineChartData(
+                minX: 0,
+                maxX: lineMaxX,
+                minY: 0,
+                maxY: 1.0,
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spotsPossivelNorm,
+                    isCurved: false,
+                    color: Colors.indigo,
+                    barWidth: 2,
+                    dotData: FlDotData(show: true),
+                    belowBarData: BarAreaData(show: false),
+                  ),
+                  LineChartBarData(
+                    spots: spotsAlocadoNorm,
+                    isCurved: false,
+                    color: Colors.teal,
+                    barWidth: 2,
+                    dotData: FlDotData(show: true),
+                    belowBarData: BarAreaData(show: false),
+                  ),
+                ],
+                titlesData: const FlTitlesData(show: false),
+                gridData: FlGridData(show: false),
+                borderData: FlBorderData(show: false),
+                lineTouchData: LineTouchData(
+                  enabled: true,
+                  touchTooltipData: LineTouchTooltipData(
+                    getTooltipItems: (touchedSpots) => touchedSpots.map((s) {
+                      final isPossivel = s.barIndex == 0;
+                      final idx = s.x
+                          .toInt()
+                          .clamp(0, spotsPossivel.length - 1)
+                          .clamp(0, 11);
+                      final valor = isPossivel
+                          ? spotsPossivel[idx].y
+                          : spotsAlocado[idx].y;
+                      return LineTooltipItem(
+                        '${mesLabels[idx]} (acum.): ${valor.toStringAsFixed(0)} h',
+                        TextStyle(
+                          color: isPossivel ? Colors.indigo : Colors.teal,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 10,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ),
+            // Rótulos limpos apenas nos pontos finais das linhas acumuladas
+            if (plotW > (isClaro ? 90 : 0) &&
+                plotH > (isClaro ? pillH * 2 + 10 : 0) &&
+                maxMes > 0)
+              Builder(
+                builder: (context) {
+                  final lastIdx = maxMes - 1;
+                  final spotP = spotsPossivel[lastIdx];
+                  final spotA = spotsAlocado[lastIdx];
+                  final maxTop = math.max(4.0, plotH - pillH - 4.0);
+                  final yP = (plotH - (spotsPossivelNorm[lastIdx].y * plotH))
+                      .clamp(4.0, maxTop);
+                  double yA = (plotH - (spotsAlocadoNorm[lastIdx].y * plotH))
+                      .clamp(4.0, maxTop);
+                  if ((yA - yP).abs() < pillH + 4) {
+                    yA = (yP + pillH + 4 <= maxTop)
+                        ? yP + pillH + 4
+                        : math.max(4.0, yP - pillH - 4);
+                  }
+                  final rightOffset = isClaro ? axisReserved + 6 : 44.0;
+                  return Stack(
+                    clipBehavior: isClaro ? Clip.hardEdge : Clip.none,
+                    children: [
+                      Positioned(
+                        right: rightOffset,
+                        top: yP,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.indigo.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            'Meta: ${spotP.y.toStringAsFixed(0)} h',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: rightOffset,
+                        top: isClaro
+                            ? yA
+                            : ((yA - yP).abs() < 20 ? yP + 20 : yA - 10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.withValues(alpha: 0.95),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            'Aloc.: ${spotA.y.toStringAsFixed(0)} h',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    );
+
     return Container(
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
-      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      padding: EdgeInsets.all(isMobile ? (isClaro ? 10 : 8) : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.max,
+        mainAxisSize: expandPlot ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Text(
             'Acumulado no ano + Mês a mês',
@@ -3250,302 +4166,82 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               fontWeight: FontWeight.w700,
               color: colors.textPrimary,
             ),
+            softWrap: true,
           ),
           const SizedBox(height: 8),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const plotLeft = 40.0;
-                const plotBottom = 18.0;
-                final plotW = constraints.maxWidth - plotLeft - 40;
-                final plotH = constraints.maxHeight - plotBottom;
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    BarChart(
-                      BarChartData(
-                        alignment: BarChartAlignment.spaceAround,
-                        maxY: 1.0,
-                        barTouchData: BarTouchData(
-                          touchTooltipData: BarTouchTooltipData(
-                            getTooltipColor: (_) => Colors.grey[800]!,
-                            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                              final m = group.x.toInt() + 1;
-                              final valor = rodIndex == 0
-                                  ? (horasPossivelPorMes[m] ?? 0)
-                                  : (horasAlocadoPorMes[m] ?? 0);
-                              final label = rodIndex == 0
-                                  ? 'Possíveis (mês)'
-                                  : 'Alocadas (mês)';
-                              return BarTooltipItem(
-                                '$label: ${valor.toStringAsFixed(0)} h',
-                                TextStyle(
-                                  color: Colors.white,
-                                  fontSize: isMobile ? 9 : 10,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        titlesData: FlTitlesData(
-                          leftTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: isMobile ? 32 : 40,
-                              interval: 0.25,
-                              getTitlesWidget: (value, meta) {
-                                final real = (value * scaleAccum).round();
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 2),
-                                  child: Text(
-                                    real.toString(),
-                                    style: TextStyle(
-                                      fontSize: isMobile ? 8 : 9,
-                                      color: Colors.indigo[700],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          rightTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: isMobile ? 32 : 40,
-                              interval: 0.25,
-                              getTitlesWidget: (value, meta) {
-                                final real = (value * scaleMonth).round();
-                                return Padding(
-                                  padding: const EdgeInsets.only(left: 2),
-                                  child: Text(
-                                    real.toString(),
-                                    style: TextStyle(
-                                      fontSize: isMobile ? 8 : 9,
-                                      color: Colors.teal[700],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          topTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 18,
-                              interval: 1,
-                              getTitlesWidget: (value, meta) {
-                                final idx = value.toInt();
-                                if (idx < 0 || idx >= maxMes) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    mesLabels[idx],
-                                    style: const TextStyle(fontSize: 8),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                        gridData: FlGridData(
-                          show: true,
-                          drawVerticalLine: false,
-                          horizontalInterval: 0.25,
-                          getDrawingHorizontalLine: (value) =>
-                              FlLine(color: Colors.grey[200]!, strokeWidth: 1),
-                        ),
-                        borderData: FlBorderData(show: false),
-                        barGroups: List.generate(maxMes, (i) {
-                          final m = i + 1;
-                          final yPossivel = scaleMonth <= 0
-                              ? 0.0
-                              : ((horasPossivelPorMes[m] ?? 0) / scaleMonth)
-                                    .clamp(0.0, 1.0);
-                          final yAlocado = scaleMonth <= 0
-                              ? 0.0
-                              : ((horasAlocadoPorMes[m] ?? 0) / scaleMonth)
-                                    .clamp(0.0, 1.0);
-                          return BarChartGroupData(
-                            x: i,
-                            barRods: [
-                              BarChartRodData(
-                                toY: yPossivel,
-                                color: Colors.indigo.withOpacity(0.7),
-                                width: isMobile ? 8 : 10,
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(3),
-                                ),
-                              ),
-                              BarChartRodData(
-                                toY: yAlocado,
-                                color: Colors.teal.withOpacity(0.7),
-                                width: isMobile ? 8 : 10,
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(3),
-                                ),
-                              ),
-                            ],
-                          );
-                        }),
-                      ),
-                    ),
-                    LineChart(
-                      LineChartData(
-                        minX: 0,
-                        maxX: lineMaxX,
-                        minY: 0,
-                        maxY: 1.0,
-                        lineBarsData: [
-                          LineChartBarData(
-                            spots: spotsPossivelNorm,
-                            isCurved: false,
-                            color: Colors.indigo,
-                            barWidth: 2,
-                            dotData: FlDotData(show: true),
-                            belowBarData: BarAreaData(show: false),
-                          ),
-                          LineChartBarData(
-                            spots: spotsAlocadoNorm,
-                            isCurved: false,
-                            color: Colors.teal,
-                            barWidth: 2,
-                            dotData: FlDotData(show: true),
-                            belowBarData: BarAreaData(show: false),
-                          ),
-                        ],
-                        titlesData: const FlTitlesData(show: false),
-                        gridData: FlGridData(show: false),
-                        borderData: FlBorderData(show: false),
-                        lineTouchData: LineTouchData(
-                          enabled: true,
-                          touchTooltipData: LineTouchTooltipData(
-                            getTooltipItems: (touchedSpots) => touchedSpots.map((
-                              s,
-                            ) {
-                              final isPossivel = s.barIndex == 0;
-                              final idx = s.x
-                                  .toInt()
-                                  .clamp(0, spotsPossivel.length - 1)
-                                  .clamp(0, 11);
-                              final valor = isPossivel
-                                  ? spotsPossivel[idx].y
-                                  : spotsAlocado[idx].y;
-                              return LineTooltipItem(
-                                '${mesLabels[idx]} (acum.): ${valor.toStringAsFixed(0)} h',
-                                TextStyle(
-                                  color: isPossivel
-                                      ? Colors.indigo
-                                      : Colors.teal,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 10,
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Rótulos limpos apenas nos pontos finais das linhas acumuladas (evita sobreposição das 48 pílulas; demais meses via tooltip)
-                    if (plotW > 0 && plotH > 0 && maxMes > 0)
-                      Builder(
-                        builder: (context) {
-                          final lastIdx = maxMes - 1;
-                          final spotP = spotsPossivel[lastIdx];
-                          final spotA = spotsAlocado[lastIdx];
-                          final yP = (plotH - (spotsPossivelNorm[lastIdx].y * plotH)).clamp(4.0, plotH - 22.0);
-                          final yA = (plotH - (spotsAlocadoNorm[lastIdx].y * plotH)).clamp(24.0, plotH - 18.0);
-                          return Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned(
-                                right: 44,
-                                top: yP,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.indigo.withValues(alpha: 0.92),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    'Meta: ${spotP.y.toStringAsFixed(0)} h',
-                                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                right: 44,
-                                top: (yA - yP).abs() < 20 ? yP + 20 : yA - 10,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.teal.withValues(alpha: 0.95),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    'Aloc.: ${spotA.y.toStringAsFixed(0)} h',
-                                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
+          if (expandPlot)
+            Expanded(child: plotArea)
+          else
+            SizedBox(height: plotHeight, child: plotArea),
           const SizedBox(height: 6),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 10,
-            runSpacing: 4,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(color: Colors.indigo, borderRadius: BorderRadius.circular(2)),
-                    margin: const EdgeInsets.only(right: 4),
-                  ),
-                  Text(
-                    'Meta (Possível)',
-                    style: TextStyle(fontSize: isMobile ? 9.5 : 10.5, fontWeight: FontWeight.w600, color: colors.textPrimary),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(color: Colors.teal, borderRadius: BorderRadius.circular(2)),
-                    margin: const EdgeInsets.only(right: 4),
-                  ),
-                  Text(
-                    'Alocadas',
-                    style: TextStyle(fontSize: isMobile ? 9.5 : 10.5, fontWeight: FontWeight.w600, color: colors.textPrimary),
-                  ),
-                ],
-              ),
-              Text(
-                'Linha = acumulado (esq., h) · Barra = mês (dir., h)',
-                style: TextStyle(
-                  fontSize: isMobile ? 9 : 10,
-                  color: colors.textSecondary,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: Colors.indigo,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                      margin: const EdgeInsets.only(right: 4),
+                    ),
+                    Flexible(
+                      child: Text(
+                        'Meta (Possível)',
+                        style: TextStyle(
+                          fontSize: isMobile ? 9.5 : 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                        softWrap: true,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: Colors.teal,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                      margin: const EdgeInsets.only(right: 4),
+                    ),
+                    Flexible(
+                      child: Text(
+                        'Alocadas',
+                        style: TextStyle(
+                          fontSize: isMobile ? 9.5 : 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                        softWrap: true,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Linha = acumulado (esq., h) · Barra = mês (dir., h)',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: isMobile ? 9 : 10,
+                    color: colors.textSecondary,
+                  ),
+                  softWrap: true,
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -3553,12 +4249,18 @@ class _HorasMetasViewState extends State<HorasMetasView> {
   }
 
   /// Gráfico Hora Extra: horas extras (HHE) divididas em Custeio e Investimento.
-  /// Gráfico Hora Extra: horas extras (HHE) divididas em Custeio e Investimento.
-  Widget _buildGraficoHoraExtra(bool isMobile) {
+  Widget _buildGraficoHoraExtra(
+    bool isMobile, {
+    bool expandPlot = true,
+    double plotHeight = 250.0,
+  }) {
     final ano = _anoSelecionado;
-    final agora = DateTime.now();
+    final agora = _now;
     final int maxMes = (agora.year == ano) ? agora.month : 12;
     if (maxMes < 1) return const SizedBox.shrink();
+
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
 
     final horasExtrasCusteioPorMes = <int, double>{};
     final horasExtrasInvestimentoPorMes = <int, double>{};
@@ -3600,185 +4302,264 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     ];
 
     final colors = context.tfColors;
+    final heCusteioColor = Colors.orange[800]!;
+    final heInvestColor = isClaro ? Colors.purple[600]! : Colors.purple[300]!;
+    final axisLabelColor = isClaro ? colors.textSecondary : Colors.grey[600]!;
+
+    final chartWidget = LayoutBuilder(
+      builder: (context, constraints) {
+        final double leftReserved = isClaro
+            ? (42.0 * textScale).clamp(42.0, 68.0)
+            : 40.0;
+        final double bottomReserved = isClaro
+            ? (28.0 * textScale).clamp(28.0, 52.0)
+            : 30.0;
+        final double plotW = math.max(40.0, constraints.maxWidth - leftReserved);
+        final double rodW = isClaro
+            ? ((plotW / math.max(1, maxMes)) * 0.50).clamp(
+                8.0,
+                isMobile ? 18.0 : 28.0,
+              )
+            : (isMobile ? 16.0 : 24.0);
+        final bool thinBottomTicks =
+            isClaro && maxMes > 6 && (plotW < 340 || textScale >= 1.5);
+
+        return BarChart(
+          BarChartData(
+            alignment: BarChartAlignment.spaceAround,
+            maxY: maxYScale,
+            barTouchData: BarTouchData(
+              touchTooltipData: BarTouchTooltipData(
+                getTooltipColor: (_) => Colors.grey[800]!,
+                getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                  final m = group.x.toInt() + 1;
+                  final hCust = horasExtrasCusteioPorMes[m] ?? 0;
+                  final hInv = horasExtrasInvestimentoPorMes[m] ?? 0;
+                  return BarTooltipItem(
+                    '${mesLabels[m - 1]}\n',
+                    const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    children: [
+                      TextSpan(
+                        text: 'Custeio: ${_fmtMilhar(hCust)} h\n',
+                        style: TextStyle(
+                          color: heCusteioColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      TextSpan(
+                        text: 'Invest.: ${_fmtMilhar(hInv)} h\n',
+                        style: TextStyle(
+                          color: Colors.purple[300],
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      TextSpan(
+                        text: 'Total: ${_fmtMilhar(hCust + hInv)} h',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            titlesData: FlTitlesData(
+              show: true,
+              bottomTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  getTitlesWidget: (value, meta) {
+                    final index = value.toInt();
+                    if (index >= 0 && index < maxMes) {
+                      if (thinBottomTicks &&
+                          index % 2 != 0 &&
+                          index != maxMes - 1) {
+                        return const SizedBox.shrink();
+                      }
+                      final tick = Text(
+                        mesLabels[index],
+                        style: TextStyle(
+                          fontSize: isMobile ? 10 : 12,
+                          fontWeight: FontWeight.bold,
+                          color: axisLabelColor,
+                        ),
+                        maxLines: 1,
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6.0),
+                        child: isClaro
+                            ? FittedBox(fit: BoxFit.scaleDown, child: tick)
+                            : tick,
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                  reservedSize: bottomReserved,
+                ),
+              ),
+              leftTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: leftReserved,
+                  getTitlesWidget: (value, meta) {
+                    if (value == 0) return const SizedBox.shrink();
+                    final labelText = Text(
+                      value >= 1000
+                          ? '${(value / 1000).toStringAsFixed(1)}k'
+                          : value.toStringAsFixed(0),
+                      style: TextStyle(
+                        color: axisLabelColor,
+                        fontSize: 10,
+                      ),
+                      maxLines: 1,
+                    );
+                    if (!isClaro) return labelText;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: labelText,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              topTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+              rightTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+            ),
+            gridData: FlGridData(
+              show: true,
+              drawVerticalLine: false,
+              horizontalInterval: maxYScale / 5,
+              getDrawingHorizontalLine: (value) => FlLine(
+                color: isClaro ? colors.borderSubtle : Colors.grey[300],
+                strokeWidth: 1,
+                dashArray: [5, 5],
+              ),
+            ),
+            borderData: FlBorderData(show: false),
+            barGroups: List.generate(maxMes, (index) {
+              final m = index + 1;
+              final hCust = horasExtrasCusteioPorMes[m] ?? 0;
+              final hInv = horasExtrasInvestimentoPorMes[m] ?? 0;
+              return BarChartGroupData(
+                x: index,
+                barRods: [
+                  BarChartRodData(
+                    toY: hCust + hInv,
+                    rodStackItems: [
+                      BarChartRodStackItem(0, hCust, heCusteioColor),
+                      BarChartRodStackItem(
+                        hCust,
+                        hCust + hInv,
+                        heInvestColor,
+                      ),
+                    ],
+                    width: rodW,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ],
+              );
+            }),
+          ),
+        );
+      },
+    );
+
     return Container(
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
       ),
-      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      padding: EdgeInsets.all(isMobile ? (isClaro ? 10 : 8) : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: expandPlot ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Text(
             'Horas Extras (Custeio vs Investimento)',
             style: TextStyle(
               fontSize: isMobile ? 12 : 14,
-              fontWeight: FontWeight.w600,
+              fontWeight: isClaro ? FontWeight.w700 : FontWeight.w600,
               color: colors.textPrimary,
             ),
+            softWrap: true,
           ),
           const SizedBox(height: 12),
-          Expanded(
-            child: BarChart(
-              BarChartData(
-                alignment: BarChartAlignment.spaceAround,
-                maxY: maxYScale,
-                barTouchData: BarTouchData(
-                  touchTooltipData: BarTouchTooltipData(
-                    getTooltipColor: (_) => Colors.grey[800]!,
-                    getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                      final m = group.x.toInt() + 1;
-                      final hCust = horasExtrasCusteioPorMes[m] ?? 0;
-                      final hInv = horasExtrasInvestimentoPorMes[m] ?? 0;
-                      return BarTooltipItem(
-                        '${mesLabels[m - 1]}\n',
-                        const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: 'Custeio: ${_fmtMilhar(hCust)} h\n',
-                            style: TextStyle(
-                              color: Colors.orange[800],
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          TextSpan(
-                            text: 'Invest.: ${_fmtMilhar(hInv)} h\n',
-                            style: TextStyle(
-                              color: Colors.purple[300],
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          TextSpan(
-                            text: 'Total: ${_fmtMilhar(hCust + hInv)} h',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                titlesData: FlTitlesData(
-                  show: true,
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      getTitlesWidget: (value, meta) {
-                        final index = value.toInt();
-                        if (index >= 0 && index < maxMes) {
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(
-                              mesLabels[index],
-                              style: TextStyle(
-                                fontSize: isMobile ? 10 : 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
-                      reservedSize: 30,
-                    ),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 40,
-                      getTitlesWidget: (value, meta) {
-                        if (value == 0) return const SizedBox.shrink();
-                        return Text(
-                          value >= 1000
-                              ? '${(value / 1000).toStringAsFixed(1)}k'
-                              : value.toStringAsFixed(0),
-                          style: TextStyle(
-                            color: Colors.grey[600],
-                            fontSize: 10,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                ),
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: maxYScale / 5,
-                  getDrawingHorizontalLine: (value) => FlLine(
-                    color: Colors.grey[300],
-                    strokeWidth: 1,
-                    dashArray: [5, 5],
-                  ),
-                ),
-                borderData: FlBorderData(show: false),
-                barGroups: List.generate(maxMes, (index) {
-                  final m = index + 1;
-                  final hCust = horasExtrasCusteioPorMes[m] ?? 0;
-                  final hInv = horasExtrasInvestimentoPorMes[m] ?? 0;
-                  return BarChartGroupData(
-                    x: index,
-                    barRods: [
-                      BarChartRodData(
-                        toY: hCust + hInv,
-                        rodStackItems: [
-                          BarChartRodStackItem(0, hCust, Colors.orange[800]!),
-                          BarChartRodStackItem(
-                            hCust,
-                            hCust + hInv,
-                            Colors.purple[300]!,
-                          ),
-                        ],
-                        width: isMobile ? 16 : 24,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ],
-                  );
-                }),
-              ),
-            ),
-          ),
+          if (expandPlot)
+            Expanded(child: chartWidget)
+          else
+            SizedBox(height: plotHeight, child: chartWidget),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _buildLegendItem(Colors.orange[800]!, 'HE Custeio'),
-              const SizedBox(width: 16),
-              _buildLegendItem(Colors.purple[300]!, 'HE Investimento'),
-            ],
-          ),
+          if (isClaro)
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 16,
+                runSpacing: 6,
+                children: [
+                  _buildLegendItem(heCusteioColor, 'HE Custeio'),
+                  _buildLegendItem(heInvestColor, 'HE Investimento'),
+                ],
+              ),
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _buildLegendItem(heCusteioColor, 'HE Custeio'),
+                const SizedBox(width: 16),
+                _buildLegendItem(heInvestColor, 'HE Investimento'),
+              ],
+            ),
         ],
       ),
     );
   }
 
   Widget _buildLegendItem(Color color, String label) {
+    final isClaro = _isHorasClaroTheme(context);
+    final colors = _horasResolveColors(context);
+    final labelWidget = Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: isClaro ? FontWeight.w600 : FontWeight.normal,
+        color: isClaro ? colors.textPrimary : null,
+      ),
+      softWrap: isClaro ? true : false,
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: 12,
           height: 12,
-          color: color,
-          margin: const EdgeInsets.only(right: 4),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(isClaro ? 2 : 0),
+          ),
+          margin: EdgeInsets.only(right: isClaro ? 6 : 4),
         ),
-        Text(label, style: const TextStyle(fontSize: 11)),
+        if (isClaro) Flexible(child: labelWidget) else labelWidget,
       ],
     );
   }
@@ -4055,6 +4836,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     required double width,
     required Widget child,
   }) {
+    final isClaro = _isHorasClaroTheme(context);
+    final colors = _horasResolveColors(context);
     final column = Column(
       crossAxisAlignment: width == double.infinity
           ? CrossAxisAlignment.stretch
@@ -4065,8 +4848,8 @@ class _HorasMetasViewState extends State<HorasMetasView> {
           label,
           style: TextStyle(
             fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: Colors.grey[600],
+            fontWeight: isClaro ? FontWeight.w600 : FontWeight.w500,
+            color: isClaro ? colors.textSecondary : Colors.grey[600],
           ),
         ),
         const SizedBox(height: 4),
@@ -4079,6 +4862,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
   Widget _buildAnoDropdown() {
     final colors = context.tfColors;
+    final refYear = _now.year;
+    final years = List.generate(5, (i) => refYear - 2 + i);
+    if (!years.contains(_anoSelecionado)) {
+      years.add(_anoSelecionado);
+      years.sort();
+    }
     return DropdownButtonFormField<int>(
       initialValue: _anoSelecionado,
       isExpanded: true,
@@ -4099,13 +4888,17 @@ class _HorasMetasViewState extends State<HorasMetasView> {
         fillColor: colors.surface,
         isDense: true,
       ),
-      items: List.generate(5, (i) {
-        final ano = DateTime.now().year - 2 + i;
+      items: years.map((ano) {
         return DropdownMenuItem(
           value: ano,
-          child: Text(ano.toString(), style: TextStyle(fontSize: 13, color: colors.textPrimary)),
+          child: Text(
+            ano.toString(),
+            style: TextStyle(fontSize: 13, color: colors.textPrimary),
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+          ),
         );
-      }),
+      }).toList(),
       onChanged: (v) {
         if (v != null) {
           setState(() => _anoSelecionado = v);
@@ -4117,33 +4910,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
   Widget _buildEmpregadosDropdown() {
     final colors = context.tfColors;
+    final isClaro = _isHorasClaroTheme(context);
     final hasSelection = _filtroEmpregados.isNotEmpty;
     return GestureDetector(
-      onTap: () async {
-        final selecionados = await showDialog<Set<String>>(
-          context: context,
-          builder: (ctx) => MultiSelectFilterDialog(
-            title: 'Selecionar Empregados',
-            options: _empregadosDisponiveis,
-            selectedValues: _filtroEmpregados,
-            onSelectionChanged: (values) {
-              setState(() {
-                _filtroEmpregados = values;
-                _aplicarFiltros();
-              });
-            },
-            searchHint: 'Pesquisar empregado...',
-          ),
-        );
-        if (selecionados != null) {
-          setState(() {
-            _filtroEmpregados = selecionados;
-            _aplicarFiltros();
-          });
-          _carregarGraficoMetas();
-        }
-      },
+      onTap: _abrirFiltroEmpregados,
       child: Container(
+        constraints: BoxConstraints(minHeight: isClaro ? 42 : 40),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
           color: hasSelection
@@ -4167,6 +4939,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     : '${_filtroEmpregados.length} selecionado(s)',
                 style: TextStyle(fontSize: 13, color: colors.textPrimary, fontWeight: hasSelection ? FontWeight.w600 : FontWeight.w500),
                 overflow: TextOverflow.ellipsis,
+                maxLines: 1,
               ),
             ),
             Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: colors.textPrimary),
@@ -4178,30 +4951,12 @@ class _HorasMetasViewState extends State<HorasMetasView> {
 
   Widget _buildStatusDropdown() {
     final colors = context.tfColors;
+    final isClaro = _isHorasClaroTheme(context);
     final hasSelection = _filtroStatus.isNotEmpty;
     return GestureDetector(
-      onTap: () async {
-        final selecionados = await showDialog<Set<String>>(
-          context: context,
-          builder: (ctx) => MultiSelectFilterDialog(
-            title: 'Selecionar Status',
-            options: _statusDisponiveis,
-            selectedValues: _filtroStatus,
-            onSelectionChanged: (values) {
-              setState(() {
-                _filtroStatus = values;
-              });
-            },
-          ),
-        );
-        if (selecionados != null) {
-          setState(() {
-            _filtroStatus = selecionados;
-          });
-          _carregarGraficoMetas();
-        }
-      },
+      onTap: _abrirFiltroStatus,
       child: Container(
+        constraints: BoxConstraints(minHeight: isClaro ? 42 : 40),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
           color: hasSelection
@@ -4225,6 +4980,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                     : '${_filtroStatus.length} sel.',
                 style: TextStyle(fontSize: 13, color: colors.textPrimary, fontWeight: hasSelection ? FontWeight.w600 : FontWeight.w500),
                 overflow: TextOverflow.ellipsis,
+                maxLines: 1,
               ),
             ),
             Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: colors.textPrimary),
@@ -4245,10 +5001,21 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     bool compact = false,
   }) {
     final colors = context.tfColors;
+    final isClaro = _isHorasClaroTheme(context);
     final padding = compact ? 8.0 : 16.0;
     final valueSize = compact ? 18.0 : 26.0;
     final iconSize = compact ? 16.0 : 22.0;
     final iconPadding = compact ? 6.0 : 10.0;
+    final valueText = Text(
+      value,
+      style: TextStyle(
+        fontSize: valueSize,
+        fontWeight: FontWeight.bold,
+        color: colors.textPrimary,
+        fontFeatures: isClaro ? const [FontFeature.tabularFigures()] : null,
+      ),
+      overflow: TextOverflow.ellipsis,
+    );
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
@@ -4259,7 +5026,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+        mainAxisSize: (compact || isClaro) ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Text(
             title,
@@ -4268,6 +5035,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               color: colors.textSecondary,
               fontWeight: FontWeight.w600,
             ),
+            softWrap: isClaro ? true : null,
           ),
           SizedBox(height: compact ? 6 : 12),
           Row(
@@ -4279,15 +5047,14 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: valueSize,
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    if (isClaro)
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: valueText,
+                      )
+                    else
+                      valueText,
                     if (subtitle != null &&
                         subtitle.trim().isNotEmpty &&
                         !compact) ...[
@@ -4311,6 +5078,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   ],
                 ),
               ),
+              if (isClaro) const SizedBox(width: 8),
               Container(
                 padding: EdgeInsets.all(iconPadding),
                 decoration: BoxDecoration(
@@ -4841,11 +5609,14 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     String? scopeLabel,
     bool compact = true,
     bool stacked = false,
+    bool wrapInIntrinsicHeight = false,
   }) {
-    final padding = compact ? 10.0 : 16.0;
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
+    final padding = compact ? 10.0 : (isClaro ? 12.0 : 16.0);
     final headerSize = compact ? 10.5 : 12.0;
     final subSize = compact ? 9.5 : 11.0;
-    final valueSize = compact ? 19.5 : 26.0;
+    final valueSize = compact ? 19.5 : (isClaro && textScale >= 1.5 ? 20.0 : 26.0);
     final labelSize = compact ? 10.0 : 12.0;
     final barHeight = compact ? 7.0 : 10.0;
 
@@ -4873,19 +5644,70 @@ class _HorasMetasViewState extends State<HorasMetasView> {
         );
 
     final colors = context.tfColors;
-    Widget metric(String title, String value, {Color? color}) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          title,
-          style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 2),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+    final bool stackClaroMetrics = isClaro && stacked && textScale >= 1.45;
+    final Color gapColor = isClaro ? TFPrimitiveColors.red700 : colors.danger;
+
+    Widget metric(String title, String value, {Color? color}) {
+      if (stackClaroMetrics) {
+        return Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 2,
           children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: labelSize,
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+              softWrap: true,
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: valueSize,
+                    fontWeight: FontWeight.w700,
+                    color: color ?? colors.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 3, bottom: 2),
+                  child: Text(
+                    'h',
+                    style: TextStyle(
+                      fontSize: labelSize,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      }
+      final valueRow = Row(
+        mainAxisSize: isClaro ? MainAxisSize.min : MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (isClaro)
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: valueSize,
+                fontWeight: FontWeight.w700,
+                color: color ?? colors.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              maxLines: 1,
+            )
+          else
             Flexible(
               child: Text(
                 value,
@@ -4898,23 +5720,84 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(left: 3, bottom: 2),
-              child: Text(
-                'h',
-                style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
-              ),
+          Padding(
+            padding: const EdgeInsets.only(left: 3, bottom: 2),
+            child: Text(
+              'h',
+              style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
             ),
-          ],
+          ),
+        ],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: TextStyle(fontSize: labelSize, color: colors.textSecondary),
+            softWrap: isClaro ? true : false,
+            maxLines: isClaro ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          if (isClaro)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: valueRow,
+            )
+          else
+            valueRow,
+        ],
+      );
+    }
+
+    final Widget scopeBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.30),
         ),
-      ],
+      ),
+      child: Text(
+        scopeLabel ?? '',
+        style: TextStyle(
+          fontSize: headerSize,
+          color: isClaro
+              ? SapTableStyle.toolbarAccent(context)
+              : SapTableStyle.linkColor(context),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
 
-    final resumoLeft = Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.max,
-        children: [
+    final resumoColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: (stacked || isClaro) ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        if (isClaro)
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'RESUMO DE ALOCAÇÃO',
+                style: TextStyle(
+                  fontSize: headerSize,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: colors.textSecondary,
+                ),
+                softWrap: true,
+              ),
+              if ((scopeLabel ?? '').isNotEmpty) scopeBadge,
+            ],
+          )
+        else
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -4929,34 +5812,32 @@ class _HorasMetasViewState extends State<HorasMetasView> {
               ),
               if ((scopeLabel ?? '').isNotEmpty) ...[
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(
-                      color: SapTableStyle.toolbarAccent(context).withValues(alpha: 0.30),
-                    ),
-                  ),
-                  child: Text(
-                    scopeLabel!,
-                    style: TextStyle(
-                      fontSize: headerSize,
-                      color: SapTableStyle.linkColor(context),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                scopeBadge,
               ],
             ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            'Dados atualizados hoje às ${_horaAgoraStr()}',
-            style: TextStyle(fontSize: subSize, color: colors.textSecondary),
-          ),
-          SizedBox(height: compact ? 6 : 12),
+        const SizedBox(height: 2),
+        Text(
+          'Dados atualizados hoje às ${_horaAgoraStr()}',
+          style: TextStyle(fontSize: subSize, color: colors.textSecondary),
+          softWrap: isClaro ? true : null,
+        ),
+        SizedBox(height: compact ? 6 : 12),
+        if (stackClaroMetrics)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              metric('Horas Meta', fmt0(total)),
+              Divider(height: 12, color: colors.borderSubtle),
+              metric('Horas Alocadas', fmt0(aloc)),
+              Divider(height: 12, color: colors.borderSubtle),
+              metric('Pendentes (Gap)', fmt0(gap), color: gapColor),
+            ],
+          )
+        else
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: metric('Horas Meta', fmt0(total))),
               const SizedBox(width: 6),
@@ -4966,15 +5847,28 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                 child: metric(
                   'Pendentes (Gap)',
                   fmt0(gap),
-                  color: colors.danger,
+                  color: gapColor,
                 ),
               ),
             ],
           ),
-          SizedBox(height: compact ? 6 : 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
+        SizedBox(height: compact ? 6 : 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            if (isClaro)
+              Expanded(
+                child: Text(
+                  'PROGRESSO DA META',
+                  style: TextStyle(
+                    fontSize: labelSize,
+                    color: colors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  softWrap: true,
+                ),
+              )
+            else
               Text(
                 'PROGRESSO DA META',
                 style: TextStyle(
@@ -4983,231 +5877,295 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Text(
-                '${pct.toStringAsFixed(1)}%',
-                style: TextStyle(
-                  fontSize: labelSize,
-                  color: colors.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: compact ? 4 : 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: SizedBox(
-              height: barHeight,
-              child: Stack(
-                children: [
-                  Container(color: colors.surfaceSecondary),
-                  FractionallySizedBox(
-                    widthFactor: (total <= 0)
-                        ? 0
-                        : (aloc / total).clamp(0.0, 1.0),
-                    child: Container(color: colors.success),
-                  ),
-                ],
+            if (isClaro) const SizedBox(width: 8),
+            Text(
+              '${pct.toStringAsFixed(1)}%',
+              style: TextStyle(
+                fontSize: labelSize,
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
               ),
             ),
+          ],
+        ),
+        SizedBox(height: compact ? 4 : 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            height: barHeight,
+            child: Stack(
+              children: [
+                Container(color: colors.surfaceSecondary),
+                FractionallySizedBox(
+                  widthFactor: (total <= 0)
+                      ? 0
+                      : (aloc / total).clamp(0.0, 1.0),
+                  child: Container(color: colors.success),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
     final bool isDesktopCompact = compact && !stacked;
-    final double donutSz = isDesktopCompact ? 52.0 : (compact ? 36.0 : 44.0);
-    final double donutStroke = isDesktopCompact ? 8.0 : (compact ? 6.0 : 7.0);
-
     final hasBaseIC = totalIC > 0;
     final pctInvInt = hasBaseIC ? (pctInv * 100).round() : 0;
     final pctCusInt = hasBaseIC ? (100 - pctInvInt) : 0;
-    final investRight = SizedBox(
-      width: isDesktopCompact ? 214 : (compact ? 210 : 250),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          /// 🔹 Investimento (topo)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: Colors.purple.shade600,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  hasBaseIC
-                      ? 'Investimento: $pctInvInt% (${fmt1(horasInvestimento)} h)'
-                      : 'Investimento (${fmt1(horasInvestimento)} h)',
-                  style: TextStyle(
-                    fontSize: labelSize,
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
 
-          const SizedBox(height: 6),
-
-          /// 🔹 Barra proporcional compacta + Donut (ou indicador "Sem base")
-          if (!stacked)
-            Expanded(
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 62,
-                    height: 62,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        SizedBox(
-                          width: 62,
-                          height: 62,
-                          child: CircularProgressIndicator(
-                            value: hasBaseIC ? pctInv.clamp(0.0, 1.0) : 0,
-                            strokeWidth: 8,
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.purple.shade600),
-                            backgroundColor: hasBaseIC ? Colors.orange.shade600.withValues(alpha: 0.35) : colors.surfaceSecondary,
-                          ),
-                        ),
-                        Text(
-                          hasBaseIC ? '$pctInvInt%' : '—',
-                          style: TextStyle(
-                            fontSize: hasBaseIC ? 16 : 15,
-                            fontWeight: FontWeight.w800,
-                            color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
-                            height: 1.0,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          hasBaseIC ? 'Mix Alocado' : 'Sem base alocada',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w600,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: SizedBox(
-                            height: 8,
-                            child: hasBaseIC
-                                ? Row(
-                                    children: [
-                                      if (pctInv > 0)
-                                        Expanded(
-                                          flex: (pctInv * 1000).round().clamp(1, 1000),
-                                          child: Container(color: Colors.purple.shade600),
-                                        ),
-                                      if (pctInv < 1)
-                                        Expanded(
-                                          flex: ((1 - pctInv) * 1000).round().clamp(1, 1000),
-                                          child: Container(color: Colors.orange.shade600),
-                                        ),
-                                    ],
-                                  )
-                                : Container(color: colors.surfaceSecondary),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          hasBaseIC ? 'Total: ${fmt1(totalIC)} h' : 'Aguardando apontamentos',
-                          style: TextStyle(fontSize: 9.5, color: colors.textSecondary),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
-            SizedBox(
-              height: 140,
-              child: Center(
-                child: SizedBox(
-                  width: 112,
-                  height: 112,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      SizedBox(
-                        width: 112,
-                        height: 112,
-                        child: CircularProgressIndicator(
-                          value: hasBaseIC ? pctInv.clamp(0.0, 1.0) : 0,
-                          strokeWidth: 12,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.purple.shade600),
-                          backgroundColor: hasBaseIC ? Colors.orange.shade600.withValues(alpha: 0.35) : colors.surfaceSecondary,
-                        ),
-                      ),
-                      Text(
-                        hasBaseIC ? '$pctInvInt%' : '—',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+    final Widget investTopLegend = Row(
+      mainAxisSize: isClaro ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: isClaro
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: isClaro ? 4 : 0),
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: Colors.purple.shade600,
+              shape: BoxShape.circle,
             ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            hasBaseIC
+                ? 'Investimento: $pctInvInt% (${fmt1(horasInvestimento)} h)'
+                : 'Investimento (${fmt1(horasInvestimento)} h)',
+            style: TextStyle(
+              fontSize: labelSize,
+              fontWeight: FontWeight.w600,
+              color: colors.textPrimary,
+            ),
+            softWrap: isClaro ? true : false,
+            overflow: isClaro ? TextOverflow.visible : TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
 
-          const SizedBox(height: 6),
+    final Widget investBottomLegend = Row(
+      mainAxisSize: isClaro ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: isClaro
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: isClaro ? 4 : 0),
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: Colors.orange.shade600,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            hasBaseIC
+                ? 'Custeio: $pctCusInt% (${fmt1(horasCusteio)} h)'
+                : 'Custeio (${fmt1(horasCusteio)} h)',
+            style: TextStyle(
+              fontSize: labelSize,
+              fontWeight: FontWeight.w600,
+              color: colors.textPrimary,
+            ),
+            softWrap: isClaro ? true : false,
+            overflow: isClaro ? TextOverflow.visible : TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
 
-          /// 🔹 Custeio (bottom)
-          Row(
-            mainAxisSize: MainAxisSize.min,
+    final Widget desktopDonutRow = Row(
+      children: [
+        SizedBox(
+          width: 62,
+          height: 62,
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade600,
-                  shape: BoxShape.circle,
+              SizedBox(
+                width: 62,
+                height: 62,
+                child: CircularProgressIndicator(
+                  value: hasBaseIC ? pctInv.clamp(0.0, 1.0) : 0,
+                  strokeWidth: 8,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.purple.shade600),
+                  backgroundColor: hasBaseIC
+                      ? Colors.orange.shade600.withValues(alpha: 0.35)
+                      : colors.surfaceSecondary,
                 ),
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  hasBaseIC
-                      ? 'Custeio: $pctCusInt% (${fmt1(horasCusteio)} h)'
-                      : 'Custeio (${fmt1(horasCusteio)} h)',
-                  style: TextStyle(
-                    fontSize: labelSize,
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
+              if (isClaro)
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      hasBaseIC ? '$pctInvInt%' : '—',
+                      style: TextStyle(
+                        fontSize: hasBaseIC ? 16 : 15,
+                        fontWeight: FontWeight.w800,
+                        color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
+                        height: 1.0,
+                      ),
+                    ),
                   ),
-                  overflow: TextOverflow.ellipsis,
+                )
+              else
+                Text(
+                  hasBaseIC ? '$pctInvInt%' : '—',
+                  style: TextStyle(
+                    fontSize: hasBaseIC ? 16 : 15,
+                    fontWeight: FontWeight.w800,
+                    color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
+                    height: 1.0,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                hasBaseIC ? 'Mix Alocado' : 'Sem base alocada',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textSecondary,
+                ),
+                softWrap: isClaro ? true : null,
+              ),
+              const SizedBox(height: 5),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 8,
+                  child: hasBaseIC
+                      ? Row(
+                          children: [
+                            if (pctInv > 0)
+                              Expanded(
+                                flex: (pctInv * 1000).round().clamp(1, 1000),
+                                child: Container(color: Colors.purple.shade600),
+                              ),
+                            if (pctInv < 1)
+                              Expanded(
+                                flex: ((1 - pctInv) * 1000).round().clamp(1, 1000),
+                                child: Container(color: Colors.orange.shade600),
+                              ),
+                          ],
+                        )
+                      : Container(color: colors.surfaceSecondary),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                hasBaseIC ? 'Total: ${fmt1(totalIC)} h' : 'Aguardando apontamentos',
+                style: TextStyle(fontSize: 9.5, color: colors.textSecondary),
+                softWrap: isClaro ? true : false,
+                overflow: isClaro ? TextOverflow.visible : TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final Widget stackedDonut = SizedBox(
+      height: 140,
+      child: Center(
+        child: SizedBox(
+          width: 112,
+          height: 112,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: 112,
+                height: 112,
+                child: CircularProgressIndicator(
+                  value: hasBaseIC ? pctInv.clamp(0.0, 1.0) : 0,
+                  strokeWidth: 12,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.purple.shade600),
+                  backgroundColor: hasBaseIC
+                      ? Colors.orange.shade600.withValues(alpha: 0.35)
+                      : colors.surfaceSecondary,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    hasBaseIC ? '$pctInvInt%' : '—',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: hasBaseIC ? colors.textPrimary : colors.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
+
+    final investColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisSize: (stacked || isClaro) ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        investTopLegend,
+        const SizedBox(height: 6),
+        if (!stacked)
+          (isClaro ? desktopDonutRow : Expanded(child: desktopDonutRow))
+        else
+          stackedDonut,
+        const SizedBox(height: 6),
+        investBottomLegend,
+      ],
+    );
+
+    final Widget investRight = stacked
+        ? SizedBox(width: double.infinity, child: investColumn)
+        : (isClaro
+              ? Expanded(flex: 4, child: investColumn)
+              : SizedBox(
+                  width: isDesktopCompact ? 214 : (compact ? 210 : 250),
+                  child: investColumn,
+                ));
+
+    final Widget desktopRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(flex: isClaro ? 6 : 1, child: resumoColumn),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            vertical: compact ? 4 : 6,
+            horizontal: 12,
+          ),
+          child: Container(width: 1, color: colors.borderSubtle),
+        ),
+        investRight,
+      ],
+    );
+
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
@@ -5217,23 +6175,19 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       ),
       child: stacked
           ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [resumoLeft, const SizedBox(height: 12), investRight],
-            )
-          : Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                resumoLeft,
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: compact ? 4 : 6,
-                    horizontal: 12,
-                  ),
-                  child: Container(width: 1, color: colors.borderSubtle),
-                ),
+                resumoColumn,
+                const SizedBox(height: 12),
+                if (isClaro) Divider(height: 1, color: colors.borderSubtle),
+                if (isClaro) const SizedBox(height: 10),
                 investRight,
               ],
-            ),
+            )
+          : (isClaro && wrapInIntrinsicHeight
+                ? IntrinsicHeight(child: desktopRow)
+                : desktopRow),
     );
   }
 
@@ -5245,6 +6199,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     required double percentualDeveriaAteHoje,
     bool compact = false,
   }) {
+    final isClaro = _isHorasClaroTheme(context);
     final size = compact ? 52.0 : 80.0;
     final strokeWidth = compact ? 5.0 : 8.0;
     final fontSize = compact ? 11.0 : 16.0;
@@ -5253,10 +6208,31 @@ class _HorasMetasViewState extends State<HorasMetasView> {
     final colors = context.tfColors;
     final gaugeValue = (percentualFeitoAteHoje / 100).clamp(0.0, 1.0);
     final color = percentualFeitoAteHoje >= 100
-        ? Colors.green[600]!
+        ? (isClaro ? TFPrimitiveColors.green700 : Colors.green[600]!)
         : percentualFeitoAteHoje >= 80
-        ? Colors.orange[600]!
-        : Colors.red[600]!;
+        ? (isClaro ? TFPrimitiveColors.amber700 : Colors.orange[600]!)
+        : (isClaro ? TFPrimitiveColors.red700 : Colors.red[600]!);
+    final gaugeCenter = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '${percentualFeitoAteHoje.toStringAsFixed(0)}%',
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.bold,
+            color: colors.textPrimary,
+          ),
+        ),
+        if (!compact)
+          Text(
+            'feito',
+            style: TextStyle(
+              fontSize: 9,
+              color: colors.textSecondary,
+            ),
+          ),
+      ],
+    );
     return Container(
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
@@ -5267,7 +6243,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+        mainAxisSize: (compact || isClaro) ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Text(
             'ATÉ HOJE',
@@ -5279,7 +6255,7 @@ class _HorasMetasViewState extends State<HorasMetasView> {
           ),
           SizedBox(height: compact ? 8 : 16),
           Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: isClaro ? MainAxisSize.max : MainAxisSize.min,
             children: [
               SizedBox(
                 width: size,
@@ -5297,27 +6273,16 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                         valueColor: AlwaysStoppedAnimation<Color>(color),
                       ),
                     ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${percentualFeitoAteHoje.toStringAsFixed(0)}%',
-                          style: TextStyle(
-                            fontSize: fontSize,
-                            fontWeight: FontWeight.bold,
-                            color: colors.textPrimary,
-                          ),
+                    if (isClaro)
+                      Padding(
+                        padding: EdgeInsets.all(strokeWidth + 4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: gaugeCenter,
                         ),
-                        if (!compact)
-                          Text(
-                            'feito',
-                            style: TextStyle(
-                              fontSize: 9,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                      ],
-                    ),
+                      )
+                    else
+                      gaugeCenter,
                   ],
                 ),
               ),
@@ -5328,42 +6293,66 @@ class _HorasMetasViewState extends State<HorasMetasView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: isClaro
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
                       children: [
-                        Container(
-                          width: compact ? 8 : 12,
-                          height: compact ? 8 : 12,
-                          decoration: const BoxDecoration(
-                            color: Colors.orange,
-                            shape: BoxShape.circle,
+                        Padding(
+                          padding: EdgeInsets.only(top: isClaro ? 3 : 0),
+                          child: Container(
+                            width: compact ? 8 : 12,
+                            height: compact ? 8 : 12,
+                            decoration: const BoxDecoration(
+                              color: Colors.orange,
+                              shape: BoxShape.circle,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             'Feito: ${horasAteHoje.toStringAsFixed(0)} h',
-                            style: TextStyle(fontSize: textSize),
-                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: textSize,
+                              color: isClaro ? colors.textPrimary : null,
+                            ),
+                            softWrap: isClaro ? true : false,
+                            overflow: isClaro
+                                ? TextOverflow.visible
+                                : TextOverflow.ellipsis,
                           ),
                         ),
                       ],
                     ),
                     SizedBox(height: compact ? 4 : 8),
                     Row(
+                      crossAxisAlignment: isClaro
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
                       children: [
-                        Container(
-                          width: compact ? 8 : 12,
-                          height: compact ? 8 : 12,
-                          decoration: BoxDecoration(
-                            color: Colors.orange[300],
-                            shape: BoxShape.circle,
+                        Padding(
+                          padding: EdgeInsets.only(top: isClaro ? 3 : 0),
+                          child: Container(
+                            width: compact ? 8 : 12,
+                            height: compact ? 8 : 12,
+                            decoration: BoxDecoration(
+                              color: Colors.orange[300],
+                              shape: BoxShape.circle,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             'Deveria: ${metaAteHoje.toStringAsFixed(0)} h',
-                            style: TextStyle(fontSize: textSize),
-                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: textSize,
+                              color: isClaro ? colors.textPrimary : null,
+                            ),
+                            softWrap: isClaro ? true : false,
+                            overflow: isClaro
+                                ? TextOverflow.visible
+                                : TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -5636,6 +6625,914 @@ class _HorasMetasViewState extends State<HorasMetasView> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Diálogo de detalhamento de Ordens (programadas e não programadas) por empregado/mês.
+/// Restaura integralmente o fluxo da base 9d5af11 com layout responsivo exclusivo no tema Claro.
+class HorasMetasOrdensDialogContent extends StatefulWidget {
+  final HorasEmpregadoMes dado;
+  final List<OrdemProgramadaEmpregadoMes> ordensProgramadas;
+  final Map<String, double> mapHorasPorOrdem;
+  final List<String> ordensNaoProgramadas;
+  final Map<String, Map<String, String?>> mapDetalhesNaoProgramadas;
+  final ValueChanged<String> onTapTarefa;
+  final Future<void> Function(Set<String> selecionadas) onAdicionarConfirmacao;
+  final Future<void> Function() onAbrirDesignSystem;
+  final VoidCallback onFechar;
+
+  const HorasMetasOrdensDialogContent({
+    super.key,
+    required this.dado,
+    required this.ordensProgramadas,
+    required this.mapHorasPorOrdem,
+    required this.ordensNaoProgramadas,
+    required this.mapDetalhesNaoProgramadas,
+    required this.onTapTarefa,
+    required this.onAdicionarConfirmacao,
+    required this.onAbrirDesignSystem,
+    required this.onFechar,
+  });
+
+  @override
+  State<HorasMetasOrdensDialogContent> createState() =>
+      _HorasMetasOrdensDialogContentState();
+}
+
+class _HorasMetasOrdensDialogContentState
+    extends State<HorasMetasOrdensDialogContent> {
+  final Set<String> _selecionadas = <String>{};
+
+  Color? _corFundoStatusPorStatus(
+    String status,
+    double horas, {
+    required bool isClaro,
+  }) {
+    if (status.contains('CONC')) {
+      return horas > 0
+          ? (isClaro ? TFPrimitiveColors.green50 : Colors.green.shade50)
+          : null;
+    }
+    if (status.contains('PROG')) {
+      return isClaro ? TFPrimitiveColors.blue50 : Colors.blue.shade50;
+    }
+    if (status.contains('ANDA')) {
+      return isClaro ? TFPrimitiveColors.amber50 : Colors.orange.shade50;
+    }
+    return null;
+  }
+
+  Widget _tableCell(
+    String text, {
+    required bool isClaro,
+    required TFSemanticColors colors,
+    bool isHeader = false,
+    bool isHeaderOnNavy = false,
+    bool isGreen = false,
+    bool isOrange = false,
+    Color? backgroundColor,
+  }) {
+    Color? textColor;
+    if (isHeaderOnNavy) {
+      textColor = Colors.white;
+    } else if (isHeader) {
+      textColor = isClaro
+          ? (isOrange ? TFPrimitiveColors.amber700 : colors.textPrimary)
+          : Colors.grey[800];
+    } else if (isGreen) {
+      textColor = isClaro ? TFPrimitiveColors.green700 : Colors.green[700];
+    } else if (isOrange) {
+      textColor = isClaro ? TFPrimitiveColors.amber700 : Colors.orange[800];
+    } else if (isClaro) {
+      textColor = colors.textPrimary;
+    }
+
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: isClaro ? 8 : 6,
+        vertical: isClaro ? 8 : 6,
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: isHeader
+              ? (isClaro ? FontWeight.w700 : FontWeight.w600)
+              : FontWeight.normal,
+          color: textColor,
+        ),
+        overflow: TextOverflow.ellipsis,
+        maxLines: isHeader ? 1 : 2,
+      ),
+    );
+    if (backgroundColor != null) {
+      return Container(color: backgroundColor, child: content);
+    }
+    return content;
+  }
+
+  Widget _tableCellTarefaLink({
+    required BuildContext context,
+    required String tarefa,
+    required String? taskId,
+    required bool isClaro,
+    required TFSemanticColors colors,
+    VoidCallback? onTap,
+  }) {
+    final isLink = onTap != null && (taskId ?? '').isNotEmpty;
+    final linkColor = isClaro
+        ? SapTableStyle.linkColor(context)
+        : Colors.blue[700]!;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: isClaro ? 8 : 6,
+        vertical: isClaro ? 8 : 6,
+      ),
+      child: isLink
+          ? InkWell(
+              onTap: onTap,
+              child: Text(
+                tarefa,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: linkColor,
+                  fontWeight: isClaro ? FontWeight.w600 : FontWeight.normal,
+                  decoration: TextDecoration.underline,
+                  decorationColor: linkColor,
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+              ),
+            )
+          : Text(
+              tarefa,
+              style: TextStyle(
+                fontSize: 12,
+                color: isClaro ? colors.textPrimary : null,
+              ),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 2,
+            ),
+    );
+  }
+
+  Widget _buildSectionTables({
+    required BuildContext context,
+    required bool isClaro,
+    required TFSemanticColors colors,
+    required bool isMobile,
+    required bool isTablet,
+    required double dialogWidth,
+    required double textScale,
+  }) {
+    final scale = isClaro ? textScale.clamp(1.0, 2.0) : 1.0;
+    final colSel = isClaro
+        ? math.max(52.0, (isMobile ? 42.0 : 46.0) * scale)
+        : (isMobile ? 36.0 : 40.0);
+    final colTipo = isClaro
+        ? (isMobile ? 56.0 : 62.0) * scale
+        : (isMobile ? 44.0 : 52.0);
+    final colOrdem = isClaro
+        ? (isMobile ? 96.0 : 112.0) * scale
+        : (isMobile ? 82.0 : 100.0);
+    final colSala = isClaro
+        ? (isMobile ? 56.0 : 62.0) * scale
+        : (isMobile ? 44.0 : 52.0);
+    final colLocal = isClaro
+        ? (isMobile ? 88.0 : 108.0) * scale
+        : (isMobile ? 60.0 : 90.0);
+    final colTarefa = isClaro
+        ? (isMobile ? 124.0 : 156.0) * scale
+        : (isMobile ? 100.0 : 140.0);
+    final colStatus = isClaro
+        ? (isMobile ? 70.0 : 78.0) * scale
+        : (isMobile ? 44.0 : 52.0);
+    final colHoras = isClaro ? 64.0 * scale : 48.0;
+    final colTextoBreve = isClaro
+        ? (isMobile ? 180.0 : (isTablet ? 220.0 : 280.0)) * scale
+        : (isMobile
+            ? (dialogWidth -
+                      colTipo -
+                      colOrdem -
+                      colSala -
+                      colLocal -
+                      colTarefa -
+                      colStatus -
+                      colHoras -
+                      48)
+                  .clamp(100.0, 280.0)
+            : (isTablet ? 200.0 : 280.0));
+
+    final periodoLabel = widget.dado.mes > 0
+        ? '${_horasNomeMes(widget.dado.mes)}/${widget.dado.ano}'
+        : 'Selecionados/${widget.dado.ano}';
+
+    final tableBorderColor = isClaro
+        ? SapTableStyle.enabledBorderColor(context)
+        : Colors.grey.shade300;
+    final scheduledHeaderBg = isClaro
+        ? SapTableStyle.headerNavy(context)
+        : Colors.grey.shade200;
+    final unscheduledHeaderBg = isClaro
+        ? TFPrimitiveColors.amber100
+        : Colors.orange.shade100;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          periodoLabel,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: isClaro ? colors.textSecondary : Colors.grey[700],
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Ordens programadas (atribuídas nas tarefas)',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+            color: isClaro ? colors.textPrimary : null,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (widget.ordensProgramadas.isEmpty)
+          Text(
+            'Nenhuma ordem programada.',
+            style: TextStyle(
+              color: isClaro ? colors.textSecondary : Colors.grey[600],
+              fontSize: 12,
+            ),
+          )
+        else
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Table(
+              defaultVerticalAlignment: isClaro
+                  ? TableCellVerticalAlignment.middle
+                  : TableCellVerticalAlignment.top,
+              columnWidths: {
+                0: FixedColumnWidth(colSel),
+                1: FixedColumnWidth(colTipo),
+                2: FixedColumnWidth(colOrdem),
+                3: FixedColumnWidth(colSala),
+                4: FixedColumnWidth(colTextoBreve > 0 ? colTextoBreve : 180),
+                5: FixedColumnWidth(colLocal),
+                6: FixedColumnWidth(colTarefa),
+                7: FixedColumnWidth(colStatus),
+                8: FixedColumnWidth(colHoras),
+              },
+              border: TableBorder.all(
+                color: tableBorderColor,
+                width: isClaro ? 0.8 : 0.5,
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(color: scheduledHeaderBg),
+                  children: [
+                    _tableCell(
+                      'Sel.',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Tipo',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Ordem',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Sala',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Texto breve',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Local',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Tarefa',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Status',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                    _tableCell(
+                      'Horas',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isHeaderOnNavy: isClaro,
+                    ),
+                  ],
+                ),
+                ...widget.ordensProgramadas.map((dados) {
+                  final horas = widget.mapHorasPorOrdem[dados.ordem] ?? 0.0;
+                  final status = (dados.taskStatus ?? '').toUpperCase().trim();
+                  final statusBg = _corFundoStatusPorStatus(
+                    status,
+                    horas,
+                    isClaro: isClaro,
+                  );
+                  final concSemAlocacao =
+                      status.contains('CONC') && horas == 0;
+                  return TableRow(
+                    decoration: concSemAlocacao
+                        ? BoxDecoration(
+                            color: isClaro
+                                ? TFPrimitiveColors.red50
+                                : Colors.red.shade50,
+                          )
+                        : null,
+                    children: [
+                      if (isClaro)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            child: Checkbox(
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              value: _selecionadas.contains(dados.ordem),
+                              onChanged: (v) {
+                                setState(() {
+                                  if (v == true) {
+                                    _selecionadas.add(dados.ordem);
+                                  } else {
+                                    _selecionadas.remove(dados.ordem);
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          child: Checkbox(
+                            value: _selecionadas.contains(dados.ordem),
+                            onChanged: (v) {
+                              setState(() {
+                                if (v == true) {
+                                  _selecionadas.add(dados.ordem);
+                                } else {
+                                  _selecionadas.remove(dados.ordem);
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      _tableCell(
+                        dados.tipo ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                      ),
+                      _tableCell(
+                        dados.ordem,
+                        isClaro: isClaro,
+                        colors: colors,
+                      ),
+                      _tableCell(
+                        dados.sala ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                      ),
+                      _tableCell(
+                        dados.textoBreve ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                      ),
+                      _tableCell(
+                        dados.localDetalhe ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                      ),
+                      _tableCellTarefaLink(
+                        context: context,
+                        tarefa: dados.taskTarefa ?? '-',
+                        taskId: dados.taskId,
+                        isClaro: isClaro,
+                        colors: colors,
+                        onTap:
+                            dados.taskId != null && dados.taskId!.isNotEmpty
+                            ? () => widget.onTapTarefa(dados.taskId!)
+                            : null,
+                      ),
+                      _tableCell(
+                        dados.taskStatus ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                        backgroundColor: statusBg,
+                      ),
+                      _tableCell(
+                        horas.toStringAsFixed(1),
+                        isClaro: isClaro,
+                        colors: colors,
+                      ),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
+        Text(
+          'Ordens não programadas (apontou mas não estava na tarefa)',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+            color: isClaro ? colors.textPrimary : null,
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (widget.ordensNaoProgramadas.isEmpty)
+          Text(
+            'Nenhuma.',
+            style: TextStyle(
+              color: isClaro ? colors.textSecondary : Colors.grey[600],
+              fontSize: 12,
+            ),
+          )
+        else
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Table(
+              defaultVerticalAlignment: isClaro
+                  ? TableCellVerticalAlignment.middle
+                  : TableCellVerticalAlignment.top,
+              columnWidths: {
+                0: FixedColumnWidth(colTipo),
+                1: FixedColumnWidth(colOrdem),
+                2: FixedColumnWidth(colSala),
+                3: FixedColumnWidth(colLocal),
+                4: FixedColumnWidth(colTextoBreve > 0 ? colTextoBreve : 200),
+                5: FixedColumnWidth(colHoras),
+              },
+              border: TableBorder.all(
+                color: tableBorderColor,
+                width: isClaro ? 0.8 : 0.5,
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(color: unscheduledHeaderBg),
+                  children: [
+                    _tableCell(
+                      'Tipo',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isOrange: isClaro,
+                    ),
+                    _tableCell(
+                      'Ordem',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isOrange: isClaro,
+                    ),
+                    _tableCell(
+                      'Sala',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isOrange: isClaro,
+                    ),
+                    _tableCell(
+                      'Local',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isOrange: isClaro,
+                    ),
+                    _tableCell(
+                      'Texto breve',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isOrange: isClaro,
+                    ),
+                    _tableCell(
+                      'Horas',
+                      isClaro: isClaro,
+                      colors: colors,
+                      isHeader: true,
+                      isOrange: isClaro,
+                    ),
+                  ],
+                ),
+                ...widget.ordensNaoProgramadas.map((ordem) {
+                  final horas = widget.mapHorasPorOrdem[ordem] ?? 0.0;
+                  final det = widget.mapDetalhesNaoProgramadas[ordem];
+                  return TableRow(
+                    children: [
+                      _tableCell(
+                        det?['tipo'] ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                        isOrange: true,
+                      ),
+                      _tableCell(
+                        ordem,
+                        isClaro: isClaro,
+                        colors: colors,
+                        isOrange: true,
+                      ),
+                      _tableCell(
+                        det?['sala'] ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                        isOrange: true,
+                      ),
+                      _tableCell(
+                        det?['local'] ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                        isOrange: true,
+                      ),
+                      _tableCell(
+                        det?['texto_breve'] ?? '-',
+                        isClaro: isClaro,
+                        colors: colors,
+                        isOrange: true,
+                      ),
+                      _tableCell(
+                        horas.toStringAsFixed(1),
+                        isClaro: isClaro,
+                        colors: colors,
+                        isOrange: true,
+                      ),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHeader({
+    required BuildContext context,
+    required bool isClaro,
+    required TFSemanticColors colors,
+    required bool isMobile,
+    required bool tightClaro,
+  }) {
+    return Padding(
+      padding: isClaro
+          ? EdgeInsets.fromLTRB(
+              tightClaro ? 12 : 20,
+              tightClaro ? 10 : 16,
+              8,
+              tightClaro ? 6 : 10,
+            )
+          : const EdgeInsets.fromLTRB(24, 20, 8, 12),
+      child: Row(
+        crossAxisAlignment: isClaro
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        children: [
+          if (isClaro)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                Icons.assignment,
+                color: SapTableStyle.toolbarAccent(context),
+              ),
+            )
+          else
+            const Icon(Icons.assignment, color: Colors.blue),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Ordens — ${widget.dado.nomeEmpregado}',
+              style: TextStyle(
+                fontSize: isMobile ? 16 : 18,
+                fontWeight: isClaro ? FontWeight.w700 : null,
+                color: isClaro ? colors.textPrimary : null,
+              ),
+              softWrap: isClaro ? true : null,
+              maxLines: isClaro ? 2 : null,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            tooltip: isClaro ? 'Fechar' : null,
+            icon: Icon(
+              Icons.close,
+              size: 20,
+              color: isClaro ? colors.textSecondary : null,
+            ),
+            onPressed: widget.onFechar,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFooter({
+    required BuildContext context,
+    required bool isClaro,
+    required TFSemanticColors colors,
+    required bool tightClaro,
+  }) {
+    if (!isClaro) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            ElevatedButton.icon(
+              onPressed: () => widget.onAdicionarConfirmacao(_selecionadas),
+              icon: const Icon(Icons.playlist_add),
+              label: const Text('Adicionar Confirmação'),
+            ),
+            const SizedBox(width: 8),
+            TextButton.icon(
+              onPressed: widget.onAbrirDesignSystem,
+              icon: const Icon(Icons.style, size: 18),
+              label: const Text('Design System'),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: widget.onFechar,
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final accent = SapTableStyle.toolbarAccent(context);
+    final confirmarBtn = ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: Colors.white,
+        padding: EdgeInsets.symmetric(
+          horizontal: tightClaro ? 10 : 14,
+          vertical: tightClaro ? 8 : 10,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+      ),
+      onPressed: () => widget.onAdicionarConfirmacao(_selecionadas),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.playlist_add, size: 18),
+          SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Adicionar Confirmação',
+              softWrap: true,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final dsBtn = TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: SapTableStyle.linkColor(context),
+        padding: EdgeInsets.symmetric(
+          horizontal: tightClaro ? 8 : 12,
+          vertical: tightClaro ? 6 : 8,
+        ),
+      ),
+      onPressed: widget.onAbrirDesignSystem,
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.style, size: 18),
+          SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Design System',
+              softWrap: true,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final fecharBtn = TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: colors.textSecondary,
+        padding: EdgeInsets.symmetric(
+          horizontal: tightClaro ? 10 : 14,
+          vertical: tightClaro ? 6 : 8,
+        ),
+      ),
+      onPressed: widget.onFechar,
+      child: const Text('Fechar'),
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        tightClaro ? 12 : 20,
+        8,
+        tightClaro ? 12 : 20,
+        tightClaro ? 10 : 14,
+      ),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [confirmarBtn, dsBtn, fecharBtn],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = _horasResolveColors(context);
+    final isClaro = _isHorasClaroTheme(context);
+    final textScale = _horasTextScale(context);
+    final mediaQuery = MediaQuery.of(context);
+    final screenWidth = mediaQuery.size.width;
+    final screenHeight = mediaQuery.size.height;
+    final isMobile = Responsive.isMobile(context);
+    final isTablet = Responsive.isTablet(context);
+    final tightClaro =
+        isClaro && (screenWidth < 400 || screenHeight < 680 || textScale >= 1.6);
+
+    final insetPadding = isClaro
+        ? EdgeInsets.symmetric(
+            horizontal: tightClaro ? 8 : (isMobile ? 12 : 24),
+            vertical: tightClaro ? 8 : (isMobile ? 16 : 32),
+          )
+        : EdgeInsets.symmetric(
+            horizontal: isMobile ? 12 : 24,
+            vertical: isMobile ? 24 : 48,
+          );
+
+    final availableWidth = math.max(
+      240.0,
+      screenWidth - insetPadding.horizontal,
+    );
+    final availableHeight = math.max(
+      240.0,
+      screenHeight - insetPadding.vertical,
+    );
+
+    final dialogWidth = isClaro
+        ? (isMobile
+            ? availableWidth
+            : isTablet
+            ? math.min(availableWidth, screenWidth * 0.92)
+            : math.min(availableWidth, (screenWidth * 0.85).clamp(800.0, 1400.0)))
+        : (isMobile
+            ? (screenWidth * 0.96).clamp(320.0, screenWidth)
+            : isTablet
+            ? (screenWidth * 0.92).clamp(500.0, screenWidth)
+            : (screenWidth * 0.85).clamp(800.0, 1400.0));
+
+    final maxContentHeight = isClaro
+        ? math.min(
+            availableHeight,
+            tightClaro
+                ? availableHeight
+                : (screenHeight * 0.82).clamp(360.0, 820.0),
+          )
+        : (screenHeight * 0.75).clamp(400.0, 800.0);
+
+    final useUnifiedScroll =
+        isClaro && (maxContentHeight < 460 || (screenWidth < 360 && textScale >= 1.8));
+
+    final tablesContent = _buildSectionTables(
+      context: context,
+      isClaro: isClaro,
+      colors: colors,
+      isMobile: isMobile,
+      isTablet: isTablet,
+      dialogWidth: dialogWidth,
+      textScale: textScale,
+    );
+
+    return Dialog(
+      backgroundColor: isClaro
+          ? colors.surfaceElevated
+          : Theme.of(context).colorScheme.surface,
+      surfaceTintColor: isClaro ? Colors.transparent : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: isClaro
+            ? BorderSide(color: colors.borderDefault)
+            : BorderSide.none,
+      ),
+      insetPadding: insetPadding,
+      child: SizedBox(
+        width: dialogWidth,
+        height: maxContentHeight,
+        child: useUnifiedScroll
+            ? SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildHeader(
+                      context: context,
+                      isClaro: isClaro,
+                      colors: colors,
+                      isMobile: isMobile,
+                      tightClaro: tightClaro,
+                    ),
+                    Divider(height: 1, color: colors.borderSubtle),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        tightClaro ? 12 : 20,
+                        12,
+                        tightClaro ? 12 : 20,
+                        12,
+                      ),
+                      child: tablesContent,
+                    ),
+                    Divider(height: 1, color: colors.borderSubtle),
+                    _buildFooter(
+                      context: context,
+                      isClaro: isClaro,
+                      colors: colors,
+                      tightClaro: tightClaro,
+                    ),
+                  ],
+                ),
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildHeader(
+                    context: context,
+                    isClaro: isClaro,
+                    colors: colors,
+                    isMobile: isMobile,
+                    tightClaro: tightClaro,
+                  ),
+                  if (isClaro) Divider(height: 1, color: colors.borderSubtle),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        isClaro ? (tightClaro ? 12 : 20) : 24,
+                        isClaro ? 12 : 0,
+                        isClaro ? (tightClaro ? 12 : 20) : 24,
+                        16,
+                      ),
+                      child: tablesContent,
+                    ),
+                  ),
+                  if (isClaro) Divider(height: 1, color: colors.borderSubtle),
+                  _buildFooter(
+                    context: context,
+                    isClaro: isClaro,
+                    colors: colors,
+                    tightClaro: tightClaro,
+                  ),
+                ],
+              ),
       ),
     );
   }

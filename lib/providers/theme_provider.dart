@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../design_system/foundations/tf_density.dart';
 import '../services/theme_service.dart';
@@ -6,22 +8,40 @@ class ThemeProvider extends ChangeNotifier {
   AppTheme _currentTheme = AppTheme.light;
   TFDensityMode _currentDensity = TFDensityMode.comfortable;
   bool _isLoading = true;
+  bool _isSavingDensity = false;
+  String? _densityError;
+  int _densitySaveSeq = 0;
+  Future<void> _densitySaveChain = Future<void>.value();
 
   AppTheme get currentTheme => _currentTheme;
   TFDensityMode get currentDensity => _currentDensity;
   bool get isLoading => _isLoading;
+  bool get isSavingDensity => _isSavingDensity;
+  String? get densityError => _densityError;
   ThemeData get themeData => ThemeService.getThemeData(_currentTheme, densityMode: _currentDensity);
 
   ThemeProvider() {
     _loadTheme();
   }
 
+  void clearDensityError() {
+    if (_densityError != null) {
+      _densityError = null;
+      notifyListeners();
+    }
+  }
+
   Future<void> _loadTheme() async {
     _isLoading = true;
     notifyListeners();
-    
-    _currentTheme = await ThemeService.loadTheme();
-    _currentDensity = await ThemeService.loadDensity();
+
+    final loadedTheme = await ThemeService.loadTheme();
+    final loadedDensity = await ThemeService.loadDensity();
+    _currentTheme = loadedTheme;
+    // Evita que uma carga inicial tardia sobrescreva escolha mais recente do usuário.
+    if (_densitySaveSeq == 0) {
+      _currentDensity = loadedDensity;
+    }
     _isLoading = false;
     notifyListeners();
   }
@@ -34,12 +54,42 @@ class ThemeProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> setDensity(TFDensityMode density) async {
-    if (_currentDensity != density) {
-      _currentDensity = density;
-      await ThemeService.saveDensity(density);
-      notifyListeners();
+  Future<bool> setDensity(TFDensityMode density) {
+    if (_currentDensity == density && !_isSavingDensity && _densityError == null) {
+      return Future<bool>.value(true);
     }
+
+    final mySeq = ++_densitySaveSeq;
+    _densityError = null;
+    _isSavingDensity = true;
+    notifyListeners();
+
+    final resultCompleter = Completer<bool>();
+    _densitySaveChain = _densitySaveChain.then((_) async {
+      if (mySeq != _densitySaveSeq) {
+        resultCompleter.complete(false);
+        return;
+      }
+
+      final ok = await ThemeService.saveDensity(density);
+
+      if (mySeq != _densitySaveSeq) {
+        resultCompleter.complete(false);
+        return;
+      }
+
+      if (ok) {
+        _currentDensity = density;
+        _densityError = null;
+      } else {
+        _densityError = 'Não foi possível salvar a densidade. Tente novamente.';
+      }
+      _isSavingDensity = false;
+      notifyListeners();
+      resultCompleter.complete(ok);
+    });
+
+    return resultCompleter.future;
   }
 
   String getThemeName(AppTheme theme) {

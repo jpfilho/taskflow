@@ -78,6 +78,23 @@ class _FakeConfirmacaoSapService implements ConfirmacaoSapService {
   }
 
   @override
+  Future<({List<ConfirmacaoSap> itens, int total})> getPagina({
+    String? search,
+    Map<String, dynamic>? filters,
+    int page = 0,
+    int pageSize = 50,
+  }) async {
+    final itens = await list(
+      search: search,
+      filters: filters,
+      page: page,
+      pageSize: pageSize,
+    );
+    final total = await count(search: search, filters: filters);
+    return (itens: itens, total: total);
+  }
+
+  @override
   Future<List<ConfirmacaoSap>> list({
     String? search,
     Map<String, dynamic>? filters,

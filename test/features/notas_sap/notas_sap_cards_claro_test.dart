@@ -80,6 +80,7 @@ class _FakeNotaSAPService extends NotaSAPService {
     List<String>? filtroGPMs,
     int? limit,
     int? offset,
+    bool propagarErro = false,
   }) async {
     return notas.where((nota) {
       if (filtroTipoNota == 'abertas' && nota.estaConcluida) return false;

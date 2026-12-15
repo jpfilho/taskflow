@@ -97,6 +97,7 @@ class MediaGrid extends StatelessWidget {
 
             final image = images[index];
             return MediaCard(
+              key: ValueKey(image.id),
               image: image,
               onTap: () => onImageTap(image),
               onDelete: onImageDelete != null

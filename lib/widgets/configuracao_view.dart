@@ -753,6 +753,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
         color: Colors.transparent,
         child: InkWell(
           onTap: () {
+            themeProvider.clearDensityError();
             // Abrir o dialog de seleção de densidade
             showDialog(
               context: context,
@@ -787,7 +788,10 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                             listenable: themeProvider,
                             builder: (ctx, child) {
                               return Column(
-                                children: TFDensityMode.values.map((mode) {
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildDensityStatusBanner(ctx, themeProvider),
+                                  ...TFDensityMode.values.map((mode) {
                                   final isSelected = themeProvider.currentDensity == mode;
                                   final densityName = themeProvider.getDensityName(mode);
                                   final densityDesc = themeProvider.getDensityDescription(mode);
@@ -856,17 +860,19 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                                                 Icons.radio_button_unchecked,
                                                 color: dColors.textMuted,
                                               ),
-                                        onTap: () {
-                                          themeProvider.setDensity(mode);
-                                          Navigator.pop(dialogContext);
-                                        },
+                                        onTap: () => _aplicarDensidadeEDescartarDialogo(
+                                          dialogContext,
+                                          themeProvider,
+                                          mode,
+                                        ),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                       ),
                                     ),
                                   );
-                                }).toList(),
+                                }),
+                                ],
                               );
                             },
                           ),
@@ -1086,10 +1092,60 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
     );
   }
 
+  Future<void> _aplicarDensidadeEDescartarDialogo(
+    BuildContext dialogContext,
+    ThemeProvider themeProvider,
+    TFDensityMode mode,
+  ) async {
+    final saved = await themeProvider.setDensity(mode);
+    if (saved && dialogContext.mounted) {
+      Navigator.pop(dialogContext);
+    }
+  }
+
+  Widget _buildDensityStatusBanner(
+    BuildContext context,
+    ThemeProvider themeProvider,
+  ) {
+    final erro = themeProvider.densityError;
+    if (!themeProvider.isSavingDensity && erro == null) {
+      return const SizedBox.shrink();
+    }
+    final dColors = _resolveColors(context);
+    final dSpacing = context.tfTheme.spacing;
+    return Padding(
+      padding: EdgeInsets.only(bottom: dSpacing.md),
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(
+            horizontal: dSpacing.md,
+            vertical: dSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: erro != null ? dColors.dangerBackground : dColors.surfaceSecondary,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: erro != null ? dColors.danger : dColors.borderDefault,
+            ),
+          ),
+          child: Text(
+            erro ?? 'Salvando densidade…',
+            style: context.tfTheme.typography.bodySmall.copyWith(
+              color: dColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showClaroDensityDialog(
     BuildContext context,
     ThemeProvider themeProvider,
   ) {
+    themeProvider.clearDensityError();
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -1107,6 +1163,7 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  _buildDensityStatusBanner(ctx, themeProvider),
                   for (int i = 0; i < TFDensityMode.values.length; i++) ...[
                     if (i > 0) SizedBox(height: dSpacing.md),
                     Builder(
@@ -1142,10 +1199,11 @@ class _ConfiguracaoViewState extends State<ConfiguracaoView> {
                               : dColors.surfaceSecondary,
                           isSelected: isSelected,
                           autofocus: isSelected,
-                          onTap: () {
-                            themeProvider.setDensity(mode);
-                            Navigator.pop(dialogContext);
-                          },
+                          onTap: () => _aplicarDensidadeEDescartarDialogo(
+                            dialogContext,
+                            themeProvider,
+                            mode,
+                          ),
                         );
                       },
                     ),

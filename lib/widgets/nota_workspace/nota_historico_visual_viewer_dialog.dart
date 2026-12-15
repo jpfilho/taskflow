@@ -76,7 +76,6 @@ class _NotaHistoricoVisualViewerDialogState
   late int _indiceAtual;
   double _rotacaoGraus = 0.0;
   bool _mostrarDetalhes = true;
-  final FocusNode _focusNode = FocusNode();
   final ScrollController _miniaturasScrollController = ScrollController();
   late PhotoViewController _photoViewController;
 
@@ -91,7 +90,6 @@ class _NotaHistoricoVisualViewerDialogState
   @override
   void dispose() {
     _photoViewController.dispose();
-    _focusNode.dispose();
     _miniaturasScrollController.dispose();
     super.dispose();
   }
@@ -177,15 +175,23 @@ class _NotaHistoricoVisualViewerDialogState
     }
   }
 
-  void _tratarTeclado(KeyEvent event) {
-    if (event is! KeyDownEvent) return;
+  void _fechar() {
+    if (ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  KeyEventResult _tratarTeclado(FocusNode node, KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyDownEvent) _fechar();
+      return KeyEventResult.handled;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
       _irParaAnterior();
     } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
       _irParaProxima();
-    } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
     } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
       _rotacionarHorario();
     } else if (event.logicalKey == LogicalKeyboardKey.equal ||
@@ -201,6 +207,7 @@ class _NotaHistoricoVisualViewerDialogState
         event.logicalKey == LogicalKeyboardKey.numpad0) {
       _resetZoom();
     }
+    return KeyEventResult.ignored;
   }
 
   Future<void> _abrirExternamente() async {
@@ -250,8 +257,8 @@ class _NotaHistoricoVisualViewerDialogState
     final ehPrimeiro = _indiceAtual == 0;
     final ehUltimo = _indiceAtual == total - 1;
 
-    return KeyboardListener(
-      focusNode: _focusNode,
+    return Focus(
+      skipTraversal: true,
       autofocus: true,
       onKeyEvent: _tratarTeclado,
       child: Dialog(
@@ -724,7 +731,7 @@ class _NotaHistoricoVisualViewerDialogState
                     color: Colors.white,
                     size: 20,
                     tooltip: 'Fechar (Esc)',
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _fechar,
                   ),
                 ],
               );

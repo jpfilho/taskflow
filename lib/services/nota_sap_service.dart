@@ -1157,6 +1157,7 @@ class NotaSAPService {
     List<String>? filtroGPMs,
     int? limit,
     int? offset,
+    bool propagarErro = false,
   }) async {
     final totalSw = Stopwatch()..start();
     print('⏱ [getAllNotas] Iniciando | limit=$limit | offset=$offset | tipo=$filtroTipoNota');
@@ -1355,6 +1356,7 @@ class NotaSAPService {
     } catch (e, stackTrace) {
       print('❌ Erro ao buscar notas: $e');
       print('   Stack trace: $stackTrace');
+      if (propagarErro) rethrow;
       return [];
     }
   }
@@ -1813,7 +1815,10 @@ class NotaSAPService {
   }
 
   // Buscar tarefas vinculadas a uma nota
-  Future<List<String>> getTarefasPorNota(String notaSapId) async {
+  Future<List<String>> getTarefasPorNota(
+    String notaSapId, {
+    bool propagarErro = false,
+  }) async {
     try {
       final response = await _supabase
           .from('tasks_notas_sap')
@@ -1823,6 +1828,7 @@ class NotaSAPService {
       return (response as List).map((item) => item['task_id'] as String).toList();
     } catch (e) {
       print('❌ Erro ao buscar tarefas da nota: $e');
+      if (propagarErro) rethrow;
       return [];
     }
   }

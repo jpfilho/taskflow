@@ -12,6 +12,7 @@ Future<DateTimeRange?> showTFPeriodoPicker({
   required DateTimeRange initialDateRange,
   DateTime? firstDate,
   DateTime? lastDate,
+  DateTime Function()? clock,
 }) {
   return showDialog<DateTimeRange>(
     context: context,
@@ -19,6 +20,7 @@ Future<DateTimeRange?> showTFPeriodoPicker({
       initialDateRange: initialDateRange,
       firstDate: firstDate ?? DateTime(2020),
       lastDate: lastDate ?? DateTime(2030),
+      clock: clock,
     ),
   );
 }
@@ -29,11 +31,13 @@ class _TFPeriodoPickerDialog extends StatefulWidget {
   final DateTimeRange initialDateRange;
   final DateTime firstDate;
   final DateTime lastDate;
+  final DateTime Function()? clock;
 
   const _TFPeriodoPickerDialog({
     required this.initialDateRange,
     required this.firstDate,
     required this.lastDate,
+    this.clock,
   });
 
   @override
@@ -200,6 +204,22 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
     return mes.isBefore(min) || mes.isAfter(max);
   }
 
+  DateTime get _agora => widget.clock?.call() ?? DateTime.now();
+
+  bool _intervaloDentroDosLimites(DateTimeRange range) {
+    final minData = DateTime(
+      widget.firstDate.year,
+      widget.firstDate.month,
+      widget.firstDate.day,
+    );
+    final maxData = DateTime(
+      widget.lastDate.year,
+      widget.lastDate.month,
+      widget.lastDate.day,
+    );
+    return !range.start.isBefore(minData) && !range.end.isAfter(maxData);
+  }
+
   void _aplicarAtalho(DateTimeRange range) => Navigator.of(context).pop(range);
 
   // ───────────────────────────── UI ─────────────────────────────
@@ -217,40 +237,53 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildCabecalho(podeSalvar),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: SegmentedButton<_ModoPeriodo>(
-                segments: const [
-                  ButtonSegment(
-                    value: _ModoPeriodo.dias,
-                    label: Text('Dias'),
-                    icon: Icon(Icons.today, size: 18),
-                  ),
-                  ButtonSegment(
-                    value: _ModoPeriodo.meses,
-                    label: Text('Meses'),
-                    icon: Icon(Icons.calendar_view_month, size: 18),
-                  ),
-                  ButtonSegment(
-                    value: _ModoPeriodo.anos,
-                    label: Text('Anos'),
-                    icon: Icon(Icons.date_range, size: 18),
-                  ),
-                ],
-                selected: {_modo},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => setState(() => _modo = s.first),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: SegmentedButton<_ModoPeriodo>(
+                        segments: const [
+                          ButtonSegment(
+                            value: _ModoPeriodo.dias,
+                            label: Text('Dias'),
+                            icon: Icon(Icons.today, size: 18),
+                          ),
+                          ButtonSegment(
+                            value: _ModoPeriodo.meses,
+                            label: Text('Meses'),
+                            icon: Icon(Icons.calendar_view_month, size: 18),
+                          ),
+                          ButtonSegment(
+                            value: _ModoPeriodo.anos,
+                            label: Text('Anos'),
+                            icon: Icon(Icons.date_range, size: 18),
+                          ),
+                        ],
+                        selected: {_modo},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (s) =>
+                            setState(() => _modo = s.first),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      child: switch (_modo) {
+                        _ModoPeriodo.meses => _buildGradeMeses(),
+                        _ModoPeriodo.anos => _buildGradeAnos(),
+                        _ModoPeriodo.dias => _buildModoDias(),
+                      },
+                    ),
+                    _buildAtalhos(),
+                  ],
+                ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: switch (_modo) {
-                _ModoPeriodo.meses => _buildGradeMeses(),
-                _ModoPeriodo.anos => _buildGradeAnos(),
-                _ModoPeriodo.dias => _buildModoDias(),
-              },
-            ),
-            _buildAtalhos(),
             _buildRodape(podeSalvar),
           ],
         ),
@@ -316,7 +349,7 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
     final primary = Theme.of(context).colorScheme.primary;
     final podeVoltar = _anoExibido > widget.firstDate.year;
     final podeAvancar = _anoExibido < widget.lastDate.year;
-    final hoje = DateTime.now();
+    final hoje = _agora;
 
     return Column(
       children: [
@@ -380,7 +413,7 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
     final anos = [
       for (var a = widget.firstDate.year; a <= widget.lastDate.year; a++) a,
     ];
-    final anoAtual = DateTime.now().year;
+    final anoAtual = _agora.year;
     return GridView.count(
       crossAxisCount: 4,
       shrinkWrap: true,
@@ -410,7 +443,7 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
 
   Widget _buildModoDias() {
     final primary = Theme.of(context).colorScheme.primary;
-    final hoje = DateTime.now();
+    final hoje = _agora;
     final hojeData = DateTime(hoje.year, hoje.month, hoje.day);
     final minData = DateTime(
       widget.firstDate.year,
@@ -592,37 +625,63 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
   }
 
   Widget _buildAtalhos() {
-    final hoje = DateTime.now();
+    final hoje = _agora;
     final trimestreInicio = ((hoje.month - 1) ~/ 3) * 3 + 1;
-    final atalhos = <String, DateTimeRange>{
-      'Este mês': DateTimeRange(
-        start: DateTime(hoje.year, hoje.month, 1),
-        end: DateTime(hoje.year, hoje.month + 1, 0),
+    final mesAnteriorRange = DateTimeRange(
+      start: DateTime(hoje.year, hoje.month - 1, 1),
+      end: DateTime(hoje.year, hoje.month, 0),
+    );
+    final mesAnteriorDisponivel = _intervaloDentroDosLimites(mesAnteriorRange);
+    final atalhos = <({String label, DateTimeRange range, bool habilitado})>[
+      (
+        label: 'Mês anterior',
+        range: mesAnteriorRange,
+        habilitado: mesAnteriorDisponivel,
       ),
-      'Próximo mês': DateTimeRange(
-        start: DateTime(hoje.year, hoje.month + 1, 1),
-        end: DateTime(hoje.year, hoje.month + 2, 0),
+      (
+        label: 'Este mês',
+        range: DateTimeRange(
+          start: DateTime(hoje.year, hoje.month, 1),
+          end: DateTime(hoje.year, hoje.month + 1, 0),
+        ),
+        habilitado: true,
       ),
-      'Este trimestre': DateTimeRange(
-        start: DateTime(hoje.year, trimestreInicio, 1),
-        end: DateTime(hoje.year, trimestreInicio + 3, 0),
+      (
+        label: 'Próximo mês',
+        range: DateTimeRange(
+          start: DateTime(hoje.year, hoje.month + 1, 1),
+          end: DateTime(hoje.year, hoje.month + 2, 0),
+        ),
+        habilitado: true,
       ),
-      'Este ano': DateTimeRange(
-        start: DateTime(hoje.year, 1, 1),
-        end: DateTime(hoje.year, 12, 31),
+      (
+        label: 'Este trimestre',
+        range: DateTimeRange(
+          start: DateTime(hoje.year, trimestreInicio, 1),
+          end: DateTime(hoje.year, trimestreInicio + 3, 0),
+        ),
+        habilitado: true,
       ),
-    };
+      (
+        label: 'Este ano',
+        range: DateTimeRange(
+          start: DateTime(hoje.year, 1, 1),
+          end: DateTime(hoje.year, 12, 31),
+        ),
+        habilitado: true,
+      ),
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
-        children: atalhos.entries
+        children: atalhos
             .map(
-              (e) => ActionChip(
-                label: Text(e.key, style: const TextStyle(fontSize: 12)),
+              (a) => ActionChip(
+                label: Text(a.label, style: const TextStyle(fontSize: 12)),
                 visualDensity: VisualDensity.compact,
-                onPressed: () => _aplicarAtalho(e.value),
+                onPressed: a.habilitado ? () => _aplicarAtalho(a.range) : null,
               ),
             )
             .toList(),
@@ -633,23 +692,30 @@ class _TFPeriodoPickerDialogState extends State<_TFPeriodoPickerDialog> {
   Widget _buildRodape(bool podeSalvar) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: podeSalvar ? () => Navigator.of(context).pop(_resultado) : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _headerColor,
-              foregroundColor: Colors.white,
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar'),
             ),
-            child: const Text('Salvar'),
-          ),
-        ],
+            ElevatedButton(
+              onPressed: podeSalvar
+                  ? () => Navigator.of(context).pop(_resultado)
+                  : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _headerColor,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
       ),
     );
   }

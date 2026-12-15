@@ -3,6 +3,8 @@ import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../models/nota_sap.dart';
 import '../../models/nota_sap_similaridade.dart';
 import '../../models/nota_sap_grupo.dart';
+import '../../services/nota_historico_tecnico_service.dart';
+import '../../services/nota_sap_analise_service.dart';
 import '../../services/nota_sap_similaridade_service.dart';
 import '../../services/nota_sap_grupo_service.dart';
 import '../../services/auth_service_simples.dart';
@@ -19,6 +21,8 @@ class NotaSapSimilaridadePanel extends StatefulWidget {
   final NotaSAP nota;
   final NotaSapSimilaridadeService? service;
   final NotaSapGrupoService? grupoService;
+  final NotaHistoricoTecnicoService? historicoService;
+  final NotaSapAnaliseService? analiseService;
   final VoidCallback? onAtualizacao;
   final ResultadoSimilaridadeNotaSap? dadosIniciais;
   final void Function(NotaSAP notaHistorica)? onAbrirNotaHistorica;
@@ -28,6 +32,8 @@ class NotaSapSimilaridadePanel extends StatefulWidget {
     required this.nota,
     this.service,
     this.grupoService,
+    this.historicoService,
+    this.analiseService,
     this.onAtualizacao,
     this.dadosIniciais,
     this.onAbrirNotaHistorica,
@@ -133,10 +139,40 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
             ThemeService.getCurrentTheme() == AppTheme.light &&
                 constraints.maxWidth < TFBreakpoints.xs;
 
+        if (isClaroEstreito) {
+          if (_modoPrincipal == ModoVisaoPainelPrincipal.historicoTecnico) {
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSeletorPrincipal(isClaroEstreito: true),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 16,
+                    ),
+                    child: NotaWorkspaceHistoricoTecnicoSection(
+                      nota: widget.nota,
+                      service: widget.historicoService,
+                      analiseService: widget.analiseService,
+                      onAbrirNotaHistorica: widget.onAbrirNotaHistorica,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return _buildConteudoSimilaridadeEDemandas(
+            isClaroEstreito: true,
+            incluirSeletorNoScroll: true,
+          );
+        }
+
         return Column(
           children: [
             // Seletor Superior: Histórico do Ativo (Notas Anteriores) vs Similaridade & Demandas
-            _buildSeletorPrincipal(isClaroEstreito: isClaroEstreito),
+            _buildSeletorPrincipal(isClaroEstreito: false),
 
             // Conteúdo da Visão Selecionada
             Expanded(
@@ -145,11 +181,13 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                       padding: const EdgeInsets.all(20),
                       child: NotaWorkspaceHistoricoTecnicoSection(
                         nota: widget.nota,
+                        service: widget.historicoService,
+                        analiseService: widget.analiseService,
                         onAbrirNotaHistorica: widget.onAbrirNotaHistorica,
                       ),
                     )
                   : _buildConteudoSimilaridadeEDemandas(
-                      isClaroEstreito: isClaroEstreito,
+                      isClaroEstreito: false,
                     ),
             ),
           ],
@@ -326,8 +364,40 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     );
   }
 
-  Widget _buildConteudoSimilaridadeEDemandas({required bool isClaroEstreito}) {
+  Widget _buildConteudoSimilaridadeEDemandas({
+    required bool isClaroEstreito,
+    bool incluirSeletorNoScroll = false,
+  }) {
     if (_isLoading) {
+      if (incluirSeletorNoScroll) {
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildSeletorPrincipal(isClaroEstreito: true),
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: _primaryColor,
+                    ),
+                    SizedBox(height: 16),
+                    Text(
+                      'Buscando ocorrências históricas e demandas relacionadas...',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: _textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       return const Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -344,6 +414,55 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     }
 
     if (_erro != null) {
+      if (incluirSeletorNoScroll) {
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildSeletorPrincipal(isClaroEstreito: true),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _cardBorder),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: Colors.orange,
+                        size: 40,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _erro!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 14, color: _textMain),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: () =>
+                            _carregarSimilaridades(forceRefresh: true),
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('Tentar Novamente'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _primaryColor,
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       return Center(
         child: Container(
           padding: const EdgeInsets.all(24),
@@ -381,6 +500,17 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
 
     final res = _resultado;
     if (res == null || !res.temDados) {
+      if (incluirSeletorNoScroll) {
+        return SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildSeletorPrincipal(isClaroEstreito: true),
+              _buildEstadoVazio(isClaroEstreito: true),
+            ],
+          ),
+        );
+      }
       return _buildEstadoVazio();
     }
 
@@ -400,21 +530,40 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
         ? listaOcorrencias.where((o) => o.estaConcluida || !o.estaAberta).toList()
         : ocorrenciasConcluidasExibir;
 
+    Widget wrapConteudo(Widget child) {
+      if (!incluirSeletorNoScroll) return child;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: child,
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: () => _carregarSimilaridades(forceRefresh: true),
       color: _primaryColor,
       child: ListView(
-        padding: isClaroEstreito
-            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
-            : const EdgeInsets.all(20),
+        padding: incluirSeletorNoScroll
+            ? const EdgeInsets.only(bottom: 16)
+            : (isClaroEstreito
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
+                : const EdgeInsets.all(20)),
         children: [
+          if (incluirSeletorNoScroll) ...[
+            _buildSeletorPrincipal(isClaroEstreito: true),
+            const SizedBox(height: 16),
+          ],
+
           // Banner informativo com tooltip auditável
-          _buildCabecalhoExplicativo(isClaroEstreito: isClaroEstreito),
+          wrapConteudo(
+            _buildCabecalhoExplicativo(isClaroEstreito: isClaroEstreito),
+          ),
 
           const SizedBox(height: 16),
 
           // Seletor de Visão (Notas Abertas x Concluídas/Histórico x Todas)
-          _buildSeletorFiltroVisao(res, isClaroEstreito: isClaroEstreito),
+          wrapConteudo(
+            _buildSeletorFiltroVisao(res, isClaroEstreito: isClaroEstreito),
+          ),
 
           const SizedBox(height: 20),
 
@@ -425,18 +574,23 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
               _filtroVisao == FiltroVisaoSimilaridade.todas) ...[
             // 1.1 Ocorrências Semelhantes Abertas (com score determinístico e card de similaridade)
             if (ocorrenciasAbertasExibir.isNotEmpty) ...[
-              _buildSecaoTitulo(
-                titulo: 'Ocorrências Semelhantes Abertas',
-                subtitulo:
-                    'Notas SAP abertas com correspondência técnica de vão, equipamento ou avaria.',
-                icone: Icons.verified_outlined,
-                contador: res.todasOcorrenciasAbertas.length,
+              wrapConteudo(
+                _buildSecaoTitulo(
+                  titulo: 'Ocorrências Semelhantes Abertas',
+                  subtitulo:
+                      'Notas SAP abertas com correspondência técnica de vão, equipamento ou avaria.',
+                  icone: Icons.verified_outlined,
+                  contador: res.todasOcorrenciasAbertas.length,
+                  isClaroEstreito: isClaroEstreito,
+                ),
               ),
               const SizedBox(height: 12),
               ...ocorrenciasAbertasExibir.map(
-                (oc) => _buildCardOcorrencia(
-                  oc,
-                  isClaroEstreito: isClaroEstreito,
+                (oc) => wrapConteudo(
+                  _buildCardOcorrencia(
+                    oc,
+                    isClaroEstreito: isClaroEstreito,
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -444,33 +598,43 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
 
             // 1.2 Outras Demandas Abertas no Mesmo Vão / Ativo
             if (res.outrasDemandasAbertas.isNotEmpty) ...[
-              _buildSecaoTitulo(
-                titulo: 'Possíveis Demandas Relacionadas (Notas Abertas)',
-                subtitulo:
-                    'Notas SAP abertas no mesmo vão operativo ou equipamento. Prioridade para agrupamento operacional e programação de desligamento.',
-                icone: Icons.pending_actions_rounded,
-                contador: res.outrasDemandasAbertas.length,
+              wrapConteudo(
+                _buildSecaoTitulo(
+                  titulo: 'Possíveis Demandas Relacionadas (Notas Abertas)',
+                  subtitulo:
+                      'Notas SAP abertas no mesmo vão operativo ou equipamento. Prioridade para agrupamento operacional e programação de desligamento.',
+                  icone: Icons.pending_actions_rounded,
+                  contador: res.outrasDemandasAbertas.length,
+                  isClaroEstreito: isClaroEstreito,
+                ),
               ),
               const SizedBox(height: 12),
               ...res.outrasDemandasAbertas.map(
-                (d) => _buildCardDemandaAberta(
-                  d,
-                  isClaroEstreito: isClaroEstreito,
+                (d) => wrapConteudo(
+                  _buildCardDemandaAberta(
+                    d,
+                    isClaroEstreito: isClaroEstreito,
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
             ] else if (ocorrenciasAbertasExibir.isEmpty &&
                 _filtroVisao == FiltroVisaoSimilaridade.abertas) ...[
-              _buildSecaoTitulo(
-                titulo: 'Possíveis Demandas Relacionadas (Notas Abertas)',
-                subtitulo:
-                    'Busca de outras pendências abertas no mesmo vão ou equipamento',
-                icone: Icons.pending_actions_rounded,
-                contador: 0,
+              wrapConteudo(
+                _buildSecaoTitulo(
+                  titulo: 'Possíveis Demandas Relacionadas (Notas Abertas)',
+                  subtitulo:
+                      'Busca de outras pendências abertas no mesmo vão ou equipamento',
+                  icone: Icons.pending_actions_rounded,
+                  contador: 0,
+                  isClaroEstreito: isClaroEstreito,
+                ),
               ),
               const SizedBox(height: 12),
-              _buildAvisoVazio(
-                'Nenhuma outra nota SAP aberta encontrada no mesmo vão, equipamento ou subestação no momento.\nSelecione "Concluídas / Histórico" para consultar os serviços anteriores semelhantes.',
+              wrapConteudo(
+                _buildAvisoVazio(
+                  'Nenhuma outra nota SAP aberta encontrada no mesmo vão, equipamento ou subestação no momento.\nSelecione "Concluídas / Histórico" para consultar os serviços anteriores semelhantes.',
+                ),
               ),
               const SizedBox(height: 24),
             ],
@@ -483,63 +647,79 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
               _filtroVisao == FiltroVisaoSimilaridade.todas) ...[
             // Métricas de Tempo e Equipe
             if (res.estatisticas.temDadosHoras || res.estatisticas.temDadosEquipe) ...[
-              _buildCardEstatisticas(res.estatisticas),
+              wrapConteudo(
+                _buildCardEstatisticas(
+                  res.estatisticas,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+              ),
               const SizedBox(height: 24),
             ],
 
             // Ocorrências Semelhantes (Concluídas / Histórico)
-            _buildSecaoTitulo(
-              titulo: 'Ocorrências Históricas Semelhantes',
-              subtitulo:
-                  'Falha ou serviço análogo registrado anteriormente no ativo ou local',
-              icone: Icons.history_edu_rounded,
-              contador: _filtroVisao == FiltroVisaoSimilaridade.todas
-                  ? res.todasOcorrencias.where((o) => o.estaConcluida || !o.estaAberta).length
-                  : res.todasOcorrenciasConcluidas.length,
+            wrapConteudo(
+              _buildSecaoTitulo(
+                titulo: 'Ocorrências Históricas Semelhantes',
+                subtitulo:
+                    'Falha ou serviço análogo registrado anteriormente no ativo ou local',
+                icone: Icons.history_edu_rounded,
+                contador: _filtroVisao == FiltroVisaoSimilaridade.todas
+                    ? res.todasOcorrencias.where((o) => o.estaConcluida || !o.estaAberta).length
+                    : res.todasOcorrenciasConcluidas.length,
+                isClaroEstreito: isClaroEstreito,
+              ),
             ),
             const SizedBox(height: 12),
 
             if (ocorrenciasConcluidas.isEmpty)
-              _buildAvisoVazio(
-                'Nenhuma ocorrência anterior com a mesma natureza de defeito encontrada.',
+              wrapConteudo(
+                _buildAvisoVazio(
+                  'Nenhuma ocorrência anterior com a mesma natureza de defeito encontrada.',
+                ),
               )
             else ...[
               ...ocorrenciasConcluidas.map(
-                (oc) => _buildCardOcorrencia(
-                  oc,
-                  isClaroEstreito: isClaroEstreito,
+                (oc) => wrapConteudo(
+                  _buildCardOcorrencia(
+                    oc,
+                    isClaroEstreito: isClaroEstreito,
+                  ),
                 ),
               ),
               if (res.todasOcorrencias.length > 5 && !_mostrarTodasOcorrencias)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          setState(() => _mostrarTodasOcorrencias = true),
-                      icon: const Icon(Icons.expand_more, size: 18),
-                      label: Text(
-                        'Ver todas as ${res.todasOcorrencias.length} ocorrências semelhantes',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _primaryColor,
-                        side: const BorderSide(color: _primaryColor),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 12),
+                wrapConteudo(
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Center(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            setState(() => _mostrarTodasOcorrencias = true),
+                        icon: const Icon(Icons.expand_more, size: 18),
+                        label: Text(
+                          'Ver todas as ${res.todasOcorrencias.length} ocorrências semelhantes',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _primaryColor,
+                          side: const BorderSide(color: _primaryColor),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 12),
+                        ),
                       ),
                     ),
                   ),
                 ),
               if (_mostrarTodasOcorrencias && res.todasOcorrencias.length > 5)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Center(
-                    child: TextButton.icon(
-                      onPressed: () =>
-                          setState(() => _mostrarTodasOcorrencias = false),
-                      icon: const Icon(Icons.expand_less, size: 18),
-                      label: const Text('Mostrar apenas as 5 mais semelhantes'),
+                wrapConteudo(
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Center(
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setState(() => _mostrarTodasOcorrencias = false),
+                        icon: const Icon(Icons.expand_less, size: 18),
+                        label: const Text('Mostrar apenas as 5 mais semelhantes'),
+                      ),
                     ),
                   ),
                 ),
@@ -549,18 +729,23 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
 
             // Histórico do Mesmo Ativo (intervenção tecnicamente distinta)
             if (res.historicoMesmoAtivo.isNotEmpty) ...[
-              _buildSecaoTitulo(
-                titulo: 'Histórico do Mesmo Ativo (Outras Intervenções)',
-                subtitulo:
-                    'Serviços anteriores no mesmo equipamento com natureza de falha diferente',
-                icone: Icons.precision_manufacturing_outlined,
-                contador: res.historicoMesmoAtivo.length,
+              wrapConteudo(
+                _buildSecaoTitulo(
+                  titulo: 'Histórico do Mesmo Ativo (Outras Intervenções)',
+                  subtitulo:
+                      'Serviços anteriores no mesmo equipamento com natureza de falha diferente',
+                  icone: Icons.precision_manufacturing_outlined,
+                  contador: res.historicoMesmoAtivo.length,
+                  isClaroEstreito: isClaroEstreito,
+                ),
               ),
               const SizedBox(height: 12),
               ...res.historicoMesmoAtivo.map(
-                (oc) => _buildCardOcorrencia(
-                  oc,
-                  isClaroEstreito: isClaroEstreito,
+                (oc) => wrapConteudo(
+                  _buildCardOcorrencia(
+                    oc,
+                    isClaroEstreito: isClaroEstreito,
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
@@ -568,15 +753,18 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
 
             // Materiais Levantados em Análises Semelhantes
             if (res.materiaisFrequentes.isNotEmpty) ...[
-              _buildSecaoTitulo(
-                titulo: 'Materiais Levantados em Ocorrências Semelhantes',
-                subtitulo:
-                    'Peças e insumos planejados em análises técnicas prévias correspondentes',
-                icone: Icons.inventory_2_outlined,
-                contador: res.materiaisFrequentes.length,
+              wrapConteudo(
+                _buildSecaoTitulo(
+                  titulo: 'Materiais Levantados em Ocorrências Semelhantes',
+                  subtitulo:
+                      'Peças e insumos planejados em análises técnicas prévias correspondentes',
+                  icone: Icons.inventory_2_outlined,
+                  contador: res.materiaisFrequentes.length,
+                  isClaroEstreito: isClaroEstreito,
+                ),
               ),
               const SizedBox(height: 12),
-              _buildTabelaMateriais(res.materiaisFrequentes),
+              wrapConteudo(_buildTabelaMateriais(res.materiaisFrequentes)),
               const SizedBox(height: 24),
             ],
           ],
@@ -940,16 +1128,27 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     required String subtitulo,
     required IconData icone,
     required int contador,
+    bool isClaroEstreito = false,
   }) {
     return Row(
+      crossAxisAlignment:
+          isClaroEstreito ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: [
-        Icon(icone, color: _primaryColor, size: 20),
+        Padding(
+          padding: isClaroEstreito
+              ? const EdgeInsets.only(top: 2)
+              : EdgeInsets.zero,
+          child: Icon(icone, color: _primaryColor, size: 20),
+        ),
         const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: isClaroEstreito
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
                 children: [
                   Flexible(
                     child: Text(
@@ -959,7 +1158,8 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                         fontWeight: FontWeight.w700,
                         color: _textMain,
                       ),
-                      overflow: TextOverflow.ellipsis,
+                      overflow:
+                          isClaroEstreito ? null : TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -992,9 +1192,12 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     );
   }
 
-  Widget _buildCardEstatisticas(EstatisticasTempoEquipe est) {
+  Widget _buildCardEstatisticas(
+    EstatisticasTempoEquipe est, {
+    bool isClaroEstreito = false,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isClaroEstreito ? 12 : 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -1010,18 +1213,34 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
+            crossAxisAlignment: isClaroEstreito
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
-              Icon(Icons.analytics_outlined, color: _primaryColor, size: 18),
-              SizedBox(width: 8),
-              Text(
-                'Métricas Históricas Consolidadas (Base: Ocorrências Semelhantes)',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: _textMain,
+              const Icon(Icons.analytics_outlined,
+                  color: _primaryColor, size: 18),
+              const SizedBox(width: 8),
+              if (isClaroEstreito)
+                const Expanded(
+                  child: Text(
+                    'Métricas Históricas Consolidadas (Base: Ocorrências Semelhantes)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _textMain,
+                    ),
+                  ),
+                )
+              else
+                const Text(
+                  'Métricas Históricas Consolidadas (Base: Ocorrências Semelhantes)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: _textMain,
+                  ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -1037,6 +1256,7 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                       'Faixa: ${est.duracaoMinimaHoras!.toStringAsFixed(1)}h a ${est.duracaoMaximaHoras!.toStringAsFixed(1)}h (${est.totalAmostrasHoras} ${est.totalAmostrasHoras == 1 ? "amostra" : "amostras"})',
                   subdetalhe: 'Fonte: ${est.fonteHoras}',
                   icone: Icons.access_time_rounded,
+                  isClaroEstreito: isClaroEstreito,
                 ),
               if (est.temDadosEquipe)
                 _buildMetricaItem(
@@ -1048,6 +1268,7 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
                       'Mediana: ${est.equipeMedianaTecnicos} técnicos (${est.totalAmostrasEquipe} ${est.totalAmostrasEquipe == 1 ? "tarefa" : "tarefas"})',
                   subdetalhe: 'Baseado na equipe de campo executante',
                   icone: Icons.group_outlined,
+                  isClaroEstreito: isClaroEstreito,
                 ),
             ],
           ),
@@ -1062,7 +1283,37 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     required String detalhe,
     required String subdetalhe,
     required IconData icone,
+    bool isClaroEstreito = false,
   }) {
+    final coluna = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          titulo,
+          style: const TextStyle(fontSize: 11, color: _textMuted),
+        ),
+        Text(
+          valor,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: _textMain,
+          ),
+        ),
+        Text(
+          detalhe,
+          style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF334155)),
+        ),
+        Text(
+          subdetalhe,
+          style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+        ),
+      ],
+    );
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1076,34 +1327,7 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
           child: Icon(icone, size: 20, color: _primaryColor),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              titulo,
-              style: const TextStyle(fontSize: 11, color: _textMuted),
-            ),
-            Text(
-              valor,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: _textMain,
-              ),
-            ),
-            Text(
-              detalhe,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF334155)),
-            ),
-            Text(
-              subdetalhe,
-              style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
-            ),
-          ],
-        ),
+        if (isClaroEstreito) Flexible(child: coluna) else coluna,
       ],
     );
   }
@@ -1930,10 +2154,10 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
     );
   }
 
-  Widget _buildEstadoVazio() {
+  Widget _buildEstadoVazio({bool isClaroEstreito = false}) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: EdgeInsets.all(isClaroEstreito ? 16 : 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1949,6 +2173,7 @@ class _NotaSapSimilaridadePanelState extends State<NotaSapSimilaridadePanel> {
             const SizedBox(height: 16),
             const Text(
               'Nenhuma ocorrência semelhante encontrada',
+              textAlign: TextAlign.center,
               style: TextStyle(
                   fontSize: 16, fontWeight: FontWeight.w700, color: _textMain),
             ),

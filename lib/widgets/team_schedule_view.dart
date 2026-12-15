@@ -105,6 +105,55 @@ class TeamScheduleView extends StatefulWidget {
     return taskExecutorIds.any(teamExecutorIds.contains);
   }
 
+  static const Key claroCompactToolbarKey = Key('team_schedule_compact_toolbar');
+  static const Key claroDesktopCommandsKey = Key('team_schedule_desktop_gantt_commands');
+  static const Key claroTableHorizontalScrollKey = Key('team_schedule_table_horizontal_scroll');
+  static const Key claroMainHorizontalScrollKey = Key('team_schedule_main_horizontal_scroll');
+  static const Key claroEmptyStateKey = Key('team_schedule_empty_state');
+
+  /// Contraste WCAG AA (~5.8:1) para destaque de conflito no tema Claro.
+  static const Color claroConflictRowBackground = TFPrimitiveColors.red50;
+  static const Color claroConflictTextColor = TFPrimitiveColors.red700;
+
+  /// Indica se o tema atual está em transição animada (cores interpoladas pelo
+  /// `AnimatedTheme` entre Claro, Escuro ou AXIA).
+  static bool isThemeTransitioning(BuildContext context) {
+    final theme = Theme.of(context);
+    final ext = theme.extension<TaskFlowThemeExtension>();
+    final colors = ext?.colors;
+    if (colors == null) return false;
+    final settledLight = theme.brightness == Brightness.light &&
+        colors.primary == TFPrimitiveColors.blue600 &&
+        colors.background == TFPrimitiveColors.slate50 &&
+        colors.textPrimary == TFPrimitiveColors.slate900;
+    final settledDark = theme.brightness == Brightness.dark &&
+        colors.primary == TFPrimitiveColors.blue500 &&
+        colors.background == TFPrimitiveColors.slate950 &&
+        colors.textPrimary == TFPrimitiveColors.slate50;
+    final settledAxia = theme.brightness == Brightness.light &&
+        colors.primary == TFPrimitiveColors.axiaBlue &&
+        colors.background == TFPrimitiveColors.axiaOffWhite &&
+        colors.textPrimary == TFPrimitiveColors.axiaNavy;
+    return !(settledLight || settledDark || settledAxia);
+  }
+
+  /// Identifica exclusivamente o tema Claro assentado (preserva Escuro, AXIA e
+  /// estados intermediários de transição no caminho original).
+  static bool isClaroTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.brightness != Brightness.light) return false;
+    final ext = theme.extension<TaskFlowThemeExtension>();
+    final colors = ext?.colors;
+    if (colors != null) {
+      return colors.primary == TFPrimitiveColors.blue600 &&
+          colors.background == TFPrimitiveColors.slate50 &&
+          colors.textPrimary == TFPrimitiveColors.slate900;
+    }
+    final isAxia = theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+        theme.appBarTheme.backgroundColor == TFPrimitiveColors.axiaNavy;
+    return !isAxia;
+  }
+
   @override
   State<TeamScheduleView> createState() => _TeamScheduleViewState();
 }
@@ -132,6 +181,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   final ScrollController _ganttHorizontalScrollController = ScrollController();
   final ScrollController _ganttBottomHorizontalScrollController = ScrollController();
   final ScrollController _mainHorizontalScrollController = ScrollController();
+  final ScrollController _tableHorizontalScrollController = ScrollController();
   final ScrollController _ganttMonthHorizontalScrollController = ScrollController();
   
   // Controle de scroll horizontal das linhas (um controller por linha para evitar assertion error)
@@ -187,12 +237,90 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
 
   final double _rowHeight = 30.0;
   static const double _kTeamFullTableWidth = 630.0;
+  static const double _kClaroDesktopCommandsWidth = 136.0;
   static const String _prefSplitWidthKey = 'team_split_table_width_v1';
   static const String _prefGanttFitKey = 'team_gantt_fit_mode_v1';
   double? _preferredTableWidth;
   bool _isDraggingSplit = false;
   String _ganttFitMode = 'standard'; // standard | fit | compact | expanded
   final ValueNotifier<int?> _hoveredRowIndex = ValueNotifier<int?>(null);
+
+  double _claroTextScale(BuildContext context) {
+    return MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+  }
+
+  double _effectiveRowHeight(BuildContext context, bool isClaro) {
+    if (!isClaro) return _rowHeight;
+    final scale = _claroTextScale(context);
+    return (32.0 + (scale - 1.0) * 16.0).roundToDouble();
+  }
+
+  double _effectiveMonthHeaderHeight(
+    BuildContext context,
+    bool isClaro,
+    bool isCompact,
+  ) {
+    if (!isClaro) return isCompact ? 0.0 : Responsive.kActivitiesHeaderTopHeight;
+    final scale = _claroTextScale(context);
+    return (28.0 + (scale - 1.0) * 8.0).roundToDouble();
+  }
+
+  double _effectiveDayHeaderHeight(BuildContext context, bool isClaro) {
+    if (!isClaro) return Responsive.kActivitiesHeaderRowHeight;
+    final scale = _claroTextScale(context);
+    return (Responsive.kActivitiesHeaderRowHeight + (scale - 1.0) * 8.0)
+        .roundToDouble();
+  }
+
+  ({
+    double divisao,
+    double empresa,
+    double funcao,
+    double matricula,
+    double tarefas,
+    double nome,
+    double total,
+  }) _tableColumnWidths(
+    BuildContext context, {
+    required bool isClaro,
+    required bool isCompact,
+  }) {
+    if (!isClaro || !isCompact) {
+      return (
+        divisao: 100.0,
+        empresa: 100.0,
+        funcao: 100.0,
+        matricula: 100.0,
+        tarefas: 80.0,
+        nome: 150.0,
+        total: _kTeamFullTableWidth,
+      );
+    }
+    return (
+      divisao: 74.0,
+      empresa: 78.0,
+      funcao: 84.0,
+      matricula: 82.0,
+      tarefas: 66.0,
+      nome: 136.0,
+      total: 520.0,
+    );
+  }
+
+  double _compactClaroDayWidth(int daysCount, double viewportWidth) {
+    final safeDays = daysCount > 0 ? daysCount : 1;
+    switch (_ganttFitMode) {
+      case 'compact':
+        return 26.0;
+      case 'expanded':
+        return 52.0;
+      case 'fit':
+        return ((viewportWidth - 16.0) / safeDays).clamp(24.0, 64.0);
+      case 'standard':
+      default:
+        return 32.0;
+    }
+  }
 
   Future<void> _loadSplitPreferences() async {
     try {
@@ -242,16 +370,16 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     }
   }
   
-  // Variáveis para tipos de atividade e cores
-  final TipoAtividadeService _tipoAtividadeService = TipoAtividadeService();
+  // Variáveis para tipos de atividade e cores (inicialização preguiçosa para tolerar modo offline/testes)
+  TipoAtividadeService? _tipoAtividadeService;
   Map<String, TipoAtividade> _tipoAtividadeMap = {}; // Mapa de código de tipo -> TipoAtividade
   
   // Variáveis para feriados
-  final FeriadoService _feriadoService = FeriadoService();
+  FeriadoService? _feriadoService;
   Map<DateTime, List<Feriado>> _feriadosMap = {}; // Mapa de data -> Lista de feriados
   
   // Serviço de autenticação para obter perfil do usuário
-  final AuthServiceSimples _authService = AuthServiceSimples();
+  AuthServiceSimples? _authService;
   
   // Serviço de sincronização entre abas
   StreamSubscription<Map<String, dynamic>>? _tabSyncSubscription;
@@ -278,19 +406,13 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   }
   
   // Serviços para modal de atividades
-  final StatusService _statusService = StatusService();
+  StatusService? _statusService;
   Map<String, Status> _statusMap = {}; // Mapa de código de status -> Status
 
   // Serviço de equipes e mapeamentos de membros
-  final EquipeService _equipeService = EquipeService();
+  EquipeService? _equipeService;
   List<Equipe> _todasEquipes = [];
   Map<String, Set<String>> _equipesPorExecutorId = {};
-  
-  // Serviços do SAP
-  final NotaSAPService _notaSAPService = NotaSAPService();
-  final OrdemService _ordemService = OrdemService();
-  final ATService _atService = ATService();
-  final SIService _siService = SIService();
   
   // Mapas para armazenar contagens do SAP por tarefa
   Map<String, int> _notasSAPCount = {};
@@ -298,6 +420,61 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   Map<String, int> _atsCount = {};
   Map<String, int> _sisCount = {};
   bool _isRefreshing = false; // Indicador de atualização manual
+
+  AuthServiceSimples? _resolveAuthService() {
+    try {
+      return _authService ??= AuthServiceSimples();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<TipoAtividade>> _loadTiposAtividadeSafe() async {
+    try {
+      return await (_tipoAtividadeService ??= TipoAtividadeService())
+          .getAllTiposAtividade();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<Status>> _loadStatusesSafe() async {
+    try {
+      return await (_statusService ??= StatusService()).getAllStatus();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<Equipe>> _loadEquipesSafe({
+    required bool isRestrictedUser,
+    required List<String> regionalIds,
+    required List<String> divisaoIds,
+    required List<String> segmentoIds,
+  }) async {
+    try {
+      final equipeService = _equipeService ??= EquipeService();
+      if (isRestrictedUser) {
+        return await equipeService.getEquipesPorPerfilUsuario(
+          regionalIds: regionalIds,
+          divisaoIds: divisaoIds,
+          segmentoIds: segmentoIds,
+        );
+      }
+      return await equipeService.getEquipesAtivas();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<Divisao>> _loadDivisoesSafe(bool shouldLoad) async {
+    if (!shouldLoad) return const [];
+    try {
+      return await DivisaoService().getAllDivisoes();
+    } catch (_) {
+      return const [];
+    }
+  }
 
   @override
   void initState() {
@@ -481,11 +658,15 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     if (_tasks.isEmpty) return;
     try {
       final taskIds = _tasks.map((t) => t.id).toList();
-      
-      final notasSAPFuture = _notaSAPService.contarNotasPorTarefas(taskIds);
-      final ordensFuture = _ordemService.contarOrdensPorTarefas(taskIds);
-      final atsFuture = _atService.contarATsPorTarefas(taskIds);
-      final sisFuture = _siService.contarSIsPorTarefas(taskIds);
+      final notaSAPService = NotaSAPService();
+      final ordemService = OrdemService();
+      final atService = ATService();
+      final siService = SIService();
+
+      final notasSAPFuture = notaSAPService.contarNotasPorTarefas(taskIds);
+      final ordensFuture = ordemService.contarOrdensPorTarefas(taskIds);
+      final atsFuture = atService.contarATsPorTarefas(taskIds);
+      final sisFuture = siService.contarSIsPorTarefas(taskIds);
       
       final results = await Future.wait([
         notasSAPFuture,
@@ -752,6 +933,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     _ganttBottomHorizontalScrollController.dispose();
     _ganttMonthHorizontalScrollController.dispose();
     _mainHorizontalScrollController.dispose();
+    _tableHorizontalScrollController.dispose();
     _hoveredRowIndex.dispose();
     for (var c in _rowScrollControllers) {
       c.dispose();
@@ -770,7 +952,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     }
 
     try {
-      final usuarioLogado = _authService.currentUser;
+      final usuarioLogado = _resolveAuthService()?.currentUser;
       final isRestrictedUser = usuarioLogado != null && !usuarioLogado.isRoot && usuarioLogado.temPerfilConfigurado();
 
       // Tarefas: reutilizar widget.filteredTasks se disponível, evitando query redundante
@@ -788,18 +970,17 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
       }
 
       // Equipes
-      final Future<List<Equipe>> equipesFuture = isRestrictedUser
-          ? _equipeService.getEquipesPorPerfilUsuario(
-              regionalIds: usuarioLogado.regionalIds,
-              divisaoIds: usuarioLogado.divisaoIds,
-              segmentoIds: usuarioLogado.segmentoIds,
-            )
-          : _equipeService.getEquipesAtivas();
+      final Future<List<Equipe>> equipesFuture = _loadEquipesSafe(
+        isRestrictedUser: isRestrictedUser,
+        regionalIds: usuarioLogado?.regionalIds ?? const [],
+        divisaoIds: usuarioLogado?.divisaoIds ?? const [],
+        segmentoIds: usuarioLogado?.segmentoIds ?? const [],
+      );
 
       // Divisões (apenas se o perfil restrito tiver regionais para obter divisões dessas regionais)
-      final Future<List<Divisao>> divisoesFuture = (isRestrictedUser && usuarioLogado.regionalIds.isNotEmpty)
-          ? DivisaoService().getAllDivisoes()
-          : Future.value(const <Divisao>[]);
+      final Future<List<Divisao>> divisoesFuture = _loadDivisoesSafe(
+        isRestrictedUser && usuarioLogado.regionalIds.isNotEmpty,
+      );
 
       // Coordenadores
       final Future<List<Executor>> coordenadoresFuture = isRestrictedUser
@@ -812,8 +993,8 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
 
       // Executar todas as cargas independentes em paralelo
       final results = await Future.wait<dynamic>([
-        _tipoAtividadeService.getAllTiposAtividade(),
-        _statusService.getAllStatus(),
+        _loadTiposAtividadeSafe(),
+        _loadStatusesSafe(),
         equipesFuture,
         tasksFuture,
         widget.executorService.getAllExecutores(),
@@ -877,6 +1058,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
 
       _coordenadoresPerfil = coordenadoresPerfil;
 
+      if (!mounted) return;
       setState(() {
         _tasks = tasks;
         _executores = executoresFiltrados;
@@ -897,9 +1079,11 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     } catch (e, stackTrace) {
       print('❌ Erro ao carregar dados: $e');
       print('📚 StackTrace: $stackTrace');
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -1540,6 +1724,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
       print('⏱ [TeamScheduleView] Processamento de executores concluído em ${processSw.elapsedMilliseconds}ms | executores=$executorCount | tarefas=$totalTasksProcessed');
 
       final setStateSw = Stopwatch()..start();
+      if (!mounted) return;
       setState(() {
         _executorRows = executorRows;
         _cachedTasksForConflict = cachedTasksList;
@@ -1550,17 +1735,17 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
       totalSw.stop();
       print('⏱ [TeamScheduleView] setState concluído em ${setStateSw.elapsedMilliseconds}ms');
       print('⏱ [TeamScheduleView] _buildExecutorRowsFromView TOTAL: ${totalSw.elapsedMilliseconds}ms | linhas=${executorRows.length}');
-      print('⏱ [TeamScheduleView] setState concluído em ${setStateSw.elapsedMilliseconds}ms');
-      print('⏱ [TeamScheduleView] _buildExecutorRowsFromView TOTAL: ${totalSw.elapsedMilliseconds}ms | linhas=${executorRows.length}');
       print('✅ Dados via view: ${executorRows.length} executores');
     } catch (e, st) {
       print('❌ Erro ao construir executor rows via view: $e');
       print(st);
-      setState(() {
-        _executorRows = [];
-        _cachedTasksForConflict = [];
-        _conflictDaysByExecutor = {};
-      });
+      if (mounted) {
+        setState(() {
+          _executorRows = [];
+          _cachedTasksForConflict = [];
+          _conflictDaysByExecutor = {};
+        });
+      }
     }
   }
 
@@ -1651,40 +1836,60 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     }
     
     // Para EXECUCAO: texto padrão = LOCAL. Botão pin alterna só local vs local+tarefa; Tt alterna visibilidade.
+    final isClaro = TeamScheduleView.isClaroTheme(context);
     final fontSize = _getOptimalFontSize(barWidth);
-    final availableHeight = _rowHeight - 4; // Descontar padding
+    final effectiveRowHeight = _effectiveRowHeight(context, isClaro);
+    final rawTextScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final availableHeight = isClaro
+        ? effectiveRowHeight - 5.2 // Desconta divisória de grupo, borda horizontal e margem da barra
+        : effectiveRowHeight - 4; // Descontar padding
     final textColor = _getSegmentTextColor(task);
-    final localText = _getTruncatedText(
-      task.locais.isNotEmpty ? task.locais.join(', ') : '-',
-      barWidth,
-    );
-    final taskText = _getTruncatedText(task.tarefa, barWidth);
+    final rawLocalText = task.locais.isNotEmpty ? task.locais.join(', ') : '-';
+    final rawTaskText = task.tarefa;
 
-    // Se textos estão ocultos pelo Tt, não renderiza conteúdo
-    if (!_showSegmentTexts) {
-      return const SizedBox.shrink();
-    }
+    final double claroFontSize = rawTextScale >= 1.8
+        ? 9.0
+        : (rawTextScale >= 1.4 ? 9.5 : fontSize.clamp(9.0, 10.5));
+    final double claroLineHeight = rawTextScale > 1.2 ? 1.10 : 1.12;
 
-    // Linha única se altura pequena ou modo "só local"
-    if (availableHeight < 20 || _showOnlyLocalText) {
-      return Text(
-        localText.isNotEmpty ? localText : taskText,
-        style: TextStyle(
+    TextStyle segmentTextStyle({required FontWeight weight}) => TextStyle(
           color: textColor,
-          fontSize: fontSize.clamp(9.0, 10.0),
-          fontWeight: FontWeight.w600,
+          fontSize: isClaro ? claroFontSize : fontSize.clamp(9.0, 10.0),
+          fontWeight: weight,
+          height: isClaro ? claroLineHeight : null,
           shadows: [
             Shadow(
               offset: const Offset(0.5, 0.5),
               blurRadius: 1.0,
-              color: Colors.black.withOpacity(0.5),
+              color: Colors.black.withValues(alpha: isClaro ? 0.45 : 0.5),
             ),
           ],
-        ),
+        );
+
+    final localText = isClaro ? rawLocalText : _getTruncatedText(rawLocalText, barWidth);
+    final taskText = isClaro ? rawTaskText : _getTruncatedText(rawTaskText, barWidth);
+    final twoLineRequiredHeight = claroFontSize * rawTextScale * claroLineHeight * 2.0;
+    final singleLine = isClaro
+        ? (_showOnlyLocalText || availableHeight < twoLineRequiredHeight)
+        : (availableHeight < 20 || _showOnlyLocalText);
+
+    // Linha única se altura pequena ou modo "só local"
+    if (singleLine) {
+      final singleLineText = isClaro && !_showOnlyLocalText
+          ? (localText.isNotEmpty && taskText.isNotEmpty
+              ? '$localText · $taskText'
+              : (taskText.isNotEmpty ? taskText : localText))
+          : (localText.isNotEmpty ? localText : taskText);
+      final textWidget = Text(
+        singleLineText,
+        style: segmentTextStyle(weight: FontWeight.w600),
         overflow: TextOverflow.ellipsis,
+        softWrap: false,
         maxLines: 1,
         textAlign: TextAlign.center,
       );
+      if (!isClaro) return textWidget;
+      return Center(child: textWidget);
     }
 
     // Duas linhas: local e tarefa
@@ -1697,19 +1902,9 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
           Flexible(
             child: Text(
               localText,
-              style: TextStyle(
-                color: textColor,
-                fontSize: fontSize.clamp(9.0, 10.0),
-                fontWeight: FontWeight.w600,
-                shadows: [
-                  Shadow(
-                    offset: const Offset(0.5, 0.5),
-                    blurRadius: 1.0,
-                    color: Colors.black.withOpacity(0.5),
-                  ),
-                ],
-              ),
+              style: segmentTextStyle(weight: FontWeight.w600),
               overflow: TextOverflow.ellipsis,
+              softWrap: false,
               maxLines: 1,
               textAlign: TextAlign.center,
             ),
@@ -1718,19 +1913,9 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
           Flexible(
             child: Text(
               taskText,
-              style: TextStyle(
-                color: textColor,
-                fontSize: fontSize.clamp(9.0, 10.0),
-                fontWeight: FontWeight.w500,
-                shadows: [
-                  Shadow(
-                    offset: const Offset(0.5, 0.5),
-                    blurRadius: 1.0,
-                    color: Colors.black.withOpacity(0.5),
-                  ),
-                ],
-              ),
+              style: segmentTextStyle(weight: FontWeight.w500),
               overflow: TextOverflow.ellipsis,
+              softWrap: false,
               maxLines: 1,
               textAlign: TextAlign.center,
             ),
@@ -1748,7 +1933,11 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     if (text.length <= maxChars) {
       return text;
     }
-    
+
+    if (maxChars <= 3) {
+      return maxChars > 0 ? text.substring(0, maxChars) : '';
+    }
+
     // Truncar e adicionar "..."
     return '${text.substring(0, maxChars - 3)}...';
   }
@@ -1769,14 +1958,17 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   Future<void> _loadFeriados() async {
     try {
       final allLocalIds = _tasks.expand((t) => t.localIds).toSet().toList();
-      final feriadosMap = await _feriadoService.getFeriadosMapByDateRangeAndLocais(
+      final feriadoService = _feriadoService ??= FeriadoService();
+      final feriadosMap = await feriadoService.getFeriadosMapByDateRangeAndLocais(
         widget.startDate,
         widget.endDate,
         allLocalIds,
       );
-      setState(() {
-        _feriadosMap = feriadosMap;
-      });
+      if (mounted) {
+        setState(() {
+          _feriadosMap = feriadosMap;
+        });
+      }
     } catch (e) {
       print('Erro ao carregar feriados no Gantt de equipes: $e');
     }
@@ -1909,54 +2101,92 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   }
 
   Widget _buildMobileTabletView(List<DateTime> days) {
-    // Calcular largura mínima dos dias (mínimo 30px para legibilidade)
-    final minDayWidth = 32.0;
-    final totalGanttWidth = days.length * minDayWidth;
-    // Largura da tabela: DIVISÃO(100) + EMPRESA(100) + FUNÇÃO(100) + MATRÍCULA(100) + TAREFAS(80) + NOME(150) = 630px
-    // Adicionar margem para garantir que todas as colunas sejam visíveis
-    final tableWidth = 650.0;
-    
+    final isClaro = TeamScheduleView.isClaroTheme(context);
+    final colWidths = _tableColumnWidths(
+      context,
+      isClaro: isClaro,
+      isCompact: true,
+    );
+    final tableWidth = isClaro ? colWidths.total : 650.0;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         // Usar a altura disponível das constraints, garantindo que seja válida
         final availableHeight = constraints.maxHeight;
         final screenSize = MediaQuery.of(context).size;
         final orientation = MediaQuery.of(context).orientation;
-        
+        final viewportWidth =
+            constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : screenSize.width;
+        final dayWidth = isClaro
+            ? _compactClaroDayWidth(days.length, viewportWidth)
+            : 32.0;
+        final totalGanttWidth = (days.isEmpty ? 1 : days.length) * dayWidth;
+
         // Em portrait, usar altura mais conservadora
-        final calculatedHeight = availableHeight.isFinite && availableHeight > 0 
-            ? availableHeight 
-            : (orientation == Orientation.portrait 
-                ? screenSize.height * 0.6 
-                : screenSize.height * 0.7).clamp(200.0, screenSize.height * 0.9);
-        
+        final calculatedHeight = availableHeight.isFinite && availableHeight > 0
+            ? availableHeight
+            : (orientation == Orientation.portrait
+                    ? screenSize.height * 0.6
+                    : screenSize.height * 0.7)
+                .clamp(200.0, screenSize.height * 0.9);
+
         return SizedBox(
           height: calculatedHeight,
-          child: SingleChildScrollView(
-            controller: _mainHorizontalScrollController,
-            scrollDirection: Axis.horizontal,
-            physics: const AlwaysScrollableScrollPhysics(),
-            child: SizedBox(
-              width: tableWidth + totalGanttWidth,
-              height: calculatedHeight,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Tabela de executores (largura fixa com scroll vertical)
-                  SizedBox(
-                    width: tableWidth,
-                    height: calculatedHeight,
-                    child: _buildExecutorTable(),
-                  ),
-                  // Gantt (largura dinâmica baseada nos dias com scroll vertical)
-                  SizedBox(
-                    width: totalGanttWidth,
-                    height: calculatedHeight,
-                    child: _buildGanttView(days, minDayWidth),
-                  ),
-                ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Slot fixo 0: barra compacta apenas no tema Claro (estabiliza árvore na troca de tema)
+              isClaro ? _buildClaroCompactToolbar() : const SizedBox.shrink(),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, bodyConstraints) {
+                    final bodyHeight = bodyConstraints.maxHeight.isFinite &&
+                            bodyConstraints.maxHeight > 0
+                        ? bodyConstraints.maxHeight
+                        : calculatedHeight;
+                    return Scrollbar(
+                      controller: _mainHorizontalScrollController,
+                      thumbVisibility: isClaro,
+                      thickness: isClaro ? 8 : null,
+                      radius: isClaro ? const Radius.circular(4) : null,
+                      child: SingleChildScrollView(
+                        key: TeamScheduleView.claroMainHorizontalScrollKey,
+                        controller: _mainHorizontalScrollController,
+                        scrollDirection: Axis.horizontal,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        child: SizedBox(
+                          width: tableWidth + totalGanttWidth,
+                          height: bodyHeight,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Tabela de executores (largura fixa com scroll vertical)
+                              SizedBox(
+                                width: tableWidth,
+                                height: bodyHeight,
+                                child: _buildExecutorTable(),
+                              ),
+                              // Gantt (largura dinâmica baseada nos dias com scroll vertical)
+                              SizedBox(
+                                width: totalGanttWidth,
+                                height: bodyHeight,
+                                child: _buildGanttView(
+                                  days,
+                                  dayWidth,
+                                  showCommandsInMonthBar: !isClaro,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -1966,6 +2196,8 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   Widget _buildCombinedView(List<DateTime> days) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = TeamScheduleView.isClaroTheme(context);
+    final safeDayCount = days.isEmpty ? 1 : days.length;
     return LayoutBuilder(
       builder: (context, constraints) {
         const dividerW = 6.0;
@@ -1976,7 +2208,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
           preferred: _preferredTableWidth,
         );
         final ganttWidth = (available - tableWidth).clamp(ActivitySplitLayout.minGantt, available);
-        final fitDayWidth = ((ganttWidth - 8) / days.length).clamp(16.0, 100.0);
+        final fitDayWidth = ((ganttWidth - 8) / safeDayCount).clamp(16.0, 100.0);
         final double calculatedDayWidth;
         switch (_ganttFitMode) {
           case 'fit':
@@ -1989,7 +2221,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
             calculatedDayWidth = 52.0;
             break;
           default:
-            calculatedDayWidth = ((ganttWidth - 16) / days.length).clamp(22.0, 100.0);
+            calculatedDayWidth = ((ganttWidth - 16) / safeDayCount).clamp(22.0, 100.0);
         }
 
         return Row(
@@ -2030,13 +2262,17 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                     width: dividerW,
                     color: _isDraggingSplit
                         ? colors.primary
-                        : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                        : (isClaro
+                            ? colors.borderDefault
+                            : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1))),
                     child: Center(
                       child: Container(
                         width: 2,
                         height: 28,
                         decoration: BoxDecoration(
-                          color: _isDraggingSplit ? Colors.white : colors.textSecondary.withValues(alpha: 0.6),
+                          color: _isDraggingSplit
+                              ? Colors.white
+                              : colors.textSecondary.withValues(alpha: isClaro ? 0.72 : 0.6),
                           borderRadius: BorderRadius.circular(1),
                         ),
                       ),
@@ -2055,13 +2291,26 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
   }
 
 
-  Widget _buildExecutorTable({double? availableWidth, double? currentTableWidth}) {
+  Widget _buildExecutorTable({
+    double? availableWidth,
+    double? currentTableWidth,
+  }) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = TeamScheduleView.isClaroTheme(context);
     final isCompact = Responsive.isMobile(context) || Responsive.isTablet(context);
-    final monthHeaderHeight = isCompact ? 0.0 : Responsive.kActivitiesHeaderTopHeight;
+    final colWidths = _tableColumnWidths(
+      context,
+      isClaro: isClaro,
+      isCompact: isCompact,
+    );
+    final monthHeaderHeight =
+        _effectiveMonthHeaderHeight(context, isClaro, isCompact);
+    final dayHeaderHeight = _effectiveDayHeaderHeight(context, isClaro);
+    final rowHeight = _effectiveRowHeight(context, isClaro);
+    final rows = _displayExecutorRows;
 
-    if (_displayExecutorRows.isEmpty) {
+    if (rows.isEmpty && !isClaro) {
       return Center(
         child: Text(
           'Nenhum executor encontrado',
@@ -2072,196 +2321,583 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final needsHorizontalScroll = constraints.maxWidth.isFinite && constraints.maxWidth < _kTeamFullTableWidth;
-        final content = Container(
-          width: needsHorizontalScroll ? _kTeamFullTableWidth : null,
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(
-              right: BorderSide(color: isDark ? colors.borderDefault : const Color(0xFFCBD5E1)),
-            ),
-          ),
-          child: Column(
-            children: [
-          // Barra de contexto (25px) alinhada à linha de meses do Gantt
-          if (monthHeaderHeight > 0)
-            Container(
-              height: monthHeaderHeight,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: colors.surfaceSecondary,
-                border: Border(
-                  bottom: BorderSide(
-                    color: colors.borderSubtle,
-                    width: 1,
-                  ),
-                ),
-              ),
+        final showRightBorder = !isClaro || isCompact;
+        final requiredContentWidth = colWidths.total;
+        final needsHorizontalScroll = constraints.maxWidth.isFinite &&
+            constraints.maxWidth + 0.5 < requiredContentWidth;
+        final tableGrid = Column(
+          children: [
+            // Slot fixo 1: Cabeçalho fixo - padrão navy corporativo consolidado (ActivityTableStyle)
+            ActivityTableStyle.columnHeaderContainer(
+              height: dayHeaderHeight,
               child: Row(
+                crossAxisAlignment: isClaro
+                    ? CrossAxisAlignment.stretch
+                    : CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    'EQUIPE',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5,
-                      color: colors.textSecondary,
-                    ),
+                  _buildHeaderCell(
+                    'DIVISÃO',
+                    colWidths.divisao,
+                    isClaro: isClaro,
+                    showRightDivider: isClaro,
                   ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.10)
-                          : const Color(0xFF1E3A5F).withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${_displayExecutorRows.length}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.white : const Color(0xFF1E3A5F),
-                      ),
-                    ),
+                  _buildHeaderCell(
+                    'EMPRESA',
+                    colWidths.empresa,
+                    isClaro: isClaro,
+                    showRightDivider: isClaro,
                   ),
-                  const Spacer(),
-                  if (availableWidth != null) ...[
-                    Tooltip(
-                      message: 'Maximizar Gantt',
-                      child: InkWell(
-                        onTap: () {
-                          final next = ActivitySplitLayout.minTable;
-                          setState(() => _preferredTableWidth = next);
-                          _saveSplitWidth(next);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: Icon(Icons.keyboard_double_arrow_left, size: 15, color: colors.textSecondary),
-                        ),
-                      ),
-                    ),
-                    Tooltip(
-                      message: 'Restaurar divisão padrão',
-                      child: InkWell(
-                        onTap: () {
-                          setState(() => _preferredTableWidth = null);
-                          _saveSplitWidth(null);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: Icon(Icons.vertical_split_outlined, size: 14, color: colors.textSecondary),
-                        ),
-                      ),
-                    ),
-                    Tooltip(
-                      message: 'Maximizar tabela',
-                      child: InkWell(
-                        onTap: () {
-                          final next = ActivitySplitLayout.resolve(
-                            available: availableWidth,
-                            fullTable: _kTeamFullTableWidth,
-                            preferred: _kTeamFullTableWidth,
-                          );
-                          setState(() => _preferredTableWidth = next);
-                          _saveSplitWidth(next);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: Icon(Icons.keyboard_double_arrow_right, size: 15, color: colors.textSecondary),
-                        ),
-                      ),
-                    ),
-                  ],
+                  _buildHeaderCell(
+                    'FUNÇÃO',
+                    colWidths.funcao,
+                    isClaro: isClaro,
+                    showRightDivider: isClaro,
+                  ),
+                  _buildHeaderCell(
+                    'MATRÍCULA',
+                    colWidths.matricula,
+                    isClaro: isClaro,
+                    showRightDivider: isClaro,
+                  ),
+                  _buildHeaderCell(
+                    'TAREFAS',
+                    colWidths.tarefas,
+                    textAlign: isClaro ? TextAlign.center : null,
+                    isClaro: isClaro,
+                    showRightDivider: isClaro,
+                  ),
+                  _buildHeaderCell(
+                    'NOME',
+                    colWidths.nome,
+                    textAlign: TextAlign.right,
+                    isClaro: isClaro,
+                    showRightDivider: false,
+                  ),
                 ],
               ),
             ),
-          // Cabeçalho fixo - padrão navy corporativo consolidado (ActivityTableStyle)
-          ActivityTableStyle.columnHeaderContainer(
-            height: 50,
-            child: Row(
-              children: [
-                _buildHeaderCell('DIVISÃO', 100),
-                _buildHeaderCell('EMPRESA', 100),
-                _buildHeaderCell('FUNÇÃO', 100),
-                _buildHeaderCell('MATRÍCULA', 100),
-                _buildHeaderCell('TAREFAS', 80),
-                _buildHeaderCell('NOME', 150, textAlign: TextAlign.right),
-              ],
-            ),
-          ),
-          // Corpo com scroll sincronizado
-          Expanded(
-            child: ListView.builder(
-              controller: _tableVerticalScrollController,
-              itemCount: _displayExecutorRows.length,
-              itemExtent: _rowHeight,
-              itemBuilder: (context, index) {
-                final row = _displayExecutorRows[index];
-                final previousRow = index > 0 ? _displayExecutorRows[index - 1] : null;
-                
-                // Verificar se mudou a função para adicionar separador
-                final mudouFuncao = previousRow != null && 
-                    (previousRow.executor.funcao ?? 'EXECUTOR') != (row.executor.funcao ?? 'EXECUTOR');
-                
-                return MouseRegion(
-                  onEnter: (_) => _hoveredRowIndex.value = index,
-                  onExit: (_) {
-                    if (_hoveredRowIndex.value == index) _hoveredRowIndex.value = null;
-                  },
-                  child: Stack(
-                    children: [
-                      // Linha separadora se mudou a função (padrão ADD-09)
-                      if (mudouFuncao)
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: ActivityTableStyle.groupDivider(context),
-                        ),
-                      // Linha da tabela com hover sincronizado
-                      Positioned(
-                        top: mudouFuncao ? 2 : 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: ValueListenableBuilder<int?>(
-                          valueListenable: _hoveredRowIndex,
-                          builder: (context, hoveredIdx, _) => _ExecutorTableRow(
-                            row: row,
-                            hasConflict: _hasConflictForExecutor(row.executor.id),
-                            isHovered: hoveredIdx == index,
-                            buildCell: (text, width, {textAlign, hasConflict = false}) =>
-                                _buildCell(text, width, textAlign: textAlign, hasConflict: hasConflict),
-                            buildTasksCell: (taskCount, r, width, {hasConflict = false}) =>
-                                _buildTasksCell(taskCount, r, width, hasConflict: hasConflict),
-                            buildExecutorNameCell: (executor, width, {hasConflict = false}) =>
-                                _buildExecutorNameCell(executor, width, hasConflict: hasConflict),
-                          ),
+            // Slot fixo 2: Corpo com scroll sincronizado (ou estado vazio alinhado no tema Claro)
+            Expanded(
+              child: rows.isEmpty
+                  ? Center(
+                      key: TeamScheduleView.claroEmptyStateKey,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.group_off_outlined,
+                              size: 28,
+                              color: colors.textMuted,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Nenhum executor encontrado',
+                              style: context.tfTypography.bodyMedium
+                                  .copyWith(color: colors.textSecondary),
+                              textAlign: TextAlign.center,
+                              softWrap: true,
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                );
-              },
+                    )
+                  : ListView.builder(
+                      controller: _tableVerticalScrollController,
+                      itemCount: rows.length,
+                      itemExtent: rowHeight,
+                      itemBuilder: (context, index) {
+                        final row = rows[index];
+                        final previousRow = index > 0 ? rows[index - 1] : null;
+
+                        // Verificar se mudou a função para adicionar separador
+                        final mudouFuncao = previousRow != null &&
+                            (previousRow.executor.funcao ?? 'EXECUTOR') !=
+                                (row.executor.funcao ?? 'EXECUTOR');
+
+                        return MouseRegion(
+                          onEnter: (_) => _hoveredRowIndex.value = index,
+                          onExit: (_) {
+                            if (_hoveredRowIndex.value == index) {
+                              _hoveredRowIndex.value = null;
+                            }
+                          },
+                          child: Stack(
+                            children: [
+                              // Linha separadora se mudou a função (padrão ADD-09)
+                              if (mudouFuncao)
+                                Positioned(
+                                  top: 0,
+                                  left: 0,
+                                  right: 0,
+                                  child: ActivityTableStyle.groupDivider(context),
+                                ),
+                              // Linha da tabela com hover sincronizado
+                              Positioned(
+                                top: mudouFuncao ? 2 : 0,
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: ValueListenableBuilder<int?>(
+                                  valueListenable: _hoveredRowIndex,
+                                  builder: (context, hoveredIdx, _) =>
+                                      _ExecutorTableRow(
+                                    row: row,
+                                    hasConflict:
+                                        _hasConflictForExecutor(row.executor.id),
+                                    isHovered: hoveredIdx == index,
+                                    isClaro: isClaro,
+                                    divisaoWidth: colWidths.divisao,
+                                    empresaWidth: colWidths.empresa,
+                                    funcaoWidth: colWidths.funcao,
+                                    matriculaWidth: colWidths.matricula,
+                                    tarefasWidth: colWidths.tarefas,
+                                    nomeWidth: colWidths.nome,
+                                    buildCell: (text, width,
+                                            {textAlign, hasConflict = false}) =>
+                                        _buildCell(
+                                      text,
+                                      width,
+                                      textAlign: textAlign,
+                                      hasConflict: hasConflict,
+                                      isClaro: isClaro,
+                                    ),
+                                    buildTasksCell: (taskCount, r, width,
+                                            {hasConflict = false}) =>
+                                        _buildTasksCell(
+                                      taskCount,
+                                      r,
+                                      width,
+                                      hasConflict: hasConflict,
+                                      isClaro: isClaro,
+                                    ),
+                                    buildExecutorNameCell: (executor, width,
+                                            {hasConflict = false}) =>
+                                        _buildExecutorNameCell(
+                                      executor,
+                                      width,
+                                      hasConflict: hasConflict,
+                                      isClaro: isClaro,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
+          ],
+        );
+
+        return Container(
+          decoration: BoxDecoration(
+            color: colors.surface,
           ),
+          foregroundDecoration: showRightBorder
+              ? BoxDecoration(
+                  border: Border(
+                    right: BorderSide(
+                      color: isClaro
+                          ? colors.borderDefault
+                          : (isDark ? colors.borderDefault : const Color(0xFFCBD5E1)),
+                    ),
+                  ),
+                )
+              : null,
+          child: Column(
+            children: [
+              // Slot fixo 0: Barra de contexto fixa na largura visível da tabela
+              // (mantém atalhos de split alcançáveis mesmo quando a tabela é estreitada)
+              monthHeaderHeight > 0
+                  ? _buildTableContextBar(
+                      height: monthHeaderHeight,
+                      isClaro: isClaro,
+                      isDark: isDark,
+                      isCompact: isCompact,
+                      rowCount: rows.length,
+                      availableWidth: availableWidth,
+                    )
+                  : const SizedBox.shrink(),
+              Expanded(
+                child: needsHorizontalScroll
+                    ? Scrollbar(
+                        controller: _tableHorizontalScrollController,
+                        thumbVisibility: isClaro,
+                        thickness: isClaro ? 8 : null,
+                        radius: isClaro ? const Radius.circular(4) : null,
+                        child: SingleChildScrollView(
+                          key: TeamScheduleView.claroTableHorizontalScrollKey,
+                          controller: _tableHorizontalScrollController,
+                          scrollDirection: Axis.horizontal,
+                          physics: const ClampingScrollPhysics(),
+                          child: SizedBox(
+                            width: requiredContentWidth,
+                            child: tableGrid,
+                          ),
+                        ),
+                      )
+                    : tableGrid,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEquipeTitleBadge({
+    required bool isClaro,
+    required bool isDark,
+    required int rowCount,
+  }) {
+    final colors = context.tfColors;
+    final radius = context.tfRadius;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            'EQUIPE',
+            style: TextStyle(
+              fontSize: isClaro ? 11 : 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+              color: colors.textSecondary,
+            ),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: isClaro ? 7 : 6, vertical: 1),
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.10)
+                : TFPrimitiveColors.navy800.withValues(alpha: 0.10),
+            borderRadius: isClaro ? radius.borderFull : BorderRadius.circular(10),
+            border: isClaro
+                ? Border.all(
+                    color: TFPrimitiveColors.navy800.withValues(alpha: 0.18),
+                    width: 0.8,
+                  )
+                : null,
+          ),
+          child: Text(
+            '$rowCount',
+            style: TextStyle(
+              fontSize: isClaro ? 10.5 : 10,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : TFPrimitiveColors.navy800,
+              fontFeatures: isClaro ? const [FontFeature.tabularFigures()] : null,
+            ),
+            maxLines: 1,
+            softWrap: false,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTableContextBar({
+    required double height,
+    required bool isClaro,
+    required bool isDark,
+    required bool isCompact,
+    required int rowCount,
+    double? availableWidth,
+  }) {
+    final colors = context.tfColors;
+
+    return Container(
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: isClaro ? 10 : 8),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(
+          bottom: BorderSide(
+            color: isClaro ? colors.borderDefault : colors.borderSubtle,
+            width: 1,
+          ),
+        ),
+      ),
+      child: isClaro && isCompact
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'EXECUTORES',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: colors.textSecondary,
+                ),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildEquipeTitleBadge(
+                      isClaro: isClaro,
+                      isDark: isDark,
+                      rowCount: rowCount,
+                    ),
+                  ),
+                ),
+                if (availableWidth != null) ...[
+                  _buildSplitControlButton(
+                    tooltip: 'Maximizar Gantt',
+                    icon: Icons.keyboard_double_arrow_left,
+                    iconSize: isClaro ? 16 : 15,
+                    isClaro: isClaro,
+                    onTap: () {
+                      final next = ActivitySplitLayout.minTable;
+                      setState(() => _preferredTableWidth = next);
+                      _saveSplitWidth(next);
+                    },
+                  ),
+                  _buildSplitControlButton(
+                    tooltip: 'Restaurar divisão padrão',
+                    icon: Icons.vertical_split_outlined,
+                    iconSize: isClaro ? 15 : 14,
+                    isClaro: isClaro,
+                    onTap: () {
+                      setState(() => _preferredTableWidth = null);
+                      _saveSplitWidth(null);
+                    },
+                  ),
+                  _buildSplitControlButton(
+                    tooltip: 'Maximizar tabela',
+                    icon: Icons.keyboard_double_arrow_right,
+                    iconSize: isClaro ? 16 : 15,
+                    isClaro: isClaro,
+                    onTap: () {
+                      final next = ActivitySplitLayout.resolve(
+                        available: availableWidth,
+                        fullTable: _kTeamFullTableWidth,
+                        preferred: _kTeamFullTableWidth,
+                      );
+                      setState(() => _preferredTableWidth = next);
+                      _saveSplitWidth(next);
+                    },
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildSplitControlButton({
+    required String tooltip,
+    required IconData icon,
+    required double iconSize,
+    required bool isClaro,
+    required VoidCallback onTap,
+  }) {
+    final colors = context.tfColors;
+    final button = Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: isClaro ? context.tfRadius.borderXs : null,
+          hoverColor: isClaro ? colors.hover : null,
+          focusColor: isClaro ? colors.focus : null,
+          onTap: onTap,
+          child: Padding(
+            padding: isClaro
+                ? const EdgeInsets.symmetric(horizontal: 4, vertical: 3)
+                : const EdgeInsets.symmetric(horizontal: 3),
+            child: Icon(icon, size: iconSize, color: colors.textSecondary),
+          ),
+        ),
+      ),
+    );
+    return isClaro ? Semantics(button: true, label: tooltip, child: button) : button;
+  }
+
+  Widget _buildClaroCompactToolbar() {
+    final colors = context.tfColors;
+
+    return Container(
+      key: TeamScheduleView.claroCompactToolbarKey,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.surfaceSecondary,
+        border: Border(
+          bottom: BorderSide(color: colors.borderDefault, width: 1),
+        ),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          _buildEquipeTitleBadge(
+            isClaro: true,
+            isDark: false,
+            rowCount: _displayExecutorRows.length,
+          ),
+          _buildGanttCommandCluster(isClaro: true, compact: true),
         ],
       ),
     );
+  }
 
-    if (needsHorizontalScroll) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
-        child: content,
-      );
-    }
-    return content;
-  },
-);
-}
+  Widget _buildGanttCommandCluster({
+    required bool isClaro,
+    required bool compact,
+  }) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = context.tfRadius;
+    final double iconSize = isClaro ? (compact ? 18.0 : 16.5) : 17.0;
+    final BoxConstraints buttonConstraints = isClaro
+        ? (compact
+            ? const BoxConstraints.tightFor(width: 32, height: 32)
+            : const BoxConstraints.tightFor(width: 28, height: 24))
+        : const BoxConstraints(minWidth: 28, minHeight: 24);
+    final ButtonStyle? iconButtonStyle = isClaro
+        ? IconButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: compact ? const Size(32, 32) : const Size(28, 24),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+          )
+        : null;
+    final double gap = isClaro ? 2.0 : 4.0;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PopupMenuButton<String>(
+          tooltip: 'Ajuste temporal do Gantt',
+          padding: EdgeInsets.zero,
+          initialValue: _ganttFitMode,
+          onSelected: _setGanttFitMode,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'standard', child: Text('Escala padrão')),
+            PopupMenuItem(value: 'fit', child: Text('Ajustar período à tela')),
+            PopupMenuItem(value: 'compact', child: Text('Visualização compacta')),
+            PopupMenuItem(value: 'expanded', child: Text('Visualização ampliada')),
+          ],
+          child: isClaro
+              ? Container(
+                  width: compact ? 32 : 28,
+                  height: compact ? 32 : 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _ganttFitMode != 'standard'
+                        ? colors.infoBackground
+                        : Colors.transparent,
+                    borderRadius: radius.borderXs,
+                  ),
+                  child: Icon(
+                    Icons.fit_screen_outlined,
+                    size: iconSize,
+                    color: _ganttFitMode == 'standard'
+                        ? colors.textSecondary
+                        : TFPrimitiveColors.navy800,
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Icon(
+                    Icons.fit_screen_outlined,
+                    size: 16,
+                    color: _ganttFitMode == 'standard'
+                        ? colors.textSecondary
+                        : (isDark
+                            ? const Color(0xFF60A5FA)
+                            : TFPrimitiveColors.navy800),
+                  ),
+                ),
+        ),
+        SizedBox(width: gap),
+        Tooltip(
+          message: 'Atualizar dados',
+          child: _isRefreshing
+              ? SizedBox(
+                  width: isClaro ? (compact ? 32 : 28) : 18,
+                  height: isClaro ? (compact ? 32 : 24) : 18,
+                  child: Center(
+                    child: SizedBox(
+                      width: isClaro ? 16 : 18,
+                      height: isClaro ? 16 : 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isClaro ? colors.primary : colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : IconButton(
+                  icon: Icon(Icons.refresh, size: iconSize),
+                  color: colors.textSecondary,
+                  padding: EdgeInsets.zero,
+                  style: iconButtonStyle,
+                  constraints: buttonConstraints,
+                  onPressed: _isRefreshing ? null : _manualRefresh,
+                ),
+        ),
+        SizedBox(width: gap),
+        Tooltip(
+          message: _showOnlyLocalText ? 'Mostrar local e tarefa' : 'Mostrar só local',
+          child: IconButton(
+            icon: Icon(
+              _showOnlyLocalText ? Icons.location_on : Icons.location_on_outlined,
+              size: iconSize,
+              color: isClaro && _showOnlyLocalText
+                  ? TFPrimitiveColors.navy800
+                  : colors.textSecondary,
+            ),
+            padding: EdgeInsets.zero,
+            style: iconButtonStyle,
+            constraints: buttonConstraints,
+            onPressed: () {
+              setState(() {
+                _showOnlyLocalText = !_showOnlyLocalText;
+              });
+            },
+          ),
+        ),
+        SizedBox(width: gap),
+        Tooltip(
+          message: _showSegmentTexts ? 'Ocultar textos' : 'Mostrar textos',
+          child: IconButton(
+            icon: Icon(
+              _showSegmentTexts ? Icons.text_fields : Icons.text_fields_outlined,
+              size: iconSize,
+              color: isClaro && _showSegmentTexts
+                  ? TFPrimitiveColors.navy800
+                  : colors.textSecondary,
+            ),
+            padding: EdgeInsets.zero,
+            style: iconButtonStyle,
+            constraints: buttonConstraints,
+            onPressed: () {
+              setState(() {
+                _showSegmentTexts = !_showSegmentTexts;
+              });
+            },
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildExecutorTableRow(ExecutorTaskRow row, int index) {
     final executor = row.executor;
@@ -2290,20 +2926,55 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
 
 // (movido para final do arquivo)
 
-  Widget _buildGanttView(List<DateTime> days, double dayWidth) {
+  CalendarMarkerData? _buildHolidayMarkerData(DateTime day) {
+    final normalized = DateTime(day.year, day.month, day.day);
+    final feriados = _feriadosMap[normalized];
+    if (feriados == null || feriados.isEmpty) return null;
+    final first = feriados.first;
+    final MarkerType type;
+    if (first.tipo == 'ESTADUAL') {
+      type = MarkerType.stateHoliday;
+    } else if (first.tipo == 'MUNICIPAL') {
+      type = MarkerType.cityHoliday;
+    } else if (first.tipo == 'EVENTO') {
+      type = MarkerType.specialEvent;
+    } else {
+      type = MarkerType.nationalHoliday;
+    }
+    return CalendarMarkerData(
+      title: feriados.map((e) => e.descricao).join(' + '),
+      type: type,
+      date: day,
+      observation: first.tipo == 'EVENTO' ? 'Evento Setor Elétrico' : 'Dia não útil',
+    );
+  }
+
+  Widget _buildGanttView(
+    List<DateTime> days,
+    double dayWidth, {
+    bool showCommandsInMonthBar = true,
+  }) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = TeamScheduleView.isClaroTheme(context);
     final isCompact = Responsive.isMobile(context) || Responsive.isTablet(context);
-    final monthHeaderHeight = isCompact ? 0.0 : Responsive.kActivitiesHeaderTopHeight;
-    final dayHeaderHeight = Responsive.kActivitiesHeaderRowHeight;
+    final monthHeaderHeight =
+        _effectiveMonthHeaderHeight(context, isClaro, isCompact);
+    final dayHeaderHeight = _effectiveDayHeaderHeight(context, isClaro);
+    final rowHeight = _effectiveRowHeight(context, isClaro);
+    final rows = _displayExecutorRows;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final totalWidth = days.length * dayWidth;
         final ganttAvailableWidth = constraints.maxWidth;
-        final needsScroll = totalWidth > ganttAvailableWidth;
+        final needsScroll = totalWidth > ganttAvailableWidth + 0.5;
         final todayOffset = _getTodayOffset(days, dayWidth);
-        
+        final dayBottomBorder = ActivityTableStyle.taskRowHorizontalBorder(context);
+        final dayInnerHeight = isClaro
+            ? (dayHeaderHeight - dayBottomBorder.width).clamp(1.0, double.infinity)
+            : dayHeaderHeight;
+
         return Container(
           decoration: BoxDecoration(
             color: colors.surface,
@@ -2313,153 +2984,112 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
               // Cabeçalho do Gantt (meses mesclados + dias) - padrão consolidado de Atividades
               Column(
                 children: [
-                  // Linha de meses mesclados
-                  if (monthHeaderHeight > 0)
-                    Container(
-                      height: monthHeaderHeight,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceSecondary,
-                        border: Border(
-                          bottom: BorderSide(
-                            color: colors.borderSubtle,
-                            width: 1,
-                          ),
-                        ),
-                      ),
-                      child: Stack(
-                        children: [
-                          Align(
-                            alignment: Alignment.topLeft,
-                            child: SingleChildScrollView(
-                              controller: _ganttMonthHorizontalScrollController,
-                              scrollDirection: Axis.horizontal,
-                              physics: needsScroll 
-                                ? const AlwaysScrollableScrollPhysics() 
-                                : const NeverScrollableScrollPhysics(),
-                              padding: EdgeInsets.zero,
-                              child: SizedBox(
-                                width: totalWidth,
-                                height: monthHeaderHeight,
-                                child: Stack(
-                                  alignment: Alignment.topLeft,
-                                  fit: StackFit.loose,
-                                  children: [
-                                    // Meses mesclados
-                                    ..._buildMergedMonthHeaders(days, dayWidth),
-                                  ],
-                                ),
+                  // Slot fixo 0: Linha de meses mesclados
+                  monthHeaderHeight > 0
+                      ? Container(
+                          width: isClaro && !showCommandsInMonthBar
+                              ? double.infinity
+                              : null,
+                          height: monthHeaderHeight,
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            border: Border(
+                              bottom: BorderSide(
+                                color: isClaro
+                                    ? colors.borderDefault
+                                    : colors.borderSubtle,
+                                width: 1,
                               ),
                             ),
                           ),
-                        // Botões de escala temporal, atualizar, pin e Tt
-                        Positioned(
-                          right: 8,
-                          top: 0,
-                          bottom: 0,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                          child: Stack(
                             children: [
-                              PopupMenuButton<String>(
-                                tooltip: 'Ajuste temporal do Gantt',
-                                padding: EdgeInsets.zero,
-                                initialValue: _ganttFitMode,
-                                onSelected: _setGanttFitMode,
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'standard', child: Text('Escala padrão')),
-                                  PopupMenuItem(value: 'fit', child: Text('Ajustar período à tela')),
-                                  PopupMenuItem(value: 'compact', child: Text('Visualização compacta')),
-                                  PopupMenuItem(value: 'expanded', child: Text('Visualização ampliada')),
-                                ],
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                                  child: Icon(
-                                    Icons.fit_screen_outlined,
-                                    size: 16,
-                                    color: _ganttFitMode == 'standard'
-                                        ? colors.textSecondary
-                                        : (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1E3A5F)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              // Botão de atualizar
-                              Tooltip(
-                                message: 'Atualizar dados',
-                                child: _isRefreshing
-                                    ? SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor: AlwaysStoppedAnimation<Color>(colors.textSecondary),
-                                        ),
-                                      )
-                                    : IconButton(
-                                        icon: const Icon(Icons.refresh, size: 17),
-                                        color: colors.textSecondary,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 28,
-                                          minHeight: 24,
-                                        ),
-                                        onPressed: _isRefreshing ? null : _manualRefresh,
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                right: (isClaro && showCommandsInMonthBar)
+                                    ? _kClaroDesktopCommandsWidth
+                                    : 0,
+                                child: Align(
+                                  alignment: Alignment.topLeft,
+                                  child: SingleChildScrollView(
+                                    controller: _ganttMonthHorizontalScrollController,
+                                    scrollDirection: Axis.horizontal,
+                                    physics: needsScroll
+                                        ? const AlwaysScrollableScrollPhysics()
+                                        : const NeverScrollableScrollPhysics(),
+                                    padding: EdgeInsets.zero,
+                                    child: SizedBox(
+                                      width: totalWidth,
+                                      height: isClaro
+                                          ? (monthHeaderHeight - 1.0)
+                                              .clamp(1.0, double.infinity)
+                                          : monthHeaderHeight,
+                                      child: Stack(
+                                        alignment: Alignment.topLeft,
+                                        fit: StackFit.loose,
+                                        children: [
+                                          // Meses mesclados
+                                          ..._buildMergedMonthHeaders(
+                                            days,
+                                            dayWidth,
+                                            isClaro: isClaro,
+                                          ),
+                                        ],
                                       ),
-                              ),
-                              const SizedBox(width: 4),
-                              Tooltip(
-                                message: _showOnlyLocalText ? 'Mostrar local e tarefa' : 'Mostrar só local',
-                                child: IconButton(
-                                  icon: Icon(
-                                    _showOnlyLocalText ? Icons.location_on : Icons.location_on_outlined,
-                                    size: 17,
-                                    color: colors.textSecondary,
+                                    ),
                                   ),
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 28,
-                                    minHeight: 24,
-                                  ),
-                                  onPressed: () {
-                                    setState(() {
-                                      _showOnlyLocalText = !_showOnlyLocalText;
-                                    });
-                                  },
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              Tooltip(
-                                message: _showSegmentTexts ? 'Ocultar textos' : 'Mostrar textos',
-                                child: IconButton(
-                                  icon: Icon(
-                                    _showSegmentTexts ? Icons.text_fields : Icons.text_fields_outlined,
-                                    size: 17,
-                                    color: colors.textSecondary,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 28,
-                                    minHeight: 24,
-                                  ),
-                                  onPressed: () {
-                                    setState(() {
-                                      _showSegmentTexts = !_showSegmentTexts;
-                                    });
-                                  },
-                                ),
-                              ),
+                              // Botões de escala temporal, atualizar, pin e Tt
+                              showCommandsInMonthBar
+                                  ? Positioned(
+                                      right: isClaro ? 0 : 8,
+                                      top: 0,
+                                      bottom: 0,
+                                      width: isClaro
+                                          ? _kClaroDesktopCommandsWidth
+                                          : null,
+                                      child: isClaro
+                                          ? Container(
+                                              key: TeamScheduleView
+                                                  .claroDesktopCommandsKey,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: colors.surfaceSecondary,
+                                                border: Border(
+                                                  left: BorderSide(
+                                                    color: colors.borderDefault,
+                                                    width: 1,
+                                                  ),
+                                                ),
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: _buildGanttCommandCluster(
+                                                isClaro: true,
+                                                compact: false,
+                                              ),
+                                            )
+                                          : _buildGanttCommandCluster(
+                                              isClaro: false,
+                                              compact: false,
+                                            ),
+                                    )
+                                  : const SizedBox.shrink(),
                             ],
                           ),
-                        ),
-                        ],
-                      ),
-                    ),
-                  // Linha de dias
+                        )
+                      : const SizedBox.shrink(),
+                  // Slot fixo 1: Linha de dias
                   Container(
                     height: dayHeaderHeight,
                     decoration: BoxDecoration(
                       color: colors.surfaceSecondary,
                       border: Border(
-                        bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
+                        bottom: dayBottomBorder,
                       ),
                     ),
                     child: Align(
@@ -2468,7 +3098,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                         builder: (context) {
                           final dayHeaderContent = SizedBox(
                             width: totalWidth,
-                            height: dayHeaderHeight,
+                            height: dayInnerHeight,
                             child: Stack(
                               children: [
                                 Row(
@@ -2479,19 +3109,68 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                                   children: days.map((day) {
                                     final isWeekend = day.weekday == 6 || day.weekday == 7;
                                     final isWeekEndBorder = day.weekday == 7;
-                                    final ferColor = _getHolidayColor(day);
-                                    final isFeriado = ferColor != null;
                                     final holidayColor = _getHolidayColor(day);
-                                    final weekendBg = isDark ? const Color(0xFF162032) : const Color(0xFFF1F5F9);
-                                    final vBorderColor = isWeekEndBorder
-                                        ? (isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1))
-                                        : (isDark ? const Color(0xFF263244) : const Color(0xFFE2E8F0));
-                                    
+                                    final isFeriado = holidayColor != null;
+                                    final markerData = _buildHolidayMarkerData(day);
+                                    final weekendBg = isDark
+                                        ? const Color(0xFF162032)
+                                        : TFPrimitiveColors.slate100;
+                                    final vBorderColor = isClaro
+                                        ? (isWeekEndBorder
+                                            ? colors.borderDefault
+                                            : colors.borderSubtle)
+                                        : (isWeekEndBorder
+                                            ? (isDark
+                                                ? const Color(0xFF475569)
+                                                : const Color(0xFFCBD5E1))
+                                            : (isDark
+                                                ? const Color(0xFF263244)
+                                                : const Color(0xFFE2E8F0)));
+
+                                    final dayText = Text(
+                                      day.day.toString().padLeft(2, '0'),
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        fontSize: isClaro ? 11.5 : 11,
+                                        fontWeight: isFeriado
+                                            ? FontWeight.bold
+                                            : (isWeekend
+                                                ? FontWeight.w500
+                                                : FontWeight.w600),
+                                        color: isFeriado
+                                            ? (holidayColor == Colors.orange[100]
+                                                ? Colors.orange[900]
+                                                : Colors.purple[900])
+                                            : (isWeekend
+                                                ? colors.textSecondary
+                                                : colors.textPrimary),
+                                        fontFeatures: isClaro
+                                            ? const [FontFeature.tabularFigures()]
+                                            : null,
+                                      ),
+                                    );
+                                    final dayLabel = isClaro
+                                        ? Padding(
+                                            padding: EdgeInsets.only(
+                                              top: todayOffset >= 0 ? 9 : 2,
+                                              bottom: 2,
+                                              left: 1,
+                                              right: 1,
+                                            ),
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: dayText,
+                                            ),
+                                          )
+                                        : dayText;
+
                                     return Container(
                                       width: dayWidth,
-                                      height: dayHeaderHeight,
+                                      height: dayInnerHeight,
                                       decoration: BoxDecoration(
-                                        color: holidayColor ?? (isWeekend ? weekendBg : colors.surface),
+                                        color: holidayColor ??
+                                            (isWeekend ? weekendBg : colors.surface),
                                         border: Border(
                                           right: BorderSide(
                                             color: vBorderColor,
@@ -2500,39 +3179,12 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                                         ),
                                       ),
                                       alignment: Alignment.center,
-                                      child: _feriadosMap[DateTime(day.year, day.month, day.day)] != null
-                                        ? TaskFlowCalendarMarkerTooltip(
-                                            data: CalendarMarkerData(
-                                              title: _feriadosMap[DateTime(day.year, day.month, day.day)]?.map((e) => e.descricao).join(' + ') ?? 'Feriado',
-                                              type: (() {
-                                                  final f = _feriadosMap[DateTime(day.year, day.month, day.day)]?.first;
-                                                  if (f?.tipo == 'ESTADUAL') return MarkerType.stateHoliday;
-                                                  if (f?.tipo == 'MUNICIPAL') return MarkerType.cityHoliday;
-                                                  if (f?.tipo == 'EVENTO') return MarkerType.specialEvent;
-                                                  return MarkerType.nationalHoliday;
-                                                })(),
-                                              date: day,
-                                              observation: _feriadosMap[DateTime(day.year, day.month, day.day)]?.first.tipo == 'EVENTO' ? 'Evento Setor Elétrico' : 'Dia não útil',
-                                            ),
-                                            child: Text(
-                                              day.day.toString().padLeft(2, '0'),
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: isFeriado ? FontWeight.bold : FontWeight.w600,
-                                                color: isFeriado
-                                                    ? (holidayColor == Colors.orange[100] ? Colors.orange[900] : Colors.purple[900])
-                                                    : (isWeekend ? colors.textSecondary : colors.textPrimary),
-                                              ),
-                                            ),
-                                          )
-                                        : Text(
-                                            day.day.toString().padLeft(2, '0'),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: isWeekend ? FontWeight.w500 : FontWeight.w600,
-                                              color: isWeekend ? colors.textSecondary : colors.textPrimary,
-                                            ),
-                                          ),
+                                      child: markerData != null
+                                          ? TaskFlowCalendarMarkerTooltip(
+                                              data: markerData,
+                                              child: dayLabel,
+                                            )
+                                          : dayLabel,
                                     );
                                   }).toList(),
                                 ),
@@ -2544,9 +3196,12 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                                       width: 8,
                                       height: 8,
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFEF4444),
+                                        color: TFPrimitiveColors.red500,
                                         shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white, width: 1.5),
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 1.5,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -2554,26 +3209,20 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                             ),
                           );
 
-                          if (needsScroll) {
-                            return Scrollbar(
-                              controller: _ganttHorizontalScrollController,
-                              thickness: 10,
-                              radius: const Radius.circular(5),
-                              child: SingleChildScrollView(
-                                controller: _ganttHorizontalScrollController,
-                                scrollDirection: Axis.horizontal,
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                padding: EdgeInsets.zero,
-                                child: dayHeaderContent,
-                              ),
-                            );
-                          }
-                          return SingleChildScrollView(
+                          return Scrollbar(
                             controller: _ganttHorizontalScrollController,
-                            scrollDirection: Axis.horizontal,
-                            physics: const NeverScrollableScrollPhysics(),
-                            padding: EdgeInsets.zero,
-                            child: dayHeaderContent,
+                            thumbVisibility: false,
+                            thickness: 10,
+                            radius: const Radius.circular(5),
+                            child: SingleChildScrollView(
+                              controller: _ganttHorizontalScrollController,
+                              scrollDirection: Axis.horizontal,
+                              physics: needsScroll
+                                  ? const AlwaysScrollableScrollPhysics()
+                                  : const NeverScrollableScrollPhysics(),
+                              padding: EdgeInsets.zero,
+                              child: dayHeaderContent,
+                            ),
                           );
                         },
                       ),
@@ -2585,20 +3234,23 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
               Expanded(
                 child: ListView.builder(
                   controller: _ganttVerticalScrollController,
-                  itemCount: _displayExecutorRows.length,
-                  itemExtent: _rowHeight,
+                  itemCount: rows.length,
+                  itemExtent: rowHeight,
                   itemBuilder: (context, index) {
-                    final row = _displayExecutorRows[index];
-                    final previousRow = index > 0 ? _displayExecutorRows[index - 1] : null;
-                    
+                    final row = rows[index];
+                    final previousRow = index > 0 ? rows[index - 1] : null;
+
                     // Verificar se mudou a função para adicionar separador
-                    final mudouFuncao = previousRow != null && 
-                        (previousRow.executor.funcao ?? 'EXECUTOR') != (row.executor.funcao ?? 'EXECUTOR');
-                    
+                    final mudouFuncao = previousRow != null &&
+                        (previousRow.executor.funcao ?? 'EXECUTOR') !=
+                            (row.executor.funcao ?? 'EXECUTOR');
+
                     return MouseRegion(
                       onEnter: (_) => _hoveredRowIndex.value = index,
                       onExit: (_) {
-                        if (_hoveredRowIndex.value == index) _hoveredRowIndex.value = null;
+                        if (_hoveredRowIndex.value == index) {
+                          _hoveredRowIndex.value = null;
+                        }
                       },
                       child: Stack(
                         children: [
@@ -2616,7 +3268,15 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                             left: 0,
                             right: 0,
                             bottom: 0,
-                            child: _buildGanttRow(row, days, dayWidth, index, needsScroll, todayOffset),
+                            child: _buildGanttRow(
+                              row,
+                              days,
+                              dayWidth,
+                              index,
+                              needsScroll,
+                              todayOffset,
+                              rowHeight,
+                            ),
                           ),
                         ],
                       ),
@@ -2625,25 +3285,34 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                 ),
               ),
               // ── Barra de Rolagem Horizontal Inferior (Sincronizada) ──────────────
-              if (needsScroll)
-                Container(
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: colors.surfaceSecondary,
-                    border: Border(top: BorderSide(color: colors.borderSubtle, width: 1)),
-                  ),
-                  child: Scrollbar(
-                    controller: _ganttBottomHorizontalScrollController,
-                    thickness: 10,
-                    radius: const Radius.circular(5),
-                    child: SingleChildScrollView(
-                      controller: _ganttBottomHorizontalScrollController,
-                      scrollDirection: Axis.horizontal,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      child: SizedBox(width: totalWidth, height: 18),
-                    ),
-                  ),
-                ),
+              needsScroll
+                  ? Container(
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        border: Border(
+                          top: BorderSide(
+                            color: isClaro
+                                ? colors.borderDefault
+                                : colors.borderSubtle,
+                            width: 1,
+                          ),
+                        ),
+                      ),
+                      child: Scrollbar(
+                        controller: _ganttBottomHorizontalScrollController,
+                        thumbVisibility: isClaro,
+                        thickness: 10,
+                        radius: const Radius.circular(5),
+                        child: SingleChildScrollView(
+                          controller: _ganttBottomHorizontalScrollController,
+                          scrollDirection: Axis.horizontal,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: SizedBox(width: totalWidth, height: 18),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
             ],
           ),
         );
@@ -2651,19 +3320,35 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     );
   }
 
-  Widget _buildGanttRow(ExecutorTaskRow row, List<DateTime> days, double dayWidth, int index, bool needsScroll, [double todayOffset = -1.0]) {
+  Widget _buildGanttRow(
+    ExecutorTaskRow row,
+    List<DateTime> days,
+    double dayWidth,
+    int index,
+    bool needsScroll, [
+    double todayOffset = -1.0,
+    double? effectiveRowHeight,
+  ]) {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isClaro = TeamScheduleView.isClaroTheme(context);
+    final rowHeight = effectiveRowHeight ?? _rowHeight;
     final totalWidth = days.length * dayWidth;
     final hasConflict = _hasConflictForExecutor(row.executor.id);
     final rowHBorder = ActivityTableStyle.taskRowHorizontalBorder(context);
     final weekendBg = isDark ? const Color(0xFF162032) : const Color(0xFFF1F5F9);
-    final baseRowBg = hasConflict
-        ? colors.danger.withValues(alpha: isDark ? 0.18 : 0.10)
-        : (row.tasks.isEmpty ? colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.35) : colors.surface);
+    final baseRowBg = isClaro
+        ? (hasConflict
+            ? TeamScheduleView.claroConflictRowBackground
+            : (row.tasks.isEmpty ? colors.background : colors.surface))
+        : (hasConflict
+            ? colors.danger.withValues(alpha: isDark ? 0.18 : 0.10)
+            : (row.tasks.isEmpty
+                ? colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.35)
+                : colors.surface));
 
     return SizedBox(
-      height: _rowHeight,
+      height: rowHeight,
       child: ValueListenableBuilder<int?>(
         valueListenable: _hoveredRowIndex,
         builder: (context, hoveredIdx, child) {
@@ -2672,7 +3357,14 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
             decoration: BoxDecoration(
               border: Border(bottom: rowHBorder),
               color: isHovered
-                  ? (isDark ? const Color(0xFF1E3A5F).withValues(alpha: 0.35) : const Color(0xFF1E3A5F).withValues(alpha: 0.06))
+                  ? (isClaro
+                      ? Color.alphaBlend(
+                          TFPrimitiveColors.navy800.withValues(alpha: 0.06),
+                          baseRowBg,
+                        )
+                      : (isDark
+                          ? const Color(0xFF1E3A5F).withValues(alpha: 0.35)
+                          : const Color(0xFF1E3A5F).withValues(alpha: 0.06)))
                   : baseRowBg,
             ),
             child: child,
@@ -2710,7 +3402,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                           : (isDark ? const Color(0xFF263244) : const Color(0xFFE2E8F0));
                       return Container(
                         width: dayWidth,
-                        height: _rowHeight,
+                        height: rowHeight,
                         decoration: BoxDecoration(
                           color: ferColor ?? (isWeekend ? weekendBg : Colors.transparent),
                           border: Border(
@@ -2910,7 +3602,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                         
                         Widget dayCell = Container(
                           width: dayWidth,
-                          height: _rowHeight,
+                          height: rowHeight,
                           decoration: BoxDecoration(
                             color: hasConflictOnDay ? Colors.red[500]!.withOpacity(0.4) : Colors.transparent,
                             border: hasConflictOnDay ? Border(
@@ -2926,6 +3618,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                           final tasksInConflict = _getConflictTaskDescriptionsForDay(day, row.executor.id);
                           final taskIdsInConflict = _getConflictTaskIdsForDay(day, row.executor.id);
                           return TaskFlowTooltip(
+                            adaptiveClaroLayout: isClaro,
                             content: TooltipContent(
                               title: 'Conflito de agenda',
                               severity: TooltipSeverity.danger,
@@ -2984,86 +3677,256 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     );
   }
 
-  Widget _buildHeaderCell(String text, double width, {TextAlign? textAlign}) {
-    return SizedBox(
-      width: width,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Text(
-          text,
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 11,
-            color: Colors.white,
-            letterSpacing: 0.5,
-          ),
-          overflow: TextOverflow.ellipsis,
-          textAlign: textAlign ?? TextAlign.left,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCell(String text, double width, {TextAlign? textAlign, bool hasConflict = false}) {
-    final colors = context.tfColors;
-    return SizedBox(
-      width: width,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: hasConflict ? FontWeight.bold : FontWeight.normal,
-            color: hasConflict ? colors.danger : colors.textPrimary,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: textAlign ?? TextAlign.left,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTasksCell(int taskCount, ExecutorTaskRow row, double width, {bool hasConflict = false}) {
-    final colors = context.tfColors;
-    return SizedBox(
-      width: width,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              taskCount.toString(),
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: hasConflict ? FontWeight.bold : FontWeight.normal,
-                color: hasConflict ? colors.danger : colors.textPrimary,
-              ),
+  Widget _buildHeaderCell(
+    String text,
+    double width, {
+    TextAlign? textAlign,
+    bool isClaro = false,
+    bool showRightDivider = false,
+  }) {
+    if (!isClaro) {
+      return SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 11,
+              color: Colors.white,
+              letterSpacing: 0.5,
             ),
-            if (taskCount > 0) ...[
-              const SizedBox(width: 4),
-              Tooltip(
-                message: 'Ver atividades',
-                child: InkWell(
-                  onTap: () => _showExecutorTasks(row.executor, row.tasks),
-                  child: Icon(
-                    Icons.visibility,
-                    size: 16,
-                    color: colors.primary,
-                  ),
+            overflow: TextOverflow.ellipsis,
+            textAlign: textAlign ?? TextAlign.left,
+          ),
+        ),
+      );
+    }
+
+    final Alignment alignment = switch (textAlign) {
+      TextAlign.right => Alignment.centerRight,
+      TextAlign.center => Alignment.center,
+      _ => Alignment.centerLeft,
+    };
+
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: showRightDivider
+          ? BoxDecoration(
+              border: Border(
+                right: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  width: 1,
                 ),
               ),
-            ],
-          ],
+            )
+          : null,
+      child: Align(
+        alignment: alignment,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: alignment,
+          child: Text(
+            text,
+            maxLines: 1,
+            softWrap: false,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 11,
+              color: Colors.white,
+              letterSpacing: 0.4,
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildExecutorNameCell(Executor executor, double width, {bool hasConflict = false}) {
+  Widget _buildCell(
+    String text,
+    double width, {
+    TextAlign? textAlign,
+    bool hasConflict = false,
+    bool isClaro = false,
+  }) {
     final colors = context.tfColors;
+    final trimmed = text.trim();
+    Widget textWidget = Text(
+      text,
+      style: TextStyle(
+        fontSize: isClaro ? 11.5 : 11,
+        height: isClaro ? 1.2 : null,
+        fontWeight: hasConflict ? FontWeight.w700 : FontWeight.normal,
+        color: hasConflict
+            ? (isClaro ? TeamScheduleView.claroConflictTextColor : colors.danger)
+            : colors.textPrimary,
+        fontFeatures: isClaro ? const [FontFeature.tabularFigures()] : null,
+      ),
+      maxLines: 1,
+      softWrap: !isClaro ? null : false,
+      overflow: TextOverflow.ellipsis,
+      textAlign: textAlign ?? TextAlign.left,
+    );
+    if (isClaro && trimmed.isNotEmpty && trimmed != '-') {
+      textWidget = Tooltip(
+        message: trimmed,
+        waitDuration: const Duration(milliseconds: 450),
+        child: textWidget,
+      );
+    }
+
+    return Container(
+      width: width,
+      padding: EdgeInsets.symmetric(horizontal: isClaro ? 6 : 8),
+      decoration: isClaro
+          ? BoxDecoration(
+              border: Border(
+                right: BorderSide(color: colors.borderSubtle, width: 0.5),
+              ),
+            )
+          : null,
+      alignment: isClaro ? Alignment.centerLeft : null,
+      child: textWidget,
+    );
+  }
+
+  Widget _buildTasksCell(
+    int taskCount,
+    ExecutorTaskRow row,
+    double width, {
+    bool hasConflict = false,
+    bool isClaro = false,
+  }) {
+    final colors = context.tfColors;
+    final textColor = hasConflict
+        ? (isClaro ? TeamScheduleView.claroConflictTextColor : colors.danger)
+        : colors.textPrimary;
+    final iconColor = hasConflict && isClaro
+        ? TeamScheduleView.claroConflictTextColor
+        : colors.primary;
+
+    Widget buildViewAction() {
+      final inkWell = InkWell(
+        borderRadius: isClaro ? context.tfRadius.borderXs : null,
+        hoverColor: isClaro ? colors.hover : null,
+        focusColor: isClaro ? colors.focus : null,
+        onTap: () => _showExecutorTasks(row.executor, row.tasks),
+        child: Padding(
+          padding: isClaro ? const EdgeInsets.all(3) : EdgeInsets.zero,
+          child: Icon(Icons.visibility, size: 16, color: iconColor),
+        ),
+      );
+      final action = Tooltip(
+        message: 'Ver atividades',
+        child: isClaro
+            ? Material(color: Colors.transparent, child: inkWell)
+            : inkWell,
+      );
+      return isClaro
+          ? Semantics(
+              button: true,
+              label: 'Ver atividades de ${row.executor.nome}',
+              child: action,
+            )
+          : action;
+    }
+
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: isClaro
+          ? BoxDecoration(
+              border: Border(
+                right: BorderSide(color: colors.borderSubtle, width: 0.5),
+              ),
+            )
+          : null,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              taskCount.toString(),
+              style: TextStyle(
+                fontSize: isClaro ? 11.5 : 11,
+                height: isClaro ? 1.2 : null,
+                fontWeight: hasConflict
+                    ? FontWeight.w700
+                    : (isClaro ? FontWeight.w600 : FontWeight.normal),
+                color: textColor,
+                fontFeatures:
+                    isClaro ? const [FontFeature.tabularFigures()] : null,
+              ),
+              maxLines: 1,
+              softWrap: !isClaro ? null : false,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (taskCount > 0) ...[
+            const SizedBox(width: 4),
+            buildViewAction(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExecutorNameCell(
+    Executor executor,
+    double width, {
+    bool hasConflict = false,
+    bool isClaro = false,
+  }) {
+    final colors = context.tfColors;
+    final textColor = hasConflict
+        ? (isClaro ? TeamScheduleView.claroConflictTextColor : colors.danger)
+        : colors.textPrimary;
+    final iconColor = hasConflict && isClaro
+        ? TeamScheduleView.claroConflictTextColor
+        : colors.primary;
+
+    Widget nameText = Text(
+      executor.nome,
+      style: TextStyle(
+        fontSize: isClaro ? 11.5 : 11,
+        height: isClaro ? 1.2 : null,
+        fontWeight: hasConflict
+            ? FontWeight.w700
+            : (isClaro ? FontWeight.w600 : FontWeight.normal),
+        color: textColor,
+      ),
+      textAlign: TextAlign.right,
+      maxLines: 1,
+      softWrap: !isClaro ? null : false,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (isClaro) {
+      nameText = Tooltip(
+        message: (executor.nomeCompleto ?? executor.nome).trim(),
+        waitDuration: const Duration(milliseconds: 450),
+        child: nameText,
+      );
+    }
+
+    final detailsInkWell = InkWell(
+      borderRadius: isClaro ? context.tfRadius.borderXs : null,
+      hoverColor: isClaro ? colors.hover : null,
+      focusColor: isClaro ? colors.focus : null,
+      onTap: () => _showExecutorDetails(executor),
+      child: Padding(
+        padding: isClaro ? const EdgeInsets.all(3) : EdgeInsets.zero,
+        child: Icon(Icons.visibility, size: 16, color: iconColor),
+      ),
+    );
+    final detailsAction = Tooltip(
+      message: 'Ver dados do executor',
+      child: isClaro
+          ? Material(color: Colors.transparent, child: detailsInkWell)
+          : detailsInkWell,
+    );
+
     return SizedBox(
       width: width,
       child: Padding(
@@ -3071,31 +3934,15 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Expanded(
-              child: Text(
-                executor.nome,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: hasConflict ? FontWeight.bold : FontWeight.normal,
-                  color: hasConflict ? colors.danger : colors.textPrimary,
-                ),
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Expanded(child: nameText),
             const SizedBox(width: 4),
-            Tooltip(
-              message: 'Ver dados do executor',
-              child: InkWell(
-                onTap: () => _showExecutorDetails(executor),
-                child: Icon(
-                  Icons.visibility,
-                  size: 16,
-                  color: colors.primary,
-                ),
-              ),
-            ),
+            isClaro
+                ? Semantics(
+                    button: true,
+                    label: 'Ver dados do executor ${executor.nome}',
+                    child: detailsAction,
+                  )
+                : detailsAction,
           ],
         ),
       ),
@@ -3608,69 +4455,43 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year.toString().substring(2)}';
   }
 
-  List<Widget> _buildMergedMonthHeaders(List<DateTime> days, double dayWidth) {
+  List<Widget> _buildMergedMonthHeaders(
+    List<DateTime> days,
+    double dayWidth, {
+    bool isClaro = false,
+  }) {
     final List<Widget> monthHeaders = [];
     DateTime? currentMonthDate;
     int startIndex = 0;
     final colors = context.tfColors;
-    
-    for (int i = 0; i < days.length; i++) {
-      final day = days[i];
-      
-      // Se mudou de mês/ano ou é o primeiro dia
-      if (currentMonthDate == null || 
-          day.month != currentMonthDate.month || 
-          day.year != currentMonthDate.year) {
-        // Se havia um mês anterior, criar o header mesclado
-        if (currentMonthDate != null) {
-          final monthWidth = (i - startIndex) * dayWidth;
-          final monthOffset = startIndex * dayWidth;
-          
-          monthHeaders.add(
-            Positioned(
-              left: monthOffset,
-              top: 0,
-              bottom: 0,
-              width: monthWidth,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.surfaceSecondary,
-                  border: Border(
-                    right: BorderSide(
-                      color: colors.borderSubtle,
-                      width: 1,
-                    ),
-                    bottom: BorderSide(
-                      color: colors.borderSubtle,
-                      width: 1,
-                    ),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    _getMonthFullName(currentMonthDate),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-        
-        currentMonthDate = day;
-        startIndex = i;
+
+    void addMonthSegment(
+      DateTime monthDate,
+      int start,
+      int endExclusive, {
+      required bool isLast,
+    }) {
+      final monthWidth = (endExclusive - start) * dayWidth;
+      final monthOffset = start * dayWidth;
+      final label = _getMonthFullName(monthDate);
+      Widget labelWidget = Text(
+        label,
+        style: TextStyle(
+          fontSize: isClaro ? 11.5 : 11,
+          fontWeight: FontWeight.w600,
+          color: isClaro
+              ? colors.textSecondary
+              : (isLast ? Colors.grey[700] : colors.textSecondary),
+        ),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+      );
+      if (isClaro && monthWidth < 96) {
+        labelWidget = Tooltip(message: label, child: labelWidget);
       }
-    }
-    
-    // Adicionar o último mês
-    if (currentMonthDate != null && startIndex < days.length) {
-      final monthWidth = (days.length - startIndex) * dayWidth;
-      final monthOffset = startIndex * dayWidth;
-      
+
       monthHeaders.add(
         Positioned(
           left: monthOffset,
@@ -3678,34 +4499,50 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
           bottom: 0,
           width: monthWidth,
           child: Container(
+            padding: isClaro ? const EdgeInsets.symmetric(horizontal: 6) : null,
             decoration: BoxDecoration(
               color: colors.surfaceSecondary,
               border: Border(
                 right: BorderSide(
-                  color: colors.borderSubtle,
+                  color: isClaro ? colors.borderDefault : colors.borderSubtle,
                   width: 1,
                 ),
-                bottom: BorderSide(
-                  color: colors.borderSubtle,
-                  width: 1,
-                ),
+                bottom: isClaro
+                    ? BorderSide.none
+                    : BorderSide(
+                        color: colors.borderSubtle,
+                        width: 1,
+                      ),
               ),
             ),
-            child: Center(
-              child: Text(
-                _getMonthFullName(currentMonthDate),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey[700],
-                ),
-              ),
-            ),
+            alignment: Alignment.center,
+            child: labelWidget,
           ),
         ),
       );
     }
-    
+
+    for (int i = 0; i < days.length; i++) {
+      final day = days[i];
+
+      // Se mudou de mês/ano ou é o primeiro dia
+      if (currentMonthDate == null ||
+          day.month != currentMonthDate.month ||
+          day.year != currentMonthDate.year) {
+        if (currentMonthDate != null) {
+          addMonthSegment(currentMonthDate, startIndex, i, isLast: false);
+        }
+
+        currentMonthDate = day;
+        startIndex = i;
+      }
+    }
+
+    // Adicionar o último mês
+    if (currentMonthDate != null && startIndex < days.length) {
+      addMonthSegment(currentMonthDate, startIndex, days.length, isLast: true);
+    }
+
     return monthHeaders;
   }
 
@@ -4402,6 +5239,28 @@ class _DraggableExecutorSegmentState extends State<_DraggableExecutorSegment> {
         ],
       ),
     );
+    final isClaro = TeamScheduleView.isClaroTheme(context);
+    if (isClaro) {
+      final localLabel = widget.task.locais.join(', ').trim();
+      final taskLabel = widget.task.tarefa.trim();
+      final baseTooltip = localLabel.isNotEmpty && taskLabel.isNotEmpty
+          ? '$localLabel — $taskLabel'
+          : (taskLabel.isNotEmpty ? taskLabel : localLabel);
+      final claroTooltipMessage = hasConflict && tooltipMessage.isNotEmpty
+          ? (baseTooltip.isNotEmpty
+              ? '$baseTooltip\n\n$tooltipMessage'
+              : tooltipMessage)
+          : baseTooltip;
+      if (claroTooltipMessage.isNotEmpty) {
+        return Tooltip(
+          message: claroTooltipMessage,
+          triggerMode: TooltipTriggerMode.tap,
+          preferBelow: false,
+          child: segmentContent,
+        );
+      }
+      return segmentContent;
+    }
     if (hasConflict && tooltipMessage.isNotEmpty) {
       return Tooltip(
         message: tooltipMessage,
@@ -4446,7 +5305,6 @@ class _ExecutorTasksModal extends StatefulWidget {
 class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
   late PageController _pageController;
   int _currentIndex = 0;
-  final AnexoService _anexoService = AnexoService();
   final Map<String, List<String>> _imagensPorTarefa = {};
   final Map<String, PageController> _imagePageControllers = {};
   final Map<String, int> _currentImageIndex = {};
@@ -4469,14 +5327,16 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
 
   Future<void> _loadAnexos() async {
     try {
+      final anexoService = AnexoService();
       for (var task in widget.tasks) {
         try {
-          final anexos = await _anexoService.getAnexosByTaskId(task.id);
+          final anexos = await anexoService.getAnexosByTaskId(task.id);
           final imagens = anexos
               .where((anexo) => anexo.tipoArquivo == 'imagem')
-              .map((img) => _anexoService.getPublicUrl(img))
+              .map((img) => anexoService.getPublicUrl(img))
               .toList();
-          
+
+          if (!mounted) return;
           setState(() {
             _imagensPorTarefa[task.id] = imagens;
             if (imagens.length > 1) {
@@ -4486,6 +5346,7 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
           });
         } catch (e) {
           print('Erro ao carregar anexos da tarefa ${task.id}: $e');
+          if (!mounted) return;
           setState(() {
             _imagensPorTarefa[task.id] = [];
           });
@@ -5164,6 +6025,13 @@ class _ExecutorTableRow extends StatelessWidget {
   final ExecutorTaskRow row;
   final bool hasConflict;
   final bool isHovered;
+  final bool isClaro;
+  final double divisaoWidth;
+  final double empresaWidth;
+  final double funcaoWidth;
+  final double matriculaWidth;
+  final double tarefasWidth;
+  final double nomeWidth;
   final Widget Function(String, double, {TextAlign? textAlign, bool hasConflict}) buildCell;
   final Widget Function(int, ExecutorTaskRow, double, {bool hasConflict}) buildTasksCell;
   final Widget Function(Executor, double, {bool hasConflict}) buildExecutorNameCell;
@@ -5172,6 +6040,13 @@ class _ExecutorTableRow extends StatelessWidget {
     required this.row,
     required this.hasConflict,
     this.isHovered = false,
+    this.isClaro = false,
+    this.divisaoWidth = 100.0,
+    this.empresaWidth = 100.0,
+    this.funcaoWidth = 100.0,
+    this.matriculaWidth = 100.0,
+    this.tarefasWidth = 80.0,
+    this.nomeWidth = 150.0,
     required this.buildCell,
     required this.buildTasksCell,
     required this.buildExecutorNameCell,
@@ -5182,35 +6057,68 @@ class _ExecutorTableRow extends StatelessWidget {
     final colors = context.tfColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final executor = row.executor;
-    final baseBg = hasConflict
-        ? colors.danger.withValues(alpha: isDark ? 0.20 : 0.12)
-        : (row.tasks.isNotEmpty
-            ? colors.surface
-            : colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.40));
+    final baseBg = isClaro
+        ? (hasConflict
+            ? TeamScheduleView.claroConflictRowBackground
+            : (row.tasks.isNotEmpty ? colors.surface : colors.background))
+        : (hasConflict
+            ? colors.danger.withValues(alpha: isDark ? 0.20 : 0.12)
+            : (row.tasks.isNotEmpty
+                ? colors.surface
+                : colors.surfaceSecondary.withValues(alpha: isDark ? 0.45 : 0.40)));
     final bg = isHovered
-        ? (isDark ? const Color(0xFF1E3A5F).withValues(alpha: 0.35) : const Color(0xFF1E3A5F).withValues(alpha: 0.06))
+        ? (isClaro
+            ? Color.alphaBlend(
+                TFPrimitiveColors.navy800.withValues(alpha: 0.06),
+                baseBg,
+              )
+            : (isDark
+                ? const Color(0xFF1E3A5F).withValues(alpha: 0.35)
+                : const Color(0xFF1E3A5F).withValues(alpha: 0.06)))
         : baseBg;
+
+    final cellsRow = Row(
+      crossAxisAlignment: isClaro
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.center,
+      children: [
+        buildCell(executor.divisao ?? '-', divisaoWidth, hasConflict: hasConflict),
+        buildCell(executor.empresa ?? '-', empresaWidth, hasConflict: hasConflict),
+        buildCell(executor.funcao ?? 'EXECUTOR', funcaoWidth, hasConflict: hasConflict),
+        buildCell(executor.matricula ?? '-', matriculaWidth, hasConflict: hasConflict),
+        buildTasksCell(row.tasks.length, row, tarefasWidth, hasConflict: hasConflict),
+        buildExecutorNameCell(executor, nomeWidth, hasConflict: hasConflict),
+      ],
+    );
 
     return Container(
       decoration: BoxDecoration(
         border: Border(
           bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
-          left: hasConflict
+          left: !isClaro && hasConflict
               ? BorderSide(color: colors.danger, width: 3)
               : BorderSide.none,
         ),
         color: bg,
       ),
-      child: Row(
-        children: [
-          buildCell(executor.divisao ?? '-', 100, hasConflict: hasConflict),
-          buildCell(executor.empresa ?? '-', 100, hasConflict: hasConflict),
-          buildCell(executor.funcao ?? 'EXECUTOR', 100, hasConflict: hasConflict),
-          buildCell(executor.matricula ?? '-', 100, hasConflict: hasConflict),
-          buildTasksCell(row.tasks.length, row, 80, hasConflict: hasConflict),
-          buildExecutorNameCell(executor, 150, hasConflict: hasConflict),
-        ],
-      ),
+      child: isClaro
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                cellsRow,
+                if (hasConflict)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 3,
+                    child: IgnorePointer(
+                      child: ColoredBox(color: colors.danger),
+                    ),
+                  ),
+              ],
+            )
+          : cellsRow,
     );
   }
 }

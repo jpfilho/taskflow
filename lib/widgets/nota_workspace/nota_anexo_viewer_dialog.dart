@@ -84,7 +84,6 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
   double _rotacaoGraus = 0.0;
   bool _mostrarDetalhes = true;
   bool _alternandoRelevancia = false;
-  final FocusNode _focusNode = FocusNode();
   late PhotoViewController _photoViewController;
   Future<String>? _futureUrlAtual;
 
@@ -103,7 +102,6 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
   @override
   void dispose() {
     _photoViewController.dispose();
-    _focusNode.dispose();
     super.dispose();
   }
 
@@ -302,15 +300,23 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
     }
   }
 
-  void _tratarTeclado(KeyEvent event) {
-    if (event is! KeyDownEvent) return;
+  void _fechar() {
+    if (ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  KeyEventResult _tratarTeclado(FocusNode node, KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyDownEvent) _fechar();
+      return KeyEventResult.handled;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
       _irParaAnterior();
     } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
       _irParaProxima();
-    } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
     } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
       _rotacionarHorario();
     } else if (event.logicalKey == LogicalKeyboardKey.keyS && !widget.isHistoricoReadOnly) {
@@ -332,6 +338,7 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
         event.logicalKey == LogicalKeyboardKey.numpad0) {
       _resetZoom();
     }
+    return KeyEventResult.ignored;
   }
 
   Future<void> _abrirEditorAnotacao(NotaSapAnexo anexo) async {
@@ -377,9 +384,11 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
     final ehPrimeiro = _indiceAtual == 0;
     final ehUltimo = _indiceAtual == total - 1;
     final ehImagem = anexo.tipoArquivo == NotaAnexoTipo.imagem;
+    final topoCompacto = MediaQuery.sizeOf(context).width < 980 ||
+        MediaQuery.textScalerOf(context).scale(12) > 16;
 
-    return KeyboardListener(
-      focusNode: _focusNode,
+    return Focus(
+      skipTraversal: true,
       autofocus: true,
       onKeyEvent: _tratarTeclado,
       child: Dialog(
@@ -401,7 +410,9 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
             Positioned.fill(
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 64),
+                  padding: EdgeInsets.fromLTRB(
+                    48, topoCompacto ? 110 : 64, 48, 64,
+                  ),
                   child: ehImagem
                       ? _buildImageViewer(anexo)
                       : _buildMediaTechnicalViewer(anexo),
@@ -414,7 +425,7 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
               top: 0,
               left: 0,
               right: 0,
-              child: _buildTopBar(anexo, total),
+              child: _buildTopBar(anexo, total, compacto: topoCompacto),
             ),
 
             // Botão Navegação Anterior (Esquerda)
@@ -562,304 +573,321 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
   // ---------------------------------------------------------------------------
   // BARRA SUPERIOR
   // ---------------------------------------------------------------------------
-  Widget _buildTopBar(NotaSapAnexo anexo, int total) {
+  Widget _buildTopBar(NotaSapAnexo anexo, int total, {required bool compacto}) {
     final ehEvidencia = anexo.relevanteAnalise;
+    final contexto = widget.contextoFiltro;
+    final contador = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(30),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Text(
+        '${_indiceAtual + 1} de $total',
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+    final nome = Text(
+      anexo.nomeExibicao,
+      style: const TextStyle(
+        color: Colors.white,
+        fontWeight: FontWeight.w600,
+        fontSize: 13,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final fechar = IconButton(
+      icon: const Icon(Icons.close, color: Colors.white, size: 22),
+      tooltip: 'Fechar (Esc)',
+      onPressed: _fechar,
+    );
+    final acoes = <Widget>[
+      // Banner de Origem Histórica (quando em modo consulta)
+      if (widget.isHistoricoReadOnly) ...[
+        Container(
+          constraints: const BoxConstraints(maxWidth: 380),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.amber.shade900.withAlpha(200),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.amberAccent.shade400),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.history, size: 14, color: Colors.amberAccent),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  'NOTA HISTÓRICA SAP ${widget.notaHistoricaNumero ?? ""} • ${widget.notaHistoricaData ?? ""} • MODO DE CONSULTA',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.0,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+      ],
+
+      // Botão Comparar com Atual (somente histórico e se for imagem) - Requisito 6.B
+      if (widget.isHistoricoReadOnly &&
+          anexo.tipoArquivo == NotaAnexoTipo.imagem &&
+          widget.notaAtual != null) ...[
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0F766E),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          icon: const Icon(Icons.compare_arrows, size: 16),
+          label: const Text(
+            'Comparar com Atual',
+            style: TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          onPressed: () {
+            NotaComparadorVisualDialog.abrirComNotaHistorica(
+              context: context,
+              notaAtual: widget.notaAtual!,
+              anexosAtuais: widget.anexosAtuais ?? [],
+              notaHistorica: NotaSAP(
+                id: widget.notaHistoricaNumero ?? '',
+                nota: widget.notaHistoricaNumero ?? '',
+              ),
+              anexosHistoricos: widget.anexos,
+              indiceHistoricoInicial: _indiceAtual,
+              service: widget.service,
+            );
+          },
+        ),
+        const SizedBox(width: 8),
+      ],
+
+      // Botão Marcar Relevante (★) - para nota atual
+      if (!widget.isHistoricoReadOnly) ...[
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: ehEvidencia ? Colors.amber.shade400 : Colors.white70,
+            backgroundColor: ehEvidencia ? Colors.amber.withAlpha(40) : Colors.white.withAlpha(20),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: ehEvidencia ? Colors.amber.shade400 : Colors.white24,
+              ),
+            ),
+          ),
+          icon: Icon(
+            ehEvidencia ? Icons.star : Icons.star_border,
+            color: ehEvidencia ? Colors.amber.shade400 : Colors.white70,
+            size: 18,
+          ),
+          label: Text(
+            ehEvidencia ? 'Relevante' : 'Marcar relevante',
+            style: TextStyle(
+              color: ehEvidencia ? Colors.amber.shade300 : Colors.white70,
+              fontSize: 12.0,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          onPressed: _alternarRelevancia,
+        ),
+      ] else if (widget.notaAtual != null) ...[
+        // Ação explícita para anexo histórico: Usar como Evidência Formal
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.amber.shade800,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          icon: const Icon(Icons.bookmark_add, size: 16),
+          label: const Text(
+            'Usar como Evidência',
+            style: TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          onPressed: _vincularComoEvidenciaHistorica,
+        ),
+        const SizedBox(width: 8),
+      ],
+
+      // Rotação Horária (somente se imagem)
+      if (anexo.tipoArquivo == NotaAnexoTipo.imagem) ...[
+        const SizedBox(width: 8),
+        if (!widget.isHistoricoReadOnly)
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: anexo.possuiAnotacao
+                  ? Colors.teal.shade700
+                  : Colors.blue.shade700,
+              foregroundColor: Colors.white,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            icon: const Icon(Icons.edit_note, size: 18),
+            label: Text(
+              anexo.possuiAnotacao
+                  ? 'Anotado (v${anexo.versaoAnotacao})'
+                  : 'Anotar',
+              style: const TextStyle(
+                fontSize: 12.0,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            onPressed: () => _abrirEditorAnotacao(anexo),
+          )
+        else if (anexo.possuiAnotacao)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.teal.shade800,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.edit_note, size: 14, color: Colors.white),
+                const SizedBox(width: 4),
+                Text(
+                  'Anotado (v${anexo.versaoAnotacao})',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.0,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        IconButton(
+          icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
+          tooltip: 'Afastar Zoom (-)',
+          onPressed: _zoomOut,
+        ),
+        IconButton(
+          icon: const Icon(Icons.zoom_in, color: Colors.white70, size: 20),
+          tooltip: 'Aproximar Zoom (+)',
+          onPressed: _zoomIn,
+        ),
+        IconButton(
+          icon: const Icon(Icons.fit_screen_outlined, color: Colors.white70, size: 20),
+          tooltip: 'Redefinir Zoom (0)',
+          onPressed: _resetZoom,
+        ),
+        IconButton(
+          icon: const Icon(Icons.rotate_90_degrees_ccw_outlined, color: Colors.white70, size: 20),
+          tooltip: 'Girar anti-horário (-90°)',
+          onPressed: _rotacionarAntiHorario,
+        ),
+        IconButton(
+          icon: const Icon(Icons.rotate_90_degrees_cw_outlined, color: Colors.white70, size: 20),
+          tooltip: 'Girar 90° horário (Pressione R)',
+          onPressed: _rotacionarHorario,
+        ),
+        if (_rotacaoGraus != 0.0)
+          IconButton(
+            icon: const Icon(Icons.restore, color: Colors.amberAccent, size: 20),
+            tooltip: 'Restaurar orientação original',
+            onPressed: () => setState(() => _rotacaoGraus = 0.0),
+          ),
+      ],
+
+      // Copiar Link
+      IconButton(
+        icon: const Icon(Icons.link, color: Colors.white70, size: 20),
+        tooltip: 'Copiar link assinado temporário',
+        onPressed: _copiarLinkAssinado,
+      ),
+
+      // Abrir Externamente
+      IconButton(
+        icon: const Icon(Icons.open_in_new, color: Colors.white70, size: 20),
+        tooltip: 'Abrir no navegador ou aplicativo padrão',
+        onPressed: _abrirExternamente,
+      ),
+    ];
+    final filtro = Tooltip(
+      message: contexto,
+      child: Text(
+        contexto,
+        style: const TextStyle(color: Colors.white70, fontSize: 11),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: EdgeInsets.symmetric(horizontal: compacto ? 8 : 16, vertical: 10),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.black.withAlpha(200),
-            Colors.black.withAlpha(0),
-          ],
+          colors: [Colors.black.withAlpha(200), Colors.transparent],
         ),
       ),
       child: SafeArea(
-        child: Row(
-          children: [
-            // Contador de Contexto + Filtro
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.white.withAlpha(30),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+        bottom: false,
+        child: compacto
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '${_indiceAtual + 1} de $total',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.0,
-                    ),
-                  ),
-                  if (widget.contextoFiltro.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Container(width: 1, height: 12, color: Colors.white38),
-                    const SizedBox(width: 6),
-                    Text(
-                      widget.contextoFiltro,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11.0,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-
-            // Nome do arquivo
-            Expanded(
-              child: Text(
-                anexo.nomeExibicao,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13.0,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-
-            // Banner de Origem Histórica (quando em modo consulta)
-            if (widget.isHistoricoReadOnly) ...[
-              Container(
-                constraints: const BoxConstraints(maxWidth: 380),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade900.withAlpha(200),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.amberAccent.shade400),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.history, size: 14, color: Colors.amberAccent),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        'NOTA HISTÓRICA SAP ${widget.notaHistoricaNumero ?? ""} • ${widget.notaHistoricaData ?? ""} • MODO DE CONSULTA',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-
-            // Botão Comparar com Atual (somente histórico e se for imagem) - Requisito 6.B
-            if (widget.isHistoricoReadOnly &&
-                anexo.tipoArquivo == NotaAnexoTipo.imagem &&
-                widget.notaAtual != null) ...[
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0F766E),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.compare_arrows, size: 16),
-                label: const Text(
-                  'Comparar com Atual',
-                  style: TextStyle(
-                    fontSize: 12.0,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                onPressed: () {
-                  NotaComparadorVisualDialog.abrirComNotaHistorica(
-                    context: context,
-                    notaAtual: widget.notaAtual!,
-                    anexosAtuais: widget.anexosAtuais ?? [],
-                    notaHistorica: NotaSAP(
-                      id: widget.notaHistoricaNumero ?? '',
-                      nota: widget.notaHistoricaNumero ?? '',
-                    ),
-                    anexosHistoricos: widget.anexos,
-                    indiceHistoricoInicial: _indiceAtual,
-                    service: widget.service,
-                  );
-                },
-              ),
-              const SizedBox(width: 8),
-            ],
-
-            // Botão Marcar Relevante (★) - para nota atual
-            if (!widget.isHistoricoReadOnly) ...[
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: ehEvidencia ? Colors.amber.shade400 : Colors.white70,
-                  backgroundColor: ehEvidencia ? Colors.amber.withAlpha(40) : Colors.white.withAlpha(20),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: ehEvidencia ? Colors.amber.shade400 : Colors.white24,
-                    ),
-                  ),
-                ),
-                icon: Icon(
-                  ehEvidencia ? Icons.star : Icons.star_border,
-                  color: ehEvidencia ? Colors.amber.shade400 : Colors.white70,
-                  size: 18,
-                ),
-                label: Text(
-                  ehEvidencia ? 'Relevante' : 'Marcar relevante',
-                  style: TextStyle(
-                    color: ehEvidencia ? Colors.amber.shade300 : Colors.white70,
-                    fontSize: 12.0,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onPressed: _alternarRelevancia,
-              ),
-            ] else if (widget.notaAtual != null) ...[
-              // Ação explícita para anexo histórico: Usar como Evidência Formal
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.amber.shade800,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.bookmark_add, size: 16),
-                label: const Text(
-                  'Usar como Evidência',
-                  style: TextStyle(
-                    fontSize: 12.0,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                onPressed: _vincularComoEvidenciaHistorica,
-              ),
-              const SizedBox(width: 8),
-            ],
-
-            // Rotação Horária (somente se imagem)
-            if (anexo.tipoArquivo == NotaAnexoTipo.imagem) ...[
-              const SizedBox(width: 8),
-              if (!widget.isHistoricoReadOnly)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: anexo.possuiAnotacao
-                        ? Colors.teal.shade700
-                        : Colors.blue.shade700,
-                    foregroundColor: Colors.white,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  icon: const Icon(Icons.edit_note, size: 18),
-                  label: Text(
-                    anexo.possuiAnotacao
-                        ? 'Anotado (v${anexo.versaoAnotacao})'
-                        : 'Anotar',
-                    style: const TextStyle(
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  onPressed: () => _abrirEditorAnotacao(anexo),
-                )
-              else if (anexo.possuiAnotacao)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.teal.shade800,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Row(
                     children: [
-                      const Icon(Icons.edit_note, size: 14, color: Colors.white),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Anotado (v${anexo.versaoAnotacao})',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      contador,
+                      const SizedBox(width: 8),
+                      Expanded(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [nome, if (contexto.isNotEmpty) filtro],
+                      )),
+                      fechar,
                     ],
                   ),
-                ),
-              IconButton(
-                icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
-                tooltip: 'Afastar Zoom (-)',
-                onPressed: _zoomOut,
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: acoes),
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  contador,
+                  if (contexto.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: filtro,
+                    ),
+                  ],
+                  const SizedBox(width: 12),
+                  Expanded(child: nome),
+                  ...acoes,
+                  fechar,
+                ],
               ),
-              IconButton(
-                icon: const Icon(Icons.zoom_in, color: Colors.white70, size: 20),
-                tooltip: 'Aproximar Zoom (+)',
-                onPressed: _zoomIn,
-              ),
-              IconButton(
-                icon: const Icon(Icons.fit_screen_outlined, color: Colors.white70, size: 20),
-                tooltip: 'Redefinir Zoom (0)',
-                onPressed: _resetZoom,
-              ),
-              IconButton(
-                icon: const Icon(Icons.rotate_90_degrees_ccw_outlined, color: Colors.white70, size: 20),
-                tooltip: 'Girar anti-horário (-90°)',
-                onPressed: _rotacionarAntiHorario,
-              ),
-              IconButton(
-                icon: const Icon(Icons.rotate_90_degrees_cw_outlined, color: Colors.white70, size: 20),
-                tooltip: 'Girar 90° horário (Pressione R)',
-                onPressed: _rotacionarHorario,
-              ),
-              if (_rotacaoGraus != 0.0)
-                IconButton(
-                  icon: const Icon(Icons.restore, color: Colors.amberAccent, size: 20),
-                  tooltip: 'Restaurar orientação original',
-                  onPressed: () => setState(() => _rotacaoGraus = 0.0),
-                ),
-            ],
-
-            // Copiar Link
-            IconButton(
-              icon: const Icon(Icons.link, color: Colors.white70, size: 20),
-              tooltip: 'Copiar link assinado temporário',
-              onPressed: _copiarLinkAssinado,
-            ),
-
-            // Abrir Externamente
-            IconButton(
-              icon: const Icon(Icons.open_in_new, color: Colors.white70, size: 20),
-              tooltip: 'Abrir no navegador ou aplicativo padrão',
-              onPressed: _abrirExternamente,
-            ),
-
-            // Fechar (X)
-            IconButton(
-              icon: const Icon(Icons.close, color: Colors.white, size: 22),
-              tooltip: 'Fechar (Esc)',
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
-        ),
       ),
     );
   }

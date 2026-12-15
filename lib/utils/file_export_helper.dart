@@ -48,7 +48,7 @@ class FileExportHelper {
     await platform_impl.openExportedFile(filePath);
   }
 
-  /// Exibe um diálogo informativo detalhado após a exportação com o nome e caminho do arquivo.
+  /// Exibe o resultado confirmado pela plataforma ou o pedido ao navegador.
   static Future<void> showExportSuccessDialog(
     BuildContext context,
     ExportResult result, {
@@ -56,6 +56,35 @@ class FileExportHelper {
     String? formatName,
   }) async {
     if (!context.mounted) return;
+
+    if (result.browserDownloadRequested) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.download_outlined),
+          title: const Text('Download solicitado'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'O navegador gerencia o salvamento. Confira o status nos downloads.',
+              ),
+              const SizedBox(height: 16),
+              const Text('Nome sugerido'),
+              SelectableText(result.filename),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
 
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;

@@ -403,7 +403,7 @@ class _FilterBarState extends State<FilterBar> {
                   SizedBox(width: 135, child: coordenadorField),
                   if (activeCount > 0) ...[
                     const SizedBox(width: 8),
-                    _buildClearButton(activeCount),
+                    _buildClearButton(activeCount, _clearFleetFilters),
                   ],
                 ],
               ),
@@ -432,7 +432,7 @@ class _FilterBarState extends State<FilterBar> {
               Expanded(child: coordenadorField),
               if (activeCount > 0) ...[
                 const SizedBox(width: 8),
-                _buildClearButton(activeCount),
+                _buildClearButton(activeCount, _clearFleetFilters),
               ],
             ],
           );
@@ -608,7 +608,7 @@ class _FilterBarState extends State<FilterBar> {
                   SizedBox(width: 125, child: coordenadorField),
                   if (activeCount > 0) ...[
                     const SizedBox(width: 8),
-                    _buildClearButton(activeCount),
+                    _buildClearButton(activeCount, _clearTeamFilters),
                   ],
                 ],
               ),
@@ -635,7 +635,7 @@ class _FilterBarState extends State<FilterBar> {
               Expanded(child: coordenadorField),
               if (activeCount > 0) ...[
                 const SizedBox(width: 8),
-                _buildClearButton(activeCount),
+                _buildClearButton(activeCount, _clearTeamFilters),
               ],
             ],
           );
@@ -730,22 +730,24 @@ class _FilterBarState extends State<FilterBar> {
     );
   }
 
-  Widget _buildClearButton(int count) {
+  void _clearTeamFilters() {
+    setState(() {
+      _selectedDivisao = {};
+      _selectedEmpresa = {};
+      _selectedEquipe = {};
+      _selectedExecutor = {};
+      _selectedFuncao = {};
+      _selectedMatricula = {};
+      _selectedNome = {};
+      _selectedCoordenador = {};
+      _updateFilters();
+    });
+  }
+
+  Widget _buildClearButton(int count, VoidCallback onClear) {
     return Center(
       child: InkWell(
-        onTap: () {
-          setState(() {
-            _selectedDivisao = {};
-            _selectedEmpresa = {};
-            _selectedEquipe = {};
-            _selectedExecutor = {};
-            _selectedFuncao = {};
-            _selectedMatricula = {};
-            _selectedNome = {};
-            _selectedCoordenador = {};
-            _updateFilters();
-          });
-        },
+        onTap: onClear,
         borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

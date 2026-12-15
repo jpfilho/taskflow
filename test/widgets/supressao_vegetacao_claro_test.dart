@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
 import 'package:task2026/widgets/supressao_vegetacao_view.dart';
+
+import '../integracao_local/captura_r3.dart';
 
 const String _linhaANome =
     'LT 230 kV Circuito Exemplo Norte-Sul Trecho Operacional A';
@@ -103,12 +106,17 @@ class _OfflineSupressaoHttpClient extends http.BaseClient {
   int linhasRequests = 0;
   int estruturasRequests = 0;
   int vaosRequests = 0;
+  Future<void> Function(String?)? aguardarVaos;
+  bool falharConsultaVaos = false;
   final List<String> writeRequests = [];
 
   void resetCounters() {
     linhasRequests = 0;
     estruturasRequests = 0;
     vaosRequests = 0;
+    aguardarVaos = null;
+    falharConsultaVaos = false;
+    vaosFixture = _buildVaosFixture();
     writeRequests.clear();
   }
 
@@ -136,6 +144,14 @@ class _OfflineSupressaoHttpClient extends http.BaseClient {
     if (path.endsWith('/vw_mapeamento_completo')) {
       vaosRequests++;
       final ltParam = request.url.queryParameters['lt'];
+      await aguardarVaos?.call(ltParam);
+      if (falharConsultaVaos) {
+        return _jsonResponse(
+          {'code': 'consulta_teste', 'message': 'Falha da consulta fictícia'},
+          statusCode: 400,
+          request: request,
+        );
+      }
       Iterable<Map<String, dynamic>> rows = vaosFixture;
       if (ltParam != null && ltParam.isNotEmpty) {
         var term = ltParam;
@@ -243,7 +259,20 @@ Future<void> _pumpSupressaoView(
 
   await tester.pumpWidget(
     MaterialApp(
-      theme: theme,
+      debugShowCheckedModeBanner: false,
+      theme: const bool.fromEnvironment('TASKFLOW_CAPTURAS_R3')
+          ? theme.copyWith(
+              textTheme: theme.textTheme.apply(fontFamily: 'Roboto'),
+              primaryTextTheme: theme.primaryTextTheme.apply(
+                fontFamily: 'Roboto',
+              ),
+              appBarTheme: theme.appBarTheme.copyWith(
+                titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
+                  fontFamily: 'Roboto',
+                ),
+              ),
+            )
+          : theme,
       builder: (context, child) {
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -405,6 +434,7 @@ void main() {
     testWidgets(
       'Tabela desktop 1440×900/100%: Atualizar, Mostrar/Ocultar grupos, paginação e filtro por linha',
       (tester) async {
+        await prepararCapturaR3(tester);
         await _pumpSupressaoView(
           tester,
           viewportSize: const Size(1440, 900),
@@ -414,7 +444,10 @@ void main() {
 
         await _tapVisivel(tester, find.widgetWithText(ChoiceChip, 'Tabela'));
         expect(find.text('Vãos importados (todos da linha)'), findsOneWidget);
-        expect(find.text('Nenhum vão encontrado.'), findsOneWidget);
+        expect(find.text('Vãos ainda não carregados'), findsOneWidget);
+        expect(find.text('Nenhum vão encontrado.'), findsNothing);
+        expect(_offlineHttpClient.vaosRequests, 0);
+        await capturarR3(tester, 'vaos-antes-da-consulta', pasta: 'r8');
 
         // Exportar desabilitado antes de carregar vãos
         final exportBtnVazio = tester.widget<FilledButton>(
@@ -494,6 +527,104 @@ void main() {
         expect(find.text('Página 1 de 1'), findsOneWidget);
         expect(find.text('EST-023'), findsOneWidget);
         expect(find.text('EST-001'), findsNothing);
+        expect(_offlineHttpClient.writeRequests, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Tabela distingue carga, vazio e falha no celular e permite tentar novamente',
+      (tester) async {
+        await prepararCapturaR3(tester);
+        await _pumpSupressaoView(
+          tester,
+          viewportSize: const Size(390, 844),
+          theme: TaskFlowTheme.light(),
+        );
+        await _tapVisivel(tester, find.widgetWithText(ChoiceChip, 'Tabela'));
+        expect(find.text('Vãos ainda não carregados'), findsOneWidget);
+        await capturarR3(tester, 'vaos-antes-da-consulta', pasta: 'r8');
+
+        final primeiraConsulta = Completer<void>();
+        _offlineHttpClient.aguardarVaos = (_) => primeiraConsulta.future;
+        _offlineHttpClient.vaosFixture = [];
+        await _tapVisivel(tester, find.text('Atualizar'));
+        expect(find.text('Carregando vãos...'), findsOneWidget);
+        expect(find.text('Nenhum vão encontrado.'), findsNothing);
+        await capturarR3(tester, 'vaos-carregando', pasta: 'r8');
+        primeiraConsulta.complete();
+        await _aguardarEstado(
+          tester,
+          condicao: () => find.text('Nenhum vão encontrado.').evaluate().isNotEmpty,
+          descricao: 'resposta vazia da primeira consulta',
+        );
+
+        _offlineHttpClient.falharConsultaVaos = true;
+        await _tapVisivel(tester, find.text('Atualizar'));
+        await _aguardarEstado(
+          tester,
+          condicao: () => find.text('Tentar novamente').evaluate().isNotEmpty,
+          descricao: 'falha de consulta e botão para tentar novamente',
+        );
+        expect(find.text('Nenhum vão encontrado.'), findsNothing);
+        await capturarR3(tester, 'vaos-falha-na-consulta', pasta: 'r8');
+
+        _offlineHttpClient.falharConsultaVaos = false;
+        _offlineHttpClient.vaosFixture = _buildVaosFixture();
+        await _tapVisivel(tester, find.text('Tentar novamente'));
+        await _aguardarEstado(
+          tester,
+          condicao: () => find.text('EST-001').evaluate().isNotEmpty,
+          descricao: 'nova tentativa recupera a tabela',
+        );
+        expect(_offlineHttpClient.vaosRequests, 3);
+        expect(_offlineHttpClient.writeRequests, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Tabela ignora respostas de filtros anteriores e de consulta após descartar a tela',
+      (tester) async {
+        await prepararCapturaR3(tester);
+        await _pumpSupressaoView(
+          tester,
+          viewportSize: const Size(1440, 900),
+          theme: TaskFlowTheme.light(),
+        );
+        await _tapVisivel(tester, find.widgetWithText(ChoiceChip, 'Tabela'));
+        final primeiraConsulta = Completer<void>();
+        _offlineHttpClient.aguardarVaos =
+            (lt) async {
+              if (lt == null) await primeiraConsulta.future;
+            };
+        await _tapVisivel(tester, find.text('Atualizar'));
+        expect(find.text('Carregando vãos...'), findsOneWidget);
+
+        await _tapVisivel(tester, find.byType(DropdownButton<String>));
+        await tester.tap(find.text(_linhaBNome).last);
+        await _aguardarEstado(
+          tester,
+          condicao: () => find.text('EST-023').evaluate().isNotEmpty,
+          descricao: 'linha B carregada antes da solicitação geral',
+        );
+        primeiraConsulta.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('EST-023'), findsOneWidget);
+        expect(find.text('EST-001'), findsNothing);
+        expect(find.text('3 vãos carregados'), findsOneWidget);
+        await capturarR3(tester, 'vaos-consulta-concluida', pasta: 'r9');
+
+        final terceiraConsulta = Completer<void>();
+        _offlineHttpClient.aguardarVaos = (_) => terceiraConsulta.future;
+        await _tapVisivel(tester, find.text('Atualizar'));
+        expect(_offlineHttpClient.vaosRequests, 3);
+        expect(find.text('Carregando vãos...'), findsOneWidget);
+        expect(find.text('3 vãos carregados'), findsNothing);
+        await capturarR3(tester, 'vaos-nova-consulta', pasta: 'r9');
+        await tester.pumpWidget(const SizedBox.shrink());
+        terceiraConsulta.complete();
+        await tester.pumpAndSettle();
         expect(_offlineHttpClient.writeRequests, isEmpty);
         expect(tester.takeException(), isNull);
       },

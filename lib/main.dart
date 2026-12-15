@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, kDebugMode, visibleForTesting;
 import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:typed_data' show Uint8List;
@@ -441,6 +442,7 @@ class _AuthenticatedMobileShellState extends State<_AuthenticatedMobileShell> {
 
 class MainScreen extends StatefulWidget {
   final ThemeProvider? themeProvider;
+  final TaskService? taskService;
   final VoidCallback? onLogout;
   /// Índice inicial da sidebar (usado ao abrir a partir da tela de atalhos no mobile).
   final int? initialSidebarIndex;
@@ -456,6 +458,7 @@ class MainScreen extends StatefulWidget {
   const MainScreen({
     super.key,
     this.themeProvider,
+    this.taskService,
     this.onLogout,
     this.initialSidebarIndex,
     this.initialViewMode,
@@ -478,7 +481,7 @@ class _MainScreenState extends State<MainScreen> {
   double? _savedGanttScrollPosition; // Posição do scroll do Gantt salva antes de operações que podem resetar
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<HorasSAPViewState> _horasViewKey = GlobalKey<HorasSAPViewState>();
-  final TaskService _taskService = TaskService();
+  late final TaskService _taskService = widget.taskService ?? TaskService();
   final ConflictService _conflictService = ConflictService();
   final ExecutorService _executorService = ExecutorService();
   final FrotaService _frotaService = FrotaService();
@@ -500,7 +503,13 @@ class _MainScreenState extends State<MainScreen> {
   Map<String, List<String>>? _teamFilterOptions; // Opções dos dropdowns da Equipes
   List<Equipe> _todasEquipes = []; // Equipes do perfil do usuário logado
   List<String> _nomesEquipesPerfil = []; // Nomes das equipes para o dropdown de Atividades
-  String _searchQuery = ''; // Termo de busca atual
+  final Map<int, String> _buscaPorTela = {};
+  final TextEditingController _buscaController = TextEditingController();
+  String get _searchQuery => _buscaPorTela[_sidebarSelectedIndex] ?? '';
+  DateTimeRange? _periodoCarregado;
+  DateTimeRange? _periodoEmCarga;
+  int _consultaAtividades = 0;
+  int _aplicacaoFiltros = 0;
   Set<String>? _conflictFilterTaskIds; // Filtro de tarefas com conflitos
   List<Task> _conflictExtraTasks = []; // Tarefas de conflito fora do recorte atual carregadas sob demanda
   // Inicializar com primeiro e último dia do mês/ano atual
@@ -551,14 +560,23 @@ class _MainScreenState extends State<MainScreen> {
   /// recarrega o snapshot de mensagens não lidas no manager.
   void _setSidebarIndex(int newIndex) {
     final previousIndex = _sidebarSelectedIndex;
-    final wasInChat = _sidebarSelectedIndex == 15;
+    if (previousIndex == newIndex) return;
     _sidebarSelectedIndex = newIndex;
-    if (wasInChat && newIndex != 15) {
+    final busca = _searchQuery;
+    if (_buscaController.text != busca) {
+      _buscaController.value = TextEditingValue(
+        text: busca,
+        selection: TextSelection.collapsed(offset: busca.length),
+      );
+    }
+    if (previousIndex == 15) {
       _unreadChatManager.refreshAll();
     }
-    // Recarrega as tarefas ao retornar para a tela de Atividades vindo de outra tela
-    if (newIndex == 0 && previousIndex != 0) {
-      _loadTasks();
+    if (newIndex == 0) {
+      final periodo = DateTimeRange(start: _startDate, end: _endDate);
+      if (_periodoCarregado != periodo && _periodoEmCarga != periodo) {
+        _loadTasks(forceRefresh: true);
+      }
     }
   }
 
@@ -707,6 +725,7 @@ class _MainScreenState extends State<MainScreen> {
   /// que permanecem visíveis em `_tasks` após um refresh ou reaplicação de filtros.
   Future<void> _reloadExpandedSubtasks() async {
     if (_expandedTasks.isEmpty || _tasks.isEmpty) return;
+    final versaoTarefas = _tasksVersion;
 
     final visibleParentIds = _expandedTasks
         .where((id) => _tasks.any((t) => t.id == id))
@@ -725,7 +744,7 @@ class _MainScreenState extends State<MainScreen> {
       }),
     );
 
-    if (!mounted) return;
+    if (!mounted || versaoTarefas != _tasksVersion) return;
 
     setState(() {
       for (final entry in results) {
@@ -949,6 +968,7 @@ class _MainScreenState extends State<MainScreen> {
     TaskSortService.instance.rulesNotifier.removeListener(_onSortRulesChanged);
     _tableScrollController.dispose();
     _ganttScrollController.dispose();
+    _buscaController.dispose();
     _chatCountTimer?.cancel();
     super.dispose();
   }
@@ -1368,6 +1388,9 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   Future<void> _loadTasks({bool forceRefresh = false}) async {
+    final consulta = ++_consultaAtividades;
+    final periodo = DateTimeRange(start: _startDate, end: _endDate);
+    _periodoEmCarga = periodo;
     print('🚀 [DEBUG-LOAD] 1. _loadTasks() INICIADO | periodo: ${_startDate.toIso8601String()} ate ${_endDate.toIso8601String()}');
     if (mounted) setState(() => _isTasksLoading = true);
     PerformanceMonitor.start('MainScreen._loadTasks');
@@ -1375,28 +1398,31 @@ class _MainScreenState extends State<MainScreen> {
       print('🔍 [DEBUG-LOAD] 2. Disparando _taskService.filterTasks...');
       final sw = Stopwatch()..start();
       final baseTasks = await _taskService.filterTasks(
-        dataInicioMin: _startDate,
-        dataFimMax: _endDate,
+        dataInicioMin: periodo.start,
+        dataFimMax: periodo.end,
         forceRefresh: forceRefresh,
       );
       sw.stop();
       print('📦 [DEBUG-LOAD] 3. _taskService.filterTasks RETORNOU ${baseTasks.length} tarefas em ${sw.elapsedMilliseconds}ms');
 
+      if (!mounted || consulta != _consultaAtividades) return;
       _tasksSemFiltros = baseTasks;
 
       if (mounted) {
-        if (_currentFilters.isNotEmpty) {
+        if (_currentFilters.isNotEmpty || (_buscaPorTela[0]?.trim().isNotEmpty ?? false)) {
           print('🔍 [DEBUG-LOAD] 4. Aplicando filtros ativos: $_currentFilters');
           await _applyFilters(_currentFilters);
           print('📦 [DEBUG-LOAD] 4.1. Filtros aplicados | _tasks=${_tasks.length}');
         } else {
           print('📦 [DEBUG-LOAD] 4. Nenhum filtro ativo, atribuindo baseTasks à lista _tasks (${baseTasks.length})');
           setState(() {
-            _tasks = baseTasks;
+            _tasks = List<Task>.of(baseTasks);
           });
           await _reloadExpandedSubtasks();
         }
 
+        if (!mounted || consulta != _consultaAtividades) return;
+        _periodoCarregado = periodo;
         setState(() {
           _isTasksLoading = false;
           _tasksVersion++;
@@ -1424,20 +1450,24 @@ class _MainScreenState extends State<MainScreen> {
     } catch (e, stack) {
       print('❌ [DEBUG-LOAD] ERRO CRÍTICO em _loadTasks: $e');
       print('Stack trace: $stack');
-      if (mounted) setState(() => _isTasksLoading = false);
+      if (mounted && consulta == _consultaAtividades) {
+        setState(() => _isTasksLoading = false);
+      }
     } finally {
+      if (consulta == _consultaAtividades) _periodoEmCarga = null;
       PerformanceMonitor.stop('MainScreen._loadTasks');
     }
   }
 
   Future<void> _loadOutrasDivisoesMesmoLocalPeriodo() async {
+    final consulta = _consultaAtividades;
     try {
       final agrupadas = await _taskService.getConcorrentesMesmoLocalPeriodo(
         minhasTarefas: _tasksSemFiltros,
         dataInicioMin: _startDate,
         dataFimMax: _endDate,
       );
-      if (!mounted) return;
+      if (!mounted || consulta != _consultaAtividades) return;
       _outrasDivisoesRawTasks = agrupadas;
       _recalcularOutrasDivisoesVisiveis();
     } catch (e) {
@@ -1667,6 +1697,7 @@ class _MainScreenState extends State<MainScreen> {
                     },
                     onLogout: _handleLogout,
                     onSearch: _searchTasks,
+                    searchController: _buscaController,
                     onChat: () {
                       setState(() {
                         _setSidebarIndex(15);
@@ -1859,6 +1890,7 @@ class _MainScreenState extends State<MainScreen> {
                         },
                         onLogout: _handleLogout,
                         onSearch: _searchTasks,
+                        searchController: _buscaController,
                         onChat: () {
                           setState(() {
                             _setSidebarIndex(15);
@@ -2043,6 +2075,26 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
+  Widget _buildMaintenanceCalendar() {
+    final periodo = DateTimeRange(start: _startDate, end: _endDate);
+    final dadosDoPeriodo = _periodoCarregado == periodo;
+    return MaintenanceCalendarView(
+      taskService: _taskService,
+      filteredTasks: dadosDoPeriodo ? _tasks : const [],
+      periodoProgramacao: periodo,
+      isLoading: _isTasksLoading,
+      onRetryPeriod: !dadosDoPeriodo && !_isTasksLoading ? _loadTasks : null,
+      onEdit: (task) => _editTaskById(task.id),
+      onDelete: (task) => _deleteTaskById(task.id),
+      onDuplicate: (task) => _duplicateTask(task),
+      onCreateSubtask: (task) {
+        if (task.isMainTask) {
+          _createSubtask(task.id);
+        }
+      },
+    );
+  }
+
   Widget _buildMainContent(bool isMobile, bool isTablet, bool isDesktop) {
     try {
       if (isMobile) {
@@ -2092,6 +2144,8 @@ class _MainScreenState extends State<MainScreen> {
             key: ValueKey('planner_${_tasksVersion}_${_sortedTasks.length}'),
             tasks: _sortedTasks,
             taskService: _taskService,
+            canEditTasks: _canEditTasks && !_isViewingOutraDivisao,
+            ensureCanEdit: _ensureCanEditTasks,
             onTasksUpdated: () async {
               print('🔄 PlannerView onTasksUpdated: Recarregando tarefas...');
               await _loadTasks();
@@ -2108,7 +2162,20 @@ class _MainScreenState extends State<MainScreen> {
               print('✅ Tarefas recarregadas após atualização do PlannerView');
             },
             onTaskSelected: (task) => _showTaskDetails(task),
-            onEdit: (task) => _editTaskById(task.id),
+            onCreateTask: (draftTask) => _createTask(
+              initialStatusId: draftTask.statusId,
+              initialStatusCode: draftTask.status,
+            ),
+            onEdit: (task) {
+              if (task.id.isEmpty) {
+                _createTask(
+                  initialStatusId: task.statusId,
+                  initialStatusCode: task.status,
+                );
+              } else {
+                _editTaskById(task.id);
+              }
+            },
             onDelete: (task) => _deleteTaskById(task.id),
             onDuplicate: (task) => _duplicateTask(task),
             onCreateSubtask: (task) {
@@ -2120,18 +2187,7 @@ class _MainScreenState extends State<MainScreen> {
         }
         // Se o modo for 'calendar', mostrar apenas o Calendário
         if (_viewMode == 'calendar') {
-          return MaintenanceCalendarView(
-            taskService: _taskService,
-            filteredTasks: _tasks, // Passar tarefas filtradas
-            onEdit: (task) => _editTaskById(task.id),
-            onDelete: (task) => _deleteTaskById(task.id),
-            onDuplicate: (task) => _duplicateTask(task),
-            onCreateSubtask: (task) {
-              if (task.isMainTask) {
-                _createSubtask(task.id);
-              }
-            },
-          );
+          return _buildMaintenanceCalendar();
         }
         // Se o modo for 'feed', mostrar apenas o Feed
         if (_viewMode == 'feed') {
@@ -2432,7 +2488,7 @@ class _MainScreenState extends State<MainScreen> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _sidebarSelectedIndex == 5) {
               setState(() {
-                _sidebarSelectedIndex = 0;
+                _setSidebarIndex(0);
               });
             }
           });
@@ -2559,6 +2615,7 @@ class _MainScreenState extends State<MainScreen> {
         return NotasSAPView(
           searchQuery: _searchQuery,
           modoVisualizacao: _notasViewMode,
+          mesReferenciaProgramacao: _startDate,
           onModoChange: (mode) {
             setState(() {
               _notasViewMode = mode;
@@ -2566,7 +2623,10 @@ class _MainScreenState extends State<MainScreen> {
           },
         );
       case 17: // Ordens
-        return OrdemView(searchQuery: _searchQuery);
+        return OrdemView(
+          searchQuery: _searchQuery,
+          mesReferenciaProgramacao: _startDate,
+        );
       case 18: // ATs
         return const ATView();
       case 19: // SIs
@@ -2731,204 +2791,613 @@ class _MainScreenState extends State<MainScreen> {
     final user = _authService.currentUser;
     final userName = _authService.getUserName() ?? 'Usuário';
     final userEmail = user?.email ?? '';
+    final useClaroLayout = Sidebar.shouldUseLightThemeLayout(
+      context,
+      isLightThemeSelected: currentTheme == AppTheme.light,
+    );
 
-    return Drawer(
-      backgroundColor: barBg,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Cabeçalho de perfil do Drawer
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              decoration: BoxDecoration(
-                color: barBg,
-                border: Border(
-                  bottom: BorderSide(
-                    color: iconColor.withValues(alpha: 0.15),
+    if (!useClaroLayout) {
+      return Drawer(
+        backgroundColor: barBg,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Cabeçalho de perfil do Drawer
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                decoration: BoxDecoration(
+                  color: barBg,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: iconColor.withValues(alpha: 0.15),
+                    ),
                   ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor: iconColor.withValues(alpha: 0.15),
-                        child: Text(
-                          userName.isNotEmpty ? userName.substring(0, 1).toUpperCase() : 'U',
-                          style: TextStyle(
-                            color: iconColor,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 20,
+                          backgroundColor: iconColor.withValues(alpha: 0.15),
+                          child: Text(
+                            userName.isNotEmpty ? userName.substring(0, 1).toUpperCase() : 'U',
+                            style: TextStyle(
+                              color: iconColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              userName,
-                              style: TextStyle(
-                                color: iconColor,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (userEmail.isNotEmpty)
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                userEmail,
+                                userName,
                                 style: TextStyle(
-                                  color: iconColor.withValues(alpha: 0.7),
-                                  fontSize: 11,
+                                  color: iconColor,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
+                              if (userEmail.isNotEmpty)
+                                Text(
+                                  userEmail,
+                                  style: TextStyle(
+                                    color: iconColor.withValues(alpha: 0.7),
+                                    fontSize: 11,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close, color: iconColor, size: 20),
+                          onPressed: () => Navigator.of(context).pop(),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: user?.isRoot == true
+                                ? Colors.red.withValues(alpha: 0.2)
+                                : Colors.white.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            user?.isRoot == true ? 'ROOT' : 'OPERADOR',
+                            style: TextStyle(
+                              color: iconColor,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (!kIsWeb)
+                          const SyncStatusWidget(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // Botão Início (Atalhos Rápidos)
+              if (showBackToShortcuts)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                  child: Material(
+                    color: iconColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onBackToShortcuts!();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        child: Row(
+                          children: [
+                            Icon(Icons.apps_rounded, color: iconColor, size: 20),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Início (Painel de Atalhos)',
+                                style: TextStyle(
+                                  color: iconColor,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Icon(Icons.chevron_right, color: iconColor.withValues(alpha: 0.5), size: 18),
                           ],
                         ),
                       ),
-                      IconButton(
-                        icon: Icon(Icons.close, color: iconColor, size: 20),
-                        onPressed: () => Navigator.of(context).pop(),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: user?.isRoot == true
-                              ? Colors.red.withValues(alpha: 0.2)
-                              : Colors.white.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          user?.isRoot == true ? 'ROOT' : 'OPERADOR',
-                          style: TextStyle(
-                            color: iconColor,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (!kIsWeb)
-                        const SyncStatusWidget(),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Botão Início (Atalhos Rápidos)
-            if (showBackToShortcuts)
-              Container(
-                margin: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                child: Material(
-                  color: iconColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      widget.onBackToShortcuts!();
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      child: Row(
-                        children: [
-                          Icon(Icons.apps_rounded, color: iconColor, size: 20),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Início (Painel de Atalhos)',
-                              style: TextStyle(
-                                color: iconColor,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Icon(Icons.chevron_right, color: iconColor.withValues(alpha: 0.5), size: 18),
-                        ],
-                      ),
                     ),
                   ),
                 ),
-              ),
 
-            // Módulos do TaskFlow via Sidebar oficial expandida
-            Expanded(
-              child: Sidebar(
-                isExpanded: true,
-                customWidth: double.infinity,
-                onToggle: () {
-                  Navigator.of(context).pop();
-                },
-                selectedIndex: _sidebarSelectedIndex,
-                onItemSelected: (index) {
-                  setState(() {
-                    _setSidebarIndex(index);
-                  });
-                  Navigator.of(context).pop();
-                },
-                onExport: _exportData,
-                isRoot: menuVisibility.isRoot,
-                showGtd: menuVisibility.showGtd,
-                showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
-              ),
-            ),
-
-            // Rodapé do Drawer com Perfil e Logout
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: barBg,
-                border: Border(
-                  top: BorderSide(
-                    color: iconColor.withValues(alpha: 0.15),
-                  ),
+              // Módulos do TaskFlow via Sidebar oficial expandida
+              Expanded(
+                child: Sidebar(
+                  isExpanded: true,
+                  customWidth: double.infinity,
+                  onToggle: () {
+                    Navigator.of(context).pop();
+                  },
+                  selectedIndex: _sidebarSelectedIndex,
+                  onItemSelected: (index) {
+                    setState(() {
+                      _setSidebarIndex(index);
+                    });
+                    Navigator.of(context).pop();
+                  },
+                  onExport: _exportData,
+                  isRoot: menuVisibility.isRoot,
+                  showGtd: menuVisibility.showGtd,
+                  showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
                 ),
               ),
-              child: Row(
-                children: [
-                  TextButton.icon(
-                    icon: Icon(Icons.person_outline, size: 18, color: iconColor),
-                    label: Text('Meu Perfil', style: TextStyle(fontSize: 12, color: iconColor)),
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const PerfilUsuarioView()),
-                      );
-                    },
+
+              // Rodapé do Drawer com Perfil e Logout
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: barBg,
+                  border: Border(
+                    top: BorderSide(
+                      color: iconColor.withValues(alpha: 0.15),
+                    ),
                   ),
-                  const Spacer(),
-                  if (widget.onLogout != null)
+                ),
+                child: Row(
+                  children: [
                     TextButton.icon(
-                      icon: const Icon(Icons.logout, size: 18, color: Colors.redAccent),
-                      label: const Text('Sair', style: TextStyle(fontSize: 12, color: Colors.redAccent)),
+                      icon: Icon(Icons.person_outline, size: 18, color: iconColor),
+                      label: Text('Meu Perfil', style: TextStyle(fontSize: 12, color: iconColor)),
                       onPressed: () {
                         Navigator.of(context).pop();
-                        widget.onLogout!();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const PerfilUsuarioView()),
+                        );
                       },
                     ),
-                ],
+                    const Spacer(),
+                    if (widget.onLogout != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.logout, size: 18, color: Colors.redAccent),
+                        label: const Text('Sair', style: TextStyle(fontSize: 12, color: Colors.redAccent)),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          widget.onLogout!();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    void ensureVisibleOnFocus(
+      BuildContext targetContext,
+      bool hasFocus, {
+      double alignment = 0.2,
+    }) {
+      if (!hasFocus) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (targetContext.mounted && Scrollable.maybeOf(targetContext) != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            alignment: alignment,
+            duration: Duration.zero,
+          );
+        }
+      });
+    }
+
+    final closeButton = Tooltip(
+      message: 'Fechar menu',
+      excludeFromSemantics: true,
+      child: IconButton(
+        icon: Semantics(
+          label: 'Fechar menu',
+          child: ExcludeSemantics(
+            child: Icon(Icons.close, color: iconColor, size: 20),
+          ),
+        ),
+        onPressed: () => Navigator.of(context).pop(),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return iconColor.withValues(alpha: 0.22);
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return iconColor.withValues(alpha: 0.14);
+            }
+            return iconColor.withValues(alpha: 0.12);
+          }),
+          shape: WidgetStateProperty.resolveWith((states) {
+            return RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: states.contains(WidgetState.focused)
+                  ? BorderSide(color: iconColor, width: 2)
+                  : BorderSide.none,
+            );
+          }),
+        ),
+      ),
+    );
+
+    final roleBadgeRow = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: user?.isRoot == true
+                ? Colors.red.withValues(alpha: 0.2)
+                : Colors.white.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            user?.isRoot == true ? 'ROOT' : 'OPERADOR',
+            style: TextStyle(
+              color: iconColor,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        if (!kIsWeb) const SyncStatusWidget(),
+      ],
+    );
+
+    Widget buildProfileHeader({required bool compact}) {
+      return Container(
+        padding: compact
+            ? const EdgeInsets.fromLTRB(12, 6, 4, 6)
+            : const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        decoration: BoxDecoration(
+          color: barBg,
+          border: Border(
+            bottom: BorderSide(
+              color: iconColor.withValues(alpha: 0.15),
+            ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: compact ? 16 : 20,
+                  backgroundColor: iconColor.withValues(alpha: 0.15),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        userName.isNotEmpty
+                            ? userName.substring(0, 1).toUpperCase()
+                            : 'U',
+                        style: TextStyle(
+                          color: iconColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: compact ? 13 : 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: compact ? 10 : 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        userName,
+                        style: TextStyle(
+                          color: iconColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: compact ? 13 : 14,
+                          height: compact ? 1.15 : null,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (userEmail.isNotEmpty)
+                        Text(
+                          userEmail,
+                          style: TextStyle(
+                            color: iconColor.withValues(alpha: 0.7),
+                            fontSize: compact ? 10.5 : 11,
+                            height: compact ? 1.15 : null,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                closeButton,
+              ],
+            ),
+            if (!compact) ...[
+              const SizedBox(height: 8),
+              roleBadgeRow,
+            ],
+          ],
+        ),
+      );
+    }
+
+    Widget buildShortcutsButton({required bool compact}) {
+      return Builder(
+        builder: (itemContext) => Container(
+          margin: compact
+              ? const EdgeInsets.fromLTRB(10, 6, 10, 4)
+              : const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: Material(
+            color: iconColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              focusColor: iconColor.withValues(alpha: 0.2),
+              hoverColor: iconColor.withValues(alpha: 0.12),
+              onFocusChange: (focused) =>
+                  ensureVisibleOnFocus(itemContext, focused, alignment: 0.15),
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onBackToShortcuts!();
+              },
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 12 : 14,
+                  vertical: compact ? 10 : 12,
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.apps_rounded, color: iconColor, size: 20),
+                    SizedBox(width: compact ? 10 : 12),
+                    Expanded(
+                      child: Text(
+                        'Início (Painel de Atalhos)',
+                        style: TextStyle(
+                          color: iconColor,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      color: iconColor.withValues(alpha: 0.5),
+                      size: 18,
+                    ),
+                  ],
+                ),
               ),
             ),
+          ),
+        ),
+      );
+    }
+
+    Widget buildFooter({required bool compact}) {
+      ButtonStyle footerButtonStyle(Color accent) {
+        return ButtonStyle(
+          foregroundColor: WidgetStatePropertyAll(accent),
+          minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          ),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return accent.withValues(alpha: 0.20);
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return accent.withValues(alpha: 0.10);
+            }
+            return accent.withValues(alpha: 0.12);
+          }),
+          shape: WidgetStateProperty.resolveWith((states) {
+            return RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: states.contains(WidgetState.focused)
+                  ? BorderSide(color: accent, width: 2)
+                  : BorderSide.none,
+            );
+          }),
+        );
+      }
+
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: compact ? 6 : 8,
+        ),
+        decoration: BoxDecoration(
+          color: barBg,
+          border: Border(
+            top: BorderSide(
+              color: iconColor.withValues(alpha: 0.15),
+            ),
+          ),
+        ),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            Builder(
+              builder: (buttonContext) => TextButton.icon(
+                icon: Icon(Icons.person_outline, size: 18, color: iconColor),
+                label: Text(
+                  'Meu Perfil',
+                  style: TextStyle(fontSize: 12, color: iconColor),
+                ),
+                style: footerButtonStyle(iconColor),
+                onFocusChange: (focused) =>
+                    ensureVisibleOnFocus(buttonContext, focused, alignment: 0.85),
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PerfilUsuarioView(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (widget.onLogout != null)
+              Builder(
+                builder: (buttonContext) => TextButton.icon(
+                  icon: const Icon(
+                    Icons.logout,
+                    size: 18,
+                    color: Colors.redAccent,
+                  ),
+                  label: const Text(
+                    'Sair',
+                    style: TextStyle(fontSize: 12, color: Colors.redAccent),
+                  ),
+                  style: footerButtonStyle(Colors.redAccent),
+                  onFocusChange: (focused) =>
+                      ensureVisibleOnFocus(buttonContext, focused, alignment: 0.85),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    widget.onLogout!();
+                  },
+                ),
+              ),
           ],
+        ),
+      );
+    }
+
+    return Drawer(
+      backgroundColor: barBg,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final extraScale = (textScale - 1.0).clamp(0.0, 2.0);
+            final estimatedChromeHeight =
+                (showBackToShortcuts ? 230.0 : 165.0) +
+                (extraScale * (showBackToShortcuts ? 110.0 : 65.0));
+            final minListHeight = 160.0 + (extraScale * 60.0);
+            final useCompactDrawerScroll =
+                constraints.maxHeight.isFinite &&
+                (constraints.maxHeight - estimatedChromeHeight) < minListHeight;
+
+            if (useCompactDrawerScroll) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  buildProfileHeader(compact: true),
+                  Expanded(
+                    child: Sidebar(
+                      isExpanded: true,
+                      customWidth: double.infinity,
+                      onToggle: () {
+                        Navigator.of(context).pop();
+                      },
+                      selectedIndex: _sidebarSelectedIndex,
+                      onItemSelected: (index) {
+                        setState(() {
+                          _setSidebarIndex(index);
+                        });
+                        Navigator.of(context).pop();
+                      },
+                      onExport: _exportData,
+                      isRoot: menuVisibility.isRoot,
+                      showGtd: menuVisibility.showGtd,
+                      showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
+                      claroDrawerScrollSlots: (
+                        header: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                              child: roleBadgeRow,
+                            ),
+                            if (showBackToShortcuts)
+                              buildShortcutsButton(compact: true),
+                          ],
+                        ),
+                        footer: buildFooter(compact: true),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                buildProfileHeader(compact: false),
+                if (showBackToShortcuts) buildShortcutsButton(compact: false),
+                Expanded(
+                  child: Sidebar(
+                    isExpanded: true,
+                    customWidth: double.infinity,
+                    onToggle: () {
+                      Navigator.of(context).pop();
+                    },
+                    selectedIndex: _sidebarSelectedIndex,
+                    onItemSelected: (index) {
+                      setState(() {
+                        _setSidebarIndex(index);
+                      });
+                      Navigator.of(context).pop();
+                    },
+                    onExport: _exportData,
+                    isRoot: menuVisibility.isRoot,
+                    showGtd: menuVisibility.showGtd,
+                    showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
+                  ),
+                ),
+                buildFooter(compact: false),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -3160,6 +3629,8 @@ class _MainScreenState extends State<MainScreen> {
             key: ValueKey('planner_${_tasksVersion}_${_sortedTasks.length}'),
             tasks: _sortedTasks,
             taskService: _taskService,
+            canEditTasks: _canEditTasks && !_isViewingOutraDivisao,
+            ensureCanEdit: _ensureCanEditTasks,
             onTasksUpdated: () async {
               print('🔄 PlannerView onTasksUpdated: Recarregando tarefas...');
               await _loadTasks();
@@ -3176,7 +3647,20 @@ class _MainScreenState extends State<MainScreen> {
               print('✅ Tarefas recarregadas após atualização do PlannerView');
             },
             onTaskSelected: (task) => _showTaskDetails(task),
-            onEdit: (task) => _editTaskById(task.id),
+            onCreateTask: (draftTask) => _createTask(
+              initialStatusId: draftTask.statusId,
+              initialStatusCode: draftTask.status,
+            ),
+            onEdit: (task) {
+              if (task.id.isEmpty) {
+                _createTask(
+                  initialStatusId: task.statusId,
+                  initialStatusCode: task.status,
+                );
+              } else {
+                _editTaskById(task.id);
+              }
+            },
             onDelete: (task) => _deleteTaskById(task.id),
             onDuplicate: (task) => _duplicateTask(task),
             onCreateSubtask: (task) {
@@ -3188,20 +3672,8 @@ class _MainScreenState extends State<MainScreen> {
         );
       } else if (_selectedTab == 3) {
         return RepaintBoundary(
-          key: ValueKey('calendar_boundary_$_tasksVersion'),
-          child: MaintenanceCalendarView(
-            key: ValueKey('calendar_$_tasksVersion'),
-            taskService: _taskService,
-            filteredTasks: _tasks, // Passar tarefas filtradas
-            onEdit: (task) => _editTaskById(task.id),
-            onDelete: (task) => _deleteTaskById(task.id),
-            onDuplicate: (task) => _duplicateTask(task),
-            onCreateSubtask: (task) {
-              if (task.isMainTask) {
-                _createSubtask(task.id);
-              }
-            },
-          ),
+          key: const ValueKey('calendar_boundary'),
+          child: _buildMaintenanceCalendar(),
         );
       } else if (_selectedTab == 4) {
         return RepaintBoundary(
@@ -3259,13 +3731,18 @@ class _MainScreenState extends State<MainScreen> {
 
 
   // Métodos de CRUD
-  Future<void> _createTask() async {
+  Future<void> _createTask({
+    String? initialStatusId,
+    String? initialStatusCode,
+  }) async {
     if (!await _ensureCanEditTasks()) return;
     final result = await showDialog<Task>(
       context: context,
       builder: (context) => TaskFormDialog(
         startDate: _startDate,
         endDate: _endDate,
+        initialStatusId: initialStatusId,
+        initialStatusCode: initialStatusCode,
       ),
     );
 
@@ -3538,7 +4015,7 @@ class _MainScreenState extends State<MainScreen> {
           if (n.solicitacaoId != null) {
             setState(() {
               _apoioSolicitacaoInicialId = n.solicitacaoId;
-              _sidebarSelectedIndex = 0;
+              _setSidebarIndex(0);
               _viewMode = 'apoios';
               _selectedTab = 6;
             });
@@ -3665,6 +4142,10 @@ class _MainScreenState extends State<MainScreen> {
 
   // Aplicar filtros
   Future<void> _applyFilters(Map<String, String?> filters) async {
+    final aplicacao = ++_aplicacaoFiltros;
+    final consulta = _consultaAtividades;
+    final base = _tasksSemFiltros;
+    final busca = _buscaPorTela[0]?.trim().toLowerCase() ?? '';
     if (mounted) {
       setState(() {
         _isFiltering = true;
@@ -3672,13 +4153,13 @@ class _MainScreenState extends State<MainScreen> {
       });
     }
     try {
-      _currentFilters = filters;
+      _currentFilters = Map<String, String?>.of(filters);
 
       // ─── Filtragem 100% no cliente usando _tasksSemFiltros já em memória ───
       // Nenhuma query ao banco — _tasksSemFiltros é a lista base carregada por
       // _loadTasks() com a janela de datas atual. Só vai ao banco quando a janela
       // de datas muda (via _loadTasks).
-      List<Task> filtered = List.from(_tasksSemFiltros);
+      List<Task> filtered = List.of(base);
 
       // Pré-processar conjuntos de filtros (multiseleção separada por vírgula)
       final statusSet      = _parseFilterSet(filters['status']);
@@ -3866,18 +4347,18 @@ class _MainScreenState extends State<MainScreen> {
       }
 
       // Busca por texto livre
-      if (_searchQuery.isNotEmpty) {
-        final lowerQuery = _searchQuery.toLowerCase();
+      if (busca.isNotEmpty) {
         filtered = filtered.where((task) {
-          return task.tarefa.toLowerCase().contains(lowerQuery) ||
-              (task.ordem?.toLowerCase().contains(lowerQuery) ?? false) ||
-              task.executor.toLowerCase().contains(lowerQuery) ||
-              task.coordenador.toLowerCase().contains(lowerQuery) ||
-              task.locais.any((l) => l.toLowerCase().contains(lowerQuery));
+          return task.tarefa.toLowerCase().contains(busca) ||
+              (task.ordem?.toLowerCase().contains(busca) ?? false) ||
+              task.executor.toLowerCase().contains(busca) ||
+              task.coordenador.toLowerCase().contains(busca) ||
+              task.locais.any((l) => l.toLowerCase().contains(busca));
         }).toList();
       }
 
-      if (mounted) {
+      if (mounted && aplicacao == _aplicacaoFiltros &&
+          consulta == _consultaAtividades && identical(base, _tasksSemFiltros)) {
         setState(() {
           _tasks = filtered;
           _tasksVersion++;
@@ -3888,7 +4369,9 @@ class _MainScreenState extends State<MainScreen> {
     } catch (e) {
       print('❌ Erro ao aplicar filtros: $e');
     } finally {
-      if (mounted) setState(() => _isFiltering = false);
+      if (mounted && aplicacao == _aplicacaoFiltros) {
+        setState(() => _isFiltering = false);
+      }
     }
   }
 
@@ -3896,43 +4379,9 @@ class _MainScreenState extends State<MainScreen> {
   // Exportar dados - Mostrar diálogo de escolha de formato
   Future<void> _exportData() async {
     if (!mounted) return;
-    
+
     // Mostrar diálogo para escolher formato
-    final formato = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.file_download_outlined, color: Colors.blue),
-            SizedBox(width: 8),
-            Text('Exportar Programação'),
-          ],
-        ),
-        content: const Text('Escolha o formato desejado para exportar as atividades:'),
-        actions: [
-          TextButton.icon(
-            onPressed: () => Navigator.pop(context, 'CSV'),
-            icon: const Icon(Icons.table_chart, size: 20),
-            label: const Text('CSV'),
-          ),
-          TextButton.icon(
-            onPressed: () => Navigator.pop(context, 'Excel'),
-            icon: const Icon(Icons.table_view, size: 20),
-            label: const Text('Excel (.xlsx)'),
-          ),
-          TextButton.icon(
-            onPressed: () => Navigator.pop(context, 'PDF'),
-            icon: const Icon(Icons.picture_as_pdf, size: 20),
-            label: const Text('PDF'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-        ],
-      ),
-    );
+    final formato = await showExportProgramacaoFormatDialog(context);
 
     if (formato == null) return;
 
@@ -4126,7 +4575,11 @@ class _MainScreenState extends State<MainScreen> {
   // Buscar atividades
   Future<void> _searchTasks(String query) async {
     setState(() {
-      _searchQuery = query;
+      if (query.isEmpty) {
+        _buscaPorTela.remove(_sidebarSelectedIndex);
+      } else {
+        _buscaPorTela[_sidebarSelectedIndex] = query;
+      }
     });
     // Se estiver na tela de notas, a busca será aplicada automaticamente via didUpdateWidget
     // Se estiver na tela de atividades, aplicar filtros normalmente
@@ -4288,10 +4741,10 @@ class _MainScreenState extends State<MainScreen> {
             setState(() {
               if (sidebarIndex != null) {
                 // Se for uma tela específica, apenas mudar o índice do sidebar
-                _sidebarSelectedIndex = sidebarIndex;
+                _setSidebarIndex(sidebarIndex);
                 print('🔵 Footbar: Tela específica selecionada, _sidebarSelectedIndex = $sidebarIndex');
               } else if (mode == 'notas_tabela' || mode == 'notas_cards' || mode == 'notas_calendario' || mode == 'notas_dashboard') {
-                _sidebarSelectedIndex = 16;
+                _setSidebarIndex(16);
                 _notasViewMode = mode == 'notas_tabela'
                     ? 'tabela'
                     : mode == 'notas_cards'
@@ -4302,7 +4755,7 @@ class _MainScreenState extends State<MainScreen> {
                 print('🔵 Footbar: Notas modo selecionado = $_notasViewMode');
               } else if (mode == 'horas_tabela' || mode == 'horas_metas') {
                 // Footbar da tela de Horas controla Tabela/Metas
-                _sidebarSelectedIndex = 20;
+                _setSidebarIndex(20);
                 _horasViewMode = mode == 'horas_tabela' ? 'tabela' : 'metas';
                 print('🔵 Footbar: Horas modo selecionado = $_horasViewMode');
               } else {
@@ -4552,4 +5005,463 @@ class _MainScreenState extends State<MainScreen> {
       ),
     );
   }
+}
+
+class _ExportFormatOption {
+  final String value;
+  final String label;
+  final IconData icon;
+  final Color accentColor;
+  final Color badgeBackground;
+
+  const _ExportFormatOption({
+    required this.value,
+    required this.label,
+    required this.icon,
+    required this.accentColor,
+    required this.badgeBackground,
+  });
+}
+
+const List<_ExportFormatOption> _kExportProgramacaoFormatOptions = [
+  _ExportFormatOption(
+    value: 'CSV',
+    label: 'CSV',
+    icon: Icons.table_chart,
+    accentColor: TFPrimitiveColors.navy800,
+    badgeBackground: TFPrimitiveColors.navy50,
+  ),
+  _ExportFormatOption(
+    value: 'Excel',
+    label: 'Excel (.xlsx)',
+    icon: Icons.table_view,
+    accentColor: TFPrimitiveColors.green700,
+    badgeBackground: TFPrimitiveColors.green50,
+  ),
+  _ExportFormatOption(
+    value: 'PDF',
+    label: 'PDF',
+    icon: Icons.picture_as_pdf,
+    accentColor: TFPrimitiveColors.red700,
+    badgeBackground: TFPrimitiveColors.red50,
+  ),
+];
+
+bool _isClaroExportProgramacaoDialogTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  if (theme.brightness != Brightness.light) return false;
+  final ext = theme.extension<TaskFlowThemeExtension>();
+  final colors = ext?.colors ?? TFSemanticColors.light();
+  if (colors.primary == TFPrimitiveColors.axiaBlue ||
+      colors.background == TFPrimitiveColors.axiaOffWhite ||
+      theme.colorScheme.primary == TFPrimitiveColors.axiaBlue ||
+      theme.colorScheme.secondary == TFPrimitiveColors.axiaNavy ||
+      theme.appBarTheme.backgroundColor == TFPrimitiveColors.axiaNavy ||
+      theme.scaffoldBackgroundColor == TFPrimitiveColors.axiaOffWhite) {
+    return false;
+  }
+  return true;
+}
+
+/// Exibe o diálogo de escolha de formato de exportação da Programação.
+/// Aplica hierarquia e responsividade evoluídas apenas no tema Claro,
+/// preservando o diálogo legado nos temas Escuro e AXIA.
+@visibleForTesting
+Future<String?> showExportProgramacaoFormatDialog(BuildContext context) {
+  return showDialog<String>(
+    context: context,
+    builder: (dialogContext) =>
+        buildExportProgramacaoFormatDialog(dialogContext),
+  );
+}
+
+@visibleForTesting
+Widget buildExportProgramacaoFormatDialog(BuildContext context) {
+  if (!_isClaroExportProgramacaoDialogTheme(context)) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Row(
+        children: [
+          Icon(Icons.file_download_outlined, color: Colors.blue),
+          SizedBox(width: 8),
+          Text('Exportar Programação'),
+        ],
+      ),
+      content: const Text(
+        'Escolha o formato desejado para exportar as atividades:',
+      ),
+      actions: [
+        TextButton.icon(
+          onPressed: () => Navigator.pop(context, 'CSV'),
+          icon: const Icon(Icons.table_chart, size: 20),
+          label: const Text('CSV'),
+        ),
+        TextButton.icon(
+          onPressed: () => Navigator.pop(context, 'Excel'),
+          icon: const Icon(Icons.table_view, size: 20),
+          label: const Text('Excel (.xlsx)'),
+        ),
+        TextButton.icon(
+          onPressed: () => Navigator.pop(context, 'PDF'),
+          icon: const Icon(Icons.picture_as_pdf, size: 20),
+          label: const Text('PDF'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+      ],
+    );
+  }
+
+  final ext = Theme.of(context).extension<TaskFlowThemeExtension>() ??
+      TaskFlowThemeExtension.light();
+  final colors = ext.colors;
+  final typography = ext.typography;
+  final spacing = ext.spacing;
+  final radius = ext.radius;
+  final elevation = ext.elevation;
+
+  final mediaSize = MediaQuery.sizeOf(context);
+  final viewInsets = MediaQuery.viewInsetsOf(context);
+  final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+  final availableHeight = mediaSize.height - viewInsets.bottom;
+  final isNarrow = mediaSize.width < 420;
+  final isLargeText = textScale >= 1.35;
+  final isVeryLargeText = textScale >= 1.75;
+  final isCompactHeight =
+      availableHeight < 520 || (availableHeight < 640 && isLargeText);
+  final useWholeDialogScroll =
+      availableHeight < 460 || (availableHeight < 520 && isVeryLargeText);
+
+  final insetH = isNarrow ? spacing.md : spacing.xxl;
+  final insetV = isCompactHeight ? spacing.md : spacing.xxl;
+  final rawMaxHeight = availableHeight - (insetV * 2);
+  final maxHeightCap = mediaSize.height * 0.92;
+  final preferredMaxHeight =
+      rawMaxHeight < maxHeightCap ? rawMaxHeight : maxHeightCap;
+  final dialogMaxHeight =
+      preferredMaxHeight > 160.0 ? preferredMaxHeight : 160.0;
+
+  final header = Container(
+    padding: isNarrow
+        ? EdgeInsets.fromLTRB(
+            spacing.lg,
+            isCompactHeight ? 14 : spacing.lg,
+            spacing.lg,
+            isCompactHeight ? spacing.md : 14,
+          )
+        : EdgeInsets.fromLTRB(spacing.xxl, spacing.xl, spacing.xxl, spacing.lg),
+    color: colors.surface,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: EdgeInsets.all(isNarrow && isVeryLargeText ? 6 : spacing.sm),
+          decoration: BoxDecoration(
+            color: TFPrimitiveColors.navy50,
+            borderRadius: BorderRadius.circular(radius.sm),
+            border: Border.all(color: TFPrimitiveColors.navy100),
+          ),
+          child: Icon(
+            Icons.file_download_outlined,
+            color: TFPrimitiveColors.navy800,
+            size: isNarrow && isVeryLargeText ? 20 : 22,
+          ),
+        ),
+        SizedBox(width: isNarrow ? 10 : spacing.md),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(top: isNarrow && isVeryLargeText ? 0 : 2),
+            child: Text(
+              'Exportar Programação',
+              softWrap: true,
+              style: typography.sectionTitle.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  final bodyPadding = isNarrow
+      ? EdgeInsets.fromLTRB(
+          spacing.lg,
+          isCompactHeight ? spacing.md : spacing.lg,
+          spacing.lg,
+          isCompactHeight ? spacing.md : spacing.lg,
+        )
+      : EdgeInsets.fromLTRB(spacing.xxl, spacing.lg, spacing.xxl, spacing.xl);
+
+  final bodyContent = LayoutBuilder(
+    builder: (context, constraints) {
+      final useStackedOptions =
+          constraints.maxWidth < 380 || textScale >= 1.35;
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Escolha o formato desejado para exportar as atividades:',
+            softWrap: true,
+            style: typography.bodyMedium.copyWith(
+              color: colors.textSecondary,
+              height: 1.4,
+            ),
+          ),
+          SizedBox(height: isCompactHeight ? spacing.md : spacing.lg),
+          if (useStackedOptions)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < _kExportProgramacaoFormatOptions.length; i++) ...[
+                  if (i > 0) SizedBox(height: spacing.sm),
+                  _buildClaroExportFormatOptionButton(
+                    context: context,
+                    option: _kExportProgramacaoFormatOptions[i],
+                    colors: colors,
+                    typography: typography,
+                    radius: radius,
+                    stacked: true,
+                    isNarrow: isNarrow,
+                    isVeryLargeText: isVeryLargeText,
+                  ),
+                ],
+              ],
+            )
+          else
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = 0; i < _kExportProgramacaoFormatOptions.length; i++) ...[
+                    if (i > 0) SizedBox(width: spacing.sm + spacing.xxs),
+                    Expanded(
+                      child: _buildClaroExportFormatOptionButton(
+                        context: context,
+                        option: _kExportProgramacaoFormatOptions[i],
+                        colors: colors,
+                        typography: typography,
+                        radius: radius,
+                        stacked: false,
+                        isNarrow: isNarrow,
+                        isVeryLargeText: isVeryLargeText,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  final cancelButton = TextButton(
+    onPressed: () => Navigator.pop(context),
+    style: TextButton.styleFrom(
+      foregroundColor: colors.textSecondary,
+      minimumSize: const Size(0, 44),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.lg,
+        vertical: spacing.sm + spacing.xxs,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius.sm),
+      ),
+    ),
+    child: Text(
+      'Cancelar',
+      textAlign: TextAlign.center,
+      softWrap: true,
+      style: typography.bodyMedium.copyWith(
+        color: colors.textSecondary,
+        fontWeight: FontWeight.w600,
+        height: 1.25,
+      ),
+    ),
+  );
+
+  final footer = Container(
+    padding: EdgeInsets.symmetric(
+      horizontal: isNarrow ? spacing.lg : spacing.xxl,
+      vertical: isCompactHeight ? spacing.sm : spacing.md,
+    ),
+    decoration: BoxDecoration(
+      color: colors.background,
+      border: Border(
+        top: BorderSide(color: colors.borderSubtle),
+      ),
+    ),
+    child: (isNarrow || isVeryLargeText)
+        ? SizedBox(width: double.infinity, child: cancelButton)
+        : Align(
+            alignment: Alignment.centerRight,
+            child: cancelButton,
+          ),
+  );
+
+  return Dialog(
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    insetPadding: EdgeInsets.symmetric(horizontal: insetH, vertical: insetV),
+    child: Container(
+      constraints: BoxConstraints(
+        maxWidth: isNarrow ? 420.0 : 460.0,
+        maxHeight: dialogMaxHeight,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(radius.lg),
+        border: Border.all(color: colors.borderDefault),
+        boxShadow: elevation.overlay,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius.lg),
+        child: useWholeDialogScroll
+            ? SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                    Padding(
+                      padding: bodyPadding,
+                      child: bodyContent,
+                    ),
+                    footer,
+                  ],
+                ),
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: bodyPadding,
+                      child: bodyContent,
+                    ),
+                  ),
+                  footer,
+                ],
+              ),
+      ),
+    ),
+  );
+}
+
+Widget _buildClaroExportFormatOptionButton({
+  required BuildContext context,
+  required _ExportFormatOption option,
+  required TFSemanticColors colors,
+  required TFTypography typography,
+  required TFRadius radius,
+  required bool stacked,
+  required bool isNarrow,
+  required bool isVeryLargeText,
+}) {
+  final iconBadge = Container(
+    padding: EdgeInsets.all(
+      stacked ? (isNarrow && isVeryLargeText ? 6 : 8) : 10,
+    ),
+    decoration: BoxDecoration(
+      color: option.badgeBackground,
+      borderRadius: BorderRadius.circular(radius.sm),
+    ),
+    child: Icon(
+      option.icon,
+      size: stacked ? 20 : 22,
+      color: option.accentColor,
+    ),
+  );
+
+  final labelStyle = typography.bodyMedium.copyWith(
+    color: colors.textPrimary,
+    fontWeight: FontWeight.w600,
+    height: 1.25,
+  );
+
+  if (stacked) {
+    return OutlinedButton(
+      onPressed: () => Navigator.pop(context, option.value),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.textPrimary,
+        side: BorderSide(color: colors.borderDefault),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius.md),
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: isNarrow ? 12 : 14,
+          vertical: isNarrow ? 10 : 12,
+        ),
+        minimumSize: const Size(0, 48),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        alignment: Alignment.centerLeft,
+        overlayColor: colors.primary.withValues(alpha: 0.08),
+      ),
+      child: Row(
+        children: [
+          iconBadge,
+          SizedBox(width: isNarrow ? 10 : 12),
+          Expanded(
+            child: Text(
+              option.label,
+              softWrap: true,
+              style: labelStyle,
+            ),
+          ),
+          if (!(isNarrow && isVeryLargeText)) ...[
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: colors.textSecondary,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  return OutlinedButton(
+    onPressed: () => Navigator.pop(context, option.value),
+    style: OutlinedButton.styleFrom(
+      backgroundColor: colors.surface,
+      foregroundColor: colors.textPrimary,
+      side: BorderSide(color: colors.borderDefault),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius.md),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      minimumSize: const Size(0, 88),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      overlayColor: colors.primary.withValues(alpha: 0.08),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        iconBadge,
+        const SizedBox(height: 10),
+        Text(
+          option.label,
+          textAlign: TextAlign.center,
+          softWrap: true,
+          style: labelStyle,
+        ),
+      ],
+    ),
+  );
 }

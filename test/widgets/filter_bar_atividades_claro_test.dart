@@ -9,6 +9,8 @@ import 'package:task2026/models/task.dart';
 import 'package:task2026/widgets/filter_bar.dart';
 import 'package:task2026/widgets/multi_select_filter_dialog.dart';
 
+import '../integracao_local/captura_r3.dart';
+
 bool _robotoLoaded = false;
 
 Future<bool> _loadLocalRobotoFont() async {
@@ -424,13 +426,14 @@ void main() {
 
   group('Preservação de temas e modos existentes', () {
     testWidgets('preserva modo Equipes intacto', (tester) async {
+      final filtrosEmitidos = <Map<String, String?>>[];
       await pumpActivitiesFilterBar(
         tester,
         width: 1440,
         height: 900,
         textScale: 1.0,
-        onFiltersChanged: (_) {},
-        initialFilters: null,
+        onFiltersChanged: filtrosEmitidos.add,
+        initialFilters: const {'empresa': 'Empresa A'},
         teamMode: true,
         teamFilterOptions: const {
           'divisoes': ['Divisão Leste'],
@@ -450,6 +453,12 @@ void main() {
       expect(find.text('FUNÇÃO'), findsOneWidget);
       expect(find.text('MATRÍCULA'), findsOneWidget);
       expect(find.text('Alertas'), findsNothing);
+      final limpar = find.text('Limpar (1)');
+      await tester.ensureVisible(limpar);
+      await tester.tap(limpar);
+      await tester.pumpAndSettle(const Duration(milliseconds: 160));
+      expect(limpar, findsNothing);
+      expect(filtrosEmitidos.single.values, everyElement(isNull));
     });
 
     testWidgets('preserva modo Frota intacto', (tester) async {
@@ -480,6 +489,52 @@ void main() {
       expect(find.text('FROTA'), findsOneWidget);
       expect(find.text('Alertas'), findsNothing);
     });
+
+    for (final width in [1440.0, 1920.0]) {
+      testWidgets('Limpar remove o tipo Pickup da Frota em ${width.toInt()} px', (
+        tester,
+      ) async {
+        final filtrosEmitidos = <Map<String, String?>>[];
+        await prepararCapturaR3(tester);
+        await pumpActivitiesFilterBar(
+          tester,
+          width: width,
+          height: 900,
+          textScale: 1,
+          onFiltersChanged: filtrosEmitidos.add,
+          initialFilters: null,
+          fleetMode: true,
+          fleetFilterOptions: const {'tipos': ['Pickup', 'Caminhão']},
+        );
+
+        await tester.tap(find.text('TIPO'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pickup'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Aplicar'));
+        await tester.pumpAndSettle(const Duration(milliseconds: 160));
+        expect(filtrosEmitidos.single['tipo'], 'Pickup');
+
+        final limpar = find.text('Limpar (1)');
+        await tester.ensureVisible(limpar);
+        const capturar = bool.fromEnvironment('TASKFLOW_CAPTURAS_R3');
+        if (capturar && width == 1440) {
+          tester.view.physicalSize = Size(width, 64);
+          await tester.pump();
+          await capturarR3(tester, 'frota-pickup-aplicado', pasta: 'r9');
+        }
+        await tester.tap(limpar);
+        await tester.pumpAndSettle(const Duration(milliseconds: 160));
+
+        expect(limpar, findsNothing);
+        expect(find.text('Pickup'), findsNothing);
+        expect(filtrosEmitidos, hasLength(2));
+        expect(filtrosEmitidos.last.values, everyElement(isNull));
+        if (capturar && width == 1440) {
+          await capturarR3(tester, 'frota-filtros-limpos', pasta: 'r9');
+        }
+      });
+    }
 
     testWidgets('preserva tema Escuro sem aplicar layout exclusivo do Claro', (
       tester,

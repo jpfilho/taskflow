@@ -7,12 +7,14 @@ import '../utils/responsive.dart';
 import 'common/sap_table_style.dart';
 
 class OrdemCalendarView extends StatefulWidget {
+  final DateTime? mesInicial;
   final List<Ordem> ordens;
   final void Function(Ordem)? onOrdemTap;
 
   const OrdemCalendarView({
     super.key,
     required this.ordens,
+    this.mesInicial,
     this.onOrdemTap,
   });
 
@@ -21,7 +23,29 @@ class OrdemCalendarView extends StatefulWidget {
 }
 
 class _OrdemCalendarViewState extends State<OrdemCalendarView> {
-  DateTime _currentMonth = DateTime.now();
+  static const String _fullSubtitle =
+      'Ordens posicionadas pela Data de Tolerância';
+  static const String _compactSubtitle = 'Data de Tolerância';
+
+  final ScrollController _gridScrollController = ScrollController();
+  late DateTime _currentMonth = _mesDeReferencia;
+
+  DateTime get _mesDeReferencia =>
+      DateUtils.addMonthsToMonthDate(widget.mesInicial ?? DateTime.now(), 0);
+
+  @override
+  void didUpdateWidget(covariant OrdemCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!DateUtils.isSameMonth(oldWidget.mesInicial, widget.mesInicial)) {
+      _currentMonth = _mesDeReferencia;
+    }
+  }
+
+  @override
+  void dispose() {
+    _gridScrollController.dispose();
+    super.dispose();
+  }
 
   bool _isLightOnlyTheme(BuildContext context) {
     if (Theme.of(context).brightness == Brightness.dark) return false;
@@ -59,8 +83,8 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
     final typography = context.tfTypography;
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isLightNarrow ? 6 : (isMobile ? 10 : 14),
-        vertical: isLightNarrow ? 6 : (isMobile ? 8 : 10),
+        horizontal: isLightNarrow ? 4 : (isMobile ? 10 : 14),
+        vertical: isLightNarrow ? 4 : (isMobile ? 8 : 10),
       ),
       decoration: BoxDecoration(
         color: colors.surface,
@@ -95,25 +119,62 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: typography.sectionTitle.copyWith(
-                    fontSize: isMobile ? 15 : 18,
+                    fontSize: isLightNarrow ? 14.5 : (isMobile ? 15 : 18),
                     fontWeight: FontWeight.w800,
+                    height: isLightNarrow ? 1.15 : null,
                     color: colors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  'Ordens posicionadas pela Data de Tolerância',
-                  textAlign: isLightNarrow ? TextAlign.center : null,
-                  maxLines: isLightNarrow ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: (isLightNarrow ? typography.caption : typography.micro)
-                      .copyWith(
-                    fontSize: 11,
-                    fontWeight: isLightNarrow ? FontWeight.w500 : null,
-                    height: isLightNarrow ? 1.2 : null,
-                    color: colors.textSecondary,
+                if (isLightNarrow)
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final subtitleStyle = typography.caption.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        height: 1.15,
+                        color: colors.textSecondary,
+                      );
+                      final effectiveSubtitleStyle =
+                          DefaultTextStyle.of(context).style.merge(subtitleStyle);
+                      final fullPainter = TextPainter(
+                        text: TextSpan(
+                          text: _fullSubtitle,
+                          style: effectiveSubtitleStyle,
+                        ),
+                        textAlign: TextAlign.center,
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                        maxLines: 2,
+                      )..layout(maxWidth: constraints.maxWidth);
+
+                      final useCompactSubtitle = fullPainter.didExceedMaxLines;
+                      fullPainter.dispose();
+                      final subtitleWidget = Text(
+                        useCompactSubtitle ? _compactSubtitle : _fullSubtitle,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: subtitleStyle,
+                      );
+
+                      if (!useCompactSubtitle) return subtitleWidget;
+                      return Tooltip(
+                        message: _fullSubtitle,
+                        child: subtitleWidget,
+                      );
+                    },
+                  )
+                else
+                  Text(
+                    _fullSubtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typography.micro.copyWith(
+                      fontSize: 11,
+                      color: colors.textSecondary,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -150,29 +211,57 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
     final now = DateTime.now();
 
     return Padding(
-      padding: EdgeInsets.all(isMobile ? 8 : 12),
+      padding: isLightNarrow
+          ? const EdgeInsets.fromLTRB(6, 4, 6, 4)
+          : EdgeInsets.all(isMobile ? 8 : 12),
       child: Column(
         children: [
-          _buildWeekdayHeaders(isMobile),
-          const SizedBox(height: 6),
+          _buildWeekdayHeaders(isMobile, isLightNarrow: isLightNarrow),
+          SizedBox(height: isLightNarrow ? 4 : 6),
           // LayoutBuilder DENTRO do Expanded mede apenas a área efetivamente
           // disponível após padding e cabeçalho dos dias — garante que meses
-          // de 6 semanas exibam a última linha inteira sem corte.
+          // de 6 semanas exibam a última linha inteira sem corte (ou com
+          // rolagem explícita quando a escala de texto exige altura mínima).
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final totalVSpacing = (weeksNeeded - 1) * cellSpacing;
                 final totalHSpacing = 6 * cellSpacing;
-                final cellHeight =
+                final availableCellHeight =
                     ((constraints.maxHeight - totalVSpacing) / weeksNeeded)
                         .clamp(1.0, double.infinity);
                 final cellWidth =
                     ((constraints.maxWidth - totalHSpacing) / 7)
                         .clamp(1.0, double.infinity);
 
-                return GridView.builder(
+                var cellHeight = availableCellHeight;
+                var needsVerticalScroll = false;
+                var showStatusDots = true;
+
+                if (isLightNarrow) {
+                  final textScaler = MediaQuery.textScalerOf(context);
+                  final scaledDayHeight = textScaler.scale(12.0) * 1.05;
+                  final scaledCountHeight = textScaler.scale(11.0) * 1.05;
+                  final minCompactCellHeight =
+                      scaledDayHeight + scaledCountHeight + 13.5;
+                  final minCellHeightWithDots = minCompactCellHeight + 14.0;
+
+                  needsVerticalScroll =
+                      availableCellHeight < minCompactCellHeight;
+                  cellHeight = needsVerticalScroll
+                      ? minCompactCellHeight
+                      : availableCellHeight;
+                  showStatusDots = cellHeight >= minCellHeightWithDots;
+                }
+
+                final grid = GridView.builder(
+                  controller: isLightNarrow && needsVerticalScroll
+                      ? _gridScrollController
+                      : null,
                   padding: isLightNarrow ? EdgeInsets.zero : null,
-                  physics: const NeverScrollableScrollPhysics(),
+                  physics: isLightNarrow && needsVerticalScroll
+                      ? const ClampingScrollPhysics()
+                      : const NeverScrollableScrollPhysics(),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 7,
                     mainAxisSpacing: cellSpacing,
@@ -189,10 +278,24 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                         _currentMonth.month == now.month &&
                         _currentMonth.year == now.year;
                     return isLightNarrow
-                        ? _buildLightNarrowDayCell(day, dayOrdens, isToday)
+                        ? _buildLightNarrowDayCell(
+                            day,
+                            dayOrdens,
+                            isToday,
+                            showStatusDots: showStatusDots,
+                          )
                         : _buildDayCell(day, dayOrdens, isToday, isMobile);
                   },
                 );
+
+                if (isLightNarrow && needsVerticalScroll) {
+                  return Scrollbar(
+                    controller: _gridScrollController,
+                    thumbVisibility: true,
+                    child: grid,
+                  );
+                }
+                return grid;
               },
             ),
           ),
@@ -201,7 +304,7 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
     );
   }
 
-  Widget _buildWeekdayHeaders(bool isMobile) {
+  Widget _buildWeekdayHeaders(bool isMobile, {required bool isLightNarrow}) {
     final colors = context.tfColors;
     final headers = isMobile
         ? const ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
@@ -213,13 +316,16 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
             (h) => Expanded(
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: EdgeInsets.symmetric(
+                    vertical: isLightNarrow ? 2 : 4,
+                  ),
                   child: Text(
                     h,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       color: colors.textSecondary,
                       fontSize: isMobile ? 11 : 12,
+                      height: isLightNarrow ? 1.1 : null,
                     ),
                   ),
                 ),
@@ -233,8 +339,9 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
   Widget _buildLightNarrowDayCell(
     int day,
     List<Ordem> ordens,
-    bool isToday,
-  ) {
+    bool isToday, {
+    required bool showStatusDots,
+  }) {
     final colors = context.tfColors;
     final todayAccent = colors.primary;
     final cellBg =
@@ -243,21 +350,29 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
         isToday ? todayAccent : SapTableStyle.enabledBorderColor(context);
 
     final statusColors = <Color>[];
+    final statusCodes = <String>[];
     for (final o in ordens) {
       final col = _statusColor(o.statusSistema);
-      if (!statusColors.contains(col)) {
+      if (!statusColors.contains(col) && statusColors.length < 3) {
         statusColors.add(col);
       }
-      if (statusColors.length == 3) break;
+      final code = (o.statusSistema ?? '').trim();
+      if (code.isNotEmpty && !statusCodes.contains(code)) {
+        statusCodes.add(code);
+      }
     }
-    final primaryStatusColor =
-        ordens.isNotEmpty ? _statusColor(ordens.first.statusSistema) : todayAccent;
+    final primaryStatusColor = ordens.isNotEmpty
+        ? _statusColor(ordens.first.statusSistema)
+        : todayAccent;
+    final semanticStatusSuffix = statusCodes.isEmpty
+        ? ''
+        : ', status ${statusCodes.take(3).join(', ')}';
 
     return Semantics(
       button: ordens.isNotEmpty,
       label: ordens.isEmpty
           ? 'Dia $day'
-          : 'Dia $day, ${ordens.length} ${ordens.length == 1 ? 'ordem' : 'ordens'}',
+          : 'Dia $day, ${ordens.length} ${ordens.length == 1 ? 'ordem' : 'ordens'}$semanticStatusSuffix',
       child: Material(
         color: cellBg,
         borderRadius: BorderRadius.circular(10),
@@ -272,7 +387,10 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                 width: isToday ? 1.6 : 1.0,
               ),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+            padding: EdgeInsets.symmetric(
+              horizontal: 2,
+              vertical: showStatusDots ? 3 : 1.5,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -280,8 +398,8 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                   fit: BoxFit.scaleDown,
                   child: Container(
                     padding: EdgeInsets.symmetric(
-                      horizontal: isToday ? 5 : 1,
-                      vertical: isToday ? 1 : 0,
+                      horizontal: isToday ? (showStatusDots ? 5 : 3) : 1,
+                      vertical: isToday && showStatusDots ? 1 : 0,
                     ),
                     decoration: isToday
                         ? BoxDecoration(
@@ -295,6 +413,7 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 12,
+                        height: 1.05,
                         color: isToday
                             ? colors.primaryForeground
                             : colors.textPrimary,
@@ -303,40 +422,43 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                   ),
                 ),
                 if (ordens.isNotEmpty) ...[
-                  const SizedBox(height: 3),
+                  SizedBox(height: showStatusDots ? 2 : 1.5),
                   Expanded(
                     child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 1,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: showStatusDots ? 5 : 3.5,
+                              vertical: showStatusDots ? 1 : 0.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: primaryStatusColor.withValues(
+                                alpha: showStatusDots ? 0.14 : 0.18,
                               ),
-                              decoration: BoxDecoration(
-                                color:
-                                    primaryStatusColor.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: primaryStatusColor.withValues(
-                                    alpha: 0.55,
-                                  ),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: primaryStatusColor.withValues(
+                                  alpha: showStatusDots ? 0.55 : 0.72,
                                 ),
-                              ),
-                              child: Text(
-                                '${ordens.length}',
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.textPrimary,
-                                ),
+                                width: showStatusDots ? 1.0 : 1.25,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            child: Text(
+                              '${ordens.length}',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.05,
+                                fontWeight: FontWeight.w700,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (showStatusDots) ...[
+                            const SizedBox(height: 2),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -354,7 +476,7 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                               ],
                             ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ),
@@ -577,10 +699,19 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                 SizedBox(height: isLightNarrow ? 8 : 12),
                 Expanded(
                   child: ListView.builder(
-                    itemCount: ordens.length,
-                    itemBuilder: (context, index) => isLightNarrow
-                        ? _buildLightNarrowOrdemCard(ordens[index])
-                        : _buildOrdemCard(ordens[index]),
+                    itemCount: isLightNarrow ? ordens.length + 1 : ordens.length,
+                    itemBuilder: (context, index) {
+                      if (isLightNarrow) {
+                        if (index == 0) {
+                          return _buildLightNarrowStatusSummary(
+                            sheetContext,
+                            ordens,
+                          );
+                        }
+                        return _buildLightNarrowOrdemCard(ordens[index - 1]);
+                      }
+                      return _buildOrdemCard(ordens[index]);
+                    },
                   ),
                 ),
               ],
@@ -591,11 +722,128 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
     );
   }
 
+  Widget _buildLightNarrowStatusSummary(
+    BuildContext context,
+    List<Ordem> ordens,
+  ) {
+    final colors = context.tfColors;
+    final counts = <String, int>{};
+    for (final o in ordens) {
+      final status = (o.statusSistema ?? '').trim();
+      if (status.isEmpty) continue;
+      counts[status] = (counts[status] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: colors.surfaceSecondary,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: SapTableStyle.enabledBorderColor(context)),
+        ),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: counts.entries.map((entry) {
+            final statusCol = _statusColor(entry.key);
+            final label =
+                entry.value > 1 ? '${entry.key} (${entry.value})' : entry.key;
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: statusCol.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: statusCol.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: statusCol,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLightNarrowOrdemCard(Ordem ordem) {
     final colors = context.tfColors;
     final statusCol = _statusColor(ordem.statusSistema);
     final rawTipo = ordem.tipo?.trim() ?? '';
     final tipoLabel = rawTipo.isEmpty ? '-' : rawTipo.toUpperCase();
+    final statusText = (ordem.statusSistema ?? '').trim();
+
+    final tipoBadge = Container(
+      constraints: const BoxConstraints(maxWidth: 115),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 7,
+        vertical: 3,
+      ),
+      decoration: BoxDecoration(
+        color: statusCol.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: statusCol.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Text(
+        tipoLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w700,
+          fontSize: 11.5,
+        ),
+      ),
+    );
+
+    final copyButton = IconButton(
+      tooltip: 'Copiar número da ordem',
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(
+        minWidth: 40,
+        minHeight: 40,
+      ),
+      icon: Icon(
+        Icons.copy,
+        size: 20,
+        color: colors.primary,
+      ),
+      onPressed: () => _copiar(ordem.ordem),
+    );
+
+    final ordemTextStyle = TextStyle(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w700,
+      fontSize: 14,
+    );
 
     return Card(
       color: colors.surfaceSecondary,
@@ -614,61 +862,88 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    constraints: const BoxConstraints(maxWidth: 115),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusCol.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: statusCol.withValues(alpha: 0.45),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final textScaler = MediaQuery.textScalerOf(context);
+                  final textDirection = Directionality.of(context);
+                  final defaultTextStyle = DefaultTextStyle.of(context).style;
+                  final tipoPainter = TextPainter(
+                    text: TextSpan(
+                      text: tipoLabel,
+                      style: defaultTextStyle.merge(
+                        const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      tipoLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11.5,
+                    textDirection: textDirection,
+                    textScaler: textScaler,
+                    maxLines: 1,
+                  )..layout(maxWidth: 100);
+                  final ordemPainter = TextPainter(
+                    text: TextSpan(
+                      text: ordem.ordem,
+                      style: defaultTextStyle.merge(ordemTextStyle),
+                    ),
+                    textDirection: textDirection,
+                    textScaler: textScaler,
+                    maxLines: 1,
+                  )..layout();
+
+                  final neededInlineWidth =
+                      (tipoPainter.width + 16).clamp(0.0, 115.0) +
+                          8 +
+                          ordemPainter.width +
+                          48;
+                  tipoPainter.dispose();
+                  ordemPainter.dispose();
+                  final stackOrdemBelow =
+                      neededInlineWidth > constraints.maxWidth;
+
+                  if (stackOrdemBelow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            tipoBadge,
+                            const Spacer(),
+                            copyButton,
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            ordem.ordem,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ordemTextStyle,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      tipoBadge,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ordem.ordem,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ordemTextStyle,
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      ordem.ordem,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Copiar número da ordem',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    icon: Icon(
-                      Icons.copy,
-                      size: 20,
-                      color: colors.primary,
-                    ),
-                    onPressed: () => _copiar(ordem.ordem),
-                  ),
-                ],
+                      copyButton,
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 4),
               Padding(
@@ -712,31 +987,45 @@ class _OrdemCalendarViewState extends State<OrdemCalendarView> {
                           fontSize: 12.5,
                         ),
                       ),
-                    if ((ordem.statusSistema ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: statusCol,
-                              shape: BoxShape.circle,
-                            ),
+                    if (statusText.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusCol.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: statusCol.withValues(alpha: 0.45),
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Status: ${ordem.statusSistema}',
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: statusCol,
+                                shape: BoxShape.circle,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Status: $statusText',
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ],

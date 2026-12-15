@@ -338,7 +338,6 @@ class _NotaComparadorVisualDialogState extends State<NotaComparadorVisualDialog>
 
   // Estado Geral de Interface
   LadoComparadorAtivo _ladoAtivo = LadoComparadorAtivo.historico;
-  final FocusNode _focusNode = FocusNode();
 
   @override
   void initState() {
@@ -359,7 +358,6 @@ class _NotaComparadorVisualDialogState extends State<NotaComparadorVisualDialog>
   void dispose() {
     _controllerAtual.dispose();
     _controllerHistorico.dispose();
-    _focusNode.dispose();
     super.dispose();
   }
 
@@ -596,12 +594,20 @@ class _NotaComparadorVisualDialogState extends State<NotaComparadorVisualDialog>
   // ---------------------------------------------------------------------------
   // GESTÃO DE ATALHOS DE TECLADO (Itens 45, 46, 47)
   // ---------------------------------------------------------------------------
-  void _lidarComTeclado(KeyEvent event) {
-    if (event is! KeyDownEvent) return;
-
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
+  void _fechar() {
+    if (ModalRoute.isCurrentOf(context) == true) {
       Navigator.of(context).pop();
-    } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
+    }
+  }
+
+  KeyEventResult _lidarComTeclado(FocusNode node, KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyDownEvent) _fechar();
+      return KeyEventResult.handled;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    if (event.logicalKey == LogicalKeyboardKey.keyR) {
       _rotacionarLado(_ladoAtivo);
     } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
         _ladoAtivo == LadoComparadorAtivo.historico) {
@@ -622,12 +628,13 @@ class _NotaComparadorVisualDialogState extends State<NotaComparadorVisualDialog>
         event.logicalKey == LogicalKeyboardKey.numpad0) {
       _resetLado(_ladoAtivo);
     }
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
-    return KeyboardListener(
-      focusNode: _focusNode,
+    return Focus(
+      skipTraversal: true,
       autofocus: true,
       onKeyEvent: _lidarComTeclado,
       child: Dialog(
@@ -742,7 +749,7 @@ class _NotaComparadorVisualDialogState extends State<NotaComparadorVisualDialog>
           IconButton(
             icon: const Icon(Icons.close, color: Colors.white70),
             tooltip: 'Fechar (Esc)',
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _fechar,
           ),
         ],
       ),

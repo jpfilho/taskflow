@@ -62,6 +62,9 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   final Set<String> _mesesComCapacidadeExpandida = {};
   final Set<String> _carregandoCapacidadeMeses = {};
   final Set<String> _falhasCapacidadeMeses = {};
+  final Map<String, int> _capacidadeRequestIdPorMes = {};
+  int _capacidadeRequestSeq = 0;
+  int _carregarDadosSeq = 0;
   bool _secaoCapacidadeAberta = false;
 
   // Filtros ativos
@@ -75,6 +78,21 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
 
   // Filtro rápido ativado ao clicar nos cards gerenciais (ex: 'programadas', 'nao_programadas', 'vencidas_risco', 'sem_estimativa', 'regular', etc.)
   String? _filtroCardAtivo;
+
+  static const double _kpiSingleColumnEffectiveBreakpoint = 300.0;
+  static const double _narrowLightSectionEffectiveBreakpoint = 520.0;
+  static const double _narrowLightHeaderEffectiveBreakpoint = 680.0;
+
+  bool _isTemaClaroAtivo(BuildContext context) {
+    return ThemeService.getCurrentTheme() == AppTheme.light &&
+        Theme.of(context).brightness == Brightness.light;
+  }
+
+  double _larguraEfetivaLocal(BuildContext context, BoxConstraints constraints) {
+    if (!constraints.hasBoundedWidth) return double.infinity;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return constraints.maxWidth / (textScale > 1.0 ? textScale : 1.0);
+  }
 
   void _alternarFiltroCard(String? filtro) {
     setState(() {
@@ -202,6 +220,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   }
 
   Future<void> _carregarDados({bool forcar = false}) async {
+    final seq = ++_carregarDadosSeq;
     setState(() {
       _carregando = true;
       _erro = null;
@@ -213,7 +232,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           filtro: _filtro,
           forcarAtualizacao: forcar,
         );
-        if (mounted) {
+        if (mounted && seq == _carregarDadosSeq) {
           setState(() {
             _resultado = res;
             _carregando = false;
@@ -225,7 +244,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           filtro: _filtro,
           forcarAtualizacao: forcar,
         );
-        if (mounted) {
+        if (mounted && seq == _carregarDadosSeq) {
           setState(() {
             _carteiraResult = res;
             _resultado = res.backlogMacro;
@@ -234,7 +253,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         }
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && seq == _carregarDadosSeq) {
         setState(() {
           _erro = 'Não foi possível carregar o Planejamento Macro.\n${e.toString()}';
           _carregando = false;
@@ -244,7 +263,22 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   }
 
   void _aplicarFiltroNav(String aba, {int? mes, int? ano}) {
+    final mesmaSelecao = _abaNavegacaoAtiva == aba &&
+        _mesFiltroNav == mes &&
+        _anoFiltroNav == ano;
+    final chaveAnterior = (_abaNavegacaoAtiva == 'mes_ano' &&
+            _anoFiltroNav != null &&
+            _mesFiltroNav != null)
+        ? '${_anoFiltroNav}_${_mesFiltroNav}'
+        : null;
+
     setState(() {
+      if (!mesmaSelecao && chaveAnterior != null) {
+        _capacidadeRequestIdPorMes.remove(chaveAnterior);
+        _carregandoCapacidadeMeses.remove(chaveAnterior);
+        _mesesComCapacidadeExpandida.remove(chaveAnterior);
+      }
+
       _abaNavegacaoAtiva = aba;
       _mesFiltroNav = mes;
       _anoFiltroNav = ano;
@@ -280,8 +314,11 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
 
     if (aba == 'mes_ano' && mes != null && ano != null) {
       if (widget.carteiraService != null || widget.backlogService == null) {
-        _mesesComCapacidadeExpandida.add('${ano}_$mes');
-        _carregarCapacidadeParaMes(ano, mes);
+        final chaveNova = '${ano}_$mes';
+        _mesesComCapacidadeExpandida.add(chaveNova);
+        if (!mesmaSelecao || !_falhasCapacidadeMeses.contains(chaveNova)) {
+          _carregarCapacidadeParaMes(ano, mes);
+        }
       }
     }
 
@@ -294,10 +331,36 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     }
     final chave = '${ano}_$mes';
     if (!forcar && _balancosCapacidade.containsKey(chave)) return;
-    if (_carregandoCapacidadeMeses.contains(chave)) return;
+    if (!forcar && _carregandoCapacidadeMeses.contains(chave)) return;
 
-    _carregandoCapacidadeMeses.add(chave);
-    _falhasCapacidadeMeses.remove(chave);
+    final reqId = ++_capacidadeRequestSeq;
+    _capacidadeRequestIdPorMes[chave] = reqId;
+    final iniciadoNaVisaoMensal = _abaNavegacaoAtiva == 'mes_ano' &&
+        _anoFiltroNav == ano &&
+        _mesFiltroNav == mes;
+
+    if (mounted) {
+      setState(() {
+        _carregandoCapacidadeMeses.add(chave);
+        _falhasCapacidadeMeses.remove(chave);
+      });
+    } else {
+      _carregandoCapacidadeMeses.add(chave);
+      _falhasCapacidadeMeses.remove(chave);
+    }
+
+    bool isRequisicaoAtual() {
+      if (!mounted || _capacidadeRequestIdPorMes[chave] != reqId) {
+        return false;
+      }
+      if (iniciadoNaVisaoMensal &&
+          (_abaNavegacaoAtiva != 'mes_ano' ||
+              _anoFiltroNav != ano ||
+              _mesFiltroNav != mes)) {
+        return false;
+      }
+      return true;
+    }
 
     try {
       final cal = _capacidadeService.calcularCalendarioMes(ano: ano, mes: mes);
@@ -310,6 +373,8 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           aplicarPerfil: true,
         ),
       ]);
+      if (!isRequisicaoAtual()) return;
+
       final todosExec = results[0] as dynamic;
       var todasEq = results[1] as dynamic;
       final tarefas = results[2] as dynamic;
@@ -381,21 +446,27 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         config: _configCapacidade,
       );
 
-      if (mounted) {
+      if (isRequisicaoAtual()) {
         setState(() {
+          _carregandoCapacidadeMeses.remove(chave);
+          _falhasCapacidadeMeses.remove(chave);
           _balancosCapacidade[chave] = bal;
           _executoresPorMes[chave] = caps;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (isRequisicaoAtual()) {
         setState(() {
+          _carregandoCapacidadeMeses.remove(chave);
           _falhasCapacidadeMeses.add(chave);
           _mesesComCapacidadeExpandida.remove(chave);
         });
       }
     } finally {
-      _carregandoCapacidadeMeses.remove(chave);
+      if (_capacidadeRequestIdPorMes[chave] == reqId) {
+        _capacidadeRequestIdPorMes.remove(chave);
+        _carregandoCapacidadeMeses.remove(chave);
+      }
     }
   }
 
@@ -483,6 +554,9 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                     );
                     _balancosCapacidade.clear();
                     _executoresPorMes.clear();
+                    _falhasCapacidadeMeses.clear();
+                    _capacidadeRequestIdPorMes.clear();
+                    _carregandoCapacidadeMeses.clear();
                   });
                   Navigator.of(ctx).pop();
                   if (_mesFiltroNav != null && _anoFiltroNav != null) {
@@ -506,25 +580,33 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     super.build(context);
     final theme = Theme.of(context);
     final ext = theme.extension<TaskFlowThemeExtension>();
-    final isDesktop = MediaQuery.of(context).size.width >= 900;
 
-    return Scaffold(
-      backgroundColor: ext?.colors.background ?? theme.scaffoldBackgroundColor,
-      body: Column(
-        children: [
-          // 1. Cabeçalho Oficial
-          _buildHeader(context, isDesktop),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.of(context).size.width;
+        final isDesktop = localWidth >= 900;
 
-          // 2. Barra de Navegação Temporal / Meses
-          if (!_carregando && _resultado != null)
-            _buildNavegacaoTemporal(context, ext),
+        return Scaffold(
+          backgroundColor: ext?.colors.background ?? theme.scaffoldBackgroundColor,
+          body: Column(
+            children: [
+              // 1. Cabeçalho Oficial
+              _buildHeader(context, isDesktop),
 
-          // 3. Conteúdo Principal (KPIs + Lista de Meses e Grupos)
-          Expanded(
-            child: _buildCorpo(context, ext, isDesktop),
+              // 2. Barra de Navegação Temporal / Meses
+              if (!_carregando && _resultado != null)
+                _buildNavegacaoTemporal(context, ext, isDesktop),
+
+              // 3. Conteúdo Principal (KPIs + Lista de Meses e Grupos)
+              Expanded(
+                child: _buildCorpo(context, ext, isDesktop),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -552,7 +634,11 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   // ===========================================================================
   // 2. NAVEGAÇÃO TEMPORAL
   // ===========================================================================
-  Widget _buildNavegacaoTemporal(BuildContext context, TaskFlowThemeExtension? ext) {
+  Widget _buildNavegacaoTemporal(
+    BuildContext context,
+    TaskFlowThemeExtension? ext,
+    bool isDesktop,
+  ) {
     if (_resultado == null) return const SizedBox.shrink();
 
     final listaTabs = <Widget>[
@@ -595,6 +681,34 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           count: _resultado!.semPrevisao!.totalGrupos,
           ativo: _abaNavegacaoAtiva == 'sem_previsao',
           onTap: () => _aplicarFiltroNav('sem_previsao'),
+        ),
+      );
+    }
+
+    final isLightTheme = _isTemaClaroAtivo(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final useFlexibleHeightLight =
+        isLightTheme && (textScale > 1.0 || !isDesktop);
+
+    if (useFlexibleHeightLight) {
+      return Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: ext?.colors.surface ?? Theme.of(context).cardColor,
+          border: Border(
+            bottom: BorderSide(
+              color: ext?.colors.borderSubtle ?? Colors.grey.shade300,
+              width: 1,
+            ),
+          ),
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: listaTabs,
+          ),
         ),
       );
     }
@@ -776,33 +890,23 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         _buildKpisGlobais(context, ext, isDesktop),
         if (_filtroCardAtivo != null) ...[
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.blue.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.filter_alt, size: 16, color: Colors.blue.shade800),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Filtro ativo: ${_descreverFiltro(_filtroCardAtivo!)} (exibindo apenas demandas correspondentes)',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
-                  ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => _alternarFiltroCard(null),
-                    mouseCursor: SystemMouseCursors.click,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+                  constraints.hasBoundedWidth &&
+                  _larguraEfetivaLocal(context, constraints) < _narrowLightSectionEffectiveBreakpoint;
+              final clearButton = Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => _alternarFiltroCard(null),
+                  mouseCursor: SystemMouseCursors.click,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
                           'Limpar filtro',
+                          softWrap: true,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.bold,
@@ -810,14 +914,61 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                             decoration: TextDecoration.underline,
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.close, size: 14, color: Colors.blue.shade800),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Icons.close, size: 14, color: Colors.blue.shade800),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              );
+
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.blue.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                ),
+                child: useNarrowLightLayout
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Icon(Icons.filter_alt, size: 16, color: Colors.blue.shade800),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Filtro ativo: ${_descreverFiltro(_filtroCardAtivo!)} (exibindo apenas demandas correspondentes)',
+                                  softWrap: true,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          clearButton,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Icon(Icons.filter_alt, size: 16, color: Colors.blue.shade800),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Filtro ativo: ${_descreverFiltro(_filtroCardAtivo!)} (exibindo apenas demandas correspondentes)',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                            ),
+                          ),
+                          clearButton,
+                        ],
+                      ),
+              );
+            },
           ),
         ],
         const SizedBox(height: 16),
@@ -913,9 +1064,22 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     // 6. Balanço de Capacidade do Mês
     final chaveCap = '${ano}_$mes';
     final bal = _balancosCapacidade[chaveCap];
-    if (bal == null && !_carregandoCapacidadeMeses.contains(chaveCap)) {
+    final usaCarteiraCapacidade =
+        widget.carteiraService != null || widget.backlogService == null;
+    if (usaCarteiraCapacidade &&
+        bal == null &&
+        !_carregandoCapacidadeMeses.contains(chaveCap) &&
+        !_falhasCapacidadeMeses.contains(chaveCap)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _carregarCapacidadeParaMes(ano, mes);
+        if (mounted &&
+            _abaNavegacaoAtiva == 'mes_ano' &&
+            _anoFiltroNav == ano &&
+            _mesFiltroNav == mes &&
+            !_balancosCapacidade.containsKey(chaveCap) &&
+            !_carregandoCapacidadeMeses.contains(chaveCap) &&
+            !_falhasCapacidadeMeses.contains(chaveCap)) {
+          _carregarCapacidadeParaMes(ano, mes);
+        }
       });
     }
 
@@ -939,103 +1103,128 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (isDesktop)
-                Row(
-                  children: [
-                    Icon(Icons.calendar_month, color: ext?.colors.primary ?? Theme.of(context).primaryColor, size: 22),
-                    const SizedBox(width: 10),
-                    Text(
-                      nomeMesFormatado.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                        color: ext?.colors.textPrimary ?? Colors.black87,
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: (totalProgramadas == totalDemandas && totalDemandas > 0)
-                            ? (ext?.colors.success ?? Colors.green.shade700).withValues(alpha: 0.12)
-                            : (ext?.colors.primary ?? Colors.blue).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: (totalProgramadas == totalDemandas && totalDemandas > 0)
-                              ? (ext?.colors.success ?? Colors.green.shade700)
-                              : (ext?.colors.primary ?? Colors.blue),
-                          width: 1,
-                        ),
-                      ),
-                      child: Text(
-                        totalProgramadas == totalDemandas && totalDemandas > 0
-                            ? 'Todas as demandas estão programadas'
-                            : 'Cobertura de Programação: $totalProgramadas de $totalDemandas',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: (totalProgramadas == totalDemandas && totalDemandas > 0)
-                              ? (ext?.colors.success ?? Colors.green.shade700)
-                              : (ext?.colors.primary ?? Colors.blue.shade800),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isLightTheme = _isTemaClaroAtivo(context);
+                  final effectiveWidth = _larguraEfetivaLocal(context, constraints);
+                  final useDesktopHeader = isDesktop &&
+                      (!isLightTheme ||
+                          !constraints.hasBoundedWidth ||
+                          effectiveWidth >= _narrowLightHeaderEffectiveBreakpoint);
+                  final allowNaturalWrap = isLightTheme && !useDesktopHeader;
+
+                  if (useDesktopHeader) {
+                    return Row(
                       children: [
-                        Icon(Icons.calendar_month, color: ext?.colors.primary ?? Theme.of(context).primaryColor, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            nomeMesFormatado.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                              color: ext?.colors.textPrimary ?? Colors.black87,
+                        Icon(Icons.calendar_month, color: ext?.colors.primary ?? Theme.of(context).primaryColor, size: 22),
+                        const SizedBox(width: 10),
+                        Text(
+                          nomeMesFormatado.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                            color: ext?.colors.textPrimary ?? Colors.black87,
+                          ),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (totalProgramadas == totalDemandas && totalDemandas > 0)
+                                ? (ext?.colors.success ?? Colors.green.shade700).withValues(alpha: 0.12)
+                                : (ext?.colors.primary ?? Colors.blue).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: (totalProgramadas == totalDemandas && totalDemandas > 0)
+                                  ? (ext?.colors.success ?? Colors.green.shade700)
+                                  : (ext?.colors.primary ?? Colors.blue),
+                              width: 1,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          ),
+                          child: Text(
+                            totalProgramadas == totalDemandas && totalDemandas > 0
+                                ? 'Todas as demandas estão programadas'
+                                : 'Cobertura de Programação: $totalProgramadas de $totalDemandas',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: (totalProgramadas == totalDemandas && totalDemandas > 0)
+                                  ? (ext?.colors.success ?? Colors.green.shade700)
+                                  : (ext?.colors.primary ?? Colors.blue.shade800),
+                            ),
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: (totalProgramadas == totalDemandas && totalDemandas > 0)
-                            ? (ext?.colors.success ?? Colors.green.shade700).withValues(alpha: 0.12)
-                            : (ext?.colors.primary ?? Colors.blue).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
+                    );
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: allowNaturalWrap
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.only(top: allowNaturalWrap ? 2 : 0),
+                            child: Icon(
+                              Icons.calendar_month,
+                              color: ext?.colors.primary ?? Theme.of(context).primaryColor,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              nomeMesFormatado.toUpperCase(),
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                                color: ext?.colors.textPrimary ?? Colors.black87,
+                              ),
+                              maxLines: allowNaturalWrap ? null : 1,
+                              overflow: allowNaturalWrap ? null : TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
                           color: (totalProgramadas == totalDemandas && totalDemandas > 0)
-                              ? (ext?.colors.success ?? Colors.green.shade700)
-                              : (ext?.colors.primary ?? Colors.blue),
-                          width: 1,
+                              ? (ext?.colors.success ?? Colors.green.shade700).withValues(alpha: 0.12)
+                              : (ext?.colors.primary ?? Colors.blue).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: (totalProgramadas == totalDemandas && totalDemandas > 0)
+                                ? (ext?.colors.success ?? Colors.green.shade700)
+                                : (ext?.colors.primary ?? Colors.blue),
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          totalProgramadas == totalDemandas && totalDemandas > 0
+                              ? 'Todas as demandas estão programadas'
+                              : 'Cobertura de Programação: $totalProgramadas de $totalDemandas',
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            color: (totalProgramadas == totalDemandas && totalDemandas > 0)
+                                ? (ext?.colors.success ?? Colors.green.shade700)
+                                : (ext?.colors.primary ?? Colors.blue.shade800),
+                          ),
                         ),
                       ),
-                      child: Text(
-                        totalProgramadas == totalDemandas && totalDemandas > 0
-                            ? 'Todas as demandas estão programadas'
-                            : 'Cobertura de Programação: $totalProgramadas de $totalDemandas',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: (totalProgramadas == totalDemandas && totalDemandas > 0)
-                              ? (ext?.colors.success ?? Colors.green.shade700)
-                              : (ext?.colors.primary ?? Colors.blue.shade800),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 14),
 
               // Grid de Primeiro Nível (Decisão Gerencial - Regra 7)
@@ -1202,42 +1391,82 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.event_busy, color: Colors.amber.shade900, size: 24),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+                      constraints.hasBoundedWidth &&
+                      _larguraEfetivaLocal(context, constraints) < _narrowLightHeaderEffectiveBreakpoint;
+                  final titulo = Row(
+                    crossAxisAlignment: useNarrowLightLayout
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(top: useNarrowLightLayout ? 2 : 0),
+                        child: Icon(Icons.event_busy, color: Colors.amber.shade900, size: 24),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'SEM PREVISÃO',
+                              softWrap: true,
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                            ),
+                            Text(
+                              'Demandas que ainda não possuem horizonte gerencial de atendimento.',
+                              softWrap: true,
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                  final botaoLote =
+                      (_resultado?.semPrevisao != null && _resultado!.semPrevisao!.grupos.isNotEmpty)
+                          ? ElevatedButton.icon(
+                              onPressed: () {
+                                final gAvulso = _resultado!.semPrevisao!.grupos.firstWhere(
+                                  (g) => g.id.startsWith('avulsas_'),
+                                  orElse: () => _resultado!.semPrevisao!.grupos.first,
+                                );
+                                _definirPrevisaoLote(context, gAvulso);
+                              },
+                              icon: const Icon(Icons.calendar_month, size: 16),
+                              label: const Text('Definir Previsão em Lote', softWrap: true),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: ext?.colors.primary ?? Theme.of(context).primaryColor,
+                                foregroundColor: Colors.white,
+                              ),
+                            )
+                          : null;
+
+                  if (useNarrowLightLayout) {
+                    return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'SEM PREVISÃO',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 0.5),
-                        ),
-                        Text(
-                          'Demandas que ainda não possuem horizonte gerencial de atendimento.',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                        ),
+                        titulo,
+                        if (botaoLote != null) ...[
+                          const SizedBox(height: 10),
+                          botaoLote,
+                        ],
                       ],
-                    ),
-                  ),
-                  if (_resultado?.semPrevisao != null && _resultado!.semPrevisao!.grupos.isNotEmpty)
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        final gAvulso = _resultado!.semPrevisao!.grupos.firstWhere(
-                          (g) => g.id.startsWith('avulsas_'),
-                          orElse: () => _resultado!.semPrevisao!.grupos.first,
-                        );
-                        _definirPrevisaoLote(context, gAvulso);
-                      },
-                      icon: const Icon(Icons.calendar_month, size: 16),
-                      label: const Text('Definir Previsão em Lote'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: ext?.colors.primary ?? Theme.of(context).primaryColor,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                ],
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      Expanded(child: titulo),
+                      if (botaoLote != null) ...[
+                        const SizedBox(width: 12),
+                        botaoLote,
+                      ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 14),
 
@@ -1317,9 +1546,12 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                   children: [
                     const Icon(Icons.list_alt, size: 18),
                     const SizedBox(width: 8),
-                    Text(
-                      'Demandas Aguardando Previsão (${notasFiltradas.length})',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Text(
+                        'Demandas Aguardando Previsão (${notasFiltradas.length})',
+                        softWrap: true,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ],
                 ),
@@ -1327,34 +1559,23 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
               if (_filtroCardAtivo != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.filter_alt, size: 14, color: Colors.blue.shade800),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Filtro ativo: ${_descreverFiltro(_filtroCardAtivo!)} (${notasFiltradas.length} de $totalSemPrevisao demandas)',
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue.shade900),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: () => _alternarFiltroCard(null),
-                            mouseCursor: SystemMouseCursors.click,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+                          constraints.hasBoundedWidth &&
+                          _larguraEfetivaLocal(context, constraints) < _narrowLightSectionEffectiveBreakpoint;
+                      final clearButton = Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => _alternarFiltroCard(null),
+                          mouseCursor: SystemMouseCursors.click,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
                                   'Limpar filtro',
+                                  softWrap: true,
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -1362,14 +1583,62 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                                     decoration: TextDecoration.underline,
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                Icon(Icons.close, size: 14, color: Colors.blue.shade800),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(Icons.close, size: 14, color: Colors.blue.shade800),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      );
+
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                        ),
+                        child: useNarrowLightLayout
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Icon(Icons.filter_alt, size: 14, color: Colors.blue.shade800),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'Filtro ativo: ${_descreverFiltro(_filtroCardAtivo!)} (${notasFiltradas.length} de $totalSemPrevisao demandas)',
+                                          softWrap: true,
+                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue.shade900),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  clearButton,
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Icon(Icons.filter_alt, size: 14, color: Colors.blue.shade800),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Filtro ativo: ${_descreverFiltro(_filtroCardAtivo!)} (${notasFiltradas.length} de $totalSemPrevisao demandas)',
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue.shade900),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  clearButton,
+                                ],
+                              ),
+                      );
+                    },
                   ),
                 ),
               const Divider(height: 1),
@@ -1435,81 +1704,108 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     String? filtroCardAtivo,
     ValueChanged<String?>? onSelecionarFiltro,
   }) {
-    final cards = [
-      _buildCardKpiDecisao(
-        label: 'Demandas Previstas',
-        valor: totalDemandas.toString(),
-        subtitulo: 'Total do mês',
-        icon: Icons.assignment_outlined,
-        cor: ext?.colors.primary ?? Theme.of(context).primaryColor,
-        selecionado: filtroCardAtivo == null,
-        onTap: () => onSelecionarFiltro?.call(null),
-      ),
-      _buildCardKpiDecisao(
-        label: 'Programadas',
-        valor: totalProgramadas.toString(),
-        subtitulo: totalDemandas > 0
-            ? '${((totalProgramadas / totalDemandas) * 100).toStringAsFixed(0)}% da carteira'
-            : '0%',
-        icon: Icons.task_alt,
-        cor: ext?.colors.success ?? Colors.green.shade700,
-        selecionado: filtroCardAtivo == 'programadas',
-        onTap: () => onSelecionarFiltro?.call('programadas'),
-      ),
-      _buildCardKpiDecisao(
-        label: 'Ainda Não Programadas',
-        valor: totalNaoProgramadas.toString(),
-        subtitulo: totalNaoProgramadas > 0 ? 'Requer programação' : 'Nenhuma pendente',
-        icon: Icons.pending_actions,
-        cor: totalNaoProgramadas > 0 ? (ext?.colors.danger ?? Colors.red.shade700) : Colors.grey.shade600,
-        destaque: totalNaoProgramadas > 0,
-        selecionado: filtroCardAtivo == 'nao_programadas',
-        onTap: () => onSelecionarFiltro?.call('nao_programadas'),
-      ),
-      _buildCardKpiDecisao(
-        label: 'Vencidas / Em Risco',
-        valor: totalVencidasOuRisco.toString(),
-        subtitulo: totalVencidasOuRisco > 0 ? 'Atraso ou prazo crítico' : 'Sem risco de prazo',
-        icon: Icons.warning_amber_rounded,
-        cor: totalVencidasOuRisco > 0 ? Colors.orange.shade900 : Colors.grey.shade600,
-        destaque: totalVencidasOuRisco > 0,
-        selecionado: filtroCardAtivo == 'vencidas_risco',
-        onTap: () => onSelecionarFiltro?.call('vencidas_risco'),
-      ),
-      _buildCardKpiDecisao(
-        label: 'Sem Estimativa',
-        valor: totalSemEstimativa.toString(),
-        subtitulo: totalSemEstimativa > 0 ? 'Não dimensionadas' : '100% dimensionadas',
-        icon: Icons.hourglass_empty,
-        cor: totalSemEstimativa > 0 ? Colors.amber.shade900 : Colors.grey.shade600,
-        selecionado: filtroCardAtivo == 'sem_estimativa',
-        onTap: () => onSelecionarFiltro?.call('sem_estimativa'),
-      ),
-    ];
+    final isLightTheme = _isTemaClaroAtivo(context);
 
-    if (isDesktop) {
-      return Row(
-        children: cards
-            .map((c) => Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveWidth = _larguraEfetivaLocal(context, constraints);
+        final useDesktopRow = isDesktop &&
+            (!isLightTheme ||
+                !constraints.hasBoundedWidth ||
+                effectiveWidth >= 760.0);
+        final allowWrap = isLightTheme && !useDesktopRow;
+
+        final cards = [
+          _buildCardKpiDecisao(
+            label: 'Demandas Previstas',
+            valor: totalDemandas.toString(),
+            subtitulo: 'Total do mês',
+            icon: Icons.assignment_outlined,
+            cor: ext?.colors.primary ?? Theme.of(context).primaryColor,
+            selecionado: filtroCardAtivo == null,
+            allowWrap: allowWrap,
+            onTap: () => onSelecionarFiltro?.call(null),
+          ),
+          _buildCardKpiDecisao(
+            label: 'Programadas',
+            valor: totalProgramadas.toString(),
+            subtitulo: totalDemandas > 0
+                ? '${((totalProgramadas / totalDemandas) * 100).toStringAsFixed(0)}% da carteira'
+                : '0%',
+            icon: Icons.task_alt,
+            cor: ext?.colors.success ?? Colors.green.shade700,
+            selecionado: filtroCardAtivo == 'programadas',
+            allowWrap: allowWrap,
+            onTap: () => onSelecionarFiltro?.call('programadas'),
+          ),
+          _buildCardKpiDecisao(
+            label: 'Ainda Não Programadas',
+            valor: totalNaoProgramadas.toString(),
+            subtitulo: totalNaoProgramadas > 0 ? 'Requer programação' : 'Nenhuma pendente',
+            icon: Icons.pending_actions,
+            cor: totalNaoProgramadas > 0 ? (ext?.colors.danger ?? Colors.red.shade700) : Colors.grey.shade600,
+            destaque: totalNaoProgramadas > 0,
+            selecionado: filtroCardAtivo == 'nao_programadas',
+            allowWrap: allowWrap,
+            onTap: () => onSelecionarFiltro?.call('nao_programadas'),
+          ),
+          _buildCardKpiDecisao(
+            label: 'Vencidas / Em Risco',
+            valor: totalVencidasOuRisco.toString(),
+            subtitulo: totalVencidasOuRisco > 0 ? 'Atraso ou prazo crítico' : 'Sem risco de prazo',
+            icon: Icons.warning_amber_rounded,
+            cor: totalVencidasOuRisco > 0 ? Colors.orange.shade900 : Colors.grey.shade600,
+            destaque: totalVencidasOuRisco > 0,
+            selecionado: filtroCardAtivo == 'vencidas_risco',
+            allowWrap: allowWrap,
+            onTap: () => onSelecionarFiltro?.call('vencidas_risco'),
+          ),
+          _buildCardKpiDecisao(
+            label: 'Sem Estimativa',
+            valor: totalSemEstimativa.toString(),
+            subtitulo: totalSemEstimativa > 0 ? 'Não dimensionadas' : '100% dimensionadas',
+            icon: Icons.hourglass_empty,
+            cor: totalSemEstimativa > 0 ? Colors.amber.shade900 : Colors.grey.shade600,
+            selecionado: filtroCardAtivo == 'sem_estimativa',
+            allowWrap: allowWrap,
+            onTap: () => onSelecionarFiltro?.call('sem_estimativa'),
+          ),
+        ];
+
+        if (useDesktopRow) {
+          return Row(
+            children: cards
+                .map((c) => Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: c,
+                      ),
+                    ))
+                .toList(),
+          );
+        }
+
+        const spacing = 8.0;
+        final availableWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : (MediaQuery.of(context).size.width - 66).clamp(160.0, double.infinity);
+        final columns = (isLightTheme && effectiveWidth < _kpiSingleColumnEffectiveBreakpoint) ? 1 : 2;
+        final cardWidth = columns == 1
+            ? availableWidth
+            : ((availableWidth - spacing) / 2).floorToDouble();
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: cards
+              .map((c) => SizedBox(
+                    width: cardWidth,
                     child: c,
-                  ),
-                ))
-            .toList(),
-      );
-    } else {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: cards
-            .map((c) => SizedBox(
-                  width: (MediaQuery.of(context).size.width - 48) / 2,
-                  child: c,
-                ))
-            .toList(),
-      );
-    }
+                  ))
+              .toList(),
+        );
+      },
+    );
   }
 
   Widget _buildCardKpiDecisao({
@@ -1520,6 +1816,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     required Color cor,
     bool destaque = false,
     bool selecionado = false,
+    bool allowWrap = false,
     VoidCallback? onTap,
   }) {
     final container = Container(
@@ -1551,29 +1848,36 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: allowWrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
             children: [
               Flexible(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: allowWrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
                   children: [
                     Flexible(
                       child: Text(
                         label,
+                        softWrap: true,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: selecionado ? FontWeight.bold : FontWeight.w600,
                           color: selecionado ? cor : Colors.grey.shade700,
                         ),
-                        overflow: TextOverflow.ellipsis,
+                        overflow: allowWrap ? null : TextOverflow.ellipsis,
                       ),
                     ),
                     if (selecionado) ...[
                       const SizedBox(width: 4),
-                      Icon(Icons.check_circle, size: 12, color: cor),
+                      Padding(
+                        padding: EdgeInsets.only(top: allowWrap ? 2 : 0),
+                        child: Icon(Icons.check_circle, size: 12, color: cor),
+                      ),
                     ],
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
               Icon(icon, size: 16, color: cor),
             ],
           ),
@@ -1585,12 +1889,13 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           const SizedBox(height: 2),
           Text(
             selecionado ? 'Filtro aplicado (clique p/ alternar)' : subtitulo,
+            softWrap: true,
             style: TextStyle(
               fontSize: 10,
               fontWeight: selecionado ? FontWeight.w600 : FontWeight.normal,
               color: selecionado ? cor : Colors.grey.shade600,
             ),
-            overflow: TextOverflow.ellipsis,
+            overflow: allowWrap ? null : TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -1747,9 +2052,12 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                   children: [
                     const Icon(Icons.circle, size: 10, color: Colors.red),
                     const SizedBox(width: 5),
-                    Text(
-                      'Precisa de ação: $precisaAcao',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red),
+                    Flexible(
+                      child: Text(
+                        'Precisa de ação: $precisaAcao',
+                        softWrap: true,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.red),
+                      ),
                     ),
                   ],
                 ),
@@ -1774,9 +2082,12 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                   children: [
                     Icon(Icons.circle, size: 10, color: Colors.orange.shade800),
                     const SizedBox(width: 5),
-                    Text(
-                      'Em risco: $emRisco',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange.shade800),
+                    Flexible(
+                      child: Text(
+                        'Em risco: $emRisco',
+                        softWrap: true,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange.shade800),
+                      ),
                     ),
                   ],
                 ),
@@ -1801,9 +2112,12 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                   children: [
                     Icon(Icons.circle, size: 10, color: Colors.green.shade700),
                     const SizedBox(width: 5),
-                    Text(
-                      'Regular: $regular',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green.shade700),
+                    Flexible(
+                      child: Text(
+                        'Regular: $regular',
+                        softWrap: true,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.green.shade700),
+                      ),
                     ),
                   ],
                 ),
@@ -1827,42 +2141,100 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     required int totalDemandas,
   }) {
     if (bal == null) {
+      final isCarregando = _carregandoCapacidadeMeses.contains(chaveCap);
+      final hasFalha = !isCarregando && _falhasCapacidadeMeses.contains(chaveCap);
+      final corDestaque = hasFalha
+          ? (ext?.colors.danger ?? Colors.red.shade700)
+          : (ext?.colors.primary ?? Colors.blue);
+
       return Container(
+        key: Key('capacidade_estado_${ano}_$mes'),
         decoration: BoxDecoration(
           color: ext?.colors.surface ?? Theme.of(context).cardColor,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: ext?.colors.borderSubtle ?? Colors.grey.shade300),
+          border: Border.all(
+            color: hasFalha
+                ? corDestaque.withValues(alpha: 0.45)
+                : (ext?.colors.borderSubtle ?? Colors.grey.shade300),
+          ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Icon(Icons.speed, size: 20, color: ext?.colors.primary ?? Colors.blue),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+                constraints.hasBoundedWidth &&
+                _larguraEfetivaLocal(context, constraints) < 420.0;
+            final carregarButton = !isCarregando
+                ? TextButton.icon(
+                    icon: const Icon(Icons.refresh, size: 14),
+                    label: const Text('Carregar', style: TextStyle(fontSize: 11)),
+                    onPressed: () => _carregarCapacidadeParaMes(ano, mes, forcar: true),
+                  )
+                : null;
+            final cabecalhoTexto = Row(
+              crossAxisAlignment: useNarrowLightLayout
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: useNarrowLightLayout ? 2 : 0),
+                  child: Icon(
+                    hasFalha ? Icons.error_outline : Icons.speed,
+                    size: 20,
+                    color: corDestaque,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Capacidade e Carga Operacional',
+                        softWrap: true,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isCarregando
+                            ? 'Calculando capacidade e balanceamento do mês...'
+                            : hasFalha
+                                ? 'Não foi possível carregar o balanço de capacidade deste mês.'
+                                : 'Balanceamento operacional sob demanda para o período selecionado.',
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: hasFalha
+                              ? corDestaque
+                              : (ext?.colors.textSecondary ?? Colors.grey.shade600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+
+            if (useNarrowLightLayout) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Capacidade e Carga Operacional',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _carregandoCapacidadeMeses.contains(chaveCap)
-                        ? 'Calculando capacidade e balanceamento do mês...'
-                        : 'Balanceamento operacional sob demanda para o período selecionado.',
-                    style: TextStyle(fontSize: 12, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
-                  ),
+                  cabecalhoTexto,
+                  if (carregarButton != null) ...[
+                    const SizedBox(height: 6),
+                    carregarButton,
+                  ],
                 ],
-              ),
-            ),
-            if (!_carregandoCapacidadeMeses.contains(chaveCap))
-              TextButton.icon(
-                icon: const Icon(Icons.refresh, size: 14),
-                label: const Text('Carregar', style: TextStyle(fontSize: 11)),
-                onPressed: () => _carregarCapacidadeParaMes(ano, mes, forcar: true),
-              ),
-          ],
+              );
+            }
+
+            return Row(
+              children: [
+                Expanded(child: cabecalhoTexto),
+                if (carregarButton != null) carregarButton,
+              ],
+            );
+          },
         ),
       );
     }
@@ -1874,14 +2246,17 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     final saldo = bal.saldoHorasCalculado.toStringAsFixed(0);
     final saldoPositivo = bal.saldoHorasCalculado >= 0;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: ext?.colors.surface ?? Theme.of(context).cardColor,
+    return Material(
+      color: ext?.colors.surface ?? Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: ext?.colors.borderSubtle ?? Colors.grey.shade300),
+        side: BorderSide(color: ext?.colors.borderSubtle ?? Colors.grey.shade300),
       ),
+      clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         key: Key('capacidade_recolhivel_${ano}_$mes'),
+        shape: const Border(),
+        collapsedShape: const Border(),
         initiallyExpanded: _secaoCapacidadeAberta,
         onExpansionChanged: (val) {
           setState(() {
@@ -1889,55 +2264,101 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           });
         },
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        title: Row(
-          children: [
-            Icon(Icons.speed, size: 20, color: isNaoConfiavel ? Colors.amber.shade900 : (ext?.colors.primary ?? Colors.blue)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        title: LayoutBuilder(
+          builder: (context, constraints) {
+            final isLightTheme = _isTemaClaroAtivo(context);
+            final effectiveWidth = _larguraEfetivaLocal(context, constraints);
+            final useNarrowLightLayout = isLightTheme &&
+                constraints.hasBoundedWidth &&
+                effectiveWidth < _narrowLightSectionEffectiveBreakpoint;
+
+            final seloConfiabilidade = Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: isNaoConfiavel ? Colors.amber.shade50 : Colors.green.shade50,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: isNaoConfiavel ? Colors.amber.shade400 : Colors.green.shade400,
+                  width: 0.6,
+                ),
+              ),
+              child: Text(
+                isNaoConfiavel ? '⚠ BAIXA CONFIABILIDADE' : 'CONFIABILIDADE ALTA',
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: isNaoConfiavel ? Colors.amber.shade900 : Colors.green.shade800,
+                ),
+              ),
+            );
+
+            final resumoTexto = isNaoConfiavel
+                ? '$horasDisp h aparentemente disponíveis • $horasComp h comprometidas • $semEstimativa de $totalDemandas demandas sem estimativa'
+                : '$horasDisp h disponíveis • $horasComp h comprometidas • Demanda: $horasDemanda h (Saldo: ${saldoPositivo ? '+' : ''}$saldo h)';
+
+            return Row(
+              crossAxisAlignment: useNarrowLightLayout
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: useNarrowLightLayout ? 2 : 0),
+                  child: Icon(
+                    Icons.speed,
+                    size: 20,
+                    color: isNaoConfiavel ? Colors.amber.shade900 : (ext?.colors.primary ?? Colors.blue),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Capacidade e Carga Operacional',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isNaoConfiavel ? Colors.amber.shade50 : Colors.green.shade50,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: isNaoConfiavel ? Colors.amber.shade400 : Colors.green.shade400, width: 0.6),
+                      if (useNarrowLightLayout)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text(
+                              'Capacidade e Carga Operacional',
+                              softWrap: true,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                            seloConfiabilidade,
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            const Text(
+                              'Capacidade e Carga Operacional',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(width: 8),
+                            seloConfiabilidade,
+                          ],
                         ),
-                        child: Text(
-                          isNaoConfiavel ? '⚠ BAIXA CONFIABILIDADE' : 'CONFIABILIDADE ALTA',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: isNaoConfiavel ? Colors.amber.shade900 : Colors.green.shade800,
-                          ),
+                      const SizedBox(height: 4),
+                      Text(
+                        resumoTexto,
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isNaoConfiavel
+                              ? Colors.brown.shade800
+                              : (ext?.colors.textSecondary ?? Colors.grey.shade600),
                         ),
+                        maxLines: useNarrowLightLayout ? null : 1,
+                        overflow: useNarrowLightLayout ? null : TextOverflow.ellipsis,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    isNaoConfiavel
-                        ? '$horasDisp h aparentemente disponíveis • $horasComp h comprometidas • $semEstimativa de $totalDemandas demandas sem estimativa'
-                        : '$horasDisp h disponíveis • $horasComp h comprometidas • Demanda: $horasDemanda h (Saldo: ${saldoPositivo ? '+' : ''}$saldo h)',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isNaoConfiavel ? Colors.brown.shade800 : (ext?.colors.textSecondary ?? Colors.grey.shade600),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
+            );
+          },
         ),
         children: [
           const Divider(height: 1),
@@ -1982,76 +2403,83 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+                    constraints.hasBoundedWidth &&
+                    _larguraEfetivaLocal(context, constraints) < _narrowLightSectionEffectiveBreakpoint;
+
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: useNarrowLightLayout ? 8 : 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Icon(Icons.format_list_bulleted, size: 18),
-                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: useNarrowLightLayout
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(top: useNarrowLightLayout ? 2 : 0),
+                          child: const Icon(Icons.format_list_bulleted, size: 18),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Demandas do Mês (${notas.length})',
+                            softWrap: true,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
                     Text(
-                      'Demandas do Mês (${notas.length})',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      '• Ordenadas por necessidade de ação gerencial',
+                      softWrap: true,
+                      style: TextStyle(fontSize: 12, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
                     ),
+                    if (gruposDoMes.any((g) => g.notasPendentes > 0))
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          final grupoComPendentes = gruposDoMes.firstWhere((g) => g.notasPendentes > 0);
+                          _programarNotasPendentes(context, grupoComPendentes);
+                        },
+                        icon: const Icon(Icons.playlist_add, size: 14),
+                        label: const Text('Programar Pendentes', softWrap: true, style: TextStyle(fontSize: 11)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: ext?.colors.primary ?? Theme.of(context).primaryColor,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
                   ],
-                ),
-                Text(
-                  '• Ordenadas por necessidade de ação gerencial',
-                  style: TextStyle(fontSize: 12, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
-                ),
-                if (gruposDoMes.any((g) => g.notasPendentes > 0))
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      final grupoComPendentes = gruposDoMes.firstWhere((g) => g.notasPendentes > 0);
-                      _programarNotasPendentes(context, grupoComPendentes);
-                    },
-                    icon: const Icon(Icons.playlist_add, size: 14),
-                    label: const Text('Programar Pendentes', style: TextStyle(fontSize: 11)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: ext?.colors.primary ?? Theme.of(context).primaryColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ),
-              ],
+                );
+              },
             ),
           ),
           if (filtroAtivo != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.filter_alt, size: 14, color: Colors.blue.shade800),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Filtro ativo: ${_descreverFiltro(filtroAtivo)} (${notas.length} de ${totalDemandasMes ?? notas.length} demandas)',
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue.shade900),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: onLimparFiltro,
-                        mouseCursor: SystemMouseCursors.click,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+                      constraints.hasBoundedWidth &&
+                      _larguraEfetivaLocal(context, constraints) < _narrowLightSectionEffectiveBreakpoint;
+                  final clearButton = Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: onLimparFiltro,
+                      mouseCursor: SystemMouseCursors.click,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
                               'Limpar filtro',
+                              softWrap: true,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
@@ -2059,14 +2487,62 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                                 decoration: TextDecoration.underline,
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Icon(Icons.close, size: 14, color: Colors.blue.shade800),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.close, size: 14, color: Colors.blue.shade800),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  );
+
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                    ),
+                    child: useNarrowLightLayout
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Icon(Icons.filter_alt, size: 14, color: Colors.blue.shade800),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'Filtro ativo: ${_descreverFiltro(filtroAtivo)} (${notas.length} de ${totalDemandasMes ?? notas.length} demandas)',
+                                      softWrap: true,
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue.shade900),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              clearButton,
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              Icon(Icons.filter_alt, size: 14, color: Colors.blue.shade800),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Filtro ativo: ${_descreverFiltro(filtroAtivo)} (${notas.length} de ${totalDemandasMes ?? notas.length} demandas)',
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.blue.shade900),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              clearButton,
+                            ],
+                          ),
+                  );
+                },
               ),
             ),
           const Divider(height: 1),
@@ -2165,6 +2641,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     }
 
     return Container(
+      key: Key('demanda_card_${nota.id}'),
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -2177,34 +2654,14 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
           width: (!isProgramada && !isConcluida) || isVencida ? 1.2 : 1,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Linha Principal: Ícone Situação + Nota + Descrição + Estimativa
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(iconeSituacao, size: 16, color: corSituacao),
-              const SizedBox(width: 8),
-              Text(
-                'Nota SAP: ${nota.nota}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  nota.descricao,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: ext?.colors.textPrimary ?? Colors.black87,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (nota.estimativaHoras != null)
-                Container(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final useNarrowLightLayout = _isTemaClaroAtivo(context) &&
+              constraints.hasBoundedWidth &&
+              _larguraEfetivaLocal(context, constraints) < _narrowLightSectionEffectiveBreakpoint;
+
+          final estimativaWidget = nota.estimativaHoras != null
+              ? Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: ext?.colors.surfaceSecondary ?? Colors.grey.shade100,
@@ -2212,261 +2669,418 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                   ),
                   child: Text(
                     '${nota.estimativaHoras!.toStringAsFixed(1)} h',
+                    softWrap: true,
                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 )
-              else
-                Text(
+              : Text(
                   'Sem estimativa',
+                  softWrap: true,
                   style: TextStyle(fontSize: 11, color: Colors.orange.shade800, fontWeight: FontWeight.w500),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
+                );
 
-          // 2. Linha Operacional: SAP [MSPR] (e USR) | TASK [PROG]
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.blueGrey.shade800,
-                  borderRadius: BorderRadius.circular(4),
+              // 1. Linha Principal: Ícone Situação + Nota + Descrição + Estimativa
+              if (useNarrowLightLayout) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(iconeSituacao, size: 16, color: corSituacao),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Nota SAP: ${nota.nota}',
+                            softWrap: true,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                    estimativaWidget,
+                  ],
                 ),
-                child: Text(
-                  'NOTA: ${nota.statusSistema?.trim().isNotEmpty == true ? nota.statusSistema!.trim() : 'N/D'}',
-                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-              ),
-              if (nota.statusUsuario?.trim().isNotEmpty == true)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.blueGrey.shade100,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.blueGrey.shade400, width: 0.5),
-                  ),
-                  child: Text(
-                    'USR: ${nota.statusUsuario!.trim()}',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.blueGrey.shade900),
-                  ),
-                ),
-
-              if (taskAtual != null && taskAtual.isValida)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: taskAtual.status.toUpperCase() == 'CONC'
-                        ? Colors.green.shade800
-                        : (taskAtual.status.toUpperCase() == 'ANDA' ? Colors.purple.shade800 : Colors.blue.shade800),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'TASK: ${taskAtual.status}',
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                  ),
-                )
-              else if (taskAtual != null && taskAtual.isCancelada)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade400,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text(
-                    'TASK: CANCELADA',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                  ),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.red.shade200, width: 0.5),
-                  ),
-                  child: Text(
-                    'TASK: NÃO PROGRAMADA',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.red.shade800),
-                  ),
-                ),
-
-              if (nota.localInstalacao != null)
+                const SizedBox(height: 6),
                 Text(
-                  'Local: ${nota.localInstalacao}',
-                  style: TextStyle(fontSize: 11, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
+                  nota.descricao,
+                  softWrap: true,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: ext?.colors.textPrimary ?? Colors.black87,
+                  ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(iconeSituacao, size: 16, color: corSituacao),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Nota SAP: ${nota.nota}',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        nota.descricao,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: ext?.colors.textPrimary ?? Colors.black87,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    estimativaWidget,
+                  ],
+                ),
+              const SizedBox(height: 8),
 
-          // 3. Linha Planejamento: Prazo | Previsão -> Programação | Situação
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // Prazo Limite da Demanda
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              // 2. Linha Operacional: SAP [MSPR] (e USR) | TASK [PROG]
+              Wrap(
+                spacing: 12,
+                runSpacing: useNarrowLightLayout ? 6 : 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(
-                    isVencida ? Icons.alarm_off : Icons.flag_outlined,
-                    size: 13,
-                    color: isVencida ? Colors.red.shade700 : Colors.blueGrey.shade700,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Prazo: ',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isVencida ? Colors.red.shade800 : Colors.blueGrey.shade600,
-                      fontWeight: FontWeight.w600,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.blueGrey.shade800,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'NOTA: ${nota.statusSistema?.trim().isNotEmpty == true ? nota.statusSistema!.trim() : 'N/D'}',
+                      softWrap: true,
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
                     ),
                   ),
-                  Text(
-                    nota.dataFimDesejada != null
-                        ? _formatarDataBR(nota.dataFimDesejada)
-                        : 'Não informado',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: isVencida ? Colors.red.shade800 : (ext?.colors.textPrimary ?? Colors.black87),
-                    ),
-                  ),
-                  if (isVencida) ...[
-                    const SizedBox(width: 4),
+                  if (nota.statusUsuario?.trim().isNotEmpty == true)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.red.shade100,
-                        borderRadius: BorderRadius.circular(3),
-                        border: Border.all(color: Colors.red.shade300, width: 0.5),
+                        color: Colors.blueGrey.shade100,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.blueGrey.shade400, width: 0.5),
                       ),
                       child: Text(
-                        'Vencido',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red.shade900,
-                        ),
+                        'USR: ${nota.statusUsuario!.trim()}',
+                        softWrap: true,
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.blueGrey.shade900),
                       ),
                     ),
-                  ],
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.event_outlined, size: 13, color: Colors.blueGrey.shade600),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Prev. ${_formatarMesAno(mesPrevisto, anoPrevisto)}',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.arrow_forward, size: 12, color: Colors.grey),
-                  const SizedBox(width: 4),
-                  if (taskAtual != null && taskAtual.dataInicio != null)
-                    Text(
-                      'Prog. ${_formatarDataBR(taskAtual.dataInicio)}',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corSituacao),
+
+                  if (taskAtual != null && taskAtual.isValida)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: taskAtual.status.toUpperCase() == 'CONC'
+                            ? Colors.green.shade800
+                            : (taskAtual.status.toUpperCase() == 'ANDA' ? Colors.purple.shade800 : Colors.blue.shade800),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        'TASK: ${taskAtual.status}',
+                        softWrap: true,
+                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
+                    )
+                  else if (taskAtual != null && taskAtual.isCancelada)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'TASK: CANCELADA',
+                        softWrap: true,
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
                     )
                   else
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.red.shade200, width: 0.5),
+                      ),
+                      child: Text(
+                        'TASK: NÃO PROGRAMADA',
+                        softWrap: true,
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.red.shade800),
+                      ),
+                    ),
+
+                  if (nota.localInstalacao != null)
                     Text(
-                      'Sem data programada',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                      'Local: ${nota.localInstalacao}',
+                      softWrap: true,
+                      style: TextStyle(fontSize: 11, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
                     ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: corSituacao.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  situacaoTexto,
-                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corSituacao),
-                ),
+              const SizedBox(height: 8),
+
+              // 3. Linha Planejamento: Prazo | Previsão -> Programação | Situação
+              Wrap(
+                spacing: 12,
+                runSpacing: useNarrowLightLayout ? 6 : 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // Prazo Limite da Demanda
+                  if (useNarrowLightLayout)
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Icon(
+                          isVencida ? Icons.alarm_off : Icons.flag_outlined,
+                          size: 13,
+                          color: isVencida ? Colors.red.shade700 : Colors.blueGrey.shade700,
+                        ),
+                        Text(
+                          'Prazo: ',
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isVencida ? Colors.red.shade800 : Colors.blueGrey.shade600,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          nota.dataFimDesejada != null
+                              ? _formatarDataBR(nota.dataFimDesejada)
+                              : 'Não informado',
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isVencida ? Colors.red.shade800 : (ext?.colors.textPrimary ?? Colors.black87),
+                          ),
+                        ),
+                        if (isVencida)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade100,
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(color: Colors.red.shade300, width: 0.5),
+                            ),
+                            child: Text(
+                              'Vencido',
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red.shade900,
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isVencida ? Icons.alarm_off : Icons.flag_outlined,
+                          size: 13,
+                          color: isVencida ? Colors.red.shade700 : Colors.blueGrey.shade700,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Prazo: ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isVencida ? Colors.red.shade800 : Colors.blueGrey.shade600,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          nota.dataFimDesejada != null
+                              ? _formatarDataBR(nota.dataFimDesejada)
+                              : 'Não informado',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isVencida ? Colors.red.shade800 : (ext?.colors.textPrimary ?? Colors.black87),
+                          ),
+                        ),
+                        if (isVencida) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade100,
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(color: Colors.red.shade300, width: 0.5),
+                            ),
+                            child: Text(
+                              'Vencido',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red.shade900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  if (useNarrowLightLayout)
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Icon(Icons.event_outlined, size: 13, color: Colors.blueGrey.shade600),
+                        Text(
+                          'Prev. ${_formatarMesAno(mesPrevisto, anoPrevisto)}',
+                          softWrap: true,
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                        ),
+                        const Icon(Icons.arrow_forward, size: 12, color: Colors.grey),
+                        if (taskAtual != null && taskAtual.dataInicio != null)
+                          Text(
+                            'Prog. ${_formatarDataBR(taskAtual.dataInicio)}',
+                            softWrap: true,
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corSituacao),
+                          )
+                        else
+                          Text(
+                            'Sem data programada',
+                            softWrap: true,
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          ),
+                      ],
+                    )
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.event_outlined, size: 13, color: Colors.blueGrey.shade600),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Prev. ${_formatarMesAno(mesPrevisto, anoPrevisto)}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_forward, size: 12, color: Colors.grey),
+                        const SizedBox(width: 4),
+                        if (taskAtual != null && taskAtual.dataInicio != null)
+                          Text(
+                            'Prog. ${_formatarDataBR(taskAtual.dataInicio)}',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corSituacao),
+                          )
+                        else
+                          Text(
+                            'Sem data programada',
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          ),
+                      ],
+                    ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: corSituacao.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      situacaoTexto,
+                      softWrap: true,
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corSituacao),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+
+              // 4. Ações
+              Wrap(
+                spacing: 8,
+                runSpacing: useNarrowLightLayout ? 8 : 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (isProgramada && taskAtual != null)
+                    OutlinedButton.icon(
+                      onPressed: () => _abrirTarefaDeepLink(taskAtual.id),
+                      icon: const Icon(Icons.open_in_new, size: 13),
+                      label: const Text('Abrir Tarefa', softWrap: true, style: TextStyle(fontSize: 11)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ext?.colors.primary ?? Colors.blue.shade700,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    )
+                  else
+                    ElevatedButton.icon(
+                      onPressed: () => _programarNota(context, nota),
+                      icon: const Icon(Icons.add_task, size: 13),
+                      label: const Text('Programar', softWrap: true, style: TextStyle(fontSize: 11)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: ext?.colors.primary ?? Theme.of(context).primaryColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+
+                  if (nota.tasks.length > 1)
+                    OutlinedButton.icon(
+                      onPressed: () => _exibirModalMultiplasTasks(context, nota),
+                      icon: const Icon(Icons.format_list_bulleted, size: 13),
+                      label: Text('${nota.tasks.length} Tarefas Vinculadas', softWrap: true, style: const TextStyle(fontSize: 11)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.purple.shade700,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+
+                  OutlinedButton.icon(
+                    onPressed: () => _abrirDetalheNota(context, notaId: nota.id, numeroNota: nota.nota),
+                    icon: const Icon(Icons.visibility_outlined, size: 13),
+                    label: const Text('Abrir Nota', softWrap: true, style: TextStyle(fontSize: 11)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: ext?.colors.textSecondary ?? Colors.grey.shade700,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+
+                  Tooltip(
+                    message: 'Definir / Editar Previsão Macro',
+                    child: IconButton(
+                      icon: const Icon(Icons.edit_calendar, size: 16),
+                      color: ext?.colors.textSecondary ?? Colors.grey.shade600,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => _definirPrevisaoIndividual(context, nota),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-
-          // 4. Ações
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              if (isProgramada && taskAtual != null)
-                OutlinedButton.icon(
-                  onPressed: () => _abrirTarefaDeepLink(taskAtual.id),
-                  icon: const Icon(Icons.open_in_new, size: 13),
-                  label: const Text('Abrir Tarefa', style: TextStyle(fontSize: 11)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: ext?.colors.primary ?? Colors.blue.shade700,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                )
-              else
-                ElevatedButton.icon(
-                  onPressed: () => _programarNota(context, nota),
-                  icon: const Icon(Icons.add_task, size: 13),
-                  label: const Text('Programar', style: TextStyle(fontSize: 11)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: ext?.colors.primary ?? Theme.of(context).primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-
-              if (nota.tasks.length > 1)
-                OutlinedButton.icon(
-                  onPressed: () => _exibirModalMultiplasTasks(context, nota),
-                  icon: const Icon(Icons.format_list_bulleted, size: 13),
-                  label: Text('${nota.tasks.length} Tarefas Vinculadas', style: const TextStyle(fontSize: 11)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.purple.shade700,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-
-              OutlinedButton.icon(
-                onPressed: () => _abrirDetalheNota(context, notaId: nota.id, numeroNota: nota.nota),
-                icon: const Icon(Icons.visibility_outlined, size: 13),
-                label: const Text('Abrir Nota', style: TextStyle(fontSize: 11)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: ext?.colors.textSecondary ?? Colors.grey.shade700,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-
-              Tooltip(
-                message: 'Definir / Editar Previsão Macro',
-                child: IconButton(
-                  icon: const Icon(Icons.edit_calendar, size: 16),
-                  color: ext?.colors.textSecondary ?? Colors.grey.shade600,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => _definirPrevisaoIndividual(context, nota),
-                ),
-              ),
-            ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -2569,125 +3183,158 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
   // 4. KPIS GLOBAIS
   // ===========================================================================
   Widget _buildKpisGlobais(BuildContext context, TaskFlowThemeExtension? ext, bool isDesktop) {
-    final cards = <Widget>[];
+    final isLightTheme = _isTemaClaroAtivo(context);
 
-    if (_carteiraResult != null) {
-      final ind = _carteiraResult!.indicadores;
-      final riscoPrazoTotal = ind.totalVencidas + ind.totalViolacaoPrevista;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveWidth = _larguraEfetivaLocal(context, constraints);
+        final useDesktopRow = isDesktop &&
+            (!isLightTheme ||
+                !constraints.hasBoundedWidth ||
+                effectiveWidth >= 760.0);
+        final allowWrap = isLightTheme && !useDesktopRow;
+        final cards = <Widget>[];
 
-      cards.addAll([
-        _buildKpiCard(
-          label: 'Carteira Pendente',
-          valor: ind.totalNotasPendentes.toString(),
-          subtitulo: '${ind.totalNotasAgrupadas} em grupos • ${ind.totalNotasAvulsas} avulsas',
-          icon: Icons.inventory_2_outlined,
-          cor: ext?.colors.primary ?? Theme.of(context).primaryColor,
-          tooltip: 'Total de notas abertas na carteira. Clique para ver todas.',
-          selecionado: _filtroCardAtivo == null,
-          onTap: () => _alternarFiltroCard(null),
-        ),
-        _buildKpiCard(
-          label: 'Cobertura Previsibilidade',
-          valor: '${ind.taxaCoberturaPrevisibilidade.toStringAsFixed(1)}%',
-          subtitulo: '${ind.totalComPrevisao} de ${ind.totalNotasPendentes} com previsão',
-          icon: Icons.track_changes_outlined,
-          cor: ind.taxaCoberturaPrevisibilidade >= 80
-              ? (ext?.colors.success ?? Colors.green.shade700)
-              : (ext?.colors.warning ?? Colors.amber.shade800),
-          tooltip: 'Percentual de notas com previsão macro definida.',
-          selecionado: _filtroCardAtivo == 'com_previsao',
-          onTap: () => _alternarFiltroCard('com_previsao'),
-        ),
-        _buildKpiCard(
-          label: 'Sem Previsão',
-          valor: ind.totalSemPrevisao.toString(),
-          subtitulo: ind.totalSemPrevisaoPrazoProximo > 0
-              ? '${ind.totalSemPrevisaoPrazoProximo} com prazo urgente'
-              : 'Sem horizonte de atendimento',
-          icon: Icons.event_busy_outlined,
-          cor: ind.totalSemPrevisao > 0 ? (ext?.colors.warning ?? Colors.amber.shade800) : Colors.grey,
-          tooltip: 'Notas pendentes sem mês previsto. Clique para abrir visão Sem Previsão.',
-          onTap: () => _aplicarFiltroNav('sem_previsao'),
-        ),
-        _buildKpiCard(
-          label: 'Vencidas & Risco',
-          valor: riscoPrazoTotal.toString(),
-          subtitulo: '${ind.totalVencidas} vencidas • ${ind.totalViolacaoPrevista} violação prev.',
-          icon: Icons.warning_amber_rounded,
-          cor: riscoPrazoTotal > 0 ? (ext?.colors.danger ?? Colors.red.shade700) : Colors.grey,
-          tooltip: 'Notas vencidas ou com previsão posterior ao prazo. Clique para filtrar.',
-          selecionado: _filtroCardAtivo == 'vencidas_risco',
-          onTap: () => _alternarFiltroCard('vencidas_risco'),
-        ),
-        _buildKpiCard(
-          label: 'Programadas',
-          valor: ind.totalProgramadas.toString(),
-          subtitulo: '${ind.taxaProgramacao.toStringAsFixed(0)}% da carteira pendente',
-          icon: Icons.task_alt_outlined,
-          cor: ext?.colors.info ?? Colors.blue.shade700,
-          tooltip: 'Notas vinculadas a tarefas operacionais válidas. Clique para filtrar.',
-          selecionado: _filtroCardAtivo == 'programadas',
-          onTap: () => _alternarFiltroCard('programadas'),
-        ),
-      ]);
-    } else {
-      // Fallback para grupos puros (retrocompatibilidade)
-      final g = _resultado!.global;
-      cards.addAll([
-        _buildKpiCard(
-          label: 'Grupos Ativos',
-          valor: g.gruposAtivos.toString(),
-          icon: Icons.folder_outlined,
-          cor: ext?.colors.primary ?? Theme.of(context).primaryColor,
-          selecionado: _filtroCardAtivo == null,
-          onTap: () => _alternarFiltroCard(null),
-        ),
-        _buildKpiCard(
-          label: 'Com Previsão',
-          valor: g.gruposComPrevisao.toString(),
-          icon: Icons.event_available_outlined,
-          cor: ext?.colors.success ?? Colors.green.shade700,
-          selecionado: _filtroCardAtivo == 'com_previsao',
-          onTap: () => _alternarFiltroCard('com_previsao'),
-        ),
-        _buildKpiCard(
-          label: 'Sem Previsão',
-          valor: g.gruposSemPrevisao.toString(),
-          icon: Icons.event_busy_outlined,
-          cor: ext?.colors.warning ?? Colors.amber.shade800,
-          onTap: () => _aplicarFiltroNav('sem_previsao'),
-        ),
-        _buildKpiCard(
-          label: 'Previsão Ultrapassada',
-          valor: g.gruposUltrapassados.toString(),
-          icon: Icons.warning_amber_rounded,
-          cor: g.gruposUltrapassados > 0 ? (ext?.colors.danger ?? Colors.red.shade700) : Colors.grey,
-          selecionado: _filtroCardAtivo == 'vencidas_risco',
-          onTap: () => _alternarFiltroCard('vencidas_risco'),
-        ),
-        _buildKpiCard(
-          label: 'Notas Pendentes',
-          valor: g.notasPendentes.toString(),
-          subtitulo: '${g.notasProgramadas} programadas (${g.percentualProgramado.toStringAsFixed(0)}%)',
-          icon: Icons.pending_actions_outlined,
-          cor: ext?.colors.info ?? Colors.blue.shade700,
-          selecionado: _filtroCardAtivo == 'programadas',
-          onTap: () => _alternarFiltroCard('programadas'),
-        ),
-      ]);
-    }
+        if (_carteiraResult != null) {
+          final ind = _carteiraResult!.indicadores;
+          final riscoPrazoTotal = ind.totalVencidas + ind.totalViolacaoPrevista;
 
-    if (isDesktop) {
-      return Row(
-        children: cards.map((c) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: c))).toList(),
-      );
-    } else {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: cards.map((c) => SizedBox(width: (MediaQuery.of(context).size.width - 40) / 2, child: c)).toList(),
-      );
-    }
+          cards.addAll([
+            _buildKpiCard(
+              label: 'Carteira Pendente',
+              valor: ind.totalNotasPendentes.toString(),
+              subtitulo: '${ind.totalNotasAgrupadas} em grupos • ${ind.totalNotasAvulsas} avulsas',
+              icon: Icons.inventory_2_outlined,
+              cor: ext?.colors.primary ?? Theme.of(context).primaryColor,
+              tooltip: 'Total de notas abertas na carteira. Clique para ver todas.',
+              selecionado: _filtroCardAtivo == null,
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard(null),
+            ),
+            _buildKpiCard(
+              label: 'Cobertura Previsibilidade',
+              valor: '${ind.taxaCoberturaPrevisibilidade.toStringAsFixed(1)}%',
+              subtitulo: '${ind.totalComPrevisao} de ${ind.totalNotasPendentes} com previsão',
+              icon: Icons.track_changes_outlined,
+              cor: ind.taxaCoberturaPrevisibilidade >= 80
+                  ? (ext?.colors.success ?? Colors.green.shade700)
+                  : (ext?.colors.warning ?? Colors.amber.shade800),
+              tooltip: 'Percentual de notas com previsão macro definida.',
+              selecionado: _filtroCardAtivo == 'com_previsao',
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard('com_previsao'),
+            ),
+            _buildKpiCard(
+              label: 'Sem Previsão',
+              valor: ind.totalSemPrevisao.toString(),
+              subtitulo: ind.totalSemPrevisaoPrazoProximo > 0
+                  ? '${ind.totalSemPrevisaoPrazoProximo} com prazo urgente'
+                  : 'Sem horizonte de atendimento',
+              icon: Icons.event_busy_outlined,
+              cor: ind.totalSemPrevisao > 0 ? (ext?.colors.warning ?? Colors.amber.shade800) : Colors.grey,
+              tooltip: 'Notas pendentes sem mês previsto. Clique para abrir visão Sem Previsão.',
+              allowWrap: allowWrap,
+              onTap: () => _aplicarFiltroNav('sem_previsao'),
+            ),
+            _buildKpiCard(
+              label: 'Vencidas & Risco',
+              valor: riscoPrazoTotal.toString(),
+              subtitulo: '${ind.totalVencidas} vencidas • ${ind.totalViolacaoPrevista} violação prev.',
+              icon: Icons.warning_amber_rounded,
+              cor: riscoPrazoTotal > 0 ? (ext?.colors.danger ?? Colors.red.shade700) : Colors.grey,
+              tooltip: 'Notas vencidas ou com previsão posterior ao prazo. Clique para filtrar.',
+              selecionado: _filtroCardAtivo == 'vencidas_risco',
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard('vencidas_risco'),
+            ),
+            _buildKpiCard(
+              label: 'Programadas',
+              valor: ind.totalProgramadas.toString(),
+              subtitulo: '${ind.taxaProgramacao.toStringAsFixed(0)}% da carteira pendente',
+              icon: Icons.task_alt_outlined,
+              cor: ext?.colors.info ?? Colors.blue.shade700,
+              tooltip: 'Notas vinculadas a tarefas operacionais válidas. Clique para filtrar.',
+              selecionado: _filtroCardAtivo == 'programadas',
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard('programadas'),
+            ),
+          ]);
+        } else {
+          // Fallback para grupos puros (retrocompatibilidade)
+          final g = _resultado!.global;
+          cards.addAll([
+            _buildKpiCard(
+              label: 'Grupos Ativos',
+              valor: g.gruposAtivos.toString(),
+              icon: Icons.folder_outlined,
+              cor: ext?.colors.primary ?? Theme.of(context).primaryColor,
+              selecionado: _filtroCardAtivo == null,
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard(null),
+            ),
+            _buildKpiCard(
+              label: 'Com Previsão',
+              valor: g.gruposComPrevisao.toString(),
+              icon: Icons.event_available_outlined,
+              cor: ext?.colors.success ?? Colors.green.shade700,
+              selecionado: _filtroCardAtivo == 'com_previsao',
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard('com_previsao'),
+            ),
+            _buildKpiCard(
+              label: 'Sem Previsão',
+              valor: g.gruposSemPrevisao.toString(),
+              icon: Icons.event_busy_outlined,
+              cor: ext?.colors.warning ?? Colors.amber.shade800,
+              allowWrap: allowWrap,
+              onTap: () => _aplicarFiltroNav('sem_previsao'),
+            ),
+            _buildKpiCard(
+              label: 'Previsão Ultrapassada',
+              valor: g.gruposUltrapassados.toString(),
+              icon: Icons.warning_amber_rounded,
+              cor: g.gruposUltrapassados > 0 ? (ext?.colors.danger ?? Colors.red.shade700) : Colors.grey,
+              selecionado: _filtroCardAtivo == 'vencidas_risco',
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard('vencidas_risco'),
+            ),
+            _buildKpiCard(
+              label: 'Notas Pendentes',
+              valor: g.notasPendentes.toString(),
+              subtitulo: '${g.notasProgramadas} programadas (${g.percentualProgramado.toStringAsFixed(0)}%)',
+              icon: Icons.pending_actions_outlined,
+              cor: ext?.colors.info ?? Colors.blue.shade700,
+              selecionado: _filtroCardAtivo == 'programadas',
+              allowWrap: allowWrap,
+              onTap: () => _alternarFiltroCard('programadas'),
+            ),
+          ]);
+        }
+
+        if (useDesktopRow) {
+          return Row(
+            children: cards
+                .map((c) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: c)))
+                .toList(),
+          );
+        }
+
+        const spacing = 8.0;
+        final availableWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : (MediaQuery.of(context).size.width - 32).clamp(160.0, double.infinity);
+        final columns = (isLightTheme && effectiveWidth < _kpiSingleColumnEffectiveBreakpoint) ? 1 : 2;
+        final cardWidth = columns == 1
+            ? availableWidth
+            : ((availableWidth - spacing) / 2).floorToDouble();
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: cards.map((c) => SizedBox(width: cardWidth, child: c)).toList(),
+        );
+      },
+    );
   }
 
   Widget _buildKpiCard({
@@ -2699,6 +3346,7 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
     VoidCallback? onTap,
     String? tooltip,
     bool selecionado = false,
+    bool allowWrap = false,
   }) {
     final theme = Theme.of(context);
     final ext = theme.extension<TaskFlowThemeExtension>();
@@ -2732,29 +3380,36 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: allowWrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
             children: [
               Flexible(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: allowWrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
                   children: [
                     Flexible(
                       child: Text(
                         label,
+                        softWrap: true,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: selecionado ? FontWeight.bold : FontWeight.w500,
                           color: selecionado ? cor : (ext?.colors.textSecondary ?? Colors.grey.shade600),
                         ),
-                        overflow: TextOverflow.ellipsis,
+                        overflow: allowWrap ? null : TextOverflow.ellipsis,
                       ),
                     ),
                     if (selecionado) ...[
                       const SizedBox(width: 4),
-                      Icon(Icons.check_circle, size: 12, color: cor),
+                      Padding(
+                        padding: EdgeInsets.only(top: allowWrap ? 2 : 0),
+                        child: Icon(Icons.check_circle, size: 12, color: cor),
+                      ),
                     ],
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
               Icon(icon, size: 18, color: cor),
             ],
           ),
@@ -2771,12 +3426,13 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
             const SizedBox(height: 2),
             Text(
               selecionado ? 'Filtro aplicado (clique p/ alternar)' : subtitulo,
+              softWrap: true,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: selecionado ? FontWeight.w600 : FontWeight.normal,
                 color: selecionado ? cor : (ext?.colors.textSecondary ?? Colors.grey.shade600),
               ),
-              overflow: TextOverflow.ellipsis,
+              overflow: allowWrap ? null : TextOverflow.ellipsis,
             ),
           ],
         ],
@@ -2830,17 +3486,21 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
         ? (ext?.colors.danger ?? Colors.red.shade700)
         : (ext?.colors.primary ?? Theme.of(context).primaryColor);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: ext?.colors.surface ?? Theme.of(context).cardColor,
+    final isLightTheme = _isTemaClaroAtivo(context);
+    final allowNaturalWrapHeader = isLightTheme && !isDesktop;
+
+    return Material(
+      color: ext?.colors.surface ?? Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
+        side: BorderSide(
           color: isAtrasado
               ? (ext?.colors.danger ?? Colors.red.shade400).withOpacity(0.5)
               : (ext?.colors.borderSubtle ?? Colors.grey.shade300),
           width: isAtrasado ? 1.5 : 1,
         ),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2849,17 +3509,22 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             decoration: BoxDecoration(
               color: isAtrasado ? headerCor.withOpacity(0.06) : (ext?.colors.surfaceSecondary ?? Colors.grey.shade100),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
               border: Border(
                 bottom: BorderSide(color: ext?.colors.borderSubtle ?? Colors.grey.shade300),
               ),
             ),
             child: Row(
+              crossAxisAlignment: allowNaturalWrapHeader
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
               children: [
-                Icon(
-                  isAtrasado ? Icons.warning_amber_rounded : Icons.calendar_today_outlined,
-                  size: 20,
-                  color: headerCor,
+                Padding(
+                  padding: EdgeInsets.only(top: allowNaturalWrapHeader ? 2 : 0),
+                  child: Icon(
+                    isAtrasado ? Icons.warning_amber_rounded : Icons.calendar_today_outlined,
+                    size: 20,
+                    color: headerCor,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2869,26 +3534,28 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                     children: [
                       Text(
                         resumo.labelMesAno,
+                        softWrap: true,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
                           color: headerCor,
                           letterSpacing: 0.5,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: allowNaturalWrapHeader ? null : 1,
+                        overflow: allowNaturalWrapHeader ? null : TextOverflow.ellipsis,
                       ),
                       if (!isDesktop) ...[
                         const SizedBox(height: 2),
                         Text(
                           '${resumo.totalGrupos} gr. • ${resumo.totalNotas} Notas',
+                          softWrap: true,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                             color: ext?.colors.textSecondary ?? Colors.grey.shade700,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: allowNaturalWrapHeader ? null : 1,
+                          overflow: allowNaturalWrapHeader ? null : TextOverflow.ellipsis,
                         ),
                       ],
                     ],
@@ -2921,14 +3588,17 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                     ),
                     onPressed: () {
                       final chave = '${resumo.ano}_${resumo.mes}';
+                      final vaiExpandir = !_mesesComCapacidadeExpandida.contains(chave);
                       setState(() {
-                        if (_mesesComCapacidadeExpandida.contains(chave)) {
-                          _mesesComCapacidadeExpandida.remove(chave);
-                        } else {
+                        if (vaiExpandir) {
                           _mesesComCapacidadeExpandida.add(chave);
-                          _carregarCapacidadeParaMes(resumo.ano!, resumo.mes!);
+                        } else {
+                          _mesesComCapacidadeExpandida.remove(chave);
                         }
                       });
+                      if (vaiExpandir) {
+                        _carregarCapacidadeParaMes(resumo.ano!, resumo.mes!);
+                      }
                     },
                   ),
               ],
@@ -2940,7 +3610,11 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             child: LayoutBuilder(
               builder: (ctx, constraints) {
-                final isWide = constraints.maxWidth >= 600;
+                final effectiveWidth = _larguraEfetivaLocal(ctx, constraints);
+                final useNarrowLightStats = isLightTheme &&
+                    constraints.hasBoundedWidth &&
+                    effectiveWidth < _narrowLightSectionEffectiveBreakpoint;
+                final isWide = constraints.maxWidth >= 600 && !useNarrowLightStats;
                 final widgetProgresso = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2951,10 +3625,12 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                       children: [
                         Text(
                           'Cobertura de Programação: ${resumo.percentualProgramado.toStringAsFixed(0)}%',
+                          softWrap: true,
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                         ),
                         Text(
                           '${resumo.notasProgramadas} de ${resumo.totalNotas} demandas programadas',
+                          softWrap: true,
                           style: TextStyle(fontSize: 11, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
                         ),
                       ],
@@ -2981,14 +3657,16 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                   children: [
                     Text(
                       'Soma das estimativas individuais: ${resumo.somaEstimativasTotal.toStringAsFixed(1)} h (Pendentes: ${resumo.somaEstimativasPendentes.toStringAsFixed(1)} h)',
+                      softWrap: true,
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis,
+                      overflow: useNarrowLightStats ? null : TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${resumo.notasComEstimativa} de ${resumo.totalNotas} Notas com estimativa (${resumo.notasSemEstimativa} sem estimativa)',
+                      softWrap: true,
                       style: TextStyle(fontSize: 11, color: ext?.colors.textSecondary ?? Colors.grey.shade600),
-                      overflow: TextOverflow.ellipsis,
+                      overflow: useNarrowLightStats ? null : TextOverflow.ellipsis,
                     ),
                   ],
                 );
@@ -3529,13 +4207,16 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              'Nota SAP: ${nota.nota}',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: ext?.colors.primary ?? Colors.blue.shade800,
-                                decoration: TextDecoration.underline,
+                            Flexible(
+                              child: Text(
+                                'Nota SAP: ${nota.nota}',
+                                softWrap: true,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: ext?.colors.primary ?? Colors.blue.shade800,
+                                  decoration: TextDecoration.underline,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -3672,12 +4353,15 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                             children: [
                               Icon(Icons.calendar_month, size: 12, color: ext?.colors.primary ?? Colors.blue.shade700),
                               const SizedBox(width: 4),
-                              Text(
-                                'Previsão',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: ext?.colors.primary ?? Colors.blue.shade700,
+                              Flexible(
+                                child: Text(
+                                  'Previsão',
+                                  softWrap: true,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: ext?.colors.primary ?? Colors.blue.shade700,
+                                  ),
                                 ),
                               ),
                             ],
@@ -3922,12 +4606,15 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                                   children: [
                                     Icon(Icons.open_in_new, size: 11, color: ext?.colors.primary ?? Colors.blue.shade700),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      'Abrir Tarefa',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: ext?.colors.primary ?? Colors.blue.shade700,
+                                    Flexible(
+                                      child: Text(
+                                        'Abrir Tarefa',
+                                        softWrap: true,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: ext?.colors.primary ?? Colors.blue.shade700,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -3952,12 +4639,15 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                                 children: [
                                   Icon(Icons.visibility_outlined, size: 11, color: Colors.blueGrey.shade800),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    'Abrir Nota',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.blueGrey.shade800,
+                                  Flexible(
+                                    child: Text(
+                                      'Abrir Nota',
+                                      softWrap: true,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.blueGrey.shade800,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -3982,12 +4672,15 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
                                   children: [
                                     Icon(Icons.list_alt, size: 11, color: Colors.amber.shade900),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      '${nota.tasks.length} Tarefas Vinculadas',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.amber.shade900,
+                                    Flexible(
+                                      child: Text(
+                                        '${nota.tasks.length} Tarefas Vinculadas',
+                                        softWrap: true,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.amber.shade900,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -4239,12 +4932,26 @@ class _PlanejamentoMacroViewState extends State<PlanejamentoMacroView>
 /// Cabeçalho puro e reutilizável da tela de Planejamento Macro.
 ///
 /// No tema Claro (`AppTheme.light`) em larguras estreitas (< 900px), expõe o
-/// campo de busca em uma linha separada abaixo do cabeçalho, preservando o
-/// layout desktop (>= 900px) e os demais temas.
+/// campo de busca abaixo do cabeçalho e, quando a largura efetiva com
+/// `TextScaler` reduz o espaço do título, reserva largura dedicada para que o
+/// título quebre somente entre palavras e agrupa busca, parâmetros e atualizar
+/// em uma barra de comandos compacta, preservando o layout desktop (>= 900px) e
+/// os demais temas.
 class PlanejamentoMacroHeader extends StatelessWidget {
   static const Key desktopSearchFieldKey = Key('planejamento_macro_search_desktop');
   static const Key narrowSearchFieldKey = Key('planejamento_macro_search_narrow_light');
   static const Key clearSearchButtonKey = Key('planejamento_macro_search_clear');
+  static const Key compactNarrowLightHeaderKey = Key('planejamento_macro_header_compact_narrow_light');
+  static const Key titleTextKey = Key('planejamento_macro_header_title');
+  static const Key capacityConfigButtonKey = Key('planejamento_macro_header_capacity_config');
+  static const Key refreshButtonKey = Key('planejamento_macro_header_refresh');
+
+  static const String _tituloTexto = 'Planejamento Macro';
+  static const String _subtituloTexto =
+      'Grupos de Notas SAP organizados por previsão de programação mensal.';
+  static const double _compactNarrowLightEffectiveBreakpoint = 360.0;
+  static const double _ultraCompactHorizontalPaddingBreakpoint = 200.0;
+  static const double _standardHeaderSideElementsWidth = 160.0;
 
   final TextEditingController searchController;
   final ValueChanged<String> onSearchSubmitted;
@@ -4267,96 +4974,258 @@ class PlanejamentoMacroHeader extends StatelessWidget {
 
   bool get _isLightTheme => appTheme == AppTheme.light;
 
+  double _larguraEfetiva(BuildContext context, double localWidth) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return localWidth / (textScale > 1.0 ? textScale : 1.0);
+  }
+
+  bool _palavrasDoTituloCabemNaLargura({
+    required BuildContext context,
+    required String title,
+    required TextStyle? style,
+    required double maxWidth,
+  }) {
+    if (maxWidth <= 0) return false;
+    final resolvedStyle = DefaultTextStyle.of(context).style.merge(style);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    for (final word in title.split(RegExp(r'\s+'))) {
+      if (word.isEmpty) continue;
+      final painter = TextPainter(
+        text: TextSpan(text: word, style: resolvedStyle),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > maxWidth) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ext = theme.extension<TaskFlowThemeExtension>();
-    final resolvedIsDesktop = isDesktop ?? MediaQuery.of(context).size.width >= 900;
-    final showNarrowLightSearch = !resolvedIsDesktop && _isLightTheme;
+    final primaryColor = ext?.colors.primary ?? theme.primaryColor;
+    final titleStyle =
+        (ext?.typography.pageTitle ?? theme.textTheme.titleLarge)?.copyWith(
+      fontWeight: FontWeight.bold,
+    );
+    final subtitleStyle =
+        (ext?.typography.bodySmall ?? theme.textTheme.bodySmall)?.copyWith(
+      color: ext?.colors.textSecondary ?? Colors.grey.shade600,
+    );
 
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: resolvedIsDesktop ? 24 : 16,
-        vertical: 14,
-      ),
-      decoration: BoxDecoration(
-        color: ext?.colors.surface ?? theme.cardColor,
-        border: Border(
-          bottom: BorderSide(
-            color: ext?.colors.borderSubtle ?? Colors.grey.shade300,
-            width: 1,
-          ),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: (ext?.colors.primary ?? theme.primaryColor).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.calendar_month_outlined,
-                  color: ext?.colors.primary ?? theme.primaryColor,
-                  size: 24,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final localWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.of(context).size.width;
+        final resolvedIsDesktop = isDesktop ?? localWidth >= 900;
+        final isLightTheme =
+            _isLightTheme && theme.brightness == Brightness.light;
+        final showNarrowLightSearch = !resolvedIsDesktop && isLightTheme;
+
+        final effectiveWidth = _larguraEfetiva(context, localWidth);
+        final standardRowTitleWidth =
+            localWidth - 32.0 - _standardHeaderSideElementsWidth;
+        final useCompactNarrowLightHeader = showNarrowLightSearch &&
+            (effectiveWidth < _compactNarrowLightEffectiveBreakpoint ||
+                !_palavrasDoTituloCabemNaLargura(
+                  context: context,
+                  title: _tituloTexto,
+                  style: titleStyle,
+                  maxWidth: standardRowTitleWidth,
+                ));
+
+        if (useCompactNarrowLightHeader) {
+          final isUltraCompact =
+              effectiveWidth < _ultraCompactHorizontalPaddingBreakpoint;
+          final horizontalPadding = isUltraCompact ? 12.0 : 16.0;
+
+          return Container(
+            key: compactNarrowLightHeaderKey,
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              8,
+              horizontalPadding,
+              10,
+            ),
+            decoration: BoxDecoration(
+              color: ext?.colors.surface ?? theme.cardColor,
+              border: Border(
+                bottom: BorderSide(
+                  color: ext?.colors.borderSubtle ?? Colors.grey.shade300,
+                  width: 1,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  _tituloTexto,
+                  key: titleTextKey,
+                  softWrap: true,
+                  style: titleStyle,
+                ),
+                const SizedBox(height: 2),
+                Row(
                   children: [
-                    Text(
-                      'Planejamento Macro',
-                      style: (ext?.typography.pageTitle ?? theme.textTheme.titleLarge)?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: primaryColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Icon(
+                        Icons.calendar_month_outlined,
+                        color: primaryColor,
+                        size: 16,
                       ),
                     ),
-                    Text(
-                      'Grupos de Notas SAP organizados por previsão de programação mensal.',
-                      style: (ext?.typography.bodySmall ?? theme.textTheme.bodySmall)?.copyWith(
-                        color: ext?.colors.textSecondary ?? Colors.grey.shade600,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _subtituloTexto,
+                        style: subtitleStyle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
-              ),
-              // Campo de busca rápida (desktop)
-              if (resolvedIsDesktop)
-                SizedBox(
-                  width: 240,
-                  height: 38,
-                  child: _buildDesktopSearchField(context, ext),
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: _buildNarrowLightSearchField(
+                        context,
+                        theme,
+                        ext,
+                        compact: true,
+                      ),
+                    ),
+                    SizedBox(width: isUltraCompact ? 4 : 6),
+                    IconButton(
+                      key: capacityConfigButtonKey,
+                      tooltip: 'Parâmetros de Capacidade & Balanceamento',
+                      icon: const Icon(Icons.tune_outlined, size: 20),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      visualDensity: VisualDensity.standard,
+                      onPressed: onOpenCapacityConfig,
+                    ),
+                    IconButton(
+                      key: refreshButtonKey,
+                      tooltip: 'Atualizar dados (ignora cache)',
+                      icon: const Icon(Icons.refresh, size: 20),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      visualDensity: VisualDensity.standard,
+                      onPressed: onRefresh,
+                    ),
+                  ],
                 ),
-              const SizedBox(width: 8),
-              // Botão Parâmetros de Capacidade
-              IconButton(
-                tooltip: 'Parâmetros de Capacidade & Balanceamento',
-                icon: const Icon(Icons.tune_outlined, size: 20),
-                onPressed: onOpenCapacityConfig,
+              ],
+            ),
+          );
+        }
+
+        return Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: resolvedIsDesktop ? 24 : 16,
+            vertical: 14,
+          ),
+          decoration: BoxDecoration(
+            color: ext?.colors.surface ?? theme.cardColor,
+            border: Border(
+              bottom: BorderSide(
+                color: ext?.colors.borderSubtle ?? Colors.grey.shade300,
+                width: 1,
               ),
-              const SizedBox(width: 4),
-              // Botão Atualizar
-              IconButton(
-                tooltip: 'Atualizar dados (ignora cache)',
-                icon: const Icon(Icons.refresh, size: 20),
-                onPressed: onRefresh,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: primaryColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.calendar_month_outlined,
+                      color: primaryColor,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _tituloTexto,
+                          key: titleTextKey,
+                          style: titleStyle,
+                        ),
+                        Text(
+                          _subtituloTexto,
+                          style: subtitleStyle,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Campo de busca rápida (desktop)
+                  if (resolvedIsDesktop)
+                    SizedBox(
+                      width: 240,
+                      height: 38,
+                      child: _buildDesktopSearchField(context, ext),
+                    ),
+                  const SizedBox(width: 8),
+                  // Botão Parâmetros de Capacidade
+                  IconButton(
+                    key: capacityConfigButtonKey,
+                    tooltip: 'Parâmetros de Capacidade & Balanceamento',
+                    icon: const Icon(Icons.tune_outlined, size: 20),
+                    onPressed: onOpenCapacityConfig,
+                  ),
+                  const SizedBox(width: 4),
+                  // Botão Atualizar
+                  IconButton(
+                    key: refreshButtonKey,
+                    tooltip: 'Atualizar dados (ignora cache)',
+                    icon: const Icon(Icons.refresh, size: 20),
+                    onPressed: onRefresh,
+                  ),
+                ],
               ),
+              if (showNarrowLightSearch) ...[
+                const SizedBox(height: 12),
+                _buildNarrowLightSearchField(context, theme, ext),
+              ],
             ],
           ),
-          if (showNarrowLightSearch) ...[
-            const SizedBox(height: 12),
-            _buildNarrowLightSearchField(context, theme, ext),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -4390,8 +5259,9 @@ class PlanejamentoMacroHeader extends StatelessWidget {
   Widget _buildNarrowLightSearchField(
     BuildContext context,
     ThemeData theme,
-    TaskFlowThemeExtension? ext,
-  ) {
+    TaskFlowThemeExtension? ext, {
+    bool compact = false,
+  }) {
     final baseStyle = ext?.typography.bodyLarge ??
         theme.textTheme.bodyLarge ??
         const TextStyle(fontSize: 14, height: 1.4);
@@ -4416,15 +5286,19 @@ class PlanejamentoMacroHeader extends StatelessWidget {
               color: ext?.colors.textPrimary ?? theme.colorScheme.onSurface,
             ),
             decoration: InputDecoration(
+              isDense: compact,
               hintText: 'Buscar grupo ou nota...',
               hintStyle: baseStyle.copyWith(color: secondaryColor),
               filled: true,
               fillColor: ext?.colors.surfaceSecondary ?? const Color(0xFFF1F5F9),
               prefixIcon: Icon(
                 Icons.search,
-                size: 20,
+                size: compact ? 18 : 20,
                 color: secondaryColor,
               ),
+              prefixIconConstraints: compact
+                  ? const BoxConstraints(minWidth: 36, minHeight: 40)
+                  : null,
               suffixIcon: value.text.isNotEmpty
                   ? IconButton(
                       key: clearSearchButtonKey,
@@ -4434,6 +5308,7 @@ class PlanejamentoMacroHeader extends StatelessWidget {
                         size: 20,
                         color: secondaryColor,
                       ),
+                      padding: compact ? EdgeInsets.zero : null,
                       constraints: const BoxConstraints(
                         minWidth: 48,
                         minHeight: 48,
@@ -4441,10 +5316,18 @@ class PlanejamentoMacroHeader extends StatelessWidget {
                       onPressed: _handleClear,
                     )
                   : null,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
+              suffixIconConstraints: compact
+                  ? const BoxConstraints(minWidth: 48, minHeight: 48)
+                  : null,
+              contentPadding: compact
+                  ? const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    )
+                  : const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide(color: borderColor),
