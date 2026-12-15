@@ -54,6 +54,7 @@ class OrdemView extends StatefulWidget {
   final DateTimeRange? periodoToleranciaInicial;
   final VoidCallback? onConsultaOrdens;
   final DateTime Function()? clock;
+  final OrdemService? ordemService;
 
   const OrdemView({
     super.key,
@@ -67,6 +68,7 @@ class OrdemView extends StatefulWidget {
     this.periodoToleranciaInicial,
     this.onConsultaOrdens,
     this.clock,
+    this.ordemService,
   });
 
   @override
@@ -75,7 +77,7 @@ class OrdemView extends StatefulWidget {
 
 class _OrdemViewState extends State<OrdemView> {
   OrdemService? _serviceInstance;
-  OrdemService get _service => _serviceInstance ??= OrdemService();
+  OrdemService get _service => _serviceInstance ??= widget.ordemService ?? OrdemService();
   StatusService? _statusServiceInstance;
   StatusService get _statusService => _statusServiceInstance ??= StatusService();
   bool get _usaListaEmMemoria => widget.ordensIniciais != null;
@@ -91,6 +93,7 @@ class _OrdemViewState extends State<OrdemView> {
   Map<String, List<Map<String, dynamic>>> _ordensProgramadasInfo = {}; // Lista de vinculações por ordem
   Map<String, Status> _statusMap = {}; // Mapa de status (codigo -> Status)
   bool _isLoading = false;
+  bool _desvinculandoOrdens = false;
   final Set<String> _ordensVinculando = {}; // IDs das ordens que estão sendo vinculadas
   Set<String> _ordensSelecionadas = {}; // IDs das ordens selecionadas para vinculação múltipla
   // Filtros (multi-seleção, padronizados com Notas)
@@ -113,6 +116,7 @@ class _OrdemViewState extends State<OrdemView> {
   String? _filtroTipo;
   String? _filtroTipoOrdem = 'abertas'; // null = todas, 'abertas' ou 'concluidas'
   String? _filtroProgramacao; // null = todas, 'programadas' ou 'nao_programadas'
+  bool _filtroAposTolerancia = false;
   DateTime? _dataInicio;
   DateTime? _dataFim;
   DateTimeRange? _filtroPeriodoTolerancia;
@@ -203,6 +207,12 @@ class _OrdemViewState extends State<OrdemView> {
           'filtroProgramacao',
         );
       }
+      if (saved.containsKey('filtroAposTolerancia')) {
+        _filtroAposTolerancia = ScreenFilterCacheService.readBool(
+          saved,
+          'filtroAposTolerancia',
+        );
+      }
       _filtroStatusTarefa = ScreenFilterCacheService.readStringSet(
         saved,
         'filtroStatusTarefa',
@@ -244,6 +254,7 @@ class _OrdemViewState extends State<OrdemView> {
     ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
       'filtroTipoOrdem': _filtroTipoOrdem,
       'filtroProgramacao': _filtroProgramacao,
+      'filtroAposTolerancia': _filtroAposTolerancia,
       'filtroStatusTarefa': _filtroStatusTarefa.toList(),
       'filtroLocais': _filtroLocais.toList(),
       'filtroSalas': _filtroSalas.toList(),
@@ -442,6 +453,7 @@ class _OrdemViewState extends State<OrdemView> {
         _filtroTipos.length +
         _filtroOrdens.length +
         _filtroGPMs.length +
+        (_filtroAposTolerancia ? 1 : 0) +
         (_filtroPeriodoTolerancia != null ? 1 : 0);
   }
 
@@ -582,6 +594,7 @@ class _OrdemViewState extends State<OrdemView> {
       if (mounted) {
         final precisaReaplicarFiltrosProgOuStatus =
             (_filtroProgramacao != null && _filtroProgramacao!.isNotEmpty) ||
+            _filtroAposTolerancia ||
             _filtroStatusTarefa.isNotEmpty;
 
         setState(() {
@@ -692,6 +705,11 @@ class _OrdemViewState extends State<OrdemView> {
       if (_filtroProgramacao == 'nao_programadas' &&
           programada &&
           !aguardandoProgramadas) {
+        return false;
+      }
+      if (_filtroAposTolerancia &&
+          !aguardandoProgramadas &&
+          !_ordemEstaAposTolerancia(ordem)) {
         return false;
       }
 
@@ -814,6 +832,11 @@ class _OrdemViewState extends State<OrdemView> {
     }
     if (_filtroProgramacao == 'nao_programadas') {
       if (programada && !aguardandoProgramadas) return false;
+    }
+    if (_filtroAposTolerancia &&
+        !aguardandoProgramadas &&
+        !_ordemEstaAposTolerancia(ordem)) {
+      return false;
     }
 
       // Filtro por status da tarefa (das tarefas vinculadas)
@@ -1711,6 +1734,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _filtroTipos.clear();
                       _filtroOrdens.clear();
                       _filtroGPMs.clear();
+                      _filtroAposTolerancia = false;
                       _filtroPeriodoTolerancia = null;
                       _paginaAtual = 0;
                     });
@@ -1808,6 +1832,20 @@ class _OrdemViewState extends State<OrdemView> {
                         _reaplicarFiltrosLocais();
                       },
                       style: SapTableStyle.quickFilterSegmentedStyle(context),
+                    ),
+                    SapFiltroAposToleranciaChip(
+                      chipKey: const ValueKey('ordens_filtro_apos_tolerancia'),
+                      selected: _filtroAposTolerancia,
+                      count: _contarOrdensAposTolerancia(),
+                      compact: isCompact,
+                      onTap: () {
+                        setState(() {
+                          _filtroAposTolerancia = !_filtroAposTolerancia;
+                          _paginaAtual = 0;
+                        });
+                        _saveSavedFilters();
+                        _reaplicarFiltrosLocais();
+                      },
                     ),
                   ],
                 ),
@@ -2042,7 +2080,7 @@ class _OrdemViewState extends State<OrdemView> {
                 ),
                   ],
                 ),
-                if (_ordensSelecionadas.isNotEmpty)
+                if (_ordensSelecionadas.isNotEmpty) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
@@ -2074,6 +2112,31 @@ class _OrdemViewState extends State<OrdemView> {
                       ],
                     ),
                   ),
+                  if (_contarOrdensSelecionadasVinculadas() > 0) ...[
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      key: const ValueKey('ordens_lote_desvincular_btn'),
+                      onPressed: _desvinculandoOrdens
+                          ? null
+                          : _desvincularOrdensSelecionadasEmLote,
+                      icon: const Icon(Icons.link_off, size: 14),
+                      label: Text(
+                        'Desvincular (${_contarOrdensSelecionadasVinculadas()})',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.danger,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: const Size(0, 28),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ],
             ),
           ),
@@ -2159,6 +2222,7 @@ class _OrdemViewState extends State<OrdemView> {
                                 _filtroPeriodoTolerancia = null;
                                 _filtroTipoOrdem = 'abertas';
                                 _filtroProgramacao = null;
+                                _filtroAposTolerancia = false;
                                 _paginaAtual = 0;
                               });
                               _saveSavedFilters();
@@ -2904,7 +2968,26 @@ class _OrdemViewState extends State<OrdemView> {
                         ),
                     ],
                   ),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Desvincular tarefa',
+                        icon: Icon(
+                          Icons.link_off,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: _desvinculandoOrdens
+                            ? null
+                            : () {
+                                Navigator.pop(context);
+                                _desvincularVinculoOrdemEspecifico(ordem, tarefa);
+                              },
+                      ),
+                      const Icon(Icons.arrow_forward_ios, size: 16),
+                    ],
+                  ),
                   onTap: () {
                     Navigator.pop(context);
                     _navegarParaTarefa(tarefa['id'] as String?);
@@ -2922,6 +3005,447 @@ class _OrdemViewState extends State<OrdemView> {
         ],
       ),
     );
+  }
+
+  bool _ordemEstaAposTolerancia(Ordem ordem) {
+    return SapToleranciaRegras.maiorFimAposTolerancia(
+          _ordensProgramadasInfo[ordem.id],
+          ordem.tolerancia,
+          statusSistema: ordem.statusSistema,
+        ) !=
+        null;
+  }
+
+  int _contarOrdensAposTolerancia() {
+    final base = _todasOrdensOriginais.isNotEmpty
+        ? _todasOrdensOriginais
+        : _ordensOriginais;
+    return base.where((ordem) {
+      final concluida = _isOrdemConcluida(ordem);
+      if (_filtroTipoOrdem == 'abertas' && concluida) return false;
+      if (_filtroTipoOrdem == 'concluidas' && !concluida) return false;
+      return _ordemEstaAposTolerancia(ordem);
+    }).length;
+  }
+
+  bool _vinculoOrdemEstaAposTolerancia(
+    Ordem ordem,
+    Map<String, dynamic> vinculacao,
+  ) {
+    final tarefa = vinculacao['tarefa'] as Map<String, dynamic>?;
+    final fim = SapToleranciaRegras.parseData(tarefa?['data_fim']);
+    return SapToleranciaRegras.ordemComFimForaTolerancia(ordem, fim);
+  }
+
+  int _contarOrdensSelecionadasVinculadas() {
+    if (_ordensSelecionadas.isEmpty) return 0;
+    return _ordensSelecionadas.where((id) {
+      final list = _ordensProgramadasInfo[id];
+      return list != null && list.isNotEmpty;
+    }).length;
+  }
+
+  Future<void> _desvincularOrdemIndividual(Ordem ordem) async {
+    final vinculos = _ordensProgramadasInfo[ordem.id];
+    if (vinculos == null || vinculos.isEmpty) return;
+    final colors = context.tfColors;
+
+    if (vinculos.length == 1) {
+      final tarefa = vinculos.first['tarefa'] as Map<String, dynamic>?;
+      final taskId = tarefa?['id']?.toString();
+      if (taskId == null || taskId.isEmpty) return;
+      final nomeTarefa = tarefa?['tarefa']?.toString() ?? 'Tarefa vinculada';
+      final foraTol = _vinculoOrdemEstaAposTolerancia(ordem, vinculos.first);
+
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (dlgCtx) => AlertDialog(
+          title: Text('Desvincular Ordem ${ordem.ordem}?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Tarefa: $nomeTarefa'),
+              if (foraTol) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Esta tarefa está programada após a data de tolerância.',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                'Ao desvincular a ordem da tarefa, eventuais notas vinculadas com o mesmo número de ordem também serão desvinculadas dessa tarefa.',
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(dlgCtx, true),
+              icon: const Icon(Icons.link_off, size: 16),
+              label: const Text('Desvincular'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.danger,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmar == true) {
+        await _executarDesvinculacaoOrdens([
+          (ordemId: ordem.id, ordemNumero: ordem.ordem, taskId: taskId),
+        ]);
+      }
+      return;
+    }
+
+    final foraTolIds = <String>{};
+    final todosIds = <String>[];
+    for (final v in vinculos) {
+      final t = v['tarefa'] as Map<String, dynamic>?;
+      final id = t?['id']?.toString();
+      if (id == null || id.isEmpty) continue;
+      todosIds.add(id);
+      if (_vinculoOrdemEstaAposTolerancia(ordem, v)) {
+        foraTolIds.add(id);
+      }
+    }
+    if (todosIds.isEmpty) return;
+    final selecionados = foraTolIds.isNotEmpty
+        ? Set<String>.from(foraTolIds)
+        : Set<String>.from(todosIds);
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) => AlertDialog(
+          title: Text('Desvincular Ordem ${ordem.ordem}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 360),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Selecione as tarefas para desvincular:'),
+                  const SizedBox(height: 8),
+                  ...vinculos.map((v) {
+                    final t = v['tarefa'] as Map<String, dynamic>?;
+                    final tId = t?['id']?.toString();
+                    if (tId == null || tId.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final fora = _vinculoOrdemEstaAposTolerancia(ordem, v);
+                    final nome = t?['tarefa']?.toString() ?? '-';
+                    return CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: selecionados.contains(tId),
+                      onChanged: (checked) {
+                        setDlgState(() {
+                          if (checked == true) {
+                            selecionados.add(tId);
+                          } else {
+                            selecionados.remove(tId);
+                          }
+                        });
+                      },
+                      title: Text(nome),
+                      subtitle: fora
+                          ? Text(
+                              'Após tolerância',
+                              style: TextStyle(
+                                color: colors.danger,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : null,
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: selecionados.isEmpty
+                  ? null
+                  : () => Navigator.pop(dlgCtx, true),
+              icon: const Icon(Icons.link_off, size: 16),
+              label: Text('Desvincular (${selecionados.length})'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.danger,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmar == true && selecionados.isNotEmpty) {
+      await _executarDesvinculacaoOrdens([
+        for (final tId in selecionados)
+          (ordemId: ordem.id, ordemNumero: ordem.ordem, taskId: tId),
+      ]);
+    }
+  }
+
+  Future<void> _desvincularVinculoOrdemEspecifico(
+    Ordem ordem,
+    Map<String, dynamic> tarefa,
+  ) async {
+    final taskId = tarefa['id']?.toString();
+    if (taskId == null || taskId.isEmpty) return;
+    final nomeTarefa = tarefa['tarefa']?.toString() ?? 'Tarefa vinculada';
+    final colors = context.tfColors;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        title: Text('Desvincular Ordem ${ordem.ordem}?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Remover o vínculo com a tarefa "$nomeTarefa"?'),
+            const SizedBox(height: 8),
+            Text(
+              'Eventuais notas da mesma ordem vinculadas a essa tarefa também serão desvinculadas.',
+              style: TextStyle(fontSize: 12, color: colors.textSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dlgCtx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(dlgCtx, true),
+            icon: const Icon(Icons.link_off, size: 16),
+            label: const Text('Desvincular'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.danger,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar == true) {
+      await _executarDesvinculacaoOrdens([
+        (ordemId: ordem.id, ordemNumero: ordem.ordem, taskId: taskId),
+      ]);
+    }
+  }
+
+  Future<void> _desvincularOrdensSelecionadasEmLote() async {
+    if (_desvinculandoOrdens) return;
+    final baseOrdens = <String, Ordem>{
+      for (final o in _ordens) o.id: o,
+      for (final o in _todasOrdensOriginais) o.id: o,
+      for (final o in _ordensOriginais) o.id: o,
+    };
+
+    final todosPares = <({String ordemId, String ordemNumero, String taskId})>[];
+    final paresAposTol = <({String ordemId, String ordemNumero, String taskId})>[];
+    final seen = <String>{};
+
+    for (final ordemId in _ordensSelecionadas) {
+      final ordem = baseOrdens[ordemId];
+      final vinculos = _ordensProgramadasInfo[ordemId];
+      if (ordem == null || vinculos == null || vinculos.isEmpty) continue;
+      for (final v in vinculos) {
+        final t = v['tarefa'] as Map<String, dynamic>?;
+        final taskId = t?['id']?.toString();
+        if (taskId == null || taskId.isEmpty) continue;
+        final pairKey = '$ordemId::$taskId';
+        if (!seen.add(pairKey)) continue;
+        final par = (ordemId: ordemId, ordemNumero: ordem.ordem, taskId: taskId);
+        todosPares.add(par);
+        if (_vinculoOrdemEstaAposTolerancia(ordem, v)) {
+          paresAposTol.add(par);
+        }
+      }
+    }
+
+    if (todosPares.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Nenhuma ordem selecionada possui tarefas vinculadas.'),
+            ),
+          );
+      }
+      return;
+    }
+
+    final haMisto = paresAposTol.isNotEmpty && paresAposTol.length < todosPares.length;
+    bool somenteAposTolerancia =
+        haMisto && (_filtroAposTolerancia || paresAposTol.isNotEmpty);
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) {
+          final alvo = somenteAposTolerancia ? paresAposTol : todosPares;
+          final ordensAfetadas = alvo.map((p) => p.ordemId).toSet().length;
+          return AlertDialog(
+            title: const Text('Desvincular ordens selecionadas?'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Serão removidos ${alvo.length} vínculo(s) em $ordensAfetadas ordem(ns).',
+                  ),
+                  if (haMisto) ...[
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Somente vínculos após a tolerância'),
+                      subtitle: Text(
+                        '${paresAposTol.length} após tolerância / ${todosPares.length} no total',
+                      ),
+                      value: somenteAposTolerancia,
+                      onChanged: (v) =>
+                          setDlgState(() => somenteAposTolerancia = v),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Ao desvincular cada ordem, eventuais notas correspondentes vinculadas à mesma tarefa também serão desvinculadas.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.tfColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dlgCtx, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(dlgCtx, true),
+                icon: const Icon(Icons.link_off, size: 16),
+                label: Text('Desvincular (${alvo.length})'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: context.tfColors.danger,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmar == true) {
+      final alvo = somenteAposTolerancia ? paresAposTol : todosPares;
+      await _executarDesvinculacaoOrdens(alvo);
+    }
+  }
+
+  Future<void> _executarDesvinculacaoOrdens(
+    List<({String ordemId, String ordemNumero, String taskId})> pares,
+  ) async {
+    if (pares.isEmpty || _desvinculandoOrdens) return;
+    if (mounted) {
+      setState(() => _desvinculandoOrdens = true);
+    } else {
+      _desvinculandoOrdens = true;
+    }
+
+    int sucessos = 0;
+    int falhas = 0;
+    final paresRemovidos = <({String ordemId, String taskId})>[];
+
+    try {
+      final chamarServico = !_usaListaEmMemoria || widget.ordemService != null;
+      for (final par in pares) {
+        try {
+          if (chamarServico) {
+            await _service.desvincularOrdemDeTarefa(par.taskId, par.ordemId);
+          }
+          sucessos++;
+          paresRemovidos.add((ordemId: par.ordemId, taskId: par.taskId));
+        } catch (e) {
+          falhas++;
+          debugPrint('Erro ao desvincular ordem ${par.ordemNumero}: $e');
+        }
+      }
+
+      if (mounted && paresRemovidos.isNotEmpty) {
+        setState(() {
+          for (final item in paresRemovidos) {
+            final lista = _ordensProgramadasInfo[item.ordemId];
+            if (lista == null) continue;
+            lista.removeWhere((v) {
+              final t = v['tarefa'] as Map<String, dynamic>?;
+              return t?['id']?.toString() == item.taskId;
+            });
+            if (lista.isEmpty) {
+              _ordensProgramadasInfo.remove(item.ordemId);
+              _ordensProgramadasIds.remove(item.ordemId);
+              _ordensSelecionadas.remove(item.ordemId);
+            }
+          }
+        });
+
+        _reaplicarFiltrosLocais();
+        if (!_usaListaEmMemoria) {
+          await _loadOrdensProgramadas();
+        }
+      }
+
+      if (mounted) {
+        final String msg;
+        if (sucessos > 0 && falhas == 0) {
+          msg = '$sucessos vínculo(s) removido(s) com sucesso!';
+        } else if (sucessos > 0) {
+          msg =
+              '$sucessos vínculo(s) removido(s); $falhas não puderam ser desvinculados.';
+        } else {
+          msg = 'Não foi possível desvincular os itens selecionados. Tente novamente.';
+        }
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(msg),
+              backgroundColor:
+                  falhas == 0 ? context.tfColors.success : context.tfColors.danger,
+            ),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _desvinculandoOrdens = false);
+      } else {
+        _desvinculandoOrdens = false;
+      }
+    }
   }
 
   Widget _buildOrdemCard(Ordem ordem) {
@@ -2942,6 +3466,15 @@ class _OrdemViewState extends State<OrdemView> {
       onCriarTarefa: _canEditTasks ? () => _criarTarefaDaOrdem(ordem) : null,
       onVincularTarefa:
           isVinculando ? null : () => _vincularOrdemATarefaExistente(ordem),
+      onDesvincularTarefa: (!_desvinculandoOrdens &&
+              isProgramada &&
+              programadasList != null &&
+              programadasList.isNotEmpty)
+          ? () => _desvincularOrdemIndividual(ordem)
+          : null,
+      onDesvincularVinculo: _desvinculandoOrdens
+          ? null
+          : (tarefa) => _desvincularVinculoOrdemEspecifico(ordem, tarefa),
       onOpenTask: _navegarParaTarefa,
     );
   }
@@ -3674,6 +4207,37 @@ class _OrdemViewState extends State<OrdemView> {
                           ),
                         ),
                       ),
+                      if (isProgramada &&
+                          programadasList != null &&
+                          programadasList.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Desvincular tarefa',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: ValueKey('ordem_tabela_desvincular_${ordem.id}'),
+                              onTap: _desvinculandoOrdens
+                                  ? null
+                                  : () => _desvincularOrdemIndividual(ordem),
+                              borderRadius: BorderRadius.circular(TFRadius.r4),
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: colors.dangerBackground,
+                                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                                  border: Border.all(color: colors.danger),
+                                ),
+                                child: Icon(
+                                  Icons.link_off,
+                                  size: 16,
+                                  color: colors.danger,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -4097,6 +4661,8 @@ class OrdemCardVisual extends StatelessWidget {
   final VoidCallback onCopyOrdem;
   final VoidCallback? onCriarTarefa;
   final VoidCallback? onVincularTarefa;
+  final VoidCallback? onDesvincularTarefa;
+  final void Function(Map<String, dynamic> tarefa)? onDesvincularVinculo;
   final void Function(String? taskId) onOpenTask;
 
   const OrdemCardVisual({
@@ -4112,6 +4678,8 @@ class OrdemCardVisual extends StatelessWidget {
     required this.onCopyOrdem,
     this.onCriarTarefa,
     this.onVincularTarefa,
+    this.onDesvincularTarefa,
+    this.onDesvincularVinculo,
     required this.onOpenTask,
   });
 
@@ -4379,44 +4947,65 @@ class OrdemCardVisual extends StatelessWidget {
                     ),
 
                   // Botões de ação
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ElevatedButton.icon(
-                        onPressed: onCriarTarefa,
-                        icon: const Icon(Icons.add_task, size: 18),
-                        label: const Text('Criar Tarefa'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colors.success,
-                          foregroundColor: colors.surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: onCriarTarefa,
+                          icon: const Icon(Icons.add_task, size: 18),
+                          label: const Text('Criar Tarefa'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: colors.success,
+                            foregroundColor: colors.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        onPressed: onVincularTarefa,
-                        icon: isVinculando
-                            ? SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.primary,
-                                ),
-                              )
-                            : const Icon(Icons.link, size: 18),
-                        label: const Text('Vincular a Tarefa'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: colors.primary,
-                          side: BorderSide(color: colors.borderSubtle),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                        OutlinedButton.icon(
+                          onPressed: onVincularTarefa,
+                          icon: isVinculando
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: colors.primary,
+                                  ),
+                                )
+                              : const Icon(Icons.link, size: 18),
+                          label: const Text('Vincular a Tarefa'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.primary,
+                            side: BorderSide(color: colors.borderSubtle),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        if (isProgramada && onDesvincularTarefa != null)
+                          OutlinedButton.icon(
+                            key: ValueKey('ordem_card_btn_desvincular_${ordem.id}'),
+                            onPressed: onDesvincularTarefa,
+                            icon: Icon(Icons.link_off, size: 18, color: colors.danger),
+                            label: Text(
+                              'Desvincular',
+                              style: TextStyle(color: colors.danger),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.danger,
+                              side: BorderSide(color: colors.danger),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(TFRadius.r8),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
 
                   // Mostrar tarefas vinculadas se houver
@@ -4491,6 +5080,20 @@ class OrdemCardVisual extends StatelessWidget {
                                           fontSize: 10,
                                         ),
                                       ),
+                                    ),
+                                  if (tarefaVinculada != null &&
+                                      onDesvincularVinculo != null)
+                                    IconButton(
+                                      tooltip: 'Desvincular esta tarefa',
+                                      icon: Icon(
+                                        Icons.link_off,
+                                        size: 18,
+                                        color: colors.danger,
+                                      ),
+                                      padding: const EdgeInsets.only(left: 4),
+                                      constraints: const BoxConstraints(),
+                                      onPressed: () =>
+                                          onDesvincularVinculo!(tarefaVinculada),
                                     ),
                                 ],
                               ),
@@ -4880,6 +5483,20 @@ class OrdemCardVisual extends StatelessWidget {
                             label: const Text('Vincular a Tarefa'),
                             style: outlinedStyle,
                           ),
+                          if (isProgramada && onDesvincularTarefa != null)
+                            OutlinedButton.icon(
+                              key: ValueKey('ordem_card_btn_desvincular_${ordem.id}'),
+                              onPressed: onDesvincularTarefa,
+                              icon: Icon(Icons.link_off, size: 18, color: colors.danger),
+                              label: Text(
+                                'Desvincular',
+                                style: TextStyle(color: colors.danger),
+                              ),
+                              style: outlinedStyle.copyWith(
+                                foregroundColor: WidgetStatePropertyAll(colors.danger),
+                                side: WidgetStatePropertyAll(BorderSide(color: colors.danger)),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -4977,6 +5594,22 @@ class OrdemCardVisual extends StatelessWidget {
                                         style: typography.caption.copyWith(
                                           color: colors.textSecondary,
                                         ),
+                                      ),
+                                    if (tarefaVinculada != null &&
+                                        onDesvincularVinculo != null)
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            onDesvincularVinculo!(tarefaVinculada),
+                                        icon: Icon(
+                                          Icons.link_off,
+                                          size: 16,
+                                          color: colors.danger,
+                                        ),
+                                        label: Text(
+                                          'Desvincular',
+                                          style: TextStyle(color: colors.danger),
+                                        ),
+                                        style: outlinedStyle,
                                       ),
                                   ],
                                 ),

@@ -256,3 +256,89 @@ class ForaToleranciaBadge extends StatelessWidget {
     );
   }
 }
+
+/// Chip de filtro rápido em 1 clique para destacar itens com tarefas programadas
+/// após a data de tolerância, exibindo contador dinâmico.
+class SapFiltroAposToleranciaChip extends StatelessWidget {
+  final Key? chipKey;
+  final bool selected;
+  final int count;
+  final bool compact;
+  final VoidCallback onTap;
+
+  const SapFiltroAposToleranciaChip({
+    super.key,
+    this.chipKey,
+    required this.selected,
+    required this.count,
+    this.compact = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasAlert = count > 0;
+    final Color bg;
+    final Color border;
+    final Color fg;
+
+    if (selected) {
+      bg = isDark ? Colors.red.shade400 : Colors.red.shade700;
+      border = bg;
+      fg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    } else if (hasAlert) {
+      bg = Colors.red.withValues(alpha: isDark ? 0.14 : 0.08);
+      border = isDark ? Colors.red.shade400 : Colors.red.shade600;
+      fg = isDark ? Colors.red.shade300 : Colors.red.shade700;
+    } else {
+      bg = Theme.of(context).colorScheme.surface;
+      border = isDark ? Colors.white24 : Colors.black26;
+      fg = isDark ? Colors.white70 : Colors.black54;
+    }
+
+    final labelText = compact
+        ? (count > 0 ? '$count' : '')
+        : (count > 0 ? 'Após tolerância ($count)' : 'Após tolerância');
+
+    return Tooltip(
+      message: 'Filtrar itens com tarefa programada após a data de tolerância',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: chipKey,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 10,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: border, width: selected ? 1.5 : 1.2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.event_busy, size: 14, color: fg),
+                if (labelText.isNotEmpty) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    labelText,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

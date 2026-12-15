@@ -110,9 +110,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
   bool _consultaNotasValida(int consulta) => mounted && consulta == _consultaNotas;
   final Set<String> _notasVinculando = {}; // IDs das notas que estão sendo vinculadas
+  bool _desvinculandoNotas = false;
   Set<String> _notasSelecionadas = {}; // IDs das notas selecionadas para vinculação múltipla
   String? _filtroTipoNota = 'abertas'; // null = todas, 'abertas' = abertas, 'concluidas' = concluídas
   String? _filtroProgramacao; // null = todas, 'programadas' = programadas, 'nao_programadas' = não programadas
+  bool _filtroAposTolerancia = false;
   Set<String> _filtroLocais = {}; // Multi-seleção para LOCAL
   Set<String> _filtroSalas = {}; // Multi-seleção para SALA
   Set<String> _filtroTipos = {}; // Multi-seleção para TIPO
@@ -208,6 +210,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         _filtroEquipesTarefa.length +
         _filtroExecutoresTarefa.length +
         _filtroTags.length;
+    if (_filtroGPMs.isNotEmpty) count++;
+    if (_filtroAposTolerancia) count++;
     if (_filtroPeriodoVencimento != null) count++;
     if (_filtroAnaliseStatus != null) count++;
     if (_filtroComAnexos) count++;
@@ -595,6 +599,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       }).toList();
     }
 
+    if (_filtroAposTolerancia) {
+      lista = lista.where(_notaEstaAposTolerancia).toList();
+    }
+
     if (_tipoFiltro != null) {
       lista = lista.where((nota) {
         final descricao = nota.descricao?.toUpperCase() ?? '';
@@ -708,6 +716,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           'filtroProgramacao',
         );
       }
+      if (saved.containsKey('filtroAposTolerancia')) {
+        _filtroAposTolerancia = ScreenFilterCacheService.readBool(
+          saved,
+          'filtroAposTolerancia',
+        );
+      }
       if (saved.containsKey('tipoFiltro')) {
         _tipoFiltro = ScreenFilterCacheService.readNullableString(
           saved,
@@ -804,6 +818,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     ScreenFilterCacheService.instance.saveFilters(_filterCacheKey, {
       'filtroTipoNota': _filtroTipoNota,
       'filtroProgramacao': _filtroProgramacao,
+      'filtroAposTolerancia': _filtroAposTolerancia,
       'tipoFiltro': _tipoFiltro,
       'filtroLocais': _filtroLocais.toList(),
       'filtroSalas': _filtroSalas.toList(),
@@ -988,6 +1003,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         }
         return true;
       }).toList();
+    }
+
+    if (_filtroAposTolerancia) {
+      todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
     }
 
     if (_tipoFiltro != null) {
@@ -1476,10 +1495,44 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   }
 
 
-  Future<void> _loadNotasProgramadas() async {
+  bool _notaEstaAposTolerancia(NotaSAP nota) {
+    final programadasList = _notasProgramadasInfo[nota.id];
+    return SapToleranciaRegras.maiorFimAposTolerancia(
+          programadasList,
+          SapToleranciaRegras.toleranciaNota(nota),
+          statusSistema: nota.statusSistema,
+        ) !=
+        null;
+  }
+
+  int _contarNotasAposTolerancia() {
+    final base = _usaListaEmMemoria
+        ? _notasOriginaisEmMemoria
+        : (_notasBaseCarregadas.isNotEmpty
+            ? _notasBaseCarregadas
+            : _todasNotasOrdenadas);
+    return base.where((nota) {
+      if (_filtroTipoNota == 'abertas' && !nota.estaAberta) return false;
+      if (_filtroTipoNota == 'concluidas' && !nota.estaConcluida) return false;
+      return _notaEstaAposTolerancia(nota);
+    }).length;
+  }
+
+  bool _vinculoNotaEstaAposTolerancia(
+    NotaSAP nota,
+    Map<String, dynamic> vinculacao,
+  ) {
+    final tarefa = vinculacao['tarefa'] as Map<String, dynamic>?;
+    final fim = SapToleranciaRegras.parseData(tarefa?['data_fim']);
+    return SapToleranciaRegras.notaComFimForaTolerancia(nota, fim);
+  }
+
+  Future<void> _loadNotasProgramadas({bool forceRefresh = false}) async {
     if (_usaListaEmMemoria) return;
     try {
-      final mapaVinculos = await _service.carregarMapaVinculosTarefas();
+      final mapaVinculos = await _service.carregarMapaVinculosTarefas(
+        forceRefresh: forceRefresh,
+      );
       final ids = mapaVinculos.keys.toSet();
       final info = <String, List<Map<String, dynamic>>>{};
 
@@ -2023,6 +2076,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           return true;
         }).toList();
       }
+      if (_filtroAposTolerancia) {
+        todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
+      }
 
       // Aplicar filtro por tipo (vegetação, trator, manutenção) baseado na descrição
       if (_tipoFiltro != null) {
@@ -2441,6 +2497,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
             return true;
           }).toList();
         }
+        if (_filtroAposTolerancia) {
+          todasNotas = todasNotas.where(_notaEstaAposTolerancia).toList();
+        }
       }
 
       // Aplicar filtros de centro de trabalho e tarefas vinculadas (Status, Equipes com executores, Executores)
@@ -2755,6 +2814,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroEquipesTarefa.clear();
                       _filtroExecutoresTarefa.clear();
                       _filtroTags.clear();
+                      _filtroAposTolerancia = false;
                       _filtroPeriodoVencimento = null;
                       _filtroAnaliseStatus = null;
                       _filtroComAnexos = false;
@@ -2954,6 +3014,25 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           _loadTodasNotasParaEstatisticas();
                         },
                         style: SapTableStyle.quickFilterSegmentedStyle(context),
+                      ),
+                      SapFiltroAposToleranciaChip(
+                        chipKey: const ValueKey('notas_filtro_apos_tolerancia'),
+                        selected: _filtroAposTolerancia,
+                        count: _contarNotasAposTolerancia(),
+                        compact: isCompact,
+                        onTap: () {
+                          setState(() {
+                            _filtroAposTolerancia = !_filtroAposTolerancia;
+                            _paginaAtual = 0;
+                          });
+                          _saveSavedFilters();
+                          if (_usaListaEmMemoria) {
+                            _aplicarFiltrosEmMemoria();
+                          } else {
+                            _loadNotas();
+                            _loadTodasNotasParaEstatisticas();
+                          }
+                        },
                       ),
                       if (!isCompact) _buildTipoToggle(),
                     ],
@@ -3333,6 +3412,30 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(TFRadius.r8)),
                     ),
                   ),
+                  if (_contarNotasSelecionadasVinculadas() > 0) ...[
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      key: const ValueKey('notas_lote_desvincular_btn'),
+                      onPressed: _desvinculandoNotas
+                          ? null
+                          : _desvincularNotasSelecionadasEmLote,
+                      icon: const Icon(Icons.link_off, size: 14),
+                      label: Text(
+                        'Desvincular (${_contarNotasSelecionadasVinculadas()})',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.danger,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: const Size(0, 28),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -3366,12 +3469,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                               : 'Nenhuma nota corresponde aos filtros selecionados (Total: $_totalNotas notas).',
                           action: (_totalFiltrosAtivos() > 0 ||
                                   _filtroTipoNota != null ||
-                                  _filtroProgramacao != null)
+                                  _filtroProgramacao != null ||
+                                  _filtroAposTolerancia)
                               ? ElevatedButton.icon(
                                   onPressed: () {
                                     setState(() {
                                       _filtroTipoNota = null;
                                       _filtroProgramacao = null;
+                                      _filtroAposTolerancia = false;
                                       _filtroLocais.clear();
                                       _filtroSalas.clear();
                                       _filtroTipos.clear();
@@ -3737,6 +3842,19 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           label: const Text('Vincular a Tarefa'),
           style: outlinedStyle,
         ),
+        if (isProgramada && programadasList != null && programadasList.isNotEmpty)
+          OutlinedButton.icon(
+            key: ValueKey('nota_card_btn_desvincular_${nota.id}'),
+            onPressed: _desvinculandoNotas
+                ? null
+                : () => _desvincularNotaIndividual(nota),
+            icon: Icon(Icons.link_off, size: 18, color: colors.danger),
+            label: Text('Desvincular', style: TextStyle(color: colors.danger)),
+            style: outlinedStyle.copyWith(
+              foregroundColor: WidgetStatePropertyAll(colors.danger),
+              side: WidgetStatePropertyAll(BorderSide(color: colors.danger)),
+            ),
+          ),
       ];
 
       final cardColor = isProgramada && statusColor != null
@@ -4213,6 +4331,29 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                         ),
                                       ),
                                     ),
+                                    if (tarefaVinculada != null)
+                                      OutlinedButton.icon(
+                                        onPressed: _desvinculandoNotas
+                                            ? null
+                                            : () => _desvincularVinculoEspecifico(
+                                                  nota,
+                                                  tarefaVinculada,
+                                                ),
+                                        icon: Icon(Icons.link_off, size: 16, color: colors.danger),
+                                        label: Text('Desvincular', style: TextStyle(color: colors.danger)),
+                                        style: OutlinedButton.styleFrom(
+                                          side: BorderSide(color: colors.danger),
+                                          minimumSize: const Size(48, 48),
+                                          tapTargetSize: MaterialTapTargetSize.padded,
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: spacing.md,
+                                            vertical: spacing.sm,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(TFRadius.r8),
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               )
@@ -4221,6 +4362,43 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                 children: [
                                   statusPill,
                                   const Spacer(),
+                                  if (tarefaVinculada != null) ...[
+                                    InkWell(
+                                      onTap: _desvinculandoNotas
+                                          ? null
+                                          : () => _desvincularVinculoEspecifico(
+                                                nota,
+                                                tarefaVinculada,
+                                              ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.dangerBackground,
+                                          borderRadius: BorderRadius.circular(TFRadius.r4),
+                                          border: Border.all(color: colors.danger),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.link_off, color: colors.danger, size: 14),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Desvincular',
+                                              style: TextStyle(
+                                                color: colors.danger,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
                                   InkWell(
                                     onTap: () => _navegarParaTarefa(
                                       tarefaVinculada?['id'] as String?,
@@ -4321,17 +4499,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       ),
                     )
                   else
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        footerButtons[0],
-                        const SizedBox(width: 8),
-                        footerButtons[1],
-                        const SizedBox(width: 8),
-                        footerButtons[2],
-                        const SizedBox(width: 8),
-                        footerButtons[3],
-                      ],
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: footerButtons,
+                      ),
                     ),
                 ],
               ),
@@ -4822,6 +4997,411 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     }
   }
 
+  int _contarNotasSelecionadasVinculadas() {
+    if (_notasSelecionadas.isEmpty) return 0;
+    return _notasSelecionadas.where((id) {
+      final list = _notasProgramadasInfo[id];
+      return list != null && list.isNotEmpty;
+    }).length;
+  }
+
+  Future<void> _desvincularNotaIndividual(NotaSAP nota) async {
+    final vinculos = _notasProgramadasInfo[nota.id];
+    if (vinculos == null || vinculos.isEmpty) return;
+
+    if (vinculos.length == 1) {
+      final tarefa = vinculos.first['tarefa'] as Map<String, dynamic>?;
+      final taskId = tarefa?['id']?.toString();
+      if (taskId == null || taskId.isEmpty) return;
+      final nomeTarefa = tarefa?['tarefa']?.toString() ?? 'Tarefa vinculada';
+      final foraTol = _vinculoNotaEstaAposTolerancia(nota, vinculos.first);
+
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (dlgCtx) => AlertDialog(
+          title: Text('Desvincular Nota ${nota.nota}?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Tarefa: $nomeTarefa'),
+              if (foraTol) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Esta tarefa está programada após a data de tolerância.',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+              if (nota.ordem != null && nota.ordem!.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Se não restarem outras notas da ordem ${nota.ordem}, a ordem também será desvinculada da tarefa.',
+                  style: TextStyle(fontSize: 12, color: context.tfColors.textSecondary),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(dlgCtx, true),
+              icon: const Icon(Icons.link_off, size: 16),
+              label: const Text('Desvincular'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: context.tfColors.danger,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmar == true) {
+        await _executarDesvinculacaoNotas([
+          (notaId: nota.id, notaNumero: nota.nota, taskId: taskId),
+        ]);
+      }
+      return;
+    }
+
+    final foraTolIds = <String>{};
+    final todosIds = <String>[];
+    for (final v in vinculos) {
+      final t = v['tarefa'] as Map<String, dynamic>?;
+      final id = t?['id']?.toString();
+      if (id == null || id.isEmpty) continue;
+      todosIds.add(id);
+      if (_vinculoNotaEstaAposTolerancia(nota, v)) {
+        foraTolIds.add(id);
+      }
+    }
+    if (todosIds.isEmpty) return;
+    final selecionados = foraTolIds.isNotEmpty
+        ? Set<String>.from(foraTolIds)
+        : Set<String>.from(todosIds);
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) => AlertDialog(
+          title: Text('Desvincular Nota ${nota.nota}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 360),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Selecione as tarefas para desvincular:'),
+                  const SizedBox(height: 8),
+                  ...vinculos.map((v) {
+                    final t = v['tarefa'] as Map<String, dynamic>?;
+                    final tId = t?['id']?.toString();
+                    if (tId == null || tId.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final fora = _vinculoNotaEstaAposTolerancia(nota, v);
+                    final nome = t?['tarefa']?.toString() ?? '-';
+                    return CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: selecionados.contains(tId),
+                      onChanged: (checked) {
+                        setDlgState(() {
+                          if (checked == true) {
+                            selecionados.add(tId);
+                          } else {
+                            selecionados.remove(tId);
+                          }
+                        });
+                      },
+                      title: Text(nome),
+                      subtitle: fora
+                          ? Text(
+                              'Após tolerância',
+                              style: TextStyle(
+                                color: context.tfColors.danger,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : null,
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: selecionados.isEmpty
+                  ? null
+                  : () => Navigator.pop(dlgCtx, true),
+              icon: const Icon(Icons.link_off, size: 16),
+              label: Text('Desvincular (${selecionados.length})'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: context.tfColors.danger,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmar == true && selecionados.isNotEmpty) {
+      await _executarDesvinculacaoNotas([
+        for (final tId in selecionados)
+          (notaId: nota.id, notaNumero: nota.nota, taskId: tId),
+      ]);
+    }
+  }
+
+  Future<void> _desvincularVinculoEspecifico(
+    NotaSAP nota,
+    Map<String, dynamic> tarefa,
+  ) async {
+    final taskId = tarefa['id']?.toString();
+    if (taskId == null || taskId.isEmpty) return;
+    final nomeTarefa = tarefa['tarefa']?.toString() ?? 'Tarefa vinculada';
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        title: Text('Desvincular Nota ${nota.nota}?'),
+        content: Text('Remover o vínculo com a tarefa "$nomeTarefa"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dlgCtx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(dlgCtx, true),
+            icon: const Icon(Icons.link_off, size: 16),
+            label: const Text('Desvincular'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: context.tfColors.danger,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar == true) {
+      await _executarDesvinculacaoNotas([
+        (notaId: nota.id, notaNumero: nota.nota, taskId: taskId),
+      ]);
+    }
+  }
+
+  Future<void> _desvincularNotasSelecionadasEmLote() async {
+    if (_desvinculandoNotas) return;
+    final baseNotas = <String, NotaSAP>{
+      for (final n in _notas) n.id: n,
+      for (final n in _notasBaseCarregadas) n.id: n,
+      for (final n in _notasOriginaisEmMemoria) n.id: n,
+    };
+
+    final todosPares = <({String notaId, String notaNumero, String taskId})>[];
+    final paresAposTol = <({String notaId, String notaNumero, String taskId})>[];
+    final seen = <String>{};
+
+    for (final notaId in _notasSelecionadas) {
+      final nota = baseNotas[notaId];
+      final vinculos = _notasProgramadasInfo[notaId];
+      if (nota == null || vinculos == null || vinculos.isEmpty) continue;
+      for (final v in vinculos) {
+        final t = v['tarefa'] as Map<String, dynamic>?;
+        final taskId = t?['id']?.toString();
+        if (taskId == null || taskId.isEmpty) continue;
+        final pairKey = '$notaId::$taskId';
+        if (!seen.add(pairKey)) continue;
+        final par = (notaId: notaId, notaNumero: nota.nota, taskId: taskId);
+        todosPares.add(par);
+        if (_vinculoNotaEstaAposTolerancia(nota, v)) {
+          paresAposTol.add(par);
+        }
+      }
+    }
+
+    if (todosPares.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Nenhuma nota selecionada possui tarefas vinculadas.'),
+            ),
+          );
+      }
+      return;
+    }
+
+    final haMisto = paresAposTol.isNotEmpty && paresAposTol.length < todosPares.length;
+    bool somenteAposTolerancia =
+        haMisto && (_filtroAposTolerancia || paresAposTol.isNotEmpty);
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) {
+          final alvo = somenteAposTolerancia ? paresAposTol : todosPares;
+          final notasAfetadas = alvo.map((p) => p.notaId).toSet().length;
+          return AlertDialog(
+            title: const Text('Desvincular notas selecionadas?'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Serão removidos ${alvo.length} vínculo(s) em $notasAfetadas nota(s).',
+                  ),
+                  if (haMisto) ...[
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Somente vínculos após a tolerância'),
+                      subtitle: Text(
+                        '${paresAposTol.length} após tolerância / ${todosPares.length} no total',
+                      ),
+                      value: somenteAposTolerancia,
+                      onChanged: (v) =>
+                          setDlgState(() => somenteAposTolerancia = v),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Se não restarem outras notas da mesma ordem na tarefa, a ordem associada também será desvinculada.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.tfColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dlgCtx, false),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(dlgCtx, true),
+                icon: const Icon(Icons.link_off, size: 16),
+                label: Text('Desvincular (${alvo.length})'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: context.tfColors.danger,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmar == true) {
+      final alvo = somenteAposTolerancia ? paresAposTol : todosPares;
+      await _executarDesvinculacaoNotas(alvo);
+    }
+  }
+
+  Future<void> _executarDesvinculacaoNotas(
+    List<({String notaId, String notaNumero, String taskId})> pares,
+  ) async {
+    if (pares.isEmpty || _desvinculandoNotas) return;
+    if (mounted) {
+      setState(() => _desvinculandoNotas = true);
+    } else {
+      _desvinculandoNotas = true;
+    }
+
+    int sucessos = 0;
+    int falhas = 0;
+    final paresRemovidos = <({String notaId, String taskId})>[];
+
+    try {
+      final chamarServico = !_usaListaEmMemoria || widget.notaSapService != null;
+      for (final par in pares) {
+        try {
+          if (chamarServico) {
+            await _service.desvincularNotaDeTarefa(par.taskId, par.notaId);
+          }
+          sucessos++;
+          paresRemovidos.add((notaId: par.notaId, taskId: par.taskId));
+        } catch (e) {
+          falhas++;
+          debugPrint('Erro ao desvincular nota ${par.notaNumero}: $e');
+        }
+      }
+
+      if (mounted && paresRemovidos.isNotEmpty) {
+        setState(() {
+          for (final item in paresRemovidos) {
+            final lista = _notasProgramadasInfo[item.notaId];
+            if (lista == null) continue;
+            lista.removeWhere((v) {
+              final t = v['tarefa'] as Map<String, dynamic>?;
+              return t?['id']?.toString() == item.taskId;
+            });
+            if (lista.isEmpty) {
+              _notasProgramadasInfo.remove(item.notaId);
+              _notasProgramadasIds.remove(item.notaId);
+              _notasSelecionadas.remove(item.notaId);
+            }
+          }
+        });
+
+        if (_usaListaEmMemoria) {
+          _aplicarFiltrosEmMemoria();
+        } else {
+          await _loadNotasProgramadas(forceRefresh: true);
+          if (mounted) {
+            _loadNotas();
+            _loadTodasNotasParaEstatisticas();
+          }
+        }
+      }
+
+      if (mounted) {
+        final String msg;
+        if (sucessos > 0 && falhas == 0) {
+          msg = '$sucessos vínculo(s) removido(s) com sucesso!';
+        } else if (sucessos > 0) {
+          msg =
+              '$sucessos vínculo(s) removido(s); $falhas não puderam ser desvinculados.';
+        } else {
+          msg = 'Não foi possível desvincular os itens selecionados. Tente novamente.';
+        }
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(msg),
+              backgroundColor:
+                  falhas == 0 ? context.tfColors.success : context.tfColors.danger,
+            ),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _desvinculandoNotas = false);
+      } else {
+        _desvinculandoNotas = false;
+      }
+    }
+  }
+
   void _mostrarTodasVinculacoes(NotaSAP nota, List<Map<String, dynamic>> vinculacoes) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -4892,6 +5472,40 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             ),
                           ),
                           const Spacer(),
+                          if (tarefa != null) ...[
+                            InkWell(
+                              onTap: _desvinculandoNotas
+                                  ? null
+                                  : () {
+                                      Navigator.pop(context);
+                                      _desvincularVinculoEspecifico(nota, tarefa);
+                                    },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: colors.dangerBackground,
+                                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                                  border: Border.all(color: colors.danger),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.link_off, color: colors.danger, size: 14),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Desvincular',
+                                      style: TextStyle(
+                                        color: colors.danger,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           InkWell(
                             onTap: () {
                               Navigator.pop(context); // Fechar este diálogo
@@ -5362,6 +5976,37 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           ),
                         ),
                       ),
+                      if (isProgramada &&
+                          programadasList != null &&
+                          programadasList.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Desvincular tarefa',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: ValueKey('nota_tabela_desvincular_${nota.id}'),
+                              onTap: _desvinculandoNotas
+                                  ? null
+                                  : () => _desvincularNotaIndividual(nota),
+                              borderRadius: BorderRadius.circular(TFRadius.r4),
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: colors.dangerBackground,
+                                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                                  border: Border.all(color: colors.danger),
+                                ),
+                                child: Icon(
+                                  Icons.link_off,
+                                  size: 16,
+                                  color: colors.danger,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

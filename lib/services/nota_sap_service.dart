@@ -498,6 +498,12 @@ class NotaSAPService {
   static DateTime? _vinculosTarefasCacheTime;
   static const Duration _vinculosTarefasCacheTtl = Duration(minutes: 2);
 
+  /// Invalida o cache estático de vínculos entre notas SAP e tarefas.
+  static void invalidarCacheVinculosTarefas() {
+    _vinculosTarefasCache = null;
+    _vinculosTarefasCacheTime = null;
+  }
+
   static const String kColunasEssenciaisNotaSap =
       'id,nota,ordem,tipo,descricao,local_instalacao,sala,equipamento,status_sistema,status_usuario,text_prioridade,criado_em,hora_criacao,inicio_desejado,conclusao_desejada,data,notificacao,centro_trabalho_responsavel,centro,fim_avaria,de,encerramento,denominacao_executor,data_referencia,gpm,inicio_avaria,modificado_em,campo_ordenacao,data_importacao,created_at,updated_at';
 
@@ -1667,6 +1673,7 @@ class NotaSAPService {
           .delete()
           .eq('task_id', taskId)
           .eq('nota_sap_id', notaSapId);
+      invalidarCacheVinculosTarefas();
       print('✅ Nota desvinculada da tarefa');
       
       // Se havia uma ordem associada, verificar se ainda há outras notas vinculadas
