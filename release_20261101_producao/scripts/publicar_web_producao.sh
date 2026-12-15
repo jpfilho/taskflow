@@ -203,6 +203,22 @@ else
     rollback_if_needed
 fi
 
+# ------------------------------------------------------------------------------
+# 7. REINICIAR API NODE (taskflow-apoios) SE INSTALADA
+# ------------------------------------------------------------------------------
+if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q "^taskflow-apoios.service"; then
+    echo ""
+    echo "[7/7] Reiniciando serviço Node (taskflow-apoios)..."
+    if sudo systemctl restart taskflow-apoios; then
+        sleep 2
+        API_STATE="$(systemctl is-active taskflow-apoios 2>/dev/null || echo 'unknown')"
+        API_HTTP="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/apoios/me || echo '000')"
+        echo "  ✅ taskflow-apoios: status=$API_STATE | /api/apoios/me -> HTTP $API_HTTP"
+    else
+        echo "  ⚠️  AVISO: Falha ao reiniciar taskflow-apoios automaticamente. Execute: sudo systemctl restart taskflow-apoios"
+    fi
+fi
+
 echo ""
 echo "======================================================================="
 echo "  🎉 PUBLICAÇÃO WEB CONCLUÍDA COM SUCESSO!"
