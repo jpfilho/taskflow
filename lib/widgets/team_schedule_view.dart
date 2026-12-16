@@ -2901,15 +2901,17 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
 
   Widget _buildExecutorTableRow(ExecutorTaskRow row, int index) {
     final executor = row.executor;
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     // Verificar se este executor tem conflito em qualquer dia do período
     final hasConflict = _hasConflictForExecutor(executor.id);
-    
+
     return Container(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
+        border: Border(bottom: BorderSide(color: colors.borderSubtle)),
         color: hasConflict
-            ? Colors.red[100]
-            : (row.tasks.isNotEmpty ? Colors.white : Colors.grey[50]),
+            ? (isDark ? colors.danger.withValues(alpha: 0.22) : Colors.red[100])
+            : (row.tasks.isNotEmpty ? colors.surface : colors.surfaceSecondary),
       ),
       child: Row(
         children: [
@@ -4096,18 +4098,19 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
     Map<String, int>? currentImageIndex,
     VoidCallback? onImagePageChanged,
   }) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.grey[50],
+        color: isDark ? colors.surfaceElevated : Colors.grey[50],
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: Colors.grey[300]!,
+          color: colors.borderSubtle,
           width: 1,
         ),
       ),
       child: SingleChildScrollView(
-        controller: ScrollController(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -4139,7 +4142,7 @@ class _TeamScheduleViewState extends State<TeamScheduleView> {
                         '${task.tipo} • ${task.executor}',
                         style: TextStyle(
                           fontSize: 14,
-                          color: Colors.grey[600],
+                          color: colors.textSecondary,
                         ),
                       ),
                     ],
@@ -5374,6 +5377,8 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(20),
       constraints: BoxConstraints(
@@ -5392,16 +5397,17 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                   children: [
                     Text(
                       'Atividades de ${widget.executor.nome}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
                       ),
                     ),
                     Text(
                       'Período: ${_formatDate(widget.startDate)} a ${_formatDate(widget.endDate)}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.grey[600],
+                        color: colors.textSecondary,
                       ),
                     ),
                   ],
@@ -5412,7 +5418,7 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                   '${_currentIndex + 1} de ${widget.tasks.length}',
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.grey[600],
+                    color: colors.textSecondary,
                   ),
                 ),
             ],
@@ -5440,7 +5446,6 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                   final execPeriods = _executorExecPeriods(task);
                   final hasExecPeriods = execPeriods.isNotEmpty;
                   return SingleChildScrollView(
-                    controller: ScrollController(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -5451,12 +5456,12 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Período da tarefa', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey[800])),
+                                Text('Período da tarefa', style: TextStyle(fontWeight: FontWeight.w600, color: colors.textPrimary)),
                                 const SizedBox(height: 4),
                                 Text('${_formatDate(task.dataInicio)} - ${_formatDate(task.dataFim)}'),
                                 if (hasExecPeriods) ...[
                                   const SizedBox(height: 10),
-                                  Text('Período(s) do executor', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey[800])),
+                                  Text('Período(s) do executor', style: TextStyle(fontWeight: FontWeight.w600, color: colors.textPrimary)),
                                   const SizedBox(height: 4),
                                   Wrap(
                                     spacing: 8,
@@ -5464,7 +5469,9 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                                     children: execPeriods
                                         .map((p) => Chip(
                                               label: Text('${_formatDate(p.dataInicio)} - ${_formatDate(p.dataFim)}'),
-                                              backgroundColor: Colors.blue[50],
+                                              backgroundColor: isDark
+                                                  ? colors.primary.withValues(alpha: 0.22)
+                                                  : Colors.blue[50],
                                             ))
                                         .toList(),
                                   ),
@@ -5476,7 +5483,7 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                         widget.buildTaskCard(
                           task,
                           imagens: imagens,
-                          onEdit: widget.onEdit != null ? (t, {executorIdToEdit}) => widget.onEdit!(t, executorIdToEdit: widget.executor.id) : null,
+                          onEdit: widget.onEdit != null ? (t, {executorIdToEdit}) => widget.onEdit!(t, executorIdToEdit: executorIdToEdit ?? widget.executor.id) : null,
                           onDelete: widget.onDelete,
                           onDuplicate: widget.onDuplicate,
                           onCreateSubtask: widget.onCreateSubtask,
@@ -5495,7 +5502,6 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
           else
             Expanded(
               child: SingleChildScrollView(
-                controller: ScrollController(),
                 child: (() {
                   final sortedTasks = [...widget.tasks]..sort((a, b) {
                     final cmpInicio = a.dataInicio.compareTo(b.dataInicio);
@@ -5515,12 +5521,12 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Período da tarefa', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey[800])),
+                              Text('Período da tarefa', style: TextStyle(fontWeight: FontWeight.w600, color: colors.textPrimary)),
                               const SizedBox(height: 4),
                               Text('${_formatDate(task.dataInicio)} - ${_formatDate(task.dataFim)}'),
                               if (hasExecPeriods) ...[
                                 const SizedBox(height: 10),
-                                Text('Período(s) do executor', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey[800])),
+                                Text('Período(s) do executor', style: TextStyle(fontWeight: FontWeight.w600, color: colors.textPrimary)),
                                 const SizedBox(height: 4),
                                 Wrap(
                                   spacing: 8,
@@ -5528,7 +5534,9 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                                   children: execPeriods
                                       .map((p) => Chip(
                                             label: Text('${_formatDate(p.dataInicio)} - ${_formatDate(p.dataFim)}'),
-                                            backgroundColor: Colors.blue[50],
+                                            backgroundColor: isDark
+                                                ? colors.primary.withValues(alpha: 0.22)
+                                                : Colors.blue[50],
                                           ))
                                       .toList(),
                                 ),
@@ -5540,7 +5548,7 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                       widget.buildTaskCard(
                         task,
                         imagens: _imagensPorTarefa[task.id] ?? [],
-                        onEdit: widget.onEdit,
+                        onEdit: widget.onEdit != null ? (t, {executorIdToEdit}) => widget.onEdit!(t, executorIdToEdit: executorIdToEdit ?? widget.executor.id) : null,
                         onDelete: widget.onDelete,
                         onDuplicate: widget.onDuplicate,
                         onCreateSubtask: widget.onCreateSubtask,
@@ -5574,17 +5582,25 @@ class _ExecutorTasksModalState extends State<_ExecutorTasksModal> {
                       : null,
                 ),
                 // Indicadores de página
-                ...List.generate(
-                  widget.tasks.length,
-                  (index) => Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _currentIndex == index
-                          ? Colors.blue
-                          : Colors.grey[300],
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: List.generate(
+                        widget.tasks.length,
+                        (index) => Container(
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _currentIndex == index
+                                ? Colors.blue
+                                : Colors.grey[300],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -5621,14 +5637,14 @@ class _ExecutorDetailsModal extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 600;
     final screenHeight = MediaQuery.of(context).size.height;
-    
+    final colors = context.tfColors;
+
     return Container(
       padding: EdgeInsets.all(isMobile ? 12 : 16),
       constraints: BoxConstraints(
         maxHeight: screenHeight * 0.9,
       ),
       child: SingleChildScrollView(
-        controller: ScrollController(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -5680,7 +5696,7 @@ class _ExecutorDetailsModal extends StatelessWidget {
                         style: TextStyle(
                           fontSize: isMobile ? 16 : 18,
                           fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
+                          color: colors.textPrimary,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,

@@ -24,11 +24,15 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
   late TextEditingController _corController;
   late TextEditingController _corSegmentoController;
   late TextEditingController _corTextoSegmentoController;
-  final SegmentoService _segmentoService = SegmentoService();
+  SegmentoService? _segmentoServiceInstance;
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
   List<Segmento> _segmentos = [];
   Set<String> _selectedSegmentoIds = {};
   bool _ativo = true;
   bool _isLoadingSegmentos = true;
+  String? _segmentosError;
+  int _segmentosSeq = 0;
   bool _isSaving = false;
   Color _selectedColor = Colors.blue;
   Color _selectedSegmentBackgroundColor = Colors.grey;
@@ -88,7 +92,7 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
   }
 
   String _colorToHex(Color color) {
-    return '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
+    return '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
   }
 
   Color? _hexToColor(String hex) {
@@ -108,7 +112,7 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedColor = color;
         _corController.text = _colorToHex(color);
@@ -125,7 +129,7 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedSegmentBackgroundColor = color;
         _corSegmentoController.text = _colorToHex(color);
@@ -142,7 +146,7 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedSegmentTextColor = color;
         _corTextoSegmentoController.text = _colorToHex(color);
@@ -151,12 +155,16 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
   }
 
   Future<void> _loadSegmentos() async {
+    if (!mounted) return;
+    final seq = ++_segmentosSeq;
     setState(() {
       _isLoadingSegmentos = true;
+      _segmentosError = null;
     });
 
     try {
       final segmentos = await _segmentoService.getAllSegmentos();
+      if (!mounted || seq != _segmentosSeq) return;
       setState(() {
         _segmentos = segmentos;
         _isLoadingSegmentos = false;
@@ -166,14 +174,17 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
         }
       });
     } catch (e) {
-      print('Erro ao carregar segmentos: $e');
+      debugPrint('[TipoAtividadeFormDialog] Erro ao carregar segmentos: $e');
+      if (!mounted || seq != _segmentosSeq) return;
       setState(() {
         _isLoadingSegmentos = false;
+        _segmentosError = 'Não foi possível carregar os segmentos.';
       });
     }
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
       final corHex = _corController.text.trim();
@@ -285,7 +296,28 @@ class _TipoAtividadeFormDialogState extends State<TipoAtividadeFormDialog> {
                       padding: EdgeInsets.all(8.0),
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ))
-                  : _segmentos.isEmpty
+                  : _segmentosError != null
+                      ? Padding(
+                          padding: EdgeInsets.all(spacing.sm),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _segmentosError!,
+                                  style: typography.bodySmall.copyWith(
+                                    color: colors.danger,
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _loadSegmentos,
+                                icon: const Icon(Icons.refresh, size: 16),
+                                label: const Text('Tentar novamente'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : _segmentos.isEmpty
                       ? Padding(
                           padding: EdgeInsets.all(spacing.sm),
                           child: Text(

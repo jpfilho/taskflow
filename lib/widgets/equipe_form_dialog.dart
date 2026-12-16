@@ -29,11 +29,22 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nomeController;
   late TextEditingController _descricaoController;
-  final ExecutorService _executorService = ExecutorService();
-  final RegionalService _regionalService = RegionalService();
-  final DivisaoService _divisaoService = DivisaoService();
-  final SegmentoService _segmentoService = SegmentoService();
-  final AuthServiceSimples _authService = AuthServiceSimples();
+  ExecutorService? _executorServiceInstance;
+  RegionalService? _regionalServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  AuthServiceSimples? _authServiceInstance;
+
+  ExecutorService get _executorService =>
+      _executorServiceInstance ??= ExecutorService();
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
+  AuthServiceSimples get _authService =>
+      _authServiceInstance ??= AuthServiceSimples();
   
   List<Executor> _executores = [];
   List<Regional> _regionais = [];
@@ -53,6 +64,7 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
   bool _isLoadingRegionais = true;
   bool _isLoadingDivisoes = true;
   bool _isLoadingSegmentos = true;
+  int _execSeq = 0;
 
   @override
   void initState() {
@@ -86,7 +98,9 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
   }
 
   Future<void> _loadExecutores() async {
-    if (mounted) setState(() => _isLoadingExecutores = true);
+    if (!mounted) return;
+    final seq = ++_execSeq;
+    setState(() => _isLoadingExecutores = true);
     try {
       final usuario = _authService.currentUser;
       final executores = await _executorService.getExecutoresPorPerfilUsuario(
@@ -97,7 +111,7 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
         formDivisaoId: _selectedDivisao?.id,
         formSegmentoId: _selectedSegmento?.id,
       );
-      if (mounted) {
+      if (mounted && seq == _execSeq) {
         setState(() {
           _executores = executores;
           _isLoadingExecutores = false;
@@ -107,14 +121,14 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
       debugPrint('Erro ao carregar executores por perfil: $e');
       try {
         final executores = await _executorService.getExecutoresAtivos();
-        if (mounted) {
+        if (mounted && seq == _execSeq) {
           setState(() {
             _executores = executores;
             _isLoadingExecutores = false;
           });
         }
       } catch (err) {
-        if (mounted) {
+        if (mounted && seq == _execSeq) {
           setState(() => _isLoadingExecutores = false);
         }
       }
@@ -122,9 +136,11 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
   }
 
   Future<void> _loadRegionais() async {
+    if (!mounted) return;
     setState(() => _isLoadingRegionais = true);
     try {
       final regionais = await _regionalService.getAllRegionais();
+      if (!mounted) return;
       setState(() {
         _regionais = regionais;
         _isLoadingRegionais = false;
@@ -141,14 +157,16 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
       });
     } catch (e) {
       debugPrint('Erro ao carregar regionais: $e');
-      setState(() => _isLoadingRegionais = false);
+      if (mounted) setState(() => _isLoadingRegionais = false);
     }
   }
 
   Future<void> _loadDivisoes() async {
+    if (!mounted) return;
     setState(() => _isLoadingDivisoes = true);
     try {
       final divisoes = await _divisaoService.getAllDivisoes();
+      if (!mounted) return;
       setState(() {
         _allDivisoes = divisoes;
         _isLoadingDivisoes = false;
@@ -166,14 +184,16 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
       });
     } catch (e) {
       debugPrint('Erro ao carregar divisões: $e');
-      setState(() => _isLoadingDivisoes = false);
+      if (mounted) setState(() => _isLoadingDivisoes = false);
     }
   }
 
   Future<void> _loadSegmentos() async {
+    if (!mounted) return;
     setState(() => _isLoadingSegmentos = true);
     try {
       final segmentos = await _segmentoService.getAllSegmentos();
+      if (!mounted) return;
       setState(() {
         _segmentos = segmentos;
         _isLoadingSegmentos = false;
@@ -190,7 +210,7 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
       });
     } catch (e) {
       debugPrint('Erro ao carregar segmentos: $e');
-      setState(() => _isLoadingSegmentos = false);
+      if (mounted) setState(() => _isLoadingSegmentos = false);
     }
   }
 
@@ -1281,17 +1301,22 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
                         },
                       )
                     else
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           countText,
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               TextButton(
                                 onPressed: () => Navigator.of(ctx).pop(),
                                 child: const Text('Cancelar'),
                               ),
-                              const SizedBox(width: 8),
                               ElevatedButton(
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF1726C8),
@@ -1312,6 +1337,11 @@ class _EquipeFormDialogState extends State<EquipeFormDialog> {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        searchCtrl.dispose();
+        scrollController.dispose();
+      });
+    });
   }
 }

@@ -24,6 +24,7 @@ class _StatusAlbumFormDialogState extends State<StatusAlbumFormDialog> {
   late TextEditingController _corTextoController;
   late TextEditingController _ordemController;
   bool _ativo = true;
+  bool _isSaving = false;
   Color _selectedBackgroundColor = TFPrimitiveColors.blue600;
   Color _selectedTextColor = Colors.white;
 
@@ -87,7 +88,7 @@ class _StatusAlbumFormDialogState extends State<StatusAlbumFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedBackgroundColor = color;
         _corFundoController.text = _colorToHex(color);
@@ -104,7 +105,7 @@ class _StatusAlbumFormDialogState extends State<StatusAlbumFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedTextColor = color;
         _corTextoController.text = _colorToHex(color);
@@ -113,7 +114,9 @@ class _StatusAlbumFormDialogState extends State<StatusAlbumFormDialog> {
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
+      setState(() => _isSaving = true);
       final corFundoHex = _corFundoController.text.trim();
       final corTextoHex = _corTextoController.text.trim();
       final ordem = int.tryParse(_ordemController.text.trim()) ?? 0;
@@ -144,6 +147,7 @@ class _StatusAlbumFormDialogState extends State<StatusAlbumFormDialog> {
     return TFFormDialog(
       title: isEditing ? 'Editar Status de Álbum' : 'Novo Status de Álbum',
       subtitle: 'Configure o status e suas cores de exibição.',
+      isSaving: _isSaving,
       onCancel: () => Navigator.of(context).pop(),
       onSave: _save,
       saveLabel: isEditing ? 'Salvar Alterações' : 'Criar Status',

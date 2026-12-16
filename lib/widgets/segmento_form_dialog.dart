@@ -76,7 +76,7 @@ class _SegmentoFormDialogState extends State<SegmentoFormDialog> {
   }
 
   String _colorToHex(Color color) {
-    return '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
+    return '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
   }
 
   Future<void> _showBackgroundColorPicker() async {
@@ -88,7 +88,7 @@ class _SegmentoFormDialogState extends State<SegmentoFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedBackgroundColor = color;
         _corController.text = _colorToHex(color);
@@ -105,7 +105,7 @@ class _SegmentoFormDialogState extends State<SegmentoFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedTextColor = color;
         _corTextoController.text = _colorToHex(color);
@@ -114,6 +114,7 @@ class _SegmentoFormDialogState extends State<SegmentoFormDialog> {
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
       final corValue = _corController.text.trim();

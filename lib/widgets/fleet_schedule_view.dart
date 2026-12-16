@@ -4658,7 +4658,11 @@ class _FleetDetailsModal extends StatelessWidget {
             : (isMobile ? 12 : 14),
       ),
       decoration: BoxDecoration(
-        color: isLight ? colors!.background : Colors.white,
+        color: isLight
+            ? colors!.background
+            : (Theme.of(context).brightness == Brightness.dark
+                ? context.tfColors.surfaceElevated
+                : Colors.white),
         borderRadius: isLight ? radius!.borderMd : BorderRadius.circular(12),
         boxShadow: isLight
             ? null
@@ -4670,7 +4674,11 @@ class _FleetDetailsModal extends StatelessWidget {
                 ),
               ],
         border: Border.all(
-          color: isLight ? colors!.borderSubtle : Colors.grey[200]!,
+          color: isLight
+              ? colors!.borderSubtle
+              : (Theme.of(context).brightness == Brightness.dark
+                  ? context.tfColors.borderSubtle
+                  : Colors.grey[200]!),
           width: 1,
         ),
       ),
@@ -5070,7 +5078,15 @@ class _FleetTasksModalState extends State<_FleetTasksModal> {
             ),
           )
         else
-          ...dots,
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: dots,
+              ),
+            ),
+          ),
         IconButton(
           icon: const Icon(Icons.chevron_right),
           tooltip: isLight ? 'Próxima atividade' : null,

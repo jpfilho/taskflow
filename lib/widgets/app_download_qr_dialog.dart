@@ -121,6 +121,8 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
   String _iosUrl = '';
   bool _carregando = true;
   bool _carregandoConfiguracao = false;
+  bool _acaoDownloadEmAndamento = false;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -131,21 +133,60 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
   }
 
   Future<void> _carregarUrls({bool showLoading = true}) async {
+    final seq = ++_loadSeq;
     if (showLoading && mounted && !_carregando) {
       setState(() => _carregando = true);
     }
     try {
       final android = await _downloadService.getAndroidUrl();
       final ios = await _downloadService.getIosUrl();
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _androidUrl = android.trim();
         _iosUrl = ios.trim();
         _carregando = false;
       });
-    } catch (_) {
-      if (!mounted) return;
+    } catch (e) {
+      debugPrint('[AppDownloadQrDialog] Erro ao carregar URLs: $e');
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _carregando = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível carregar os links de download.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _executarAcaoDownload(
+    Future<bool> Function() action,
+    String erroMensagem,
+  ) async {
+    if (_acaoDownloadEmAndamento) return;
+    _acaoDownloadEmAndamento = true;
+    try {
+      final ok = await action();
+      if (!ok && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(erroMensagem),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[AppDownloadQrDialog] Erro ao abrir download: $e');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(erroMensagem),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      _acaoDownloadEmAndamento = false;
     }
   }
 
@@ -212,11 +253,17 @@ class _AppDownloadQrDialogState extends State<AppDownloadQrDialog> {
       iosUrl: _iosUrl,
       onDownloadAndroid: () {
         if (_androidUrl.trim().isEmpty) return;
-        _downloadService.downloadAndroid();
+        _executarAcaoDownload(
+          _downloadService.downloadAndroid,
+          'Não foi possível iniciar o download do aplicativo Android.',
+        );
       },
       onOpenIosInstall: () {
         if (_iosUrl.trim().isEmpty) return;
-        _downloadService.openIosInstall();
+        _executarAcaoDownload(
+          _downloadService.openIosInstall,
+          'Não foi possível abrir o link de instalação no TestFlight.',
+        );
       },
       onConfigureLinks: _mostrarDialogConfigurarLinks,
       onClose: () => Navigator.of(context).pop(),
@@ -2330,7 +2377,12 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                   children: [
                     Icon(Icons.android_rounded, size: 18, color: Color(0xFF2E7D32)),
                     SizedBox(width: 6),
-                    Text('Android (APK)'),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Android (APK)'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -2340,7 +2392,12 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                   children: [
                     Icon(Icons.apple_rounded, size: 18, color: Color(0xFF1E293B)),
                     SizedBox(width: 6),
-                    Text('iOS (TestFlight)'),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('iOS (TestFlight)'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -2587,12 +2644,17 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
 
   Widget _buildLegacyBottomBar() {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       decoration: const BoxDecoration(
         color: Color(0xFFF8FAFC),
         border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
         children: [
           TextButton.icon(
             icon: const Icon(
@@ -2610,7 +2672,6 @@ class _AppDownloadQrDialogViewState extends State<AppDownloadQrDialogView>
                 ? null
                 : widget.onConfigureLinks,
           ),
-          const Spacer(),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0F172A),

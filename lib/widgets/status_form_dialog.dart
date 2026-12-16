@@ -86,7 +86,7 @@ class _StatusFormDialogState extends State<StatusFormDialog> {
   }
 
   String _colorToHex(Color color) {
-    return '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
+    return '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
   }
 
   Future<void> _showColorPicker() async {
@@ -98,7 +98,7 @@ class _StatusFormDialogState extends State<StatusFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedColor = color;
         _corController.text = _colorToHex(color);
@@ -115,7 +115,7 @@ class _StatusFormDialogState extends State<StatusFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedSegmentBackgroundColor = color;
         _corSegmentoController.text = _colorToHex(color);
@@ -132,7 +132,7 @@ class _StatusFormDialogState extends State<StatusFormDialog> {
       ),
     );
 
-    if (color != null) {
+    if (color != null && mounted) {
       setState(() {
         _selectedSegmentTextColor = color;
         _corTextoSegmentoController.text = _colorToHex(color);
@@ -141,13 +141,14 @@ class _StatusFormDialogState extends State<StatusFormDialog> {
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
       final corValue = _corController.text.trim();
       if (corValue.isEmpty || !corValue.startsWith('#')) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Por favor, selecione uma cor válida'),
-            backgroundColor: Colors.red,
+          SnackBar(
+            content: const Text('Por favor, selecione uma cor válida'),
+            backgroundColor: context.tfColors.danger,
           ),
         );
         return;
