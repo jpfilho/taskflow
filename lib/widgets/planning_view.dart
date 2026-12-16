@@ -79,7 +79,7 @@ class PlanningView extends StatelessWidget {
     if (_isLightThemeOnly(context)) {
       return _buildLightContent(context, tasks, isMobile);
     }
-    return _buildLegacyContent(tasks, isMobile);
+    return _buildLegacyContent(context, tasks, isMobile);
   }
 
   // ---------------------------------------------------------------------------
@@ -846,7 +846,7 @@ class PlanningView extends StatelessWidget {
   // Temas Escuro e AXIA preservados (paridade com checkpoint 9d5af11)
   // ---------------------------------------------------------------------------
 
-  Widget _buildLegacyContent(List<Task> tasks, bool isMobile) {
+  Widget _buildLegacyContent(BuildContext context, List<Task> tasks, bool isMobile) {
     final upcomingTasks = _getUpcomingTasks(tasks);
     final overdueTasks = _getOverdueTasks(tasks);
 
@@ -856,35 +856,39 @@ class PlanningView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader('Planejamento e Próximas Atividades', isMobile),
+          _buildHeader(context, 'Planejamento e Próximas Atividades', isMobile),
           const SizedBox(height: 20),
           if (overdueTasks.isNotEmpty) ...[
             _buildSectionTitle('⚠️ Atrasadas', isMobile, Colors.red),
             const SizedBox(height: 12),
-            _buildTasksList(overdueTasks, isMobile, Colors.red),
+            _buildTasksList(context, overdueTasks, isMobile, Colors.red),
             const SizedBox(height: 24),
           ],
           _buildSectionTitle(
             '📅 Próximas Atividades',
             isMobile,
-            const Color(0xFF1E3A5F),
+            Theme.of(context).brightness == Brightness.dark
+                ? context.tfColors.primary
+                : const Color(0xFF1E3A5F),
           ),
           const SizedBox(height: 12),
-          _buildTasksList(upcomingTasks, isMobile, Colors.blue),
+          _buildTasksList(context, upcomingTasks, isMobile, Colors.blue),
           const SizedBox(height: 24),
-          _buildPlanningSummary(tasks, isMobile),
+          _buildPlanningSummary(context, tasks, isMobile),
         ],
       ),
     );
   }
 
-  Widget _buildHeader(String title, bool isMobile) {
+  Widget _buildHeader(BuildContext context, String title, bool isMobile) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       children: [
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E3A5F),
+            color: isDark ? colors.primary : const Color(0xFF1E3A5F),
             borderRadius: BorderRadius.circular(12),
           ),
           child: const Icon(Icons.calendar_today, color: Colors.white, size: 28),
@@ -896,7 +900,7 @@ class PlanningView extends StatelessWidget {
             style: TextStyle(
               fontSize: isMobile ? 20 : 24,
               fontWeight: FontWeight.bold,
-              color: const Color(0xFF1E3A5F),
+              color: isDark ? colors.textPrimary : const Color(0xFF1E3A5F),
             ),
           ),
         ),
@@ -916,19 +920,22 @@ class PlanningView extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: isMobile ? 18 : 22,
-            fontWeight: FontWeight.bold,
-            color: color,
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: isMobile ? 18 : 22,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildTasksList(List<Task> tasks, bool isMobile, Color accentColor) {
+  Widget _buildTasksList(BuildContext context, List<Task> tasks, bool isMobile, Color accentColor) {
+    final colors = context.tfColors;
     if (tasks.isEmpty) {
       return Card(
         child: Padding(
@@ -936,7 +943,7 @@ class PlanningView extends StatelessWidget {
           child: Center(
             child: Text(
               'Nenhuma atividade encontrada',
-              style: TextStyle(color: Colors.grey[600]),
+              style: TextStyle(color: colors.textSecondary),
             ),
           ),
         ),
@@ -945,13 +952,14 @@ class PlanningView extends StatelessWidget {
 
     return Column(
       children: tasks.take(5).map((task) {
-        return _buildTaskCard(task, isMobile, accentColor);
+        return _buildTaskCard(context, task, isMobile, accentColor);
       }).toList(),
     );
   }
 
-  Widget _buildTaskCard(Task task, bool isMobile, Color accentColor) {
+  Widget _buildTaskCard(BuildContext context, Task task, bool isMobile, Color accentColor) {
     final daysUntil = task.dataInicio.difference(_now()).inDays;
+    final colors = context.tfColors;
 
     return Card(
       elevation: 2,
@@ -979,40 +987,54 @@ class PlanningView extends StatelessWidget {
                     style: TextStyle(
                       fontSize: isMobile ? 14 : 16,
                       fontWeight: FontWeight.bold,
+                      color: colors.textPrimary,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${task.dataInicio.day}/${task.dataInicio.month}/${task.dataInicio.year}',
-                        style: TextStyle(
-                          fontSize: isMobile ? 11 : 12,
-                          color: Colors.grey[600],
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Icon(Icons.person, size: 14, color: Colors.grey[600]),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          task.executor,
-                          style: TextStyle(
-                            fontSize: isMobile ? 11 : 12,
-                            color: Colors.grey[600],
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.calendar_today, size: 14, color: colors.textSecondary),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${task.dataInicio.day}/${task.dataInicio.month}/${task.dataInicio.year}',
+                            style: TextStyle(
+                              fontSize: isMobile ? 11 : 12,
+                              color: colors.textSecondary,
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.person, size: 14, color: colors.textSecondary),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              task.executor,
+                              style: TextStyle(
+                                fontSize: isMobile ? 11 : 12,
+                                color: colors.textSecondary,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
@@ -1038,9 +1060,11 @@ class PlanningView extends StatelessWidget {
     );
   }
 
-  Widget _buildPlanningSummary(List<Task> tasks, bool isMobile) {
+  Widget _buildPlanningSummary(BuildContext context, List<Task> tasks, bool isMobile) {
     final thisWeek = _getTasksThisWeek(tasks);
     final thisMonth = _getTasksThisMonth(tasks);
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Card(
       elevation: 3,
@@ -1055,7 +1079,7 @@ class PlanningView extends StatelessWidget {
               style: TextStyle(
                 fontSize: isMobile ? 16 : 18,
                 fontWeight: FontWeight.bold,
-                color: const Color(0xFF1E3A5F),
+                color: isDark ? colors.textPrimary : const Color(0xFF1E3A5F),
               ),
             ),
             const SizedBox(height: 20),
@@ -1063,6 +1087,7 @@ class PlanningView extends StatelessWidget {
               children: [
                 Expanded(
                   child: _buildSummaryCard(
+                    context,
                     'Esta Semana',
                     thisWeek.length.toString(),
                     Icons.today,
@@ -1073,6 +1098,7 @@ class PlanningView extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _buildSummaryCard(
+                    context,
                     'Este Mês',
                     thisMonth.length.toString(),
                     Icons.calendar_month,
@@ -1089,6 +1115,7 @@ class PlanningView extends StatelessWidget {
   }
 
   Widget _buildSummaryCard(
+    BuildContext context,
     String title,
     String value,
     IconData icon,
@@ -1118,7 +1145,7 @@ class PlanningView extends StatelessWidget {
             title,
             style: TextStyle(
               fontSize: isMobile ? 11 : 12,
-              color: Colors.grey[700],
+              color: context.tfColors.textSecondary,
             ),
             textAlign: TextAlign.center,
           ),

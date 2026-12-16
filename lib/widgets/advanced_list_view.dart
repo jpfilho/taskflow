@@ -458,8 +458,8 @@ class _AdvancedListViewState extends State<AdvancedListView> {
           isStacked: isStacked,
           colors: colors,
         ),
-        dropdownColor: isClaro ? colors.surface : null,
-        iconEnabledColor: isClaro ? TFPrimitiveColors.navy800 : null,
+        dropdownColor: colors.surface,
+        iconEnabledColor: isClaro ? TFPrimitiveColors.navy800 : colors.textPrimary,
         items: _sortOptions.map((item) {
           return DropdownMenuItem<String>(
             key: ValueKey<String>('advanced_list_sort_option_$item'),
@@ -468,12 +468,10 @@ class _AdvancedListViewState extends State<AdvancedListView> {
               item,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: isClaro
-                  ? TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w500,
-                    )
-                  : null,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           );
         }).toList(),
@@ -498,8 +496,8 @@ class _AdvancedListViewState extends State<AdvancedListView> {
           isStacked: isStacked,
           colors: colors,
         ),
-        dropdownColor: isClaro ? colors.surface : null,
-        iconEnabledColor: isClaro ? TFPrimitiveColors.navy800 : null,
+        dropdownColor: colors.surface,
+        iconEnabledColor: isClaro ? TFPrimitiveColors.navy800 : colors.textPrimary,
         items: _statusOptions.map((item) {
           return DropdownMenuItem<String>(
             key: ValueKey<String>('advanced_list_status_option_$item'),
@@ -508,12 +506,10 @@ class _AdvancedListViewState extends State<AdvancedListView> {
               item,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: isClaro
-                  ? TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w500,
-                    )
-                  : null,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           );
         }).toList(),
@@ -543,7 +539,7 @@ class _AdvancedListViewState extends State<AdvancedListView> {
               color: colors.surfaceSecondary,
               border: Border(bottom: BorderSide(color: colors.borderSubtle)),
             )
-          : BoxDecoration(color: Colors.grey[50]),
+          : BoxDecoration(color: colors.surfaceSecondary),
       child: isStacked
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -584,7 +580,8 @@ class _AdvancedListViewState extends State<AdvancedListView> {
         isDense: isStacked,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         filled: true,
-        fillColor: Colors.white,
+        fillColor: colors.surface,
+        labelStyle: TextStyle(color: colors.textSecondary),
       );
     }
 
@@ -646,7 +643,8 @@ class _AdvancedListViewState extends State<AdvancedListView> {
         icon: Icon(_sortAscending ? Icons.arrow_upward : Icons.arrow_downward),
         onPressed: toggleDirection,
         style: IconButton.styleFrom(
-          backgroundColor: Colors.white,
+          backgroundColor: colors.surface,
+          foregroundColor: colors.textPrimary,
           padding: const EdgeInsets.all(12),
         ),
       );

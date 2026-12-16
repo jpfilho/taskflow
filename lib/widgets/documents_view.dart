@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../utils/responsive.dart';
 import '../features/documents/presentation/pages/documents_page.dart';
 
@@ -36,42 +37,35 @@ class _DocumentsViewState extends State<DocumentsView> {
   }
 
   Widget _buildHeader(bool isMobile) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
     return Container(
       padding: EdgeInsets.all(isMobile ? 12 : 20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
-            spreadRadius: 1,
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: colors.surface,
+        border: Border(bottom: BorderSide(color: colors.borderSubtle)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E3A5F),
+              color: colors.primary,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.description, color: Colors.white, size: 28),
+            child: Icon(Icons.description, color: colors.primaryForeground, size: 28),
           ),
           const SizedBox(width: 16),
           Expanded(
             child: Text(
               'Gestão de Documentos',
-              style: TextStyle(
-                fontSize: isMobile ? 20 : 24,
-                fontWeight: FontWeight.bold,
-                color: const Color(0xFF1E3A5F),
-              ),
+              style: (isMobile ? typography.sectionTitle : typography.pageTitle)
+                  .copyWith(color: colors.textPrimary),
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.add_circle, color: Color(0xFF1E3A5F)),
+            tooltip: 'Gerenciar documentos',
+            icon: Icon(Icons.add_circle, color: colors.primary),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
@@ -86,9 +80,11 @@ class _DocumentsViewState extends State<DocumentsView> {
   }
 
   Widget _buildFilters(bool isMobile) {
+    final colors = context.tfColors;
+    final query = _searchController.text;
     return Container(
       padding: EdgeInsets.all(isMobile ? 12 : 16),
-      color: Colors.grey[50],
+      color: colors.surfaceSecondary,
       child: Column(
         children: [
           TextField(
@@ -96,7 +92,7 @@ class _DocumentsViewState extends State<DocumentsView> {
             decoration: InputDecoration(
               hintText: 'Buscar documentos...',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchController.text.isNotEmpty
+              suffixIcon: query.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear),
                       onPressed: () {
@@ -108,10 +104,10 @@ class _DocumentsViewState extends State<DocumentsView> {
                   : null,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey[300]!),
+                borderSide: BorderSide(color: colors.borderDefault),
               ),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: colors.surface,
             ),
             onChanged: (value) => setState(() {}),
           ),
@@ -134,10 +130,10 @@ class _DocumentsViewState extends State<DocumentsView> {
                         _selectedCategory = category;
                       });
                     },
-                    backgroundColor: Colors.white,
-                    selectedColor: const Color(0xFF1E3A5F).withOpacity(0.2),
+                    backgroundColor: colors.surface,
+                    selectedColor: colors.primary.withValues(alpha: 0.16),
                     labelStyle: TextStyle(
-                      color: isSelected ? const Color(0xFF1E3A5F) : Colors.grey[700],
+                      color: isSelected ? colors.primary : colors.textSecondary,
                       fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
                     ),
                   ),
@@ -151,21 +147,23 @@ class _DocumentsViewState extends State<DocumentsView> {
   }
 
   Widget _buildDocumentsList(bool isMobile) {
-    // Mock documents - em produção viria do service
-    final documents = _getMockDocuments();
+    final search = _searchController.text.trim().toLowerCase();
+    final documents = _getMockDocuments().where((doc) {
+      final category = (doc['category'] as String? ?? '');
+      final name = (doc['name'] as String? ?? '').toLowerCase();
+      final matchesCategory =
+          _selectedCategory == 'Todos' || category == _selectedCategory;
+      final matchesSearch =
+          search.isEmpty || name.contains(search) || category.toLowerCase().contains(search);
+      return matchesCategory && matchesSearch;
+    }).toList();
 
     if (documents.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.folder_open, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 16),
-            Text(
-              'Nenhum documento encontrado',
-              style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-            ),
-          ],
+        child: TFEmptyState(
+          icon: Icons.folder_open,
+          title: 'Nenhum documento encontrado',
+          description: 'Ajuste os filtros ou a busca para visualizar documentos.',
         ),
       );
     }
@@ -181,10 +179,15 @@ class _DocumentsViewState extends State<DocumentsView> {
   }
 
   Widget _buildDocumentCard(Map<String, dynamic> doc, bool isMobile) {
+    final colors = context.tfColors;
     return Card(
-      elevation: 2,
+      elevation: 0,
+      color: colors.surfaceElevated,
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.borderSubtle),
+      ),
       child: InkWell(
         onTap: () {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -199,7 +202,7 @@ class _DocumentsViewState extends State<DocumentsView> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: _getCategoryColor(doc['category'] as String).withOpacity(0.1),
+                  color: _getCategoryColor(doc['category'] as String).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
@@ -218,29 +221,42 @@ class _DocumentsViewState extends State<DocumentsView> {
                       style: TextStyle(
                         fontSize: isMobile ? 14 : 16,
                         fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Row(
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(Icons.folder, size: 14, color: Colors.grey[600]),
-                        const SizedBox(width: 4),
-                        Text(
-                          doc['category'] as String,
-                          style: TextStyle(
-                            fontSize: isMobile ? 11 : 12,
-                            color: Colors.grey[600],
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.folder, size: 14, color: colors.textSecondary),
+                            const SizedBox(width: 4),
+                            Text(
+                              doc['category'] as String,
+                              style: TextStyle(
+                                fontSize: isMobile ? 11 : 12,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
-                        Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
-                        const SizedBox(width: 4),
-                        Text(
-                          doc['date'] as String,
-                          style: TextStyle(
-                            fontSize: isMobile ? 11 : 12,
-                            color: Colors.grey[600],
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.calendar_today, size: 14, color: colors.textSecondary),
+                            const SizedBox(width: 4),
+                            Text(
+                              doc['date'] as String,
+                              style: TextStyle(
+                                fontSize: isMobile ? 11 : 12,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

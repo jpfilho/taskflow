@@ -293,34 +293,52 @@ class _MaintenanceChecklistViewState extends State<MaintenanceChecklistView> {
   }
 
   Widget _buildActionButtons(BuildContext context, bool isMobile) {
-    return Row(
-      children: [
-        Expanded(
-          child: TFButton(
-            label: 'Salvar Checklist',
-            leadingIcon: Icons.save,
-            variant: TFButtonVariant.primary,
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Checklist salvo com sucesso!')),
-              );
-            },
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: TFButton(
-            label: 'Imprimir',
-            leadingIcon: Icons.print,
-            variant: TFButtonVariant.secondary,
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Preparando para impressão...')),
-              );
-            },
-          ),
-        ),
-      ],
+    final saveButton = TFButton(
+      label: 'Salvar Checklist',
+      leadingIcon: Icons.save,
+      variant: TFButtonVariant.primary,
+      allowMultiline: true,
+      fullWidth: isMobile,
+      onPressed: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Checklist salvo com sucesso!')),
+        );
+      },
+    );
+    final printButton = TFButton(
+      label: 'Imprimir',
+      leadingIcon: Icons.print,
+      variant: TFButtonVariant.secondary,
+      allowMultiline: true,
+      fullWidth: isMobile,
+      onPressed: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Preparando para impressão...')),
+        );
+      },
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        if (constraints.maxWidth < 400 || textScale >= 1.4) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              saveButton,
+              const SizedBox(height: 12),
+              printButton,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: saveButton),
+            const SizedBox(width: 12),
+            Expanded(child: printButton),
+          ],
+        );
+      },
     );
   }
 }

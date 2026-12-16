@@ -1480,9 +1480,14 @@ class AnalyticsView extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
         final isDesktop = constraints.maxWidth >= TFBreakpoints.md;
-        final isTablet = constraints.maxWidth >= TFBreakpoints.sm && !isDesktop;
-        final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 2);
+        final isNarrowStack = constraints.maxWidth < 340 ||
+            (constraints.maxWidth < 430 && textScale >= 1.5);
+        final crossAxisCount = isNarrowStack ? 1 : (isDesktop ? 4 : 2);
+        final aspectRatio = isNarrowStack
+            ? 2.2
+            : (isDesktop ? 1.8 : (textScale >= 1.3 ? 1.15 : 1.4));
 
         return GridView.count(
           crossAxisCount: crossAxisCount,
@@ -1490,7 +1495,7 @@ class AnalyticsView extends StatelessWidget {
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: spacing.sm,
           crossAxisSpacing: spacing.sm,
-          childAspectRatio: isDesktop ? 1.8 : 1.4,
+          childAspectRatio: aspectRatio,
           children: [
             _buildMetricCard(
               context,

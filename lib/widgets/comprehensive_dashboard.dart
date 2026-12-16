@@ -78,7 +78,29 @@ class _ComprehensiveDashboardState extends State<ComprehensiveDashboard> {
   late final SIService _siService = SIService();
 
   bool _isLoading = true;
+  int _loadSeq = 0;
+  String? _loadError;
   Map<String, dynamic> _stats = {};
+
+  @override
+  void didUpdateWidget(covariant ComprehensiveDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameTasksList(oldWidget.filteredTasks, widget.filteredTasks)) {
+      _loadAllStats();
+    }
+  }
+
+  bool _sameTasksList(List<Task>? a, List<Task>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id || a[i].status != b[i].status) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   bool _isDarkTheme(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark;
@@ -102,9 +124,13 @@ class _ComprehensiveDashboardState extends State<ComprehensiveDashboard> {
   }
 
   Future<void> _loadAllStats() async {
-    setState(() {
-      _isLoading = true;
-    });
+    final seq = ++_loadSeq;
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
 
     try {
       // Carregar todas as estatísticas em paralelo
@@ -116,7 +142,7 @@ class _ComprehensiveDashboardState extends State<ComprehensiveDashboard> {
         _loadSIsStats(),
       ]);
 
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _stats = {
           'tarefas': results[0],
@@ -129,9 +155,10 @@ class _ComprehensiveDashboardState extends State<ComprehensiveDashboard> {
       });
     } catch (e) {
       debugPrint('Erro ao carregar estatísticas: $e');
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _isLoading = false;
+          _loadError = 'Não foi possível carregar as estatísticas.';
         });
       }
     }
@@ -351,6 +378,21 @@ class _ComprehensiveDashboardState extends State<ComprehensiveDashboard> {
     if (_isLoading) {
       return const Center(
         child: TFLoading(message: 'Carregando estatísticas consolidadas...'),
+      );
+    }
+
+    if (_loadError != null && _stats.isEmpty) {
+      return Center(
+        child: TFEmptyState(
+          icon: Icons.error_outline,
+          title: 'Erro ao carregar painel',
+          description: _loadError!,
+          action: TFButton(
+            label: 'Tentar novamente',
+            variant: TFButtonVariant.primary,
+            onPressed: _loadAllStats,
+          ),
+        ),
       );
     }
 

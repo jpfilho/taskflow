@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../design_system/taskflow_design_system.dart';
 import '../models/task.dart';
 import '../services/task_service.dart';
 import '../utils/responsive.dart';
@@ -21,6 +22,27 @@ class MaintenanceHistoryView extends StatefulWidget {
 class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
   String _selectedFilter = 'Todas';
   String _selectedPeriod = 'Últimos 6 meses';
+  Future<List<Task>>? _tasksFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant MaintenanceHistoryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filteredTasks != widget.filteredTasks ||
+        oldWidget.taskService != widget.taskService) {
+      _syncFuture();
+    }
+  }
+
+  void _syncFuture() {
+    _tasksFuture =
+        widget.filteredTasks == null ? widget.taskService.getAllTasks() : null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,70 +64,73 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
     }
 
     return FutureBuilder<List<Task>>(
-      future: widget.taskService.getAllTasks(),
+      future: _tasksFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: TFLoading(message: 'Carregando histórico...'));
         }
         if (snapshot.hasError) {
-          return Center(child: Text('Erro: ${snapshot.error}'));
+          return Center(
+            child: TFEmptyState(
+              icon: Icons.error_outline,
+              title: 'Erro ao carregar histórico',
+              description: 'Não foi possível carregar o histórico de manutenções.',
+              action: TFButton(
+                label: 'Tentar novamente',
+                variant: TFButtonVariant.primary,
+                onPressed: () => setState(_syncFuture),
+              ),
+            ),
+          );
         }
         final allTasks = snapshot.data ?? [];
         final history = _getFilteredHistory(allTasks);
 
-    return Column(
-      children: [
-        _buildHeader(isMobile, allTasks),
-        _buildFilters(isMobile),
-        Expanded(
-          child: _buildHistoryList(history, isMobile),
-        ),
-      ],
-    );
+        return Column(
+          children: [
+            _buildHeader(isMobile, allTasks),
+            _buildFilters(isMobile),
+            Expanded(
+              child: _buildHistoryList(history, isMobile),
+            ),
+          ],
+        );
       },
     );
   }
 
   Widget _buildHeader(bool isMobile, List<Task> allTasks) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
     return Container(
       padding: EdgeInsets.all(isMobile ? 12 : 20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
-            spreadRadius: 1,
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: colors.surface,
+        border: Border(bottom: BorderSide(color: colors.borderSubtle)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF1E3A5F),
+              color: colors.primary,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.history, color: Colors.white, size: 28),
+            child: Icon(Icons.history, color: colors.primaryForeground, size: 28),
           ),
           const SizedBox(width: 16),
           Expanded(
             child: Text(
               'Histórico de Manutenções',
-              style: TextStyle(
-                fontSize: isMobile ? 20 : 24,
-                fontWeight: FontWeight.bold,
-                color: const Color(0xFF1E3A5F),
-              ),
+              style: (isMobile ? typography.sectionTitle : typography.pageTitle)
+                  .copyWith(color: colors.textPrimary),
             ),
           ),
           Text(
             '${_getFilteredHistory(allTasks).length} registros',
             style: TextStyle(
               fontSize: isMobile ? 14 : 16,
-              color: Colors.grey[600],
+              color: colors.textSecondary,
             ),
           ),
         ],
@@ -114,68 +139,86 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
   }
 
   Widget _buildFilters(bool isMobile) {
+    final colors = context.tfColors;
+    final filterField = DropdownButtonFormField<String>(
+      initialValue: _selectedFilter,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Filtro',
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        filled: true,
+        fillColor: colors.surface,
+      ),
+      items: ['Todas', 'Concluídas', 'Canceladas', 'Preventivas', 'Corretivas'].map((item) {
+        return DropdownMenuItem(
+          value: item,
+          child: Text(item, overflow: TextOverflow.ellipsis),
+        );
+      }).toList(),
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() {
+          _selectedFilter = value;
+        });
+      },
+    );
+    final periodField = DropdownButtonFormField<String>(
+      initialValue: _selectedPeriod,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Período',
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        filled: true,
+        fillColor: colors.surface,
+      ),
+      items: ['Últimos 3 meses', 'Últimos 6 meses', 'Último ano', 'Todo período'].map((item) {
+        return DropdownMenuItem(
+          value: item,
+          child: Text(item, overflow: TextOverflow.ellipsis),
+        );
+      }).toList(),
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() {
+          _selectedPeriod = value;
+        });
+      },
+    );
+
     return Container(
       padding: EdgeInsets.all(isMobile ? 12 : 16),
-      color: Colors.grey[50],
-      child: Row(
-        children: [
-          Expanded(
-            child: DropdownButtonFormField<String>(
-              initialValue: _selectedFilter,
-              decoration: InputDecoration(
-                labelText: 'Filtro',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: Colors.white,
-              ),
-              items: ['Todas', 'Concluídas', 'Canceladas', 'Preventivas', 'Corretivas'].map((item) {
-                return DropdownMenuItem(value: item, child: Text(item));
-              }).toList(),
-              onChanged: (value) {
-                setState(() {
-                  _selectedFilter = value!;
-                });
-              },
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DropdownButtonFormField<String>(
-              initialValue: _selectedPeriod,
-              decoration: InputDecoration(
-                labelText: 'Período',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: Colors.white,
-              ),
-              items: ['Últimos 3 meses', 'Últimos 6 meses', 'Último ano', 'Todo período'].map((item) {
-                return DropdownMenuItem(value: item, child: Text(item));
-              }).toList(),
-              onChanged: (value) {
-                setState(() {
-                  _selectedPeriod = value!;
-                });
-              },
-            ),
-          ),
-        ],
+      color: colors.surfaceSecondary,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 460) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                filterField,
+                const SizedBox(height: 10),
+                periodField,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: filterField),
+              const SizedBox(width: 12),
+              Expanded(child: periodField),
+            ],
+          );
+        },
       ),
     );
   }
 
   Widget _buildHistoryList(List<Task> history, bool isMobile) {
     if (history.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.history, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 16),
-            Text(
-              'Nenhum histórico encontrado',
-              style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-            ),
-          ],
+      return const Center(
+        child: TFEmptyState(
+          icon: Icons.history,
+          title: 'Nenhum histórico encontrado',
+          description: 'Não há registros de manutenção para os filtros selecionados.',
         ),
       );
     }
@@ -199,6 +242,7 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
   }
 
   Widget _buildMonthGroup(String monthKey, List<Task> tasks, bool isMobile) {
+    final colors = context.tfColors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -209,7 +253,7 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
             style: TextStyle(
               fontSize: isMobile ? 16 : 18,
               fontWeight: FontWeight.bold,
-              color: const Color(0xFF1E3A5F),
+              color: colors.primary,
             ),
           ),
         ),
@@ -219,10 +263,15 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
   }
 
   Widget _buildHistoryCard(Task task, bool isMobile) {
+    final colors = context.tfColors;
     return Card(
-      elevation: 2,
+      elevation: 0,
+      color: colors.surfaceElevated,
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.borderSubtle),
+      ),
       child: InkWell(
         onTap: () {
           _showTaskDetails(context, task);
@@ -245,12 +294,14 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: _getStatusColor(task.status).withOpacity(0.1),
+                            color: _getStatusColor(task.status).withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
@@ -262,18 +313,17 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: Colors.blue.withOpacity(0.1),
+                            color: colors.info.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
                             task.tipo,
                             style: TextStyle(
                               fontSize: isMobile ? 10 : 11,
-                              color: Colors.blue,
+                              color: colors.info,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -286,41 +336,54 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
                       style: TextStyle(
                         fontSize: isMobile ? 14 : 16,
                         fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 8),
-                    Row(
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${task.dataInicio.day}/${task.dataInicio.month}/${task.dataInicio.year} - ${task.dataFim.day}/${task.dataFim.month}/${task.dataFim.year}',
-                          style: TextStyle(
-                            fontSize: isMobile ? 11 : 12,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Icon(Icons.person, size: 14, color: Colors.grey[600]),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            task.executor,
-                            style: TextStyle(
-                              fontSize: isMobile ? 11 : 12,
-                              color: Colors.grey[600],
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.calendar_today, size: 14, color: colors.textSecondary),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${task.dataInicio.day}/${task.dataInicio.month}/${task.dataInicio.year} - ${task.dataFim.day}/${task.dataFim.month}/${task.dataFim.year}',
+                              style: TextStyle(
+                                fontSize: isMobile ? 11 : 12,
+                                color: colors.textSecondary,
+                              ),
                             ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.person, size: 14, color: colors.textSecondary),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                task.executor,
+                                style: TextStyle(
+                                  fontSize: isMobile ? 11 : 12,
+                                  color: colors.textSecondary,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: Colors.grey[400]),
+              Icon(Icons.chevron_right, color: colors.textSecondary),
             ],
           ),
         ),
@@ -332,27 +395,6 @@ class _MaintenanceHistoryViewState extends State<MaintenanceHistoryView> {
     showDialog(
       context: context,
       builder: (context) => TaskViewDialog(task: task),
-    );
-  }
-
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              '$label:',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          Expanded(
-            child: Text(value),
-          ),
-        ],
-      ),
     );
   }
 

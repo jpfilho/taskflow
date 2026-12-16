@@ -4,7 +4,7 @@ import '../services/task_service.dart';
 import '../utils/responsive.dart';
 import '../design_system/taskflow_design_system.dart';
 
-class CostManagementView extends StatelessWidget {
+class CostManagementView extends StatefulWidget {
   final TaskService taskService;
   final List<Task>? filteredTasks;
 
@@ -15,17 +15,44 @@ class CostManagementView extends StatelessWidget {
   });
 
   @override
+  State<CostManagementView> createState() => _CostManagementViewState();
+}
+
+class _CostManagementViewState extends State<CostManagementView> {
+  Future<List<Task>>? _tasksFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant CostManagementView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filteredTasks != widget.filteredTasks ||
+        oldWidget.taskService != widget.taskService) {
+      _syncFuture();
+    }
+  }
+
+  void _syncFuture() {
+    _tasksFuture =
+        widget.filteredTasks == null ? widget.taskService.getAllTasks() : null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isMobile = Responsive.isMobile(context);
 
-    if (filteredTasks != null) {
-      final tasks = filteredTasks!;
+    if (widget.filteredTasks != null) {
+      final tasks = widget.filteredTasks!;
       final costStats = _calculateCostStats(tasks);
       return _buildContent(context, costStats, isMobile);
     }
 
     return FutureBuilder<List<Task>>(
-      future: taskService.getAllTasks(),
+      future: _tasksFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: TFLoading(message: 'Carregando gestão de custos...'));
@@ -35,7 +62,12 @@ class CostManagementView extends StatelessWidget {
             child: TFEmptyState(
               icon: Icons.error_outline,
               title: 'Erro ao carregar custos',
-              description: '${snapshot.error}',
+              description: 'Não foi possível carregar os dados de custos.',
+              action: TFButton(
+                label: 'Tentar novamente',
+                variant: TFButtonVariant.primary,
+                onPressed: () => setState(_syncFuture),
+              ),
             ),
           );
         }
@@ -104,14 +136,25 @@ class CostManagementView extends StatelessWidget {
   Widget _buildSummaryCards(BuildContext context, Map<String, dynamic> stats, bool isMobile) {
     final colors = context.tfColors;
 
-    return GridView.count(
-      crossAxisCount: isMobile ? 2 : 4,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: isMobile ? 1.3 : 1.5,
-      children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final crossAxisCount = constraints.maxWidth < 360 ||
+                (constraints.maxWidth < 460 && textScale >= 1.5)
+            ? 1
+            : (constraints.maxWidth >= TFBreakpoints.md ? 4 : 2);
+        final ratio = crossAxisCount == 1
+            ? (textScale >= 1.4 ? 1.55 : 2.1)
+            : (crossAxisCount == 2 ? (textScale >= 1.3 ? 1.0 : 1.3) : 1.5);
+
+        return GridView.count(
+          crossAxisCount: crossAxisCount,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: ratio,
+          children: [
         _buildSummaryCard(
           context,
           'Custo Total Estimado',
@@ -145,6 +188,8 @@ class CostManagementView extends StatelessWidget {
           isMobile,
         ),
       ],
+        );
+      },
     );
   }
 
@@ -163,26 +208,31 @@ class CostManagementView extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.all(isMobile ? 12 : 16),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, color: color, size: isMobile ? 24 : 32),
             const SizedBox(height: 6),
-            Text(
-              value,
-              style: (isMobile ? typography.sectionTitle : typography.pageTitle).copyWith(
-                color: color,
-                fontWeight: FontWeight.bold,
+            Flexible(
+              child: Text(
+                value,
+                style: (isMobile ? typography.sectionTitle : typography.pageTitle).copyWith(
+                  color: color,
+                  fontWeight: FontWeight.bold,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 2),
-            Text(
-              title,
-              style: typography.caption.copyWith(color: colors.textSecondary),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            Flexible(
+              child: Text(
+                title,
+                style: typography.caption.copyWith(color: colors.textSecondary),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -226,8 +276,10 @@ class CostManagementView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 2,
                     children: [
                       Text(
                         entry.key,
@@ -285,8 +337,10 @@ class CostManagementView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 2,
                     children: [
                       Text(
                         entry.key,
@@ -370,17 +424,24 @@ class CostManagementView extends StatelessWidget {
     final colors = context.tfColors;
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, color: color, size: 20),
         const SizedBox(width: 8),
-        Text(
-          '$label: ',
-          style: typography.bodyMedium.copyWith(fontWeight: FontWeight.bold),
-        ),
         Expanded(
-          child: Text(
-            value,
-            style: typography.bodyMedium.copyWith(color: colors.textSecondary),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '$label: ',
+                  style: typography.bodyMedium.copyWith(fontWeight: FontWeight.bold),
+                ),
+                TextSpan(
+                  text: value,
+                  style: typography.bodyMedium.copyWith(color: colors.textSecondary),
+                ),
+              ],
+            ),
           ),
         ),
       ],
