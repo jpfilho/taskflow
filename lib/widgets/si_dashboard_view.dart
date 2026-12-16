@@ -730,7 +730,9 @@ class SiDashboardView extends StatelessWidget {
             'Abertas',
             abertas,
             calcPerc(abertas),
-            colors.warning,
+            Theme.of(context).brightness == Brightness.light
+                ? TFPrimitiveColors.amber700
+                : colors.warning,
             Icons.pending_actions,
             null,
           ),
@@ -1544,11 +1546,15 @@ class SiDashboardView extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    item.key,
-                                    style: typography.caption.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: colors.textPrimary,
+                                  Flexible(
+                                    child: Text(
+                                      item.key,
+                                      style: typography.caption.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.textPrimary,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -2260,6 +2266,18 @@ class _SiTipoDistribuicaoClaro extends StatefulWidget {
 
 class _SiTipoDistribuicaoClaroState extends State<_SiTipoDistribuicaoClaro> {
   int? _selectedIndex;
+
+  @override
+  void didUpdateWidget(covariant _SiTipoDistribuicaoClaro oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.topTipos.length != widget.topTipos.length ||
+        oldWidget.totalVal != widget.totalVal) {
+      if (_selectedIndex != null &&
+          _selectedIndex! >= widget.topTipos.length) {
+        _selectedIndex = null;
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

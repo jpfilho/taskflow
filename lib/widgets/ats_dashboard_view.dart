@@ -289,13 +289,15 @@ class AtsDashboardView extends StatelessWidget {
               children: [
                 Icon(Icons.insights_outlined, size: 16, color: accent),
                 const SizedBox(width: 6),
-                Text(
-                  'Universo carregado: $total ATs',
-                  style: typography.labelMedium.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textPrimary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                Flexible(
+                  child: Text(
+                    'Universo carregado: $total ATs',
+                    style: typography.labelMedium.copyWith(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
@@ -347,7 +349,10 @@ class AtsDashboardView extends StatelessWidget {
             'Abertas (CRSI)',
             abertas,
             calcPerc(abertas),
-            colors.warning,
+            (Theme.of(context).brightness == Brightness.light &&
+                    !_isLightClaroTheme(context))
+                ? TFPrimitiveColors.amber700
+                : colors.warning,
             Icons.pending_actions,
           ),
           _buildKpiCard(

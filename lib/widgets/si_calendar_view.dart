@@ -48,8 +48,24 @@ class _SiCalendarViewState extends State<SiCalendarView> {
       'Data Fim ou, se ausente, Data Início';
 
   DateTime _currentMonth = DateTime.now();
-  final SupabaseClient _supabase = Supabase.instance.client;
+  SupabaseClient? get _supabaseOrNull {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
   final Map<String, Map<String, String>> _siTarefaCache = {};
+  bool _isOpeningDialog = false;
+
+  @override
+  void didUpdateWidget(covariant SiCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sis != widget.sis) {
+      final newIds = widget.sis.map((s) => s.id).toSet();
+      _siTarefaCache.removeWhere((id, _) => !newIds.contains(id));
+    }
+  }
 
   bool _isClaroTheme(BuildContext context) {
     final theme = Theme.of(context);
@@ -434,6 +450,8 @@ class _SiCalendarViewState extends State<SiCalendarView> {
   }
 
   Future<void> _prefetchTarefasParaSIs(List<SI> sisList) async {
+    final supabase = _supabaseOrNull;
+    if (supabase == null) return;
     final missingIds = sisList
         .where((s) => !_siTarefaCache.containsKey(s.id))
         .map((s) => s.id)
@@ -441,7 +459,7 @@ class _SiCalendarViewState extends State<SiCalendarView> {
     if (missingIds.isEmpty) return;
 
     try {
-      final res = await _supabase
+      final res = await supabase
           .from('task_sis')
           .select('si_id, task:tarefas(nome, status, divisao)')
           .inFilter('si_id', missingIds);
@@ -984,48 +1002,52 @@ class _SiCalendarViewState extends State<SiCalendarView> {
     );
   }
 
-  void _showDayDetailsDialog(
+  Future<void> _showDayDetailsDialog(
     int day,
     List<SI> sisList, {
     required bool isClaro,
-  }) {
+  }) async {
+    if (_isOpeningDialog) return;
+    _isOpeningDialog = true;
     final colors = context.tfColors;
 
-    if (!isClaro) {
-      showDialog(
-        context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: Text(
-              'SIs para o dia $day/${_currentMonth.month}/${_currentMonth.year}',
-            ),
-            content: SizedBox(
-              width: 450,
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: sisList.length,
-                separatorBuilder: (context, index) => const Divider(height: 1),
-                itemBuilder: (context, index) => _buildDayDetailsItem(
-                  dialogContext,
-                  sisList[index],
-                  colors,
-                  isClaro: false,
+    try {
+      if (!isClaro) {
+        await showDialog(
+          context: context,
+          builder: (dialogContext) {
+            return AlertDialog(
+              title: Text(
+                'SIs para o dia $day/${_currentMonth.month}/${_currentMonth.year}',
+              ),
+              content: SizedBox(
+                width: 450,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: sisList.length,
+                  separatorBuilder: (context, index) =>
+                      const Divider(height: 1),
+                  itemBuilder: (context, index) => _buildDayDetailsItem(
+                    dialogContext,
+                    sisList[index],
+                    colors,
+                    isClaro: false,
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Fechar'),
-              ),
-            ],
-          );
-        },
-      );
-      return;
-    }
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Fechar'),
+                ),
+              ],
+            );
+          },
+        );
+        return;
+      }
 
-    showDialog<void>(
+      await showDialog<void>(
       context: context,
       builder: (dialogContext) {
         final dialogColors = dialogContext.tfColors;
@@ -1137,6 +1159,9 @@ class _SiCalendarViewState extends State<SiCalendarView> {
         );
       },
     );
+    } finally {
+      _isOpeningDialog = false;
+    }
   }
 
   Widget _buildDayDetailsItem(

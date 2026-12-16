@@ -8,8 +8,15 @@ import 'common/sap_table_style.dart';
 class AtsCalendarView extends StatefulWidget {
   final List<AT> ats;
   final Function(AT)? onATTap;
+  final Future<List<Map<String, dynamic>>> Function(List<String> atIds)?
+      tarefasPorAtLoader;
 
-  const AtsCalendarView({super.key, required this.ats, this.onATTap});
+  const AtsCalendarView({
+    super.key,
+    required this.ats,
+    this.onATTap,
+    this.tarefasPorAtLoader,
+  });
 
   @override
   State<AtsCalendarView> createState() => _AtsCalendarViewState();
@@ -26,8 +33,18 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
   // Cache de tarefas vinculadas por at
   final Map<String, Map<String, String>> _atTarefaCache = {};
+  final Set<String> _inFlightAtIds = {};
+  bool _isOpeningDaySheet = false;
   // Lista enriquecida com dados de tarefa
   final List<AT> _atsEnriquecidas = [];
+
+  @override
+  void didUpdateWidget(covariant AtsCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ats != widget.ats) {
+      _atsEnriquecidas.clear();
+    }
+  }
 
   Color _getTaskStatusColor(String? status) {
     if (status == null) return Colors.grey;
@@ -929,27 +946,41 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
 
   Future<void> _prefetchTarefasParaATs(List<AT> atsList) async {
-    final supabase = _supabaseOrNull;
-    if (supabase == null) return;
-    // Pegar IDs que ainda não temos em cache
+    final supabase = widget.tarefasPorAtLoader == null ? _supabaseOrNull : null;
+    if (widget.tarefasPorAtLoader == null && supabase == null) return;
+
+    // Pegar IDs que ainda não temos em cache e não estão em voo
     final missingIds = atsList
-        .where((a) => !_atTarefaCache.containsKey(a.id))
         .map((a) => a.id)
-        .where((id) => id.isNotEmpty)
+        .where(
+          (id) =>
+              id.isNotEmpty &&
+              !_atTarefaCache.containsKey(id) &&
+              !_inFlightAtIds.contains(id),
+        )
+        .toSet()
         .toList();
 
     if (missingIds.isEmpty) return;
 
+    _inFlightAtIds.addAll(missingIds);
     try {
-      dynamic query = supabase
-          .from('tasks_ats')
-          .select(
-            'at_id, tasks(id, tarefa, status, coordenador, data_inicio, data_fim, tasks_executores(executores(nome)))',
-          )
-          .inFilter('at_id', missingIds);
+      final List<dynamic> response;
+      if (widget.tarefasPorAtLoader != null) {
+        response = await widget.tarefasPorAtLoader!(missingIds);
+      } else {
+        dynamic query = supabase!
+            .from('tasks_ats')
+            .select(
+              'at_id, tasks(id, tarefa, status, coordenador, data_inicio, data_fim, tasks_executores(executores(nome)))',
+            )
+            .inFilter('at_id', missingIds);
+        response = await query as List;
+      }
 
-      final response = await query;
-      for (var item in response as List) {
+      final seenAtIds = <String>{};
+      var anyUpdated = false;
+      for (var item in response) {
         final atId = item['at_id'] as String?;
         final task = item['tasks'] as Map<String, dynamic>?;
         if (atId == null || task == null) continue;
@@ -986,14 +1017,25 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
             'tarefa_data_fim': tarefaFim ?? '',
             'tarefa_executores': executoresStr,
           };
+          seenAtIds.add(atId);
+          anyUpdated = true;
         }
       }
 
-      // Evitamos sobrescrever o objeto local AT (pois At.copyWith depende da sua assinatura)
-      // Como na tela de Notas ele tinha tarefas dinâmicas, faremos apenas leitura do cache visual
-      if (mounted) setState(() {});
+      // Grava sentinela vazia para evitar loop infinito em builds futuros quando AT não possui tarefa
+      for (final id in missingIds) {
+        if (!seenAtIds.contains(id) && !_atTarefaCache.containsKey(id)) {
+          _atTarefaCache[id] = const {};
+        }
+      }
+
+      if (anyUpdated && mounted) {
+        setState(() {});
+      }
     } catch (e) {
-      debugPrint('⚠️ Erro ao prefetch tarefas das ATs: $e');
+      debugPrint('Erro ao fazer prefetch de tarefas para ATs: $e');
+    } finally {
+      _inFlightAtIds.removeAll(missingIds);
     }
   }
 
@@ -1133,14 +1175,12 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
                       final String? nomeTarefa = cacheTarefa?['tarefa_nome'];
                       final taskColor = _getTaskStatusColor(statusTarefa);
 
-                      final sysStatus = at.statusSistema ?? '';
-                      Color bgSystColor = colors.textSecondary;
-                      if (sysStatus.contains('ABER')) bgSystColor = colors.warning;
-                      if (sysStatus.contains('CAPC')) bgSystColor = colors.info;
-                      if (sysStatus.contains('DMNV') || sysStatus.contains('ERRD')) {
-                        bgSystColor = colors.danger;
-                      }
-                      if (sysStatus.contains('SCDM')) bgSystColor = colors.success;
+                      final bgSystColor = _resolveAtSystemStatusColor(
+                        at.statusSistema,
+                        colors,
+                        highContrastFill:
+                            Theme.of(context).brightness == Brightness.light,
+                      );
 
                       final localCurto = at.local ?? at.edificacao ?? '';
                       final labelSegmento = localCurto.isNotEmpty
@@ -1232,87 +1272,92 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   }
 
   Future<void> _showDayATs(int day, List<AT> atsList) async {
-    await _prefetchTarefasParaATs(atsList);
-    if (!mounted) return;
+    if (_isOpeningDaySheet) return;
+    _isOpeningDaySheet = true;
+    try {
+      await _prefetchTarefasParaATs(atsList);
+      if (!mounted) return;
 
-    if (!_isClaroTheme(context)) {
-      await showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (context) => Container(
-          padding: const EdgeInsets.all(20),
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.7,
+      if (!_isClaroTheme(context)) {
+        await showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'ATs do dia $day',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: atsList.length,
-                  itemBuilder: (context, index) {
-                    final at = atsList[index];
-                    return _buildATCard(at);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      return;
-    }
-
-    final dayStr = day.toString().padLeft(2, '0');
-    final monthStr = _currentMonth.month.toString().padLeft(2, '0');
-    final dateSubtitle =
-        '${atsList.length} ${atsList.length == 1 ? 'AT' : 'ATs'} · $dayStr/$monthStr/${_currentMonth.year}';
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.tfColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        final colors = sheetContext.tfColors;
-        final typography = sheetContext.tfTypography;
-        final isMobileSheet = Responsive.isMobile(sheetContext);
-
-        return SafeArea(
-          top: false,
-          child: Container(
-            padding: isMobileSheet
-                ? const EdgeInsets.fromLTRB(14, 14, 14, 12)
-                : const EdgeInsets.all(20),
+          builder: (context) => Container(
+            padding: const EdgeInsets.all(20),
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+              maxHeight: MediaQuery.of(context).size.height * 0.7,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'ATs do dia $day',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: atsList.length,
+                    itemBuilder: (context, index) {
+                      final at = atsList[index];
+                      return _buildATCard(at);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        return;
+      }
+
+      final dayStr = day.toString().padLeft(2, '0');
+      final monthStr = _currentMonth.month.toString().padLeft(2, '0');
+      final dateSubtitle =
+          '${atsList.length} ${atsList.length == 1 ? 'AT' : 'ATs'} · $dayStr/$monthStr/${_currentMonth.year}';
+
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: context.tfColors.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (sheetContext) {
+          final colors = sheetContext.tfColors;
+          final typography = sheetContext.tfTypography;
+          final isMobileSheet = Responsive.isMobile(sheetContext);
+
+          return SafeArea(
+            top: false,
+            child: Container(
+              padding: isMobileSheet
+                  ? const EdgeInsets.fromLTRB(14, 14, 14, 12)
+                  : const EdgeInsets.all(20),
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
@@ -1372,6 +1417,9 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
         );
       },
     );
+    } finally {
+      _isOpeningDaySheet = false;
+    }
   }
 
   Widget _buildATCardClaro(
@@ -1582,14 +1630,11 @@ class _AtsCalendarViewState extends State<AtsCalendarView> {
   Widget _buildATCard(AT at) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    Color badgeColor = colors.info;
-
-    final sysStatus = at.statusSistema ?? '';
-    if (sysStatus.contains('ABER')) badgeColor = colors.warning;
-    if (sysStatus.contains('DMNV') || sysStatus.contains('ERRD')) {
-      badgeColor = colors.danger;
-    }
-    if (sysStatus.contains('SCDM')) badgeColor = colors.success;
+    final badgeColor = _resolveAtSystemStatusColor(
+      at.statusSistema,
+      colors,
+      highContrastFill: Theme.of(context).brightness == Brightness.light,
+    );
 
     final cacheTarefa = _atTarefaCache[at.id];
 
