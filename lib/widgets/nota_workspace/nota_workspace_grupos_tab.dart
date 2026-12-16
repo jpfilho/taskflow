@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../design_system/foundations/tf_breakpoints.dart';
+import '../../design_system/foundations/tf_colors.dart';
 import '../../design_system/foundations/tf_radius.dart';
+import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../models/nota_sap.dart';
 import '../../models/nota_sap_grupo.dart';
 import '../../services/auth_service_simples.dart';
@@ -8,6 +10,7 @@ import '../../services/nota_sap_grupo_service.dart';
 import '../../services/nota_sap_service.dart';
 import '../../services/nota_sap_similaridade_service.dart';
 import '../../services/theme_service.dart';
+import '../../services/usuario_service.dart';
 import '../nota_analise_workspace.dart';
 import '../nota_sap_selection_dialog.dart';
 
@@ -22,6 +25,7 @@ class NotaWorkspaceGruposTab extends StatefulWidget {
   final NotaSAP nota;
   final NotaSapGrupoService? service;
   final NotaSAPService? notaSapService;
+  final Usuario? usuario;
   final VoidCallback? onAtualizacao;
 
   const NotaWorkspaceGruposTab({
@@ -29,6 +33,7 @@ class NotaWorkspaceGruposTab extends StatefulWidget {
     required this.nota,
     this.service,
     this.notaSapService,
+    this.usuario,
     this.onAtualizacao,
   });
 
@@ -37,22 +42,18 @@ class NotaWorkspaceGruposTab extends StatefulWidget {
 }
 
 class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
-  late final NotaSapGrupoService _service;
+  late NotaSapGrupoService _service;
   NotaSAPService? _notaSAPServiceInstance;
-  NotaSAPService get _notaSAPService => widget.notaSapService ?? (_notaSAPServiceInstance ??= NotaSAPService());
+  NotaSAPService get _notaSAPService =>
+      widget.notaSapService ?? (_notaSAPServiceInstance ??= NotaSAPService());
   NotaSapGrupo? _grupoAtivo;
   List<NotaSapGrupoItem> _itens = [];
   GrupoStatusProgramacao? _statusProgramacao;
   bool _isLoading = true;
   bool _buscandoNotas = false;
+  bool _acaoEmAndamento = false;
+  int _loadSeq = 0;
   String? _erro;
-
-  static const Color _primaryColor = Color(0xFF0F766E);
-  static const Color _warningColor = Color(0xFFD97706);
-  static const Color _cardBorder = Color(0xFFE2E8F0);
-  static const Color _surfaceBg = Color(0xFFF8FAFC);
-  static const Color _textMain = Color(0xFF1E293B);
-  static const Color _textMuted = Color(0xFF64748B);
 
   @override
   void initState() {
@@ -64,48 +65,64 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
   @override
   void didUpdateWidget(covariant NotaWorkspaceGruposTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.nota.id != widget.nota.id) {
+    final serviceMudou = widget.service != oldWidget.service;
+    if (serviceMudou) {
+      _service = widget.service ?? NotaSapGrupoService();
+    }
+    if (oldWidget.nota.id != widget.nota.id || serviceMudou) {
       _carregarDados();
     }
   }
 
+  List<int> _gerarOpcoesAno(int? anoAtual) {
+    final anoCorrente = DateTime.now().year;
+    final anos = <int>{
+      for (var i = 0; i < 6; i++) anoCorrente + i,
+      if (anoAtual != null) anoAtual,
+    }.toList()
+      ..sort();
+    return anos;
+  }
+
   Future<void> _carregarDados() async {
     if (!mounted) return;
+    final seq = ++_loadSeq;
+    final notaIdAlvo = widget.nota.id;
     setState(() {
       _isLoading = true;
       _erro = null;
     });
 
     try {
-      final grupo = await _service.buscarGrupoAtivoDaNota(widget.nota.id);
+      final grupo = await _service.buscarGrupoAtivoDaNota(notaIdAlvo);
+      if (!mounted || seq != _loadSeq || widget.nota.id != notaIdAlvo) return;
       if (grupo != null) {
         final itens = await _service.buscarNotasDoGrupo(grupo.id);
+        if (!mounted || seq != _loadSeq || widget.nota.id != notaIdAlvo) {
+          return;
+        }
         final statusProg = GrupoStatusProgramacao.calcular(itens);
-        if (mounted) {
-          setState(() {
-            _grupoAtivo = grupo;
-            _itens = itens;
-            _statusProgramacao = statusProg;
-            _isLoading = false;
-          });
-        }
-      } else {
-        if (mounted) {
-          setState(() {
-            _grupoAtivo = null;
-            _itens = [];
-            _statusProgramacao = null;
-            _isLoading = false;
-          });
-        }
-      }
-    } catch (e) {
-      if (mounted) {
         setState(() {
-          _erro = 'Erro ao carregar dados do grupo: $e';
+          _grupoAtivo = grupo;
+          _itens = itens;
+          _statusProgramacao = statusProg;
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _grupoAtivo = null;
+          _itens = [];
+          _statusProgramacao = null;
           _isLoading = false;
         });
       }
+    } catch (e) {
+      debugPrint('[NotaWorkspaceGruposTab] Erro ao carregar grupo: $e');
+      if (!mounted || seq != _loadSeq || widget.nota.id != notaIdAlvo) return;
+      setState(() {
+        _erro = 'Não foi possível carregar os dados do grupo. Tente novamente.';
+        _isLoading = false;
+      });
     }
   }
 
@@ -114,6 +131,8 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
   // ===========================================================================
 
   Future<void> _abrirDialogCriarGrupo() async {
+    if (_acaoEmAndamento) return;
+
     final nomeController = TextEditingController(
       text: widget.nota.equipamento != null
           ? 'Intervenção ${widget.nota.equipamento}'
@@ -121,111 +140,345 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
     );
     final motivoController = TextEditingController();
     int? mesSelecionado;
-    int? anoSelecionado = DateTime.now().year;
+    int? anoSelecionado;
+    final opcoesAno = _gerarOpcoesAno(null);
 
-    final criou = await showDialog<bool>(
+    bool? criou;
+    try {
+      criou = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          String? erroNome;
+          return StatefulBuilder(
+            builder: (dlgContext, setDialogState) {
+              final dlgColors = dlgContext.tfColors;
+              final campoMes = DropdownButtonFormField<int?>(
+                isExpanded: true,
+                initialValue: mesSelecionado,
+                decoration: const InputDecoration(
+                  labelText: 'Mês',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('Sem previsão', overflow: TextOverflow.ellipsis),
+                  ),
+                  ...List.generate(12, (i) {
+                    const meses = [
+                      '01 - Janeiro',
+                      '02 - Fevereiro',
+                      '03 - Março',
+                      '04 - Abril',
+                      '05 - Maio',
+                      '06 - Junho',
+                      '07 - Julho',
+                      '08 - Agosto',
+                      '09 - Setembro',
+                      '10 - Outubro',
+                      '11 - Novembro',
+                      '12 - Dezembro',
+                    ];
+                    return DropdownMenuItem(
+                      value: i + 1,
+                      child: Text(meses[i], overflow: TextOverflow.ellipsis),
+                    );
+                  }),
+                ],
+                onChanged: (val) {
+                  setDialogState(() {
+                    mesSelecionado = val;
+                    if (mesSelecionado != null && anoSelecionado == null) {
+                      anoSelecionado = DateTime.now().year;
+                    } else if (mesSelecionado == null) {
+                      anoSelecionado = null;
+                    }
+                  });
+                },
+              );
+              final campoAno = DropdownButtonFormField<int?>(
+                isExpanded: true,
+                initialValue: anoSelecionado,
+                decoration: const InputDecoration(
+                  labelText: 'Ano',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('—')),
+                  ...opcoesAno.map((ano) {
+                    return DropdownMenuItem(
+                      value: ano,
+                      child: Text(ano.toString()),
+                    );
+                  }),
+                ],
+                onChanged: mesSelecionado == null
+                    ? null
+                    : (val) => setDialogState(() => anoSelecionado = val),
+              );
+
+              return AlertDialog(
+                backgroundColor: dlgColors.surface,
+                title: Row(
+                  children: [
+                    Icon(Icons.hub_outlined, color: dlgColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Criar Grupo de Programação Conjunta',
+                        style: TextStyle(color: dlgColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+                content: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 480,
+                    maxHeight: MediaQuery.sizeOf(dlgContext).height * 0.75,
+                  ),
+                  child: SizedBox(
+                    width: double.maxFinite,
+                    child: SingleChildScrollView(
+                      child: LayoutBuilder(
+                        builder: (_, box) {
+                          final empilhar = box.maxWidth < 360;
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Agrupe esta Nota com outras para planejamento de intervenção conjunta.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: dlgColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              TextField(
+                                controller: nomeController,
+                                onChanged: (_) {
+                                  if (erroNome != null) {
+                                    setDialogState(() => erroNome = null);
+                                  }
+                                },
+                                decoration: InputDecoration(
+                                  labelText: 'Nome do Grupo *',
+                                  hintText: 'Ex: Intervenção Disjuntor 12T2',
+                                  errorText: erroNome,
+                                  border: const OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: motivoController,
+                                maxLines: 2,
+                                decoration: const InputDecoration(
+                                  labelText: 'Motivo do Agrupamento',
+                                  hintText:
+                                      'Ex: Aproveitar mesmo desligamento do barramento',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Previsão Macro de Programação (Opcional):',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: dlgColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              if (empilhar) ...[
+                                campoMes,
+                                const SizedBox(height: 12),
+                                campoAno,
+                              ] else
+                                Row(
+                                  children: [
+                                    Expanded(child: campoMes),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: campoAno),
+                                  ],
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: const Text('Cancelar'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () {
+                      if (nomeController.text.trim().isEmpty) {
+                        setDialogState(
+                          () => erroNome = 'Informe o nome do grupo',
+                        );
+                        return;
+                      }
+                      Navigator.of(ctx).pop(true);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: dlgColors.primary,
+                      foregroundColor: dlgColors.primaryForeground,
+                    ),
+                    child: const Text('Criar Grupo'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+
+      if (!mounted || criou != true) return;
+      final colors = context.tfColors;
+      setState(() => _acaoEmAndamento = true);
+      try {
+        final user = widget.usuario ?? AuthServiceSimples().currentUser;
+        final novo = await _service.criarGrupo(
+          nome: nomeController.text.trim(),
+          motivo: motivoController.text.trim().isEmpty
+              ? null
+              : motivoController.text.trim(),
+          localInstalacao: widget.nota.localInstalacao,
+          equipamento: widget.nota.equipamento,
+          centroTrabalhoResponsavel: widget.nota.centroTrabalhoResponsavel,
+          mesProgramacaoPrevisto: mesSelecionado,
+          anoProgramacaoPrevisto:
+              mesSelecionado == null ? null : anoSelecionado,
+          motivoPrevisao: motivoController.text.trim().isEmpty
+              ? null
+              : motivoController.text.trim(),
+          usuarioId: user?.id,
+          usuarioNome: user?.nome ?? user?.email,
+        );
+
+        await _service.adicionarNotaAoGrupo(
+          grupoId: novo.id,
+          notaSapId: widget.nota.id,
+          motivoVinculo: 'Nota de abertura do grupo',
+          usuarioId: user?.id,
+          usuarioNome: user?.nome ?? user?.email,
+        );
+
+        if (!mounted) return;
+        await _carregarDados();
+        if (!mounted) return;
+        widget.onAtualizacao?.call();
+      } catch (e) {
+        debugPrint('[NotaWorkspaceGruposTab] Erro ao criar grupo: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Não foi possível criar o grupo. Tente novamente.',
+                style: TextStyle(color: colors.dangerForeground),
+              ),
+              backgroundColor: colors.danger,
+            ),
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _acaoEmAndamento = false);
+        }
+      }
+    } finally {
+      nomeController.dispose();
+      motivoController.dispose();
+    }
+  }
+
+  Future<void> _abrirDialogVincularGrupoExistente() async {
+    if (_acaoEmAndamento) return;
+    final colors = context.tfColors;
+    List<NotaSapGrupo> grupos;
+    try {
+      grupos = await _service.listarGruposAtivos();
+    } catch (e) {
+      debugPrint('[NotaWorkspaceGruposTab] Erro ao listar grupos ativos: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível listar os grupos ativos. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    if (grupos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nenhum grupo ativo disponível. Crie um novo grupo.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    String? grupoEscolhidoId;
+
+    final vinculou = await showDialog<bool>(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
-          builder: (context, setDialogState) {
+          builder: (dlgContext, setDialogState) {
+            final dlgColors = dlgContext.tfColors;
             return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.hub_outlined, color: _primaryColor),
-                  SizedBox(width: 8),
-                  Text('Criar Grupo de Programação Conjunta'),
-                ],
+              backgroundColor: dlgColors.surface,
+              title: Text(
+                'Vincular a Grupo Existente',
+                style: TextStyle(color: dlgColors.textPrimary),
               ),
-              content: SizedBox(
-                width: 480,
-                child: SingleChildScrollView(
+              content: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 480,
+                  maxHeight: MediaQuery.sizeOf(dlgContext).height * 0.72,
+                ),
+                child: SizedBox(
+                  width: double.maxFinite,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'Agrupe esta Nota com outras para planejamento de intervenção conjunta.',
-                        style: TextStyle(fontSize: 13, color: _textMuted),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: nomeController,
-                        decoration: const InputDecoration(
-                          labelText: 'Nome do Grupo *',
-                          hintText: 'Ex: Intervenção Disjuntor 12T2',
-                          border: OutlineInputBorder(),
+                      Text(
+                        'Selecione o grupo ativo ao qual deseja associar esta Nota SAP:',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: dlgColors.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: motivoController,
-                        maxLines: 2,
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'Motivo do Agrupamento',
-                          hintText: 'Ex: Aproveitar mesmo desligamento do barramento',
+                          labelText: 'Grupo de Destino',
                           border: OutlineInputBorder(),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Previsão Macro de Programação (Opcional):',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _textMain),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<int?>(
-                              initialValue: mesSelecionado,
-                              decoration: const InputDecoration(
-                                labelText: 'Mês',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                const DropdownMenuItem(value: null, child: Text('Sem previsão')),
-                                ...List.generate(12, (i) {
-                                  const meses = [
-                                    '01 - Janeiro', '02 - Fevereiro', '03 - Março',
-                                    '04 - Abril', '05 - Maio', '06 - Junho',
-                                    '07 - Julho', '08 - Agosto', '09 - Setembro',
-                                    '10 - Outubro', '11 - Novembro', '12 - Dezembro'
-                                  ];
-                                  return DropdownMenuItem(value: i + 1, child: Text(meses[i]));
-                                }),
-                              ],
-                              onChanged: (val) {
-                                setDialogState(() {
-                                  mesSelecionado = val;
-                                  if (mesSelecionado != null && anoSelecionado == null) {
-                                    anoSelecionado = DateTime.now().year;
-                                  } else if (mesSelecionado == null) {
-                                    anoSelecionado = null;
-                                  }
-                                });
-                              },
+                        items: grupos.map((g) {
+                          return DropdownMenuItem(
+                            value: g.id,
+                            child: Text(
+                              '${g.nome} (${g.previsaoCompacta})',
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<int?>(
-                              initialValue: anoSelecionado,
-                              decoration: const InputDecoration(
-                                labelText: 'Ano',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                const DropdownMenuItem(value: null, child: Text('—')),
-                                ...List.generate(6, (i) {
-                                  final ano = DateTime.now().year + i;
-                                  return DropdownMenuItem(value: ano, child: Text(ano.toString()));
-                                }),
-                              ],
-                              onChanged: mesSelecionado == null
-                                  ? null
-                                  : (val) => setDialogState(() => anoSelecionado = val),
-                            ),
-                          ),
-                        ],
+                          );
+                        }).toList(),
+                        onChanged: (val) =>
+                            setDialogState(() => grupoEscolhidoId = val),
                       ),
                     ],
                   ),
@@ -237,115 +490,13 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                   child: const Text('Cancelar'),
                 ),
                 ElevatedButton(
-                  onPressed: () async {
-                    if (nomeController.text.trim().isEmpty) return;
-                    Navigator.of(ctx).pop(true);
-                  },
-                  style: ElevatedButton.styleFrom(backgroundColor: _primaryColor),
-                  child: const Text('Criar Grupo'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (criou == true) {
-      try {
-        final user = AuthServiceSimples().currentUser;
-        final novo = await _service.criarGrupo(
-          nome: nomeController.text.trim(),
-          motivo: motivoController.text.trim().isEmpty ? null : motivoController.text.trim(),
-          localInstalacao: widget.nota.localInstalacao,
-          equipamento: widget.nota.equipamento,
-          centroTrabalhoResponsavel: widget.nota.centroTrabalhoResponsavel,
-          mesProgramacaoPrevisto: mesSelecionado,
-          anoProgramacaoPrevisto: anoSelecionado,
-          motivoPrevisao: motivoController.text.trim().isEmpty ? null : motivoController.text.trim(),
-          usuarioId: user?.id,
-          usuarioNome: user?.nome ?? user?.email,
-        );
-
-        // Adicionar a nota atual ao grupo criado
-        await _service.adicionarNotaAoGrupo(
-          grupoId: novo.id,
-          notaSapId: widget.nota.id,
-          motivoVinculo: 'Nota de abertura do grupo',
-          usuarioId: user?.id,
-          usuarioNome: user?.nome ?? user?.email,
-        );
-
-        await _carregarDados();
-        widget.onAtualizacao?.call();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao criar grupo: $e'), backgroundColor: Colors.red),
-          );
-        }
-      }
-    }
-  }
-
-  Future<void> _abrirDialogVincularGrupoExistente() async {
-    final grupos = await _service.listarGruposAtivos();
-    if (!mounted) return;
-
-    if (grupos.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nenhum grupo ativo disponível. Crie um novo grupo.')),
-      );
-      return;
-    }
-
-    String? grupoEscolhidoId;
-
-    final vinculou = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Vincular a Grupo Existente'),
-              content: SizedBox(
-                width: 480,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Selecione o grupo ativo ao qual deseja associar esta Nota SAP:',
-                      style: TextStyle(fontSize: 13, color: _textMuted),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Grupo de Destino',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: grupos.map((g) {
-                        return DropdownMenuItem(
-                          value: g.id,
-                          child: Text('${g.nome} (${g.previsaoCompacta})'),
-                        );
-                      }).toList(),
-                      onChanged: (val) => setDialogState(() => grupoEscolhidoId = val),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Cancelar'),
-                ),
-                ElevatedButton(
                   onPressed: grupoEscolhidoId != null
                       ? () => Navigator.of(ctx).pop(true)
                       : null,
-                  style: ElevatedButton.styleFrom(backgroundColor: _primaryColor),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: dlgColors.primary,
+                    foregroundColor: dlgColors.primaryForeground,
+                  ),
                   child: const Text('Vincular Nota'),
                 ),
               ],
@@ -355,9 +506,11 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
       },
     );
 
+    if (!mounted) return;
     if (vinculou == true && grupoEscolhidoId != null) {
+      setState(() => _acaoEmAndamento = true);
       try {
-        final user = AuthServiceSimples().currentUser;
+        final user = widget.usuario ?? AuthServiceSimples().currentUser;
         await _service.adicionarNotaAoGrupo(
           grupoId: grupoEscolhidoId!,
           notaSapId: widget.nota.id,
@@ -365,13 +518,26 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
           usuarioId: user?.id,
           usuarioNome: user?.nome ?? user?.email,
         );
+        if (!mounted) return;
         await _carregarDados();
+        if (!mounted) return;
         widget.onAtualizacao?.call();
       } catch (e) {
+        debugPrint('[NotaWorkspaceGruposTab] Erro ao vincular nota ao grupo: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao vincular: $e'), backgroundColor: Colors.red),
+            SnackBar(
+              content: Text(
+                'Não foi possível vincular a nota ao grupo. Tente novamente.',
+                style: TextStyle(color: colors.dangerForeground),
+              ),
+              backgroundColor: colors.danger,
+            ),
           );
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _acaoEmAndamento = false);
         }
       }
     }
@@ -397,8 +563,10 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
   }
 
   Future<void> _abrirDialogAdicionarNotaAoGrupo() async {
-    if (_grupoAtivo == null) return;
+    final grupo = _grupoAtivo;
+    if (_acaoEmAndamento || _buscandoNotas || grupo == null) return;
 
+    final colors = context.tfColors;
     setState(() {
       _buscandoNotas = true;
     });
@@ -409,6 +577,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
         filtroTipoNota: 'abertas',
         limit: 1000,
       );
+      if (!mounted) return;
 
       // 2. Filtrar notas que já estão no grupo ou são a nota em análise
       final idsExcluir = <String>{
@@ -463,11 +632,12 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
       if (notasDisponiveis.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
                 'Todas as notas já estão vinculadas ou não há notas disponíveis para este local',
+                style: TextStyle(color: colors.warningForeground),
               ),
-              backgroundColor: Colors.orange,
+              backgroundColor: colors.warning,
             ),
           );
         }
@@ -486,30 +656,37 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
         ),
       );
 
+      if (!mounted) return;
       if (notasSelecionadas != null && notasSelecionadas.isNotEmpty) {
-        final user = AuthServiceSimples().currentUser;
-        int sucesso = 0;
-        final erros = <String>[];
+        setState(() => _acaoEmAndamento = true);
+        try {
+          final user = widget.usuario ?? AuthServiceSimples().currentUser;
+          var sucesso = 0;
+          final falhas = <String>[];
 
-        for (final notaSel in notasSelecionadas) {
-          try {
-            await _service.adicionarNotaAoGrupo(
-              grupoId: _grupoAtivo!.id,
-              notaSapId: notaSel.id,
-              motivoVinculo: 'Intervenção conjunta programada',
-              usuarioId: user?.id,
-              usuarioNome: user?.nome ?? user?.email,
-            );
-            sucesso++;
-          } catch (e) {
-            erros.add('Nota ${notaSel.nota}: $e');
+          for (final notaSel in notasSelecionadas) {
+            try {
+              await _service.adicionarNotaAoGrupo(
+                grupoId: grupo.id,
+                notaSapId: notaSel.id,
+                motivoVinculo: 'Intervenção conjunta programada',
+                usuarioId: user?.id,
+                usuarioNome: user?.nome ?? user?.email,
+              );
+              sucesso++;
+            } catch (e) {
+              debugPrint(
+                '[NotaWorkspaceGruposTab] Erro ao adicionar nota ${notaSel.nota}: $e',
+              );
+              falhas.add('Nota ${notaSel.nota}');
+            }
           }
-        }
 
-        await _carregarDados();
-        widget.onAtualizacao?.call();
+          if (!mounted) return;
+          await _carregarDados();
+          if (!mounted) return;
+          widget.onAtualizacao?.call();
 
-        if (mounted) {
           if (sucesso > 0) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -517,30 +694,42 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                   sucesso == 1
                       ? 'Nota ${notasSelecionadas.first.nota} vinculada com sucesso'
                       : '$sucesso notas vinculadas com sucesso',
+                  style: TextStyle(color: colors.successForeground),
                 ),
-                backgroundColor: Colors.green,
+                backgroundColor: colors.success,
               ),
             );
           }
-          if (erros.isNotEmpty) {
+          if (falhas.isNotEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Atenção: ${erros.join("; ")}'),
-                backgroundColor: Colors.orange,
+                content: Text(
+                  'Não foi possível vincular: ${falhas.join(", ")}.',
+                  style: TextStyle(color: colors.warningForeground),
+                ),
+                backgroundColor: colors.warning,
               ),
             );
+          }
+        } finally {
+          if (mounted) {
+            setState(() => _acaoEmAndamento = false);
           }
         }
       }
     } catch (e) {
+      debugPrint('[NotaWorkspaceGruposTab] Erro ao buscar notas disponíveis: $e');
       if (mounted) {
         setState(() {
           _buscandoNotas = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao buscar notas disponíveis: $e'),
-            backgroundColor: Colors.red,
+            content: Text(
+              'Não foi possível buscar notas disponíveis. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
           ),
         );
       }
@@ -548,192 +737,326 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
   }
 
   Future<void> _abrirDialogAlterarPrevisao() async {
-    if (_grupoAtivo == null) return;
-    int? mes = _grupoAtivo!.mesProgramacaoPrevisto;
-    int? ano = _grupoAtivo!.anoProgramacaoPrevisto ?? DateTime.now().year;
-    final motivoController = TextEditingController(text: _grupoAtivo!.motivoPrevisao ?? '');
+    final grupo = _grupoAtivo;
+    if (_acaoEmAndamento || grupo == null) return;
+    final colors = context.tfColors;
+    int? mes = grupo.mesProgramacaoPrevisto;
+    int? ano = mes == null
+        ? null
+        : (grupo.anoProgramacaoPrevisto ?? DateTime.now().year);
+    final opcoesAno = _gerarOpcoesAno(ano);
+    final motivoController =
+        TextEditingController(text: grupo.motivoPrevisao ?? '');
 
-    final alterou = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.calendar_month_outlined, color: _primaryColor),
-                  SizedBox(width: 8),
-                  Text('Alterar Previsão de Programação'),
+    bool? alterou;
+    try {
+      alterou = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          return StatefulBuilder(
+            builder: (dlgContext, setDialogState) {
+              final dlgColors = dlgContext.tfColors;
+              final campoMes = DropdownButtonFormField<int?>(
+                isExpanded: true,
+                initialValue: mes,
+                decoration: const InputDecoration(
+                  labelText: 'Mês Previsto',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('Sem previsão', overflow: TextOverflow.ellipsis),
+                  ),
+                  ...List.generate(12, (i) {
+                    const meses = [
+                      '01 - Jan',
+                      '02 - Fev',
+                      '03 - Mar',
+                      '04 - Abr',
+                      '05 - Mai',
+                      '06 - Jun',
+                      '07 - Jul',
+                      '08 - Ago',
+                      '09 - Set',
+                      '10 - Out',
+                      '11 - Nov',
+                      '12 - Dez',
+                    ];
+                    return DropdownMenuItem(
+                      value: i + 1,
+                      child: Text(meses[i], overflow: TextOverflow.ellipsis),
+                    );
+                  }),
                 ],
-              ),
-              content: SizedBox(
-                width: 440,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                onChanged: (val) {
+                  setDialogState(() {
+                    mes = val;
+                    if (mes != null && ano == null) {
+                      ano = DateTime.now().year;
+                    } else if (mes == null) {
+                      ano = null;
+                    }
+                  });
+                },
+              );
+              final campoAno = DropdownButtonFormField<int?>(
+                isExpanded: true,
+                initialValue: ano,
+                decoration: const InputDecoration(
+                  labelText: 'Ano',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('—')),
+                  ...opcoesAno.map((a) {
+                    return DropdownMenuItem(
+                      value: a,
+                      child: Text(a.toString()),
+                    );
+                  }),
+                ],
+                onChanged:
+                    mes == null ? null : (val) => setDialogState(() => ano = val),
+              );
+
+              return AlertDialog(
+                backgroundColor: dlgColors.surface,
+                title: Row(
                   children: [
-                    const Text(
-                      'A previsão é um planejamento macro (Mês/Ano) e não afeta a criação de tarefas.',
-                      style: TextStyle(fontSize: 12, color: _textMuted),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<int?>(
-                            initialValue: mes,
-                            decoration: const InputDecoration(
-                              labelText: 'Mês Previsto',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              const DropdownMenuItem(value: null, child: Text('Sem previsão')),
-                              ...List.generate(12, (i) {
-                                const meses = [
-                                  '01 - Jan', '02 - Fev', '03 - Mar', '04 - Abr',
-                                  '05 - Mai', '06 - Jun', '07 - Jul', '08 - Ago',
-                                  '09 - Set', '10 - Out', '11 - Nov', '12 - Dez'
-                                ];
-                                return DropdownMenuItem(value: i + 1, child: Text(meses[i]));
-                              }),
-                            ],
-                            onChanged: (val) {
-                              setDialogState(() {
-                                mes = val;
-                                if (mes != null && ano == null) {
-                                  ano = DateTime.now().year;
-                                } else if (mes == null) {
-                                  ano = null;
-                                }
-                              });
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<int?>(
-                            initialValue: ano,
-                            decoration: const InputDecoration(
-                              labelText: 'Ano',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              const DropdownMenuItem(value: null, child: Text('—')),
-                              ...List.generate(6, (i) {
-                                final a = DateTime.now().year + i;
-                                return DropdownMenuItem(value: a, child: Text(a.toString()));
-                              }),
-                            ],
-                            onChanged: mes == null
-                                ? null
-                                : (val) => setDialogState(() => ano = val),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: motivoController,
-                      decoration: const InputDecoration(
-                        labelText: 'Motivo da Previsão / Alteração',
-                        hintText: 'Ex: Janela operacional em desligamento',
-                        border: OutlineInputBorder(),
+                    Icon(Icons.calendar_month_outlined, color: dlgColors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Alterar Previsão de Programação',
+                        style: TextStyle(color: dlgColors.textPrimary),
                       ),
                     ),
                   ],
                 ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Cancelar'),
+                content: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 440,
+                    maxHeight: MediaQuery.sizeOf(dlgContext).height * 0.72,
+                  ),
+                  child: SizedBox(
+                    width: double.maxFinite,
+                    child: SingleChildScrollView(
+                      child: LayoutBuilder(
+                        builder: (_, box) {
+                          final empilhar = box.maxWidth < 340;
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'A previsão é um planejamento macro (Mês/Ano) e não afeta a criação de tarefas.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: dlgColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              if (empilhar) ...[
+                                campoMes,
+                                const SizedBox(height: 12),
+                                campoAno,
+                              ] else
+                                Row(
+                                  children: [
+                                    Expanded(child: campoMes),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: campoAno),
+                                  ],
+                                ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: motivoController,
+                                decoration: const InputDecoration(
+                                  labelText: 'Motivo da Previsão / Alteração',
+                                  hintText:
+                                      'Ex: Janela operacional em desligamento',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
                 ),
-                ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  style: ElevatedButton.styleFrom(backgroundColor: _primaryColor),
-                  child: const Text('Salvar Previsão'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: const Text('Cancelar'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: dlgColors.primary,
+                      foregroundColor: dlgColors.primaryForeground,
+                    ),
+                    child: const Text('Salvar Previsão'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
 
-    if (alterou == true) {
+      if (!mounted || alterou != true) return;
+      setState(() => _acaoEmAndamento = true);
       try {
-        final user = AuthServiceSimples().currentUser;
+        final user = widget.usuario ?? AuthServiceSimples().currentUser;
         await _service.alterarPrevisao(
-          grupoId: _grupoAtivo!.id,
+          grupoId: grupo.id,
           mes: mes,
-          ano: ano,
-          motivo: motivoController.text.trim().isEmpty ? null : motivoController.text.trim(),
+          ano: mes == null ? null : ano,
+          motivo: motivoController.text.trim().isEmpty
+              ? null
+              : motivoController.text.trim(),
           usuarioId: user?.id,
           usuarioNome: user?.nome ?? user?.email,
         );
+        if (!mounted) return;
         await _carregarDados();
+        if (!mounted) return;
         widget.onAtualizacao?.call();
       } catch (e) {
+        debugPrint('[NotaWorkspaceGruposTab] Erro ao alterar previsão: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao alterar previsão: $e'), backgroundColor: Colors.red),
+            SnackBar(
+              content: Text(
+                'Não foi possível alterar a previsão. Tente novamente.',
+                style: TextStyle(color: colors.dangerForeground),
+              ),
+              backgroundColor: colors.danger,
+            ),
           );
         }
+      } finally {
+        if (mounted) {
+          setState(() => _acaoEmAndamento = false);
+        }
       }
+    } finally {
+      motivoController.dispose();
     }
   }
 
   Future<void> _abrirDialogHistoricoPrevisoes() async {
-    if (_grupoAtivo == null) return;
-    final hist = await _service.buscarHistoricoPrevisao(_grupoAtivo!.id);
+    final grupo = _grupoAtivo;
+    if (_acaoEmAndamento || grupo == null) return;
+    final colors = context.tfColors;
+
+    List<NotaSapGrupoPrevisaoHist> hist;
+    try {
+      hist = await _service.buscarHistoricoPrevisao(grupo.id);
+    } catch (e) {
+      debugPrint(
+        '[NotaWorkspaceGruposTab] Erro ao buscar histórico de previsões: $e',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível carregar o histórico de previsões. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
+          ),
+        );
+      }
+      return;
+    }
     if (!mounted) return;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) {
+        final dlgColors = ctx.tfColors;
         return AlertDialog(
-          title: const Row(
+          backgroundColor: dlgColors.surface,
+          title: Row(
             children: [
-              Icon(Icons.history_outlined, color: _primaryColor),
-              SizedBox(width: 8),
-              Text('Histórico de Previsões'),
+              Icon(Icons.history_outlined, color: dlgColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Histórico de Previsões',
+                  style: TextStyle(color: dlgColors.textPrimary),
+                ),
+              ),
             ],
           ),
-          content: SizedBox(
-            width: 480,
-            child: hist.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(24.0),
-                    child: Text('Nenhuma reprogramação registrada.', textAlign: TextAlign.center),
-                  )
-                : ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: hist.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, i) {
-                      final h = hist[i];
-                      return ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.change_circle_outlined, size: 20, color: _primaryColor),
-                        title: Text(
-                          h.transicaoTexto,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (h.motivo != null)
-                              Text('Motivo: ${h.motivo}', style: const TextStyle(fontSize: 11)),
-                            if (h.alteradoEm != null)
-                              Text(
-                                '${h.alteradoEm!.day.toString().padLeft(2, '0')}/${h.alteradoEm!.month.toString().padLeft(2, '0')}/${h.alteradoEm!.year}',
-                                style: const TextStyle(fontSize: 10, color: _textMuted),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 480,
+              maxHeight: (MediaQuery.sizeOf(ctx).height * 0.6).clamp(160.0, 360.0),
+            ),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: hist.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Text(
+                        'Nenhuma reprogramação registrada.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: dlgColors.textSecondary),
+                      ),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: hist.length,
+                      separatorBuilder: (_, __) => Divider(
+                        height: 1,
+                        color: dlgColors.borderSubtle,
+                      ),
+                      itemBuilder: (context, i) {
+                        final h = hist[i];
+                        return ListTile(
+                          dense: true,
+                          leading: Icon(
+                            Icons.change_circle_outlined,
+                            size: 20,
+                            color: dlgColors.primary,
+                          ),
+                          title: Text(
+                            h.transicaoTexto,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: dlgColors.textPrimary,
+                            ),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (h.motivo != null)
+                                Text(
+                                  'Motivo: ${h.motivo}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: dlgColors.textSecondary,
+                                  ),
+                                ),
+                              if (h.alteradoEm != null)
+                                Text(
+                                  '${h.alteradoEm!.day.toString().padLeft(2, '0')}/${h.alteradoEm!.month.toString().padLeft(2, '0')}/${h.alteradoEm!.year}',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: dlgColors.textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ),
           actions: [
             TextButton(
@@ -747,71 +1070,134 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
   }
 
   Future<void> _removerNota(NotaSapGrupoItem item) async {
+    final grupo = _grupoAtivo;
+    if (_acaoEmAndamento || grupo == null) return;
+    final colors = context.tfColors;
+
     final conf = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remover Nota do Grupo'),
-        content: Text('Deseja desvincular a Nota ${item.nota?.nota ?? item.notaSapId} deste grupo?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Remover'),
+      builder: (ctx) {
+        final dlgColors = ctx.tfColors;
+        return AlertDialog(
+          backgroundColor: dlgColors.surface,
+          title: Text(
+            'Remover Nota do Grupo',
+            style: TextStyle(color: dlgColors.textPrimary),
           ),
-        ],
-      ),
+          content: Text(
+            'Deseja desvincular a Nota ${item.nota?.nota ?? item.notaSapId} deste grupo?',
+            style: TextStyle(color: dlgColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dlgColors.danger,
+                foregroundColor: dlgColors.dangerForeground,
+              ),
+              child: const Text('Remover'),
+            ),
+          ],
+        );
+      },
     );
 
-    if (conf == true && _grupoAtivo != null) {
-      try {
-        await _service.removerNotaDoGrupo(
-          grupoId: _grupoAtivo!.id,
-          notaSapId: item.notaSapId,
+    if (!mounted || conf != true) return;
+    setState(() => _acaoEmAndamento = true);
+    try {
+      await _service.removerNotaDoGrupo(
+        grupoId: grupo.id,
+        notaSapId: item.notaSapId,
+      );
+      if (!mounted) return;
+      await _carregarDados();
+      if (!mounted) return;
+      widget.onAtualizacao?.call();
+    } catch (e) {
+      debugPrint('[NotaWorkspaceGruposTab] Erro ao remover nota: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível remover a nota do grupo. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
+          ),
         );
-        await _carregarDados();
-        widget.onAtualizacao?.call();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao remover nota: $e'), backgroundColor: Colors.red),
-          );
-        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _acaoEmAndamento = false);
       }
     }
   }
 
   Future<void> _encerrarGrupo() async {
-    if (_grupoAtivo == null) return;
+    final grupo = _grupoAtivo;
+    if (_acaoEmAndamento || grupo == null) return;
+    final colors = context.tfColors;
+
     final conf = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Encerrar Grupo'),
-        content: const Text(
-          'Deseja marcar este grupo como encerrado? Ele deixará de ser ativo e suas notas poderão ser associadas a outros grupos futuros.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: _primaryColor),
-            child: const Text('Encerrar'),
+      builder: (ctx) {
+        final dlgColors = ctx.tfColors;
+        return AlertDialog(
+          backgroundColor: dlgColors.surface,
+          title: Text(
+            'Encerrar Grupo',
+            style: TextStyle(color: dlgColors.textPrimary),
           ),
-        ],
-      ),
+          content: Text(
+            'Deseja marcar este grupo como encerrado? Ele deixará de ser ativo e suas notas poderão ser associadas a outros grupos futuros.',
+            style: TextStyle(color: dlgColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dlgColors.primary,
+                foregroundColor: dlgColors.primaryForeground,
+              ),
+              child: const Text('Encerrar'),
+            ),
+          ],
+        );
+      },
     );
 
-    if (conf == true) {
-      try {
-        await _service.encerrarGrupo(_grupoAtivo!.id);
-        await _carregarDados();
-        widget.onAtualizacao?.call();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Erro ao encerrar grupo: $e'), backgroundColor: Colors.red),
-          );
-        }
+    if (!mounted || conf != true) return;
+    setState(() => _acaoEmAndamento = true);
+    try {
+      await _service.encerrarGrupo(grupo.id);
+      if (!mounted) return;
+      await _carregarDados();
+      if (!mounted) return;
+      widget.onAtualizacao?.call();
+    } catch (e) {
+      debugPrint('[NotaWorkspaceGruposTab] Erro ao encerrar grupo: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível encerrar o grupo. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _acaoEmAndamento = false);
       }
     }
   }
@@ -822,8 +1208,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: _primaryColor));
+      return Center(child: CircularProgressIndicator(color: colors.primary));
     }
 
     if (_erro != null) {
@@ -833,11 +1220,22 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 36, color: Colors.orange),
+              Icon(Icons.error_outline, size: 36, color: colors.warning),
               const SizedBox(height: 12),
-              Text(_erro!, textAlign: TextAlign.center),
+              Text(
+                _erro!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.textPrimary),
+              ),
               const SizedBox(height: 16),
-              ElevatedButton(onPressed: _carregarDados, child: const Text('Tentar Novamente')),
+              ElevatedButton(
+                onPressed: _carregarDados,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.primaryForeground,
+                ),
+                child: const Text('Tentar Novamente'),
+              ),
             ],
           ),
         ),
@@ -845,13 +1243,14 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
     }
 
     if (_grupoAtivo == null) {
-      return _buildEstadoSemGrupo();
+      return _buildEstadoSemGrupo(context);
     }
 
-    return _buildEstadoComGrupo();
+    return _buildEstadoComGrupo(context);
   }
 
-  Widget _buildEstadoSemGrupo() {
+  Widget _buildEstadoSemGrupo(BuildContext context) {
+    final colors = context.tfColors;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Center(
@@ -859,9 +1258,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
           constraints: const BoxConstraints(maxWidth: 640),
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: colors.surface,
             borderRadius: BorderRadius.circular(TFRadius.r12),
-            border: Border.all(color: _cardBorder),
+            border: Border.all(color: colors.borderSubtle),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -869,21 +1268,26 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: _primaryColor.withValues(alpha: 0.08),
+                  color: colors.primary.withValues(alpha: 0.08),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.hub_outlined, size: 40, color: _primaryColor),
+                child: Icon(Icons.hub_outlined, size: 40, color: colors.primary),
               ),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'Nota Sem Vínculo de Programação Conjunta',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _textMain),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                ),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'O vínculo agrupa Notas SAP de um mesmo ativo ou local para intervenção unificada, permitindo registrar a previsão macro de programação (Mês/Ano).',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: _textMuted),
+                style: TextStyle(fontSize: 13, color: colors.textSecondary),
               ),
               const SizedBox(height: 24),
               Wrap(
@@ -892,16 +1296,18 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                 runSpacing: 12,
                 children: [
                   ElevatedButton.icon(
-                    onPressed: _abrirDialogCriarGrupo,
+                    onPressed: _acaoEmAndamento ? null : _abrirDialogCriarGrupo,
                     icon: const Icon(Icons.add, size: 16),
                     label: const Text('Criar Novo Grupo'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: _primaryColor,
-                      foregroundColor: Colors.white,
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.primaryForeground,
                     ),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _abrirDialogVincularGrupoExistente,
+                    onPressed: _acaoEmAndamento
+                        ? null
+                        : _abrirDialogVincularGrupoExistente,
                     icon: const Icon(Icons.link, size: 16),
                     label: const Text('Vincular a Grupo Existente'),
                   ),
@@ -914,9 +1320,13 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
     );
   }
 
-  Widget _buildEstadoComGrupo() {
+  Widget _buildEstadoComGrupo(BuildContext context) {
     final g = _grupoAtivo!;
     final isAtrasada = g.isPrevisaoUltrapassada();
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final warningText = isDark ? colors.warning : TFPrimitiveColors.amber700;
+    final successText = isDark ? colors.success : TFPrimitiveColors.green700;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -936,9 +1346,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                   Container(
                     padding: EdgeInsets.all(isNarrowLight ? 16 : 20),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: colors.surface,
                       borderRadius: BorderRadius.circular(TFRadius.r12),
-                      border: Border.all(color: _cardBorder),
+                      border: Border.all(color: colors.borderSubtle),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -950,11 +1360,11 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Padding(
-                                    padding: EdgeInsets.only(top: 2),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
                                     child: Icon(
                                       Icons.hub_outlined,
-                                      color: _primaryColor,
+                                      color: colors.primary,
                                       size: 24,
                                     ),
                                   ),
@@ -962,10 +1372,10 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                   Expanded(
                                     child: Text(
                                       'GRUPO: ${g.nome.toUpperCase()}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold,
-                                        color: _textMain,
+                                        color: colors.textPrimary,
                                       ),
                                     ),
                                   ),
@@ -978,10 +1388,10 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
+                                  color: colors.successBackground,
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: Colors.green.shade200,
+                                    color: colors.success.withValues(alpha: 0.45),
                                   ),
                                 ),
                                 child: Text(
@@ -989,7 +1399,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: Colors.green.shade800,
+                                    color: successText,
                                   ),
                                 ),
                               ),
@@ -998,32 +1408,33 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                         else
                           Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.hub_outlined,
-                                color: _primaryColor,
+                                color: colors.primary,
                                 size: 24,
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   'GRUPO: ${g.nome.toUpperCase()}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
-                                    color: _textMain,
+                                    color: colors.textPrimary,
                                   ),
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
+                                  color: colors.successBackground,
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: Colors.green.shade200,
+                                    color: colors.success.withValues(alpha: 0.45),
                                   ),
                                 ),
                                 child: Text(
@@ -1031,7 +1442,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: Colors.green.shade800,
+                                    color: successText,
                                   ),
                                 ),
                               ),
@@ -1041,9 +1452,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                           const SizedBox(height: 8),
                           Text(
                             g.descricao!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
-                              color: _textMuted,
+                              color: colors.textSecondary,
                             ),
                           ),
                         ],
@@ -1051,14 +1462,14 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                           const SizedBox(height: 4),
                           Text(
                             g.motivo!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: _textMuted,
+                              color: colors.textSecondary,
                             ),
                           ),
                         ],
                         const SizedBox(height: 16),
-                        const Divider(height: 1),
+                        Divider(height: 1, color: colors.borderSubtle),
                         const SizedBox(height: 16),
 
                         // Bloco Previsão de Programação
@@ -1066,12 +1477,12 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Text(
+                              Text(
                                 'PREVISÃO DE PROGRAMAÇÃO',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: _textMuted,
+                                  color: colors.textSecondary,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -1086,8 +1497,8 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,
                                       color: g.temPrevisao
-                                          ? _primaryColor
-                                          : _textMuted,
+                                          ? colors.primary
+                                          : colors.textSecondary,
                                     ),
                                   ),
                                   if (isAtrasada)
@@ -1097,37 +1508,37 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: _warningColor.withValues(
-                                          alpha: 0.1,
-                                        ),
+                                        color: colors.warningBackground,
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
-                                          color: _warningColor.withValues(
-                                            alpha: 0.4,
-                                          ),
+                                          color: colors.warning
+                                              .withValues(alpha: 0.45),
                                         ),
                                       ),
-                                      child: const Row(
+                                      child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
                                           Padding(
-                                            padding: EdgeInsets.only(top: 2),
+                                            padding:
+                                                const EdgeInsets.only(top: 2),
                                             child: Icon(
                                               Icons.warning_amber_rounded,
                                               size: 12,
-                                              color: _warningColor,
+                                              color: warningText,
                                             ),
                                           ),
-                                          SizedBox(width: 4),
+                                          const SizedBox(width: 4),
                                           Flexible(
                                             child: Text(
                                               'Previsão ultrapassada',
                                               style: TextStyle(
                                                 fontSize: 10,
                                                 fontWeight: FontWeight.w600,
-                                                color: _textMain,
+                                                color: isNarrowLight
+                                                    ? const Color(0xFF1E293B)
+                                                    : colors.textPrimary,
                                               ),
                                             ),
                                           ),
@@ -1138,11 +1549,13 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                               ),
                               if (isAtrasada) ...[
                                 const SizedBox(height: 4),
-                                const Text(
+                                Text(
                                   'Mês previsto já decorrido sem programação completa',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: _textMain,
+                                    color: isNarrowLight
+                                        ? const Color(0xFF1E293B)
+                                        : colors.textPrimary,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -1151,9 +1564,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                 const SizedBox(height: 4),
                                 Text(
                                   'Motivo: ${g.motivoPrevisao}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: _textMuted,
+                                    color: colors.textSecondary,
                                     fontStyle: FontStyle.italic,
                                   ),
                                 ),
@@ -1163,7 +1576,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                 children: [
                                   Expanded(
                                     child: OutlinedButton.icon(
-                                      onPressed: _abrirDialogAlterarPrevisao,
+                                      onPressed: _acaoEmAndamento
+                                          ? null
+                                          : _abrirDialogAlterarPrevisao,
                                       icon: const Icon(
                                         Icons.edit_calendar_outlined,
                                         size: 14,
@@ -1200,100 +1615,96 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                             spacing: 12,
                             runSpacing: 12,
                             children: [
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(minWidth: 240),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'PREVISÃO DE PROGRAMAÇÃO',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: _textMuted,
-                                      ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'PREVISÃO DE PROGRAMAÇÃO',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.textSecondary,
                                     ),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      spacing: 8,
-                                      runSpacing: 4,
-                                      children: [
-                                        Text(
-                                          g.previsaoFormatada.toUpperCase(),
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w800,
-                                            color: g.temPrevisao
-                                                ? _primaryColor
-                                                : _textMuted,
-                                          ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        g.previsaoFormatada.toUpperCase(),
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                          color: g.temPrevisao
+                                              ? colors.primary
+                                              : colors.textSecondary,
                                         ),
-                                        if (isAtrasada)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 2,
+                                      ),
+                                      if (isAtrasada)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colors.warningBackground,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(
+                                              color: colors.warning
+                                                  .withValues(alpha: 0.45),
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: _warningColor.withValues(
-                                                alpha: 0.1,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.warning_amber_rounded,
+                                                size: 12,
+                                                color: warningText,
                                               ),
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                              border: Border.all(
-                                                color: _warningColor.withValues(
-                                                  alpha: 0.4,
-                                                ),
-                                              ),
-                                            ),
-                                            child: const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.warning_amber_rounded,
-                                                  size: 12,
-                                                  color: _warningColor,
-                                                ),
-                                                SizedBox(width: 4),
-                                                Text(
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
                                                   'Previsão ultrapassada',
                                                   style: TextStyle(
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.w600,
-                                                    color: _warningColor,
+                                                    color: warningText,
                                                   ),
                                                 ),
-                                              ],
-                                            ),
+                                              ),
+                                            ],
                                           ),
-                                      ],
+                                        ),
+                                    ],
+                                  ),
+                                  if (isAtrasada) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Mês previsto já decorrido sem programação completa',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: warningText,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
-                                    if (isAtrasada) ...[
-                                      const SizedBox(height: 2),
-                                      const Text(
-                                        'Mês previsto já decorrido sem programação completa',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: _warningColor,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                    if (g.motivoPrevisao != null) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Motivo: ${g.motivoPrevisao}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: _textMuted,
-                                          fontStyle: FontStyle.italic,
-                                        ),
-                                      ),
-                                    ],
                                   ],
-                                ),
+                                  if (g.motivoPrevisao != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Motivo: ${g.motivoPrevisao}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.textSecondary,
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               Wrap(
                                 spacing: 8,
@@ -1301,7 +1712,9 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   OutlinedButton.icon(
-                                    onPressed: _abrirDialogAlterarPrevisao,
+                                    onPressed: _acaoEmAndamento
+                                        ? null
+                                        : _abrirDialogAlterarPrevisao,
                                     icon: const Icon(
                                       Icons.edit_calendar_outlined,
                                       size: 14,
@@ -1323,7 +1736,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                           ),
 
                         const SizedBox(height: 16),
-                        const Divider(height: 1),
+                        Divider(height: 1, color: colors.borderSubtle),
                         const SizedBox(height: 16),
 
                         // Situação Derivada de Programação
@@ -1337,22 +1750,23 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Padding(
-                                          padding: EdgeInsets.only(top: 2),
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 2),
                                           child: Icon(
                                             Icons.checklist_rtl_outlined,
                                             size: 18,
-                                            color: _primaryColor,
+                                            color: colors.primary,
                                           ),
                                         ),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
                                             _statusProgramacao!.resumoFormatado,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 13,
                                               fontWeight: FontWeight.w600,
-                                              color: _textMain,
+                                              color: colors.textPrimary,
                                             ),
                                           ),
                                         ),
@@ -1362,10 +1776,11 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                     Align(
                                       alignment: Alignment.centerLeft,
                                       child: TextButton(
-                                        onPressed: _encerrarGrupo,
+                                        onPressed: _acaoEmAndamento
+                                            ? null
+                                            : _encerrarGrupo,
                                         style: TextButton.styleFrom(
-                                          foregroundColor:
-                                              Colors.grey.shade700,
+                                          foregroundColor: colors.textSecondary,
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 12,
                                             vertical: 8,
@@ -1381,25 +1796,29 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                 )
                               : Row(
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.checklist_rtl_outlined,
                                       size: 18,
-                                      color: _primaryColor,
+                                      color: colors.primary,
                                     ),
                                     const SizedBox(width: 8),
-                                    Text(
-                                      _statusProgramacao!.resumoFormatado,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: _textMain,
+                                    Expanded(
+                                      child: Text(
+                                        _statusProgramacao!.resumoFormatado,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.textPrimary,
+                                        ),
                                       ),
                                     ),
-                                    const Spacer(),
+                                    const SizedBox(width: 8),
                                     TextButton(
-                                      onPressed: _encerrarGrupo,
+                                      onPressed: _acaoEmAndamento
+                                          ? null
+                                          : _encerrarGrupo,
                                       style: TextButton.styleFrom(
-                                        foregroundColor: Colors.grey.shade700,
+                                        foregroundColor: colors.textSecondary,
                                       ),
                                       child: const Text('Encerrar Grupo'),
                                     ),
@@ -1419,13 +1838,13 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Expanded(
+                            Expanded(
                               child: Text(
                                 'NOTAS VINCULADAS PARA PROGRAMAÇÃO',
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
-                                  color: _textMain,
+                                  color: colors.textPrimary,
                                 ),
                               ),
                             ),
@@ -1436,16 +1855,16 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: _surfaceBg,
+                                color: colors.surfaceSecondary,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: _cardBorder),
+                                border: Border.all(color: colors.borderSubtle),
                               ),
                               child: Text(
                                 '${_itens.length}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: _textMain,
+                                  color: colors.textPrimary,
                                 ),
                               ),
                             ),
@@ -1455,16 +1874,16 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
-                            onPressed: _buscandoNotas
+                            onPressed: _buscandoNotas || _acaoEmAndamento
                                 ? null
                                 : _abrirDialogAdicionarNotaAoGrupo,
                             icon: _buscandoNotas
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 14,
                                     height: 14,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: Colors.white,
+                                      color: colors.primaryForeground,
                                     ),
                                   )
                                 : const Icon(Icons.add, size: 14),
@@ -1476,8 +1895,8 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                               textAlign: TextAlign.center,
                             ),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: _primaryColor,
-                              foregroundColor: Colors.white,
+                              backgroundColor: colors.primary,
+                              foregroundColor: colors.primaryForeground,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 10,
@@ -1490,46 +1909,55 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                   else
                     Row(
                       children: [
-                        const Text(
-                          'NOTAS VINCULADAS PARA PROGRAMAÇÃO',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: _textMain,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'NOTAS VINCULADAS PARA PROGRAMAÇÃO',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceSecondary,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: colors.borderSubtle),
+                                ),
+                                child: Text(
+                                  '${_itens.length}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _surfaceBg,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: _cardBorder),
-                          ),
-                          child: Text(
-                            '${_itens.length}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _textMain,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
                         ElevatedButton.icon(
-                          onPressed: _buscandoNotas
+                          onPressed: _buscandoNotas || _acaoEmAndamento
                               ? null
                               : _abrirDialogAdicionarNotaAoGrupo,
                           icon: _buscandoNotas
-                              ? const SizedBox(
+                              ? SizedBox(
                                   width: 14,
                                   height: 14,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: colors.primaryForeground,
                                   ),
                                 )
                               : const Icon(Icons.add, size: 14),
@@ -1537,8 +1965,8 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                             _buscandoNotas ? 'Buscando...' : 'Adicionar Nota',
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _primaryColor,
-                            foregroundColor: Colors.white,
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.primaryForeground,
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
@@ -1550,6 +1978,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                   // Lista de Cards das Notas Vinculadas
                   ..._itens.map(
                     (item) => _buildCardNotaItem(
+                      context,
                       item,
                       isNarrowLight: isNarrowLight,
                     ),
@@ -1564,22 +1993,35 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
   }
 
   Widget _buildCardNotaItem(
+    BuildContext context,
     NotaSapGrupoItem item, {
     bool isNarrowLight = false,
   }) {
     final nota = item.nota;
     final isAtual = item.notaSapId == widget.nota.id;
     final isProg = item.isProgramada;
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final successText = isDark ? colors.success : TFPrimitiveColors.green700;
+    final infoText = colors.info;
+    final cardBg = isAtual
+        ? colors.primary.withValues(alpha: isDark ? 0.14 : 0.06)
+        : colors.surface;
+    final naoProgramadaTextColor = isNarrowLight
+        ? const Color(0xFF1E293B)
+        : (isDark ? colors.warning : TFPrimitiveColors.amber700);
 
     if (isNarrowLight) {
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isAtual ? const Color(0xFFF0FDFA) : Colors.white,
+          color: cardBg,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isAtual ? _primaryColor.withValues(alpha: 0.5) : _cardBorder,
+            color: isAtual
+                ? colors.primary.withValues(alpha: 0.5)
+                : colors.borderSubtle,
             width: isAtual ? 1.5 : 1.0,
           ),
         ),
@@ -1592,23 +2034,25 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: isProg ? Colors.green.shade50 : _surfaceBg,
+                    color: isProg
+                        ? colors.successBackground
+                        : colors.surfaceSecondary,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     isProg ? Icons.task_alt : Icons.description_outlined,
                     size: 20,
-                    color: isProg ? Colors.green : _primaryColor,
+                    color: isProg ? successText : colors.primary,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Nota ${nota?.nota ?? item.notaSapId}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
-                      color: _textMain,
+                      color: colors.textPrimary,
                     ),
                   ),
                 ),
@@ -1626,14 +2070,14 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: _primaryColor,
+                      color: colors.primary,
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Text(
+                    child: Text(
                       'Nota Atual',
                       style: TextStyle(
                         fontSize: 10,
-                        color: Colors.white,
+                        color: colors.primaryForeground,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -1645,16 +2089,18 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
+                      color: colors.infoBackground,
                       borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: Colors.blue.shade200),
+                      border: Border.all(
+                        color: colors.info.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       'Tarefa #${item.tarefasVinculadas.first.id}',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: Colors.blue.shade900,
+                        color: infoText,
                       ),
                     ),
                   ),
@@ -1665,13 +2111,12 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                   ),
                   decoration: BoxDecoration(
                     color: isProg
-                        ? Colors.green.shade50
-                        : Colors.amber.shade50,
+                        ? colors.successBackground
+                        : colors.warningBackground,
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
-                      color: isProg
-                          ? Colors.green.shade200
-                          : Colors.amber.shade200,
+                      color: (isProg ? colors.success : colors.warning)
+                          .withValues(alpha: 0.45),
                     ),
                   ),
                   child: Text(
@@ -1679,7 +2124,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: isProg ? Colors.green.shade800 : _textMain,
+                      color: isProg ? successText : naoProgramadaTextColor,
                     ),
                   ),
                 ),
@@ -1688,25 +2133,25 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
             const SizedBox(height: 8),
             Text(
               nota?.descricao ?? 'Carregando descrição...',
-              style: const TextStyle(fontSize: 12, color: _textMain),
+              style: TextStyle(fontSize: 12, color: colors.textPrimary),
             ),
             if (nota?.equipamento != null || nota?.localInstalacao != null) ...[
               const SizedBox(height: 8),
               if (nota?.equipamento != null)
                 Text(
                   'Ativo: ${nota!.equipamento}',
-                  style: const TextStyle(fontSize: 11, color: _textMuted),
+                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
                 ),
               if (nota?.equipamento != null && nota?.localInstalacao != null)
                 const SizedBox(height: 2),
               if (nota?.localInstalacao != null)
                 Text(
                   nota!.localInstalacao!,
-                  style: const TextStyle(fontSize: 11, color: _textMuted),
+                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
                 ),
             ],
             const SizedBox(height: 8),
-            const Divider(height: 1),
+            Divider(height: 1, color: colors.borderSubtle),
             const SizedBox(height: 4),
             if (!isAtual && nota != null)
               Wrap(
@@ -1731,11 +2176,12 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => _removerNota(item),
-                    icon: const Icon(
+                    onPressed:
+                        _acaoEmAndamento ? null : () => _removerNota(item),
+                    icon: Icon(
                       Icons.link_off,
                       size: 18,
-                      color: Colors.redAccent,
+                      color: colors.danger,
                     ),
                     tooltip: 'Remover esta Nota do grupo',
                   ),
@@ -1745,11 +2191,11 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
               Align(
                 alignment: Alignment.centerRight,
                 child: IconButton(
-                  onPressed: () => _removerNota(item),
-                  icon: const Icon(
+                  onPressed: _acaoEmAndamento ? null : () => _removerNota(item),
+                  icon: Icon(
                     Icons.link_off,
                     size: 18,
-                    color: Colors.redAccent,
+                    color: colors.danger,
                   ),
                   tooltip: 'Remover esta Nota do grupo',
                 ),
@@ -1763,10 +2209,12 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isAtual ? const Color(0xFFF0FDFA) : Colors.white,
+        color: cardBg,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isAtual ? _primaryColor.withValues(alpha: 0.5) : _cardBorder,
+          color: isAtual
+              ? colors.primary.withValues(alpha: 0.5)
+              : colors.borderSubtle,
           width: isAtual ? 1.5 : 1.0,
         ),
       ),
@@ -1776,13 +2224,14 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: isProg ? Colors.green.shade50 : _surfaceBg,
+              color:
+                  isProg ? colors.successBackground : colors.surfaceSecondary,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               isProg ? Icons.task_alt : Icons.description_outlined,
               size: 20,
-              color: isProg ? Colors.green : _primaryColor,
+              color: isProg ? successText : colors.primary,
             ),
           ),
           const SizedBox(width: 12),
@@ -1790,53 +2239,73 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Nota ${nota?.nota ?? item.notaSapId}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _textMain),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: colors.textPrimary,
+                      ),
                     ),
-                    if (isAtual) ...[
-                      const SizedBox(width: 8),
+                    if (isAtual)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
-                          color: _primaryColor,
+                          color: colors.primary,
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: const Text(
+                        child: Text(
                           'Nota Atual',
-                          style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: colors.primaryForeground,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                    ],
-                    const Spacer(),
-                    if (isProg && item.tarefasVinculadas.isNotEmpty) ...[
+                    if (isProg && item.tarefasVinculadas.isNotEmpty)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
+                          color: colors.infoBackground,
                           borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.blue.shade200),
+                          border: Border.all(
+                            color: colors.info.withValues(alpha: 0.4),
+                          ),
                         ),
                         child: Text(
                           'Tarefa #${item.tarefasVinculadas.first.id}',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: Colors.blue.shade900,
+                            color: infoText,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                    ],
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
-                        color: isProg ? Colors.green.shade50 : Colors.amber.shade50,
+                        color: isProg
+                            ? colors.successBackground
+                            : colors.warningBackground,
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: isProg ? Colors.green.shade200 : Colors.amber.shade200,
+                          color: (isProg ? colors.success : colors.warning)
+                              .withValues(alpha: 0.45),
                         ),
                       ),
                       child: Text(
@@ -1844,7 +2313,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: isProg ? Colors.green.shade800 : Colors.amber.shade900,
+                          color: isProg ? successText : naoProgramadaTextColor,
                         ),
                       ),
                     ),
@@ -1853,15 +2322,22 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                 const SizedBox(height: 4),
                 Text(
                   nota?.descricao ?? 'Carregando descrição...',
-                  style: const TextStyle(fontSize: 12, color: _textMain),
+                  style: TextStyle(fontSize: 12, color: colors.textPrimary),
                 ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
                     if (nota?.equipamento != null) ...[
-                      Text(
-                        'Ativo: ${nota!.equipamento}',
-                        style: const TextStyle(fontSize: 11, color: _textMuted),
+                      Flexible(
+                        child: Text(
+                          'Ativo: ${nota!.equipamento}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.textSecondary,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 12),
                     ],
@@ -1871,7 +2347,10 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                           nota!.localInstalacao!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: _textMuted),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.textSecondary,
+                          ),
                         ),
                       ),
                     if (!isAtual && nota != null) ...[
@@ -1882,8 +2361,14 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
                         label: const Text('Abrir Nota'),
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -1894,8 +2379,8 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
           ),
           const SizedBox(width: 12),
           IconButton(
-            onPressed: () => _removerNota(item),
-            icon: const Icon(Icons.link_off, size: 18, color: Colors.redAccent),
+            onPressed: _acaoEmAndamento ? null : () => _removerNota(item),
+            icon: Icon(Icons.link_off, size: 18, color: colors.danger),
             tooltip: 'Remover esta Nota do grupo',
           ),
         ],
@@ -1908,6 +2393,7 @@ class _NotaWorkspaceGruposTabState extends State<NotaWorkspaceGruposTab> {
       context,
       nota: nota,
     ).then((_) {
+      if (!mounted) return;
       _carregarDados();
       widget.onAtualizacao?.call();
     });

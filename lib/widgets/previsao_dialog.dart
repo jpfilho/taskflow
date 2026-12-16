@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../design_system/foundations/tf_breakpoints.dart';
+import '../design_system/foundations/tf_colors.dart';
 import '../design_system/foundations/tf_radius.dart';
 import '../design_system/foundations/tf_spacing.dart';
 import '../design_system/theme/taskflow_theme_extension.dart';
@@ -15,6 +16,7 @@ class PrevisaoDialog extends StatefulWidget {
   final int? mesAtual;
   final int? anoAtual;
   final String? motivoAtual;
+  final CarteiraService? carteiraService;
 
   // Parâmetros para modo em lote
   final bool isLote;
@@ -30,6 +32,7 @@ class PrevisaoDialog extends StatefulWidget {
     this.mesAtual,
     this.anoAtual,
     this.motivoAtual,
+    this.carteiraService,
     this.isLote = false,
     this.notaSapIds = const [],
     this.numeroPorNotaId = const {},
@@ -45,6 +48,7 @@ class PrevisaoDialog extends StatefulWidget {
     int? mesAtual,
     int? anoAtual,
     String? motivoAtual,
+    CarteiraService? carteiraService,
   }) {
     return showDialog<bool>(
       context: context,
@@ -56,6 +60,7 @@ class PrevisaoDialog extends StatefulWidget {
         mesAtual: mesAtual,
         anoAtual: anoAtual,
         motivoAtual: motivoAtual,
+        carteiraService: carteiraService,
         isLote: false,
       ),
     );
@@ -67,6 +72,7 @@ class PrevisaoDialog extends StatefulWidget {
     required List<String> notaSapIds,
     required Map<String, String> numeroPorNotaId,
     required Map<String, DateTime?> vencimentoPorNotaId,
+    CarteiraService? carteiraService,
   }) {
     return showDialog<String>(
       context: context,
@@ -76,6 +82,7 @@ class PrevisaoDialog extends StatefulWidget {
         notaSapIds: notaSapIds,
         numeroPorNotaId: numeroPorNotaId,
         vencimentoPorNotaId: vencimentoPorNotaId,
+        carteiraService: carteiraService,
       ),
     );
   }
@@ -85,13 +92,20 @@ class PrevisaoDialog extends StatefulWidget {
 }
 
 class _PrevisaoDialogState extends State<PrevisaoDialog> {
+  CarteiraService? _carteiraServiceInstance;
+  CarteiraService get _carteiraService =>
+      widget.carteiraService ?? (_carteiraServiceInstance ??= CarteiraService());
+
   late int _mesSelecionado;
   late int _anoSelecionado;
   late TextEditingController _motivoController;
   bool _salvando = false;
+  String? _erroSalvar;
   List<HistoricoPrevisaoNota>? _historico;
   bool _carregandoHistorico = false;
+  String? _erroHistorico;
   bool _mostrarHistorico = false;
+  int _histLoadSeq = 0;
 
   static const List<String> _nomesMeses = [
     'Janeiro (01)',
@@ -123,16 +137,34 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
 
   @override
   void dispose() {
+    _histLoadSeq++;
     _motivoController.dispose();
     super.dispose();
   }
 
   Future<void> _carregarHistorico() async {
-    setState(() => _carregandoHistorico = true);
-    final hist = await CarteiraService().obterHistoricoPrevisoes(notaSapId: widget.notaSapId!);
-    if (mounted) {
+    final notaId = widget.notaSapId;
+    if (!mounted || notaId == null || notaId.isEmpty) return;
+    final seq = ++_histLoadSeq;
+    setState(() {
+      _carregandoHistorico = true;
+      _erroHistorico = null;
+    });
+
+    try {
+      final hist =
+          await _carteiraService.obterHistoricoPrevisoes(notaSapId: notaId);
+      if (!mounted || seq != _histLoadSeq) return;
       setState(() {
         _historico = hist;
+        _carregandoHistorico = false;
+      });
+    } catch (e) {
+      debugPrint('[PrevisaoDialog] Erro ao carregar histórico: $e');
+      if (!mounted || seq != _histLoadSeq) return;
+      setState(() {
+        _erroHistorico =
+            'Não foi possível carregar o histórico de reprogramações.';
         _carregandoHistorico = false;
       });
     }
@@ -156,7 +188,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
       }
 
       return {
-        'temRisco': violacoes > 0,
+        'temRisco': violacoes > 0 || coincidem > 0,
         'violacoes': violacoes,
         'coincidem': coincidem,
       };
@@ -183,35 +215,73 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
   }
 
   Future<void> _salvar() async {
-    setState(() => _salvando = true);
+    if (_salvando) return;
+    if (widget.isLote && widget.notaSapIds.isEmpty) {
+      setState(() {
+        _erroSalvar = 'Selecione ao menos uma nota para definir a previsão em lote.';
+      });
+      return;
+    }
+    if (!widget.isLote &&
+        (widget.notaSapId == null || widget.notaSapId!.isEmpty)) {
+      setState(() {
+        _erroSalvar = 'Nota SAP inválida para registrar a previsão.';
+      });
+      return;
+    }
+
+    setState(() {
+      _salvando = true;
+      _erroSalvar = null;
+    });
     final motivo = _motivoController.text.trim();
 
-    if (widget.isLote) {
-      final loteId = await CarteiraService().atribuirPrevisaoEmLote(
-        notaSapIds: widget.notaSapIds,
-        numeroPorNotaId: widget.numeroPorNotaId,
-        mes: _mesSelecionado,
-        ano: _anoSelecionado,
-        motivo: motivo.isEmpty ? 'Atribuição em lote' : motivo,
-      );
+    try {
+      if (widget.isLote) {
+        final loteId = await _carteiraService.atribuirPrevisaoEmLote(
+          notaSapIds: widget.notaSapIds,
+          numeroPorNotaId: widget.numeroPorNotaId,
+          mes: _mesSelecionado,
+          ano: _anoSelecionado,
+          motivo: motivo.isEmpty ? 'Atribuição em lote' : motivo,
+        );
 
-      if (mounted) {
+        if (!mounted) return;
         setState(() => _salvando = false);
-        Navigator.of(context).pop(loteId);
-      }
-    } else {
-      final ok = await CarteiraService().atribuirPrevisaoIndividual(
-        notaSapId: widget.notaSapId!,
-        numeroNota: widget.numeroNota ?? '',
-        mes: _mesSelecionado,
-        ano: _anoSelecionado,
-        motivo: motivo.isEmpty ? null : motivo,
-      );
+        if (loteId != null && loteId.isNotEmpty) {
+          Navigator.of(context).pop(loteId);
+        } else {
+          setState(() {
+            _erroSalvar =
+                'Não foi possível salvar a previsão em lote. Tente novamente.';
+          });
+        }
+      } else {
+        final ok = await _carteiraService.atribuirPrevisaoIndividual(
+          notaSapId: widget.notaSapId!,
+          numeroNota: widget.numeroNota ?? '',
+          mes: _mesSelecionado,
+          ano: _anoSelecionado,
+          motivo: motivo.isEmpty ? null : motivo,
+        );
 
-      if (mounted) {
+        if (!mounted) return;
         setState(() => _salvando = false);
-        Navigator.of(context).pop(ok);
+        if (ok) {
+          Navigator.of(context).pop(true);
+        } else {
+          setState(() {
+            _erroSalvar = 'Não foi possível salvar a previsão. Tente novamente.';
+          });
+        }
       }
+    } catch (e) {
+      debugPrint('[PrevisaoDialog] Erro ao salvar previsão: $e');
+      if (!mounted) return;
+      setState(() {
+        _salvando = false;
+        _erroSalvar = 'Não foi possível salvar a previsão. Tente novamente.';
+      });
     }
   }
 
@@ -224,14 +294,16 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
     required TaskFlowThemeExtension? ext,
     required ColorScheme colors,
     required bool isClaroEstreito,
+    required bool expandirParaEstreito,
   }) {
     final tfColors = ext?.colors;
     final tfTypography = ext?.typography;
     final spacing = ext?.spacing ?? const TFSpacing();
+    final deveExpandir = isClaroEstreito || expandirParaEstreito;
 
     return DropdownButtonFormField<int>(
-      value: _mesSelecionado,
-      isExpanded: isClaroEstreito,
+      initialValue: _mesSelecionado,
+      isExpanded: deveExpandir,
       decoration: InputDecoration(
         labelText: 'Mês de Atendimento',
         border: const OutlineInputBorder(),
@@ -246,8 +318,8 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
           value: mes,
           child: Text(
             _nomesMeses[index],
-            maxLines: isClaroEstreito ? 1 : null,
-            overflow: isClaroEstreito ? TextOverflow.ellipsis : null,
+            maxLines: deveExpandir ? 1 : null,
+            overflow: deveExpandir ? TextOverflow.ellipsis : null,
             style: isClaroEstreito
                 ? (tfTypography?.bodyMedium ?? const TextStyle(fontSize: 13)).copyWith(
                     color: tfColors?.textPrimary ?? colors.onSurface,
@@ -256,9 +328,11 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
           ),
         );
       }),
-      onChanged: (val) {
-        if (val != null) setState(() => _mesSelecionado = val);
-      },
+      onChanged: _salvando
+          ? null
+          : (val) {
+              if (val != null) setState(() => _mesSelecionado = val);
+            },
     );
   }
 
@@ -267,14 +341,16 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
     required TaskFlowThemeExtension? ext,
     required ColorScheme colors,
     required bool isClaroEstreito,
+    required bool expandirParaEstreito,
   }) {
     final tfColors = ext?.colors;
     final tfTypography = ext?.typography;
     final spacing = ext?.spacing ?? const TFSpacing();
+    final deveExpandir = isClaroEstreito || expandirParaEstreito;
 
     return DropdownButtonFormField<int>(
-      value: _anoSelecionado,
-      isExpanded: isClaroEstreito,
+      initialValue: _anoSelecionado,
+      isExpanded: deveExpandir,
       decoration: InputDecoration(
         labelText: 'Ano',
         border: const OutlineInputBorder(),
@@ -288,8 +364,8 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
           value: ano,
           child: Text(
             ano.toString(),
-            maxLines: isClaroEstreito ? 1 : null,
-            overflow: isClaroEstreito ? TextOverflow.ellipsis : null,
+            maxLines: deveExpandir ? 1 : null,
+            overflow: deveExpandir ? TextOverflow.ellipsis : null,
             style: isClaroEstreito
                 ? (tfTypography?.bodyMedium ?? const TextStyle(fontSize: 13)).copyWith(
                     color: tfColors?.textPrimary ?? colors.onSurface,
@@ -298,9 +374,11 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
           ),
         );
       }).toList(),
-      onChanged: (val) {
-        if (val != null) setState(() => _anoSelecionado = val);
-      },
+      onChanged: _salvando
+          ? null
+          : (val) {
+              if (val != null) setState(() => _anoSelecionado = val);
+            },
     );
   }
 
@@ -361,7 +439,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
           icon: const Icon(Icons.close),
           tooltip: 'Fechar',
           color: isClaroEstreito ? (tfColors?.textSecondary ?? colors.onSurfaceVariant) : null,
-          onPressed: () => Navigator.of(context).pop(null),
+          onPressed: _salvando ? null : () => Navigator.of(context).pop(null),
         ),
       ],
     );
@@ -373,24 +451,78 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
     required TaskFlowThemeExtension? ext,
     required ColorScheme colors,
     required bool isClaroEstreito,
+    required bool expandirParaEstreito,
   }) {
     final tfColors = ext?.colors;
     final tfTypography = ext?.typography;
     final spacing = ext?.spacing ?? const TFSpacing();
     final radius = ext?.radius ?? const TFRadius();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isViolacao = analiseRisco['tipo'] == 'violacao' || (analiseRisco['violacoes'] ?? 0) > 0;
+    final dangerText = tfColors != null
+        ? (isDark ? tfColors.danger : TFPrimitiveColors.red700)
+        : Colors.red.shade900;
+    final warningText = tfColors != null
+        ? (isDark ? tfColors.warning : tfColors.warningForeground)
+        : Colors.amber.shade900;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_erroSalvar != null) ...[
+          Container(
+            padding: EdgeInsets.all(isClaroEstreito ? spacing.md : 12),
+            decoration: BoxDecoration(
+              color: tfColors?.dangerBackground ?? colors.errorContainer,
+              borderRadius: BorderRadius.circular(isClaroEstreito ? radius.sm : 8),
+              border: Border.all(
+                color: (tfColors?.danger ?? colors.error).withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 20,
+                  color: tfColors?.danger ?? colors.error,
+                ),
+                SizedBox(width: spacing.sm),
+                Expanded(
+                  child: Text(
+                    _erroSalvar!,
+                    style: (tfTypography?.bodySmall ?? const TextStyle(fontSize: 12))
+                        .copyWith(
+                      color: dangerText,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: isClaroEstreito ? spacing.md : 12),
+        ],
+
         // Seleção de Mês e Ano
         if (isClaroEstreito)
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildDropdownMes(ext: ext, colors: colors, isClaroEstreito: true),
+              _buildDropdownMes(
+                ext: ext,
+                colors: colors,
+                isClaroEstreito: true,
+                expandirParaEstreito: expandirParaEstreito,
+              ),
               SizedBox(height: spacing.lg),
-              _buildDropdownAno(anos: anos, ext: ext, colors: colors, isClaroEstreito: true),
+              _buildDropdownAno(
+                anos: anos,
+                ext: ext,
+                colors: colors,
+                isClaroEstreito: true,
+                expandirParaEstreito: expandirParaEstreito,
+              ),
             ],
           )
         else
@@ -398,12 +530,23 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
             children: [
               Expanded(
                 flex: 3,
-                child: _buildDropdownMes(ext: ext, colors: colors, isClaroEstreito: false),
+                child: _buildDropdownMes(
+                  ext: ext,
+                  colors: colors,
+                  isClaroEstreito: false,
+                  expandirParaEstreito: expandirParaEstreito,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 flex: 2,
-                child: _buildDropdownAno(anos: anos, ext: ext, colors: colors, isClaroEstreito: false),
+                child: _buildDropdownAno(
+                  anos: anos,
+                  ext: ext,
+                  colors: colors,
+                  isClaroEstreito: false,
+                  expandirParaEstreito: expandirParaEstreito,
+                ),
               ),
             ],
           ),
@@ -415,15 +558,16 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
             padding: EdgeInsets.all(isClaroEstreito ? spacing.md : 12),
             decoration: BoxDecoration(
               color: isViolacao
-                  ? (tfColors?.danger ?? Colors.red).withValues(alpha: 0.08)
-                  : isClaroEstreito
-                      ? (tfColors?.warningBackground ?? Colors.amber.withValues(alpha: 0.12))
-                      : (tfColors?.warning ?? Colors.amber).withValues(alpha: 0.08),
+                  ? (tfColors?.dangerBackground ??
+                      (tfColors?.danger ?? Colors.red).withValues(alpha: 0.08))
+                  : (tfColors?.warningBackground ??
+                      Colors.amber.withValues(alpha: 0.12)),
               borderRadius: BorderRadius.circular(isClaroEstreito ? radius.sm : 8),
               border: Border.all(
                 color: isViolacao
-                    ? (tfColors?.danger ?? Colors.red).withValues(alpha: 0.4)
-                    : (tfColors?.warning ?? Colors.amber).withValues(alpha: isClaroEstreito ? 0.6 : 0.4),
+                    ? (tfColors?.danger ?? Colors.red).withValues(alpha: 0.45)
+                    : (tfColors?.warning ?? Colors.amber)
+                        .withValues(alpha: isClaroEstreito ? 0.6 : 0.45),
               ),
             ),
             child: Row(
@@ -434,24 +578,22 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
                   size: 20,
                   color: isViolacao
                       ? (tfColors?.danger ?? Colors.red)
-                      : (tfColors?.warning ?? Colors.amber.shade800),
+                      : warningText,
                 ),
                 SizedBox(width: isClaroEstreito ? spacing.sm : 10),
                 Expanded(
                   child: Text(
                     widget.isLote
-                        ? '${analiseRisco["violacoes"]} nota(s) possuem prazo SAP anterior à previsão escolhida!'
+                        ? (isViolacao
+                            ? '${analiseRisco["violacoes"]} nota(s) possuem prazo SAP anterior à previsão escolhida!'
+                            : '${analiseRisco["coincidem"]} nota(s) vencem no mesmo mês da previsão escolhida (atenção SIT-2).')
                         : analiseRisco['mensagem'].toString(),
                     style: (isClaroEstreito
                             ? (tfTypography?.bodySmall ?? const TextStyle(fontSize: 12))
                             : const TextStyle(fontSize: 12))
                         .copyWith(
                       fontWeight: FontWeight.bold,
-                      color: isViolacao
-                          ? (tfColors?.danger ?? Colors.red.shade900)
-                          : isClaroEstreito
-                              ? (tfColors?.warningForeground ?? Colors.amber.shade900)
-                              : (tfColors?.warning ?? Colors.amber.shade900),
+                      color: isViolacao ? dangerText : warningText,
                     ),
                   ),
                 ),
@@ -568,26 +710,20 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
                     color: tfColors?.primary ?? colors.primary,
                   ),
                   const SizedBox(width: 4),
-                  if (isClaroEstreito)
-                    Expanded(
-                      child: Text(
-                        'Histórico de Reprogramações (${_historico?.length ?? 0})',
-                        softWrap: true,
-                        style: (tfTypography?.labelMedium ?? const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)).copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: tfColors?.primary ?? colors.primary,
-                        ),
-                      ),
-                    )
-                  else
-                    Text(
+                  Expanded(
+                    child: Text(
                       'Histórico de Reprogramações (${_historico?.length ?? 0})',
-                      style: TextStyle(
-                        fontSize: 12,
+                      softWrap: true,
+                      style: (isClaroEstreito
+                              ? (tfTypography?.labelMedium ??
+                                  const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))
+                              : const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))
+                          .copyWith(
                         fontWeight: FontWeight.bold,
                         color: tfColors?.primary ?? colors.primary,
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -596,23 +732,58 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
             const SizedBox(height: 8),
             if (_carregandoHistorico)
               const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2)))
+            else if (_erroHistorico != null)
+              Container(
+                padding: EdgeInsets.all(spacing.sm),
+                decoration: BoxDecoration(
+                  color: tfColors?.dangerBackground ?? colors.errorContainer,
+                  borderRadius: BorderRadius.circular(radius.sm),
+                  border: Border.all(
+                    color: (tfColors?.danger ?? colors.error).withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: spacing.sm,
+                  runSpacing: spacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      _erroHistorico!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: dangerText,
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey<String>('previsao_historico_retry_btn'),
+                      onPressed: _carregarHistorico,
+                      icon: const Icon(Icons.refresh, size: 14),
+                      label: const Text('Tentar novamente'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: tfColors?.primary ?? colors.primary,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
+                ),
+              )
             else if (_historico == null || _historico!.isEmpty)
               Text(
                 'Nenhum histórico registrado para esta nota.',
                 style: TextStyle(
                   fontSize: 11,
                   fontStyle: FontStyle.italic,
-                  color: isClaroEstreito ? (tfColors?.textSecondary ?? Colors.grey.shade600) : Colors.grey.shade600,
+                  color: tfColors?.textSecondary ?? colors.onSurfaceVariant,
                 ),
               )
             else
               Container(
                 padding: EdgeInsets.all(isClaroEstreito ? spacing.sm : 8),
                 decoration: BoxDecoration(
-                  color: isClaroEstreito ? (tfColors?.surfaceSecondary ?? Colors.grey.shade50) : Colors.grey.shade50,
+                  color: tfColors?.surfaceSecondary ?? colors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(isClaroEstreito ? radius.sm : 8),
                   border: Border.all(
-                    color: isClaroEstreito ? (tfColors?.borderSubtle ?? Colors.grey.shade300) : Colors.grey.shade300,
+                    color: tfColors?.borderSubtle ?? colors.outlineVariant,
                   ),
                 ),
                 child: Column(
@@ -625,7 +796,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
                           Icon(
                             Icons.history,
                             size: 14,
-                            color: isClaroEstreito ? (tfColors?.textSecondary ?? Colors.grey.shade600) : Colors.grey.shade600,
+                            color: tfColors?.textSecondary ?? colors.onSurfaceVariant,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -637,14 +808,14 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
-                                    color: isClaroEstreito ? tfColors?.textPrimary : null,
+                                    color: tfColors?.textPrimary ?? colors.onSurface,
                                   ),
                                 ),
                                 Text(
                                   'Por: ${h.alteradoPorNome ?? "Usuário"} em ${h.alteradoEm.day}/${h.alteradoEm.month}/${h.alteradoEm.year} ${h.alteradoEm.hour}:${h.alteradoEm.minute.toString().padLeft(2, '0')}',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: isClaroEstreito ? (tfColors?.textSecondary ?? Colors.grey.shade600) : Colors.grey.shade600,
+                                    color: tfColors?.textSecondary ?? colors.onSurfaceVariant,
                                   ),
                                 ),
                                 if (h.motivo != null && h.motivo!.isNotEmpty)
@@ -653,7 +824,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontStyle: FontStyle.italic,
-                                      color: isClaroEstreito ? (tfColors?.textSecondary ?? Colors.grey.shade700) : Colors.grey.shade700,
+                                      color: tfColors?.textSecondary ?? colors.onSurfaceVariant,
                                     ),
                                   ),
                               ],
@@ -678,6 +849,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
   }) {
     final tfColors = ext?.colors;
     final spacing = ext?.spacing ?? const TFSpacing();
+    final loteVazio = widget.isLote && widget.notaSapIds.isEmpty;
 
     if (isClaroEstreito) {
       return Wrap(
@@ -696,12 +868,15 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
             child: const Text('Cancelar', softWrap: true),
           ),
           ElevatedButton.icon(
-            onPressed: _salvando ? null : _salvar,
+            onPressed: (_salvando || loteVazio) ? null : _salvar,
             icon: _salvando
-                ? const SizedBox(
+                ? SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: tfColors?.primaryForeground ?? colors.onPrimary,
+                    ),
                   )
                 : const Icon(Icons.check, size: 16),
             label: Text(
@@ -710,7 +885,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: tfColors?.primary ?? colors.primary,
-              foregroundColor: tfColors?.primaryForeground ?? Colors.white,
+              foregroundColor: tfColors?.primaryForeground ?? colors.onPrimary,
               minimumSize: const Size(0, 44),
               padding: EdgeInsets.symmetric(horizontal: spacing.lg, vertical: spacing.md),
             ),
@@ -719,23 +894,32 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
       );
     }
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
       children: [
         TextButton(
           onPressed: _salvando ? null : () => Navigator.of(context).pop(null),
           child: const Text('Cancelar'),
         ),
-        const SizedBox(width: 12),
         ElevatedButton.icon(
-          onPressed: _salvando ? null : _salvar,
+          onPressed: (_salvando || loteVazio) ? null : _salvar,
           icon: _salvando
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tfColors?.primaryForeground ?? colors.onPrimary,
+                  ),
+                )
               : const Icon(Icons.check, size: 16),
           label: Text(_salvando ? 'Salvando...' : 'Salvar Previsão'),
           style: ElevatedButton.styleFrom(
             backgroundColor: tfColors?.primary ?? colors.primary,
-            foregroundColor: Colors.white,
+            foregroundColor: tfColors?.primaryForeground ?? colors.onPrimary,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           ),
         ),
@@ -749,10 +933,15 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
     final colors = Theme.of(context).colorScheme;
     final mediaQuery = MediaQuery.of(context);
     final isClaroEstreito = _isClaroEstreito(context);
+    final expandirParaEstreito = mediaQuery.size.width < TFBreakpoints.xs;
     final spacing = ext?.spacing ?? const TFSpacing();
     final radius = ext?.radius ?? const TFRadius();
     final now = DateTime.now();
-    final anos = List.generate(6, (i) => now.year + i);
+    final anosSet = <int>{
+      for (var i = 0; i < 6; i++) now.year + i,
+      _anoSelecionado,
+    };
+    final anos = anosSet.toList()..sort();
     final analiseRisco = _analisarRisco();
 
     final titulo = widget.isLote
@@ -771,6 +960,7 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
       ext: ext,
       colors: colors,
       isClaroEstreito: isClaroEstreito,
+      expandirParaEstreito: expandirParaEstreito,
     );
     final footer = _buildFooter(
       ext: ext,
@@ -779,85 +969,102 @@ class _PrevisaoDialogState extends State<PrevisaoDialog> {
     );
 
     if (isClaroEstreito) {
-      return Dialog(
-        backgroundColor: ext?.colors.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radius.lg),
-          side: BorderSide(color: ext?.colors.borderSubtle ?? colors.outlineVariant),
-        ),
-        insetPadding: EdgeInsets.symmetric(horizontal: spacing.md, vertical: spacing.md),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 520,
-            maxHeight: mediaQuery.size.height * 0.92,
+      return PopScope(
+        canPop: !_salvando,
+        child: Dialog(
+          backgroundColor: ext?.colors.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius.lg),
+            side: BorderSide(color: ext?.colors.borderSubtle ?? colors.outlineVariant),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Flexible(
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          insetPadding: EdgeInsets.symmetric(horizontal: spacing.md, vertical: spacing.md),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: mediaQuery.size.height * 0.92,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.fromLTRB(
+                      spacing.lg,
+                      spacing.lg,
+                      spacing.lg,
+                      spacing.md,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        header,
+                        Divider(height: spacing.lg, color: ext?.colors.borderSubtle),
+                        SizedBox(height: spacing.sm),
+                        body,
+                      ],
+                    ),
+                  ),
+                ),
+                Divider(height: 1, color: ext?.colors.borderSubtle),
+                Padding(
                   padding: EdgeInsets.fromLTRB(
                     spacing.lg,
-                    spacing.lg,
+                    spacing.md,
                     spacing.lg,
                     spacing.md,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      header,
-                      Divider(height: spacing.lg, color: ext?.colors.borderSubtle),
-                      SizedBox(height: spacing.sm),
-                      body,
-                    ],
-                  ),
+                  child: footer,
                 ),
-              ),
-              Divider(height: 1, color: ext?.colors.borderSubtle),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  spacing.lg,
-                  spacing.md,
-                  spacing.lg,
-                  spacing.md,
-                ),
-                child: footer,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 680),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Cabeçalho
-              header,
-              const Divider(height: 24),
+    return PopScope(
+      canPop: !_salvando,
+      child: Dialog(
+        backgroundColor: ext?.colors.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: ext?.colors.borderSubtle ?? colors.outlineVariant),
+        ),
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: expandirParaEstreito ? 16 : 24,
+          vertical: expandirParaEstreito ? 16 : 24,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 520,
+            maxHeight: (mediaQuery.size.height * 0.90).clamp(320.0, 680.0),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(expandirParaEstreito ? 18 : 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Cabeçalho
+                header,
+                Divider(height: 24, color: ext?.colors.borderSubtle),
 
-              Expanded(
-                child: SingleChildScrollView(
-                  child: body,
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: body,
+                  ),
                 ),
-              ),
-              const Divider(height: 24),
+                Divider(height: 24, color: ext?.colors.borderSubtle),
 
-              // Botões de Ação
-              footer,
-            ],
+                // Botões de Ação
+                footer,
+              ],
+            ),
           ),
         ),
       ),

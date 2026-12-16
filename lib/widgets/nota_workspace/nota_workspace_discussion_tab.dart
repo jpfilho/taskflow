@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../design_system/foundations/tf_breakpoints.dart';
-import '../../design_system/theme/taskflow_theme_extension.dart';
+import '../../design_system/foundations/tf_colors.dart';
 import '../../design_system/foundations/tf_radius.dart';
+import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../models/nota_sap_analise.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_analise_service.dart';
 import '../../services/theme_service.dart';
+import '../../services/usuario_service.dart';
 
 class NotaWorkspaceDiscussionTab extends StatefulWidget {
   final String notaSapId;
   final NotaSapAnaliseService service;
+  final Usuario? usuario;
 
   const NotaWorkspaceDiscussionTab({
     super.key,
     required this.notaSapId,
     required this.service,
+    this.usuario,
   });
 
   @override
@@ -34,6 +38,8 @@ class _NotaWorkspaceDiscussionTabState
   List<NotaSapComentario> _comentarios = [];
   bool _isLoading = true;
   bool _isSending = false;
+  bool _isDeleting = false;
+  int _loadSeq = 0;
   String? _erro;
 
   NotaSapComentario? _replyingTo;
@@ -45,26 +51,50 @@ class _NotaWorkspaceDiscussionTabState
     _carregarComentariosEIniciarRealtime();
   }
 
+  @override
+  void didUpdateWidget(covariant NotaWorkspaceDiscussionTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.notaSapId != widget.notaSapId ||
+        oldWidget.service != widget.service) {
+      oldWidget.service.cancelarAssinaturaComentarios(oldWidget.notaSapId);
+      _editingComentario = null;
+      _replyingTo = null;
+      _mensagemController.clear();
+      _carregarComentariosEIniciarRealtime();
+    }
+  }
+
   Future<void> _carregarComentariosEIniciarRealtime() async {
+    if (!mounted) return;
+    final seq = ++_loadSeq;
+    final notaSapIdAlvo = widget.notaSapId;
     setState(() {
       _isLoading = true;
       _erro = null;
     });
 
     try {
-      final list = await widget.service.listarComentarios(widget.notaSapId);
-      if (mounted) {
-        setState(() {
-          _comentarios = list;
-          _isLoading = false;
-        });
-        _scrollToBottom();
+      final list = await widget.service.listarComentarios(notaSapIdAlvo);
+      if (!mounted ||
+          seq != _loadSeq ||
+          widget.notaSapId != notaSapIdAlvo) {
+        return;
       }
 
+      setState(() {
+        _comentarios = list;
+        _isLoading = false;
+      });
+      _scrollToBottom();
+
       widget.service.assinarComentarios(
-        notaSapId: widget.notaSapId,
+        notaSapId: notaSapIdAlvo,
         onNovoComentario: (novo) {
-          if (!mounted) return;
+          if (!mounted ||
+              seq != _loadSeq ||
+              widget.notaSapId != notaSapIdAlvo) {
+            return;
+          }
           final existe = _comentarios.any((c) => c.id == novo.id);
           if (!existe) {
             setState(() {
@@ -74,7 +104,11 @@ class _NotaWorkspaceDiscussionTabState
           }
         },
         onAtualizacao: (atualizado) {
-          if (!mounted) return;
+          if (!mounted ||
+              seq != _loadSeq ||
+              widget.notaSapId != notaSapIdAlvo) {
+            return;
+          }
           setState(() {
             final idx = _comentarios.indexWhere((c) => c.id == atualizado.id);
             if (idx != -1) {
@@ -87,19 +121,28 @@ class _NotaWorkspaceDiscussionTabState
           });
         },
         onExclusao: (idExcluido) {
-          if (!mounted) return;
+          if (!mounted ||
+              seq != _loadSeq ||
+              widget.notaSapId != notaSapIdAlvo) {
+            return;
+          }
           setState(() {
             _comentarios.removeWhere((c) => c.id == idExcluido);
           });
         },
       );
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _erro = 'Não foi possível carregar a discussão técnica: $e';
-          _isLoading = false;
-        });
+      debugPrint('[NotaWorkspaceDiscussionTab] Erro ao carregar comentários: $e');
+      if (!mounted ||
+          seq != _loadSeq ||
+          widget.notaSapId != notaSapIdAlvo) {
+        return;
       }
+      setState(() {
+        _erro =
+            'Não foi possível carregar a discussão técnica. Tente novamente.';
+        _isLoading = false;
+      });
     }
   }
 
@@ -117,6 +160,7 @@ class _NotaWorkspaceDiscussionTabState
 
   @override
   void dispose() {
+    _loadSeq++;
     widget.service.cancelarAssinaturaComentarios(widget.notaSapId);
     _mensagemController.dispose();
     _mensagemFocusNode.dispose();
@@ -125,29 +169,40 @@ class _NotaWorkspaceDiscussionTabState
   }
 
   Future<void> _enviarMensagem() async {
+    if (_isSending) return;
     final texto = _mensagemController.text.trim();
     if (texto.isEmpty) return;
 
-    String userId = 'usuario_local';
-    String userName = 'Usuário';
-    try {
-      final auth = AuthServiceSimples();
-      final user = auth.currentUser;
-      userId = user?.id ?? 'usuario_local';
-      userName = auth.getUserName() ?? user?.email ?? 'Usuário';
-    } catch (_) {}
+    final colors = context.tfColors;
+    var userId = widget.usuario?.id ?? 'usuario_local';
+    var userName =
+        widget.usuario?.nome ?? widget.usuario?.email ?? 'Usuário';
+    if (widget.usuario == null) {
+      try {
+        final auth = AuthServiceSimples();
+        final user = auth.currentUser;
+        userId = user?.id ?? 'usuario_local';
+        userName = auth.getUserName() ?? user?.email ?? 'Usuário';
+      } catch (e) {
+        debugPrint(
+          '[NotaWorkspaceDiscussionTab] Erro ao resolver usuário atual: $e',
+        );
+      }
+    }
 
+    final editando = _editingComentario;
+    final respondendo = _replyingTo;
     setState(() => _isSending = true);
 
     try {
-      if (_editingComentario != null && _editingComentario!.id != null) {
+      if (editando != null && editando.id != null) {
         final editado = await widget.service.editarComentario(
-          _editingComentario!.id!,
+          editando.id!,
           texto,
         );
+        if (!mounted) return;
         setState(() {
-          final idx =
-              _comentarios.indexWhere((c) => c.id == _editingComentario!.id);
+          final idx = _comentarios.indexWhere((c) => c.id == editando.id);
           if (idx != -1) {
             _comentarios[idx] = editado;
           }
@@ -160,8 +215,9 @@ class _NotaWorkspaceDiscussionTabState
           mensagem: texto,
           usuarioId: userId,
           usuarioNome: userName,
-          replyToId: _replyingTo?.id,
+          replyToId: respondendo?.id,
         );
+        if (!mounted) return;
 
         setState(() {
           final existe = _comentarios.any((c) => c.id == novo.id);
@@ -174,11 +230,15 @@ class _NotaWorkspaceDiscussionTabState
         _scrollToBottom();
       }
     } catch (e) {
+      debugPrint('[NotaWorkspaceDiscussionTab] Erro ao enviar mensagem: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao enviar mensagem: $e'),
-            backgroundColor: Colors.red,
+            content: Text(
+              'Não foi possível enviar a mensagem. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
           ),
         );
       }
@@ -190,61 +250,78 @@ class _NotaWorkspaceDiscussionTabState
   }
 
   Future<void> _confirmarExclusao(NotaSapComentario comentario) async {
-    if (comentario.id == null) return;
+    if (_isDeleting || comentario.id == null) return;
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     final confirmou = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        title: Text('Excluir Comentário',
-            style: typography.sectionTitle.copyWith(color: colors.textPrimary)),
-        content: Text(
-          'Deseja realmente remover esta mensagem da discussão técnica?',
-          style: typography.bodyMedium.copyWith(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('Cancelar',
-                style: TextStyle(color: colors.textSecondary)),
+      builder: (ctx) {
+        final dlgColors = ctx.tfColors;
+        return AlertDialog(
+          backgroundColor: dlgColors.surface,
+          title: Text(
+            'Excluir Comentário',
+            style: typography.sectionTitle.copyWith(color: dlgColors.textPrimary),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red.shade700,
-              foregroundColor: Colors.white,
+          content: Text(
+            'Deseja realmente remover esta mensagem da discussão técnica?',
+            style: typography.bodyMedium.copyWith(color: dlgColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(
+                'Cancelar',
+                style: TextStyle(color: dlgColors.textSecondary),
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Excluir'),
-          ),
-        ],
-      ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dlgColors.danger,
+                foregroundColor: dlgColors.dangerForeground,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
     );
 
-    if (confirmou == true) {
-      try {
-        await widget.service.excluirComentario(
-          comentario.id!,
-          notaSapId: widget.notaSapId,
-        );
-        setState(() {
-          _comentarios.removeWhere((c) => c.id == comentario.id);
-        });
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao excluir comentário: $e'),
-              backgroundColor: Colors.red,
+    if (!mounted || confirmou != true) return;
+    setState(() => _isDeleting = true);
+    try {
+      await widget.service.excluirComentario(
+        comentario.id!,
+        notaSapId: widget.notaSapId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _comentarios.removeWhere((c) => c.id == comentario.id);
+      });
+    } catch (e) {
+      debugPrint('[NotaWorkspaceDiscussionTab] Erro ao excluir comentário: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível excluir o comentário. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
             ),
-          );
-        }
+            backgroundColor: colors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isDeleting = false);
       }
     }
   }
 
   void _iniciarEdicao(NotaSapComentario c) {
+    if (_isSending) return;
     setState(() {
       _editingComentario = c;
       _replyingTo = null;
@@ -253,6 +330,7 @@ class _NotaWorkspaceDiscussionTabState
   }
 
   void _cancelarEdicaoOuReply() {
+    if (_isSending) return;
     setState(() {
       _editingComentario = null;
       _replyingTo = null;
@@ -276,10 +354,12 @@ class _NotaWorkspaceDiscussionTabState
     final typography = context.tfTypography;
     final spacing = context.tfSpacing;
 
-    String? currentUserId;
-    try {
-      currentUserId = AuthServiceSimples().currentUser?.id;
-    } catch (_) {}
+    var currentUserId = widget.usuario?.id;
+    if (currentUserId == null) {
+      try {
+        currentUserId = AuthServiceSimples().currentUser?.id;
+      } catch (_) {}
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -402,6 +482,8 @@ class _NotaWorkspaceDiscussionTabState
     required dynamic spacing,
     bool isCompacto = false,
   }) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: EdgeInsets.all(isCompacto ? spacing.md : spacing.lg),
       child: Column(
@@ -409,7 +491,9 @@ class _NotaWorkspaceDiscussionTabState
         children: [
           Text(
             _erro!,
-            style: TextStyle(color: Colors.red.shade800),
+            style: TextStyle(
+              color: isDark ? colors.danger : TFPrimitiveColors.red700,
+            ),
             textAlign: TextAlign.center,
           ),
           SizedBox(height: spacing.md),
@@ -742,7 +826,7 @@ class _NotaWorkspaceDiscussionTabState
             constraints: isClaroEstreito
                 ? const BoxConstraints(minWidth: 44, minHeight: 44)
                 : null,
-            onPressed: _cancelarEdicaoOuReply,
+            onPressed: _isSending ? null : _cancelarEdicaoOuReply,
             tooltip: 'Cancelar',
           ),
         ],
@@ -807,12 +891,12 @@ class _NotaWorkspaceDiscussionTabState
               ),
             ),
             icon: _isSending
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: colors.primaryForeground,
                     ),
                   )
                 : Icon(
@@ -936,9 +1020,11 @@ class _NotaWorkspaceDiscussionTabState
                                 minWidth: 44,
                                 minHeight: 44,
                               ),
-                              color: Colors.red.shade600,
+                              color: colors.danger,
                               tooltip: 'Excluir',
-                              onPressed: () => _confirmarExclusao(c),
+                              onPressed: _isDeleting
+                                  ? null
+                                  : () => _confirmarExclusao(c),
                             ),
                           ],
                         ),
@@ -983,33 +1069,47 @@ class _NotaWorkspaceDiscussionTabState
                 ),
               ),
               SizedBox(width: spacing.xs),
-              Text(
-                c.usuarioNome ?? 'Usuário',
-                style: typography.labelMedium.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: colors.textPrimary,
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        c.usuarioNome ?? 'Usuário',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.labelMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: spacing.sm),
+                    Flexible(
+                      child: Text(
+                        _formatDate(c.createdAt),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                          fontSize: 10.0,
+                        ),
+                      ),
+                    ),
+                    if (c.updatedAt != null && c.updatedAt != c.createdAt) ...[
+                      SizedBox(width: spacing.xs),
+                      Text(
+                        '(editado)',
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                          fontSize: 10.0,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              SizedBox(width: spacing.sm),
-              Text(
-                _formatDate(c.createdAt),
-                style: typography.caption.copyWith(
-                  color: colors.textSecondary,
-                  fontSize: 10.0,
-                ),
-              ),
-              if (c.updatedAt != null && c.updatedAt != c.createdAt) ...[
-                SizedBox(width: spacing.xs),
-                Text(
-                  '(editado)',
-                  style: typography.caption.copyWith(
-                    color: colors.textSecondary,
-                    fontSize: 10.0,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              ],
-              const Spacer(),
+              SizedBox(width: spacing.xs),
               IconButton(
                 icon: const Icon(Icons.reply, size: 16),
                 padding: EdgeInsets.zero,
@@ -1036,9 +1136,9 @@ class _NotaWorkspaceDiscussionTabState
                   icon: const Icon(Icons.delete_outline, size: 16),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  color: Colors.red.shade600,
+                  color: colors.danger,
                   tooltip: 'Excluir',
-                  onPressed: () => _confirmarExclusao(c),
+                  onPressed: _isDeleting ? null : () => _confirmarExclusao(c),
                 ),
               ],
             ],

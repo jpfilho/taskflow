@@ -1,24 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../design_system/foundations/tf_breakpoints.dart';
+import '../../design_system/foundations/tf_colors.dart';
 import '../../design_system/foundations/tf_radius.dart';
+import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../models/nota_sap.dart';
 import '../../models/nota_sap_tag.dart';
 import '../../services/auth_service_simples.dart';
 import '../../services/nota_sap_tag_service.dart';
 import '../../services/theme_service.dart';
+import '../../services/usuario_service.dart';
 import 'nota_tag_selector_dialog.dart';
 
 class NotaWorkspaceOverviewTab extends StatefulWidget {
   final NotaSAP nota;
   final NotaSapTagService? tagService;
+  final Usuario? usuario;
   final VoidCallback? onTagsChanged;
 
   const NotaWorkspaceOverviewTab({
     super.key,
     required this.nota,
     this.tagService,
+    this.usuario,
     this.onTagsChanged,
   });
 
@@ -27,9 +31,11 @@ class NotaWorkspaceOverviewTab extends StatefulWidget {
 }
 
 class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
-  late final NotaSapTagService _tagService;
+  late NotaSapTagService _tagService;
   List<NotaSapTag> _tagsDaNota = [];
   bool _carregandoTags = true;
+  bool _mutandoTags = false;
+  int _tagsLoadSeq = 0;
   String? _erroTags;
 
   @override
@@ -42,57 +48,75 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
   @override
   void didUpdateWidget(covariant NotaWorkspaceOverviewTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.nota.id != widget.nota.id) {
+    final serviceMudou = widget.tagService != oldWidget.tagService;
+    if (serviceMudou) {
+      _tagService = widget.tagService ?? NotaSapTagService();
+    }
+    if (oldWidget.nota.id != widget.nota.id || serviceMudou) {
       _carregarTags();
     }
   }
 
   Future<void> _carregarTags() async {
+    if (!mounted) return;
+    final seq = ++_tagsLoadSeq;
+    final notaIdAlvo = widget.nota.id;
     setState(() {
       _carregandoTags = true;
       _erroTags = null;
     });
 
     try {
-      final tags = await _tagService.listarTagsDaNota(widget.nota.id);
-      if (mounted) {
-        setState(() {
-          _tagsDaNota = tags;
-          _carregandoTags = false;
-        });
+      final tags = await _tagService.listarTagsDaNota(notaIdAlvo);
+      if (!mounted || seq != _tagsLoadSeq || widget.nota.id != notaIdAlvo) {
+        return;
       }
+      setState(() {
+        _tagsDaNota = tags;
+        _carregandoTags = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _erroTags = 'Erro ao carregar tags: $e';
-          _carregandoTags = false;
-        });
+      debugPrint('[NotaWorkspaceOverviewTab] Erro ao carregar tags: $e');
+      if (!mounted || seq != _tagsLoadSeq || widget.nota.id != notaIdAlvo) {
+        return;
       }
+      setState(() {
+        _erroTags = 'Não foi possível carregar as tags da nota. Tente novamente.';
+        _carregandoTags = false;
+      });
     }
   }
 
   Future<void> _adicionarTag() async {
+    if (_mutandoTags) return;
+
     final tagEscolhida = await NotaSapTagSelectorDialog.show(
       context,
       notaSapId: widget.nota.id,
       tagsAtuaisDaNota: _tagsDaNota,
       tagService: _tagService,
+      usuario: widget.usuario,
     );
 
     if (!mounted) return;
     if (tagEscolhida == null || tagEscolhida.id == null) return;
 
-    final user = AuthServiceSimples().currentUser;
+    final colors = context.tfColors;
+    final user = widget.usuario ?? AuthServiceSimples().currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nenhum usuário logado para vincular a tag.'),
-          backgroundColor: Colors.orange,
+        SnackBar(
+          content: Text(
+            'Nenhum usuário logado para vincular a tag.',
+            style: TextStyle(color: colors.warningForeground),
+          ),
+          backgroundColor: colors.warning,
         ),
       );
       return;
     }
 
+    setState(() => _mutandoTags = true);
     try {
       await _tagService.vincularTag(
         notaSapId: widget.nota.id,
@@ -100,93 +124,126 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
         usuario: user,
       );
 
+      if (!mounted) return;
       await _carregarTags();
+      if (!mounted) return;
       widget.onTagsChanged?.call();
 
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Tag "${tagEscolhida.nome}" vinculada à nota.',
+            style: TextStyle(color: colors.successForeground),
+          ),
+          backgroundColor: colors.success,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[NotaWorkspaceOverviewTab] Erro ao vincular tag: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Tag "${tagEscolhida.nome}" vinculada à nota.'),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
+            content: Text(
+              'Não foi possível vincular a tag à nota. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
           ),
         );
       }
-    } catch (e) {
+    } finally {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao vincular tag: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        setState(() => _mutandoTags = false);
       }
     }
   }
 
   Future<void> _removerTag(NotaSapTag tag) async {
-    if (tag.id == null) return;
+    if (_mutandoTags || tag.id == null) return;
 
+    final colors = context.tfColors;
     final confirmou = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remover Tag da Nota'),
-        content: Text('Deseja desvincular a tag "${tag.nome}" desta nota?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
+      builder: (ctx) {
+        final dlgColors = ctx.tfColors;
+        return AlertDialog(
+          backgroundColor: dlgColors.surface,
+          title: Text(
+            'Remover Tag da Nota',
+            style: TextStyle(color: dlgColors.textPrimary),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
+          content: Text(
+            'Deseja desvincular a tag "${tag.nome}" desta nota?',
+            style: TextStyle(color: dlgColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
             ),
-            child: const Text('Remover'),
-          ),
-        ],
-      ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dlgColors.danger,
+                foregroundColor: dlgColors.dangerForeground,
+              ),
+              child: const Text('Remover'),
+            ),
+          ],
+        );
+      },
     );
 
+    if (!mounted) return;
     if (confirmou != true) return;
 
+    setState(() => _mutandoTags = true);
     try {
       await _tagService.desvincularTag(
         notaSapId: widget.nota.id,
         tagId: tag.id!,
       );
 
+      if (!mounted) return;
       await _carregarTags();
+      if (!mounted) return;
       widget.onTagsChanged?.call();
 
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Tag "${tag.nome}" desvinculada.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[NotaWorkspaceOverviewTab] Erro ao desvincular tag: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Tag "${tag.nome}" desvinculada.'),
-            duration: const Duration(seconds: 2),
+            content: Text(
+              'Não foi possível desvincular a tag. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
           ),
         );
       }
-    } catch (e) {
+    } finally {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao desvincular tag: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        setState(() => _mutandoTags = false);
       }
     }
   }
 
-  Color _corDaTag(String? hex) {
-    if (hex == null || hex.isEmpty) return Colors.blueGrey;
+  Color _corDaTag(BuildContext context, String? hex) {
+    final fallback = context.tfColors.textSecondary;
+    if (hex == null || hex.isEmpty) return fallback;
     try {
       final cleaned = hex.replaceAll('#', '');
       return Color(int.parse('0xFF$cleaned'));
     } catch (_) {
-      return Colors.blueGrey;
+      return fallback;
     }
   }
 
@@ -694,7 +751,7 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
                     ],
                   ),
                   OutlinedButton.icon(
-                    onPressed: _adicionarTag,
+                    onPressed: _mutandoTags ? null : _adicionarTag,
                     icon: const Icon(Icons.add, size: 16),
                     label: Text(
                       'Adicionar Tag',
@@ -734,13 +791,21 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
                     ),
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _adicionarTag,
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Adicionar Tag', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                Flexible(
+                  child: OutlinedButton.icon(
+                    onPressed: _mutandoTags ? null : _adicionarTag,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text(
+                      'Adicionar Tag',
+                      style: TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.primary,
+                      side: BorderSide(color: colors.borderDefault),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    ),
                   ),
                 ),
               ],
@@ -758,9 +823,52 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
               ),
             )
           else if (_erroTags != null)
-            Text(
-              _erroTags!,
-              style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: spacing.sm,
+                vertical: spacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: colors.dangerBackground,
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                border: Border.all(color: colors.danger.withValues(alpha: 0.45)),
+              ),
+              child: Wrap(
+                spacing: spacing.sm,
+                runSpacing: spacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline, size: 16, color: colors.danger),
+                      SizedBox(width: spacing.xs),
+                      Flexible(
+                        child: Text(
+                          _erroTags!,
+                          style: typography.caption.copyWith(
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? colors.danger
+                                : TFPrimitiveColors.red700,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey<String>('overview_tags_retry_btn'),
+                    onPressed: _carregarTags,
+                    icon: const Icon(Icons.refresh, size: 14),
+                    label: const Text('Tentar novamente'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.primary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ),
             )
           else if (_tagsDaNota.isEmpty)
             Padding(
@@ -779,7 +887,7 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
               spacing: isCompact ? spacing.sm : 8,
               runSpacing: isCompact ? spacing.sm : 8,
               children: _tagsDaNota.map((tag) {
-                final cor = _corDaTag(tag.cor);
+                final cor = _corDaTag(context, tag.cor);
                 return Chip(
                   avatar: Container(
                     width: 10,
@@ -794,25 +902,23 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
-                      color: isCompact
-                          ? (tag.ativo
-                              ? colors.textPrimary
-                              : colors.textSecondary)
-                          : (tag.ativo ? Colors.black87 : Colors.grey.shade600),
+                      color: tag.ativo ? colors.textPrimary : colors.textSecondary,
                       fontStyle: tag.ativo ? FontStyle.normal : FontStyle.italic,
                     ),
                   ),
-                  deleteIcon: isCompact
-                      ? Icon(
-                          Icons.close,
-                          size: 16,
-                          color: colors.textSecondary,
-                        )
-                      : const Icon(Icons.close, size: 16),
-                  onDeleted: () => _removerTag(tag),
-                  backgroundColor: cor.withAlpha(25),
+                  deleteIcon: Icon(
+                    Icons.close,
+                    size: 16,
+                    color: colors.textSecondary,
+                  ),
+                  onDeleted: _mutandoTags ? null : () => _removerTag(tag),
+                  backgroundColor: cor.withAlpha(
+                    Theme.of(context).brightness == Brightness.dark ? 45 : 25,
+                  ),
                   side: BorderSide(
-                    color: cor.withAlpha(80),
+                    color: cor.withAlpha(
+                      Theme.of(context).brightness == Brightness.dark ? 110 : 80,
+                    ),
                     width: 1,
                   ),
                   padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -831,6 +937,8 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
     dynamic spacing, {
     bool isCompact = false,
   }) {
+    final tfColors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final dias = widget.nota.diasRestantes;
     final isVencido = dias != null && dias < 0;
     final isUrgente = dias != null && dias >= 0 && dias <= 3;
@@ -842,20 +950,20 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
     String statusTexto;
 
     if (isVencido) {
-      bg = Colors.red.withAlpha(20);
-      border = Colors.red.withAlpha(80);
-      textCol = Colors.red.shade700;
+      bg = tfColors.dangerBackground;
+      border = tfColors.danger.withValues(alpha: isDark ? 0.55 : 0.40);
+      textCol = isDark ? tfColors.danger : Colors.red.shade700;
       icon = Icons.warning_amber_rounded;
       statusTexto = 'Vencida há ${dias.abs()} dia(s)';
     } else if (isUrgente) {
-      bg = Colors.amber.withAlpha(30);
-      border = Colors.amber.withAlpha(120);
-      textCol = Colors.amber.shade900;
+      bg = tfColors.warningBackground;
+      border = tfColors.warning.withValues(alpha: isDark ? 0.55 : 0.50);
+      textCol = isDark ? tfColors.warning : TFPrimitiveColors.amber700;
       icon = Icons.access_time_filled;
       statusTexto = dias == 0 ? 'Vence hoje' : 'Vence em $dias dia(s)';
     } else {
-      bg = Colors.blue.withAlpha(15);
-      border = Colors.blue.withAlpha(60);
+      bg = isDark ? tfColors.surface : tfColors.infoBackground;
+      border = tfColors.info.withValues(alpha: isDark ? 0.55 : 0.35);
       textCol = Colors.blue.shade700;
       icon = Icons.calendar_month;
       statusTexto = dias != null ? 'Prazo: $dias dia(s) restantes' : 'Com prazo definido';
@@ -915,22 +1023,30 @@ class _NotaWorkspaceOverviewTabState extends State<NotaWorkspaceOverviewTab> {
                 Icon(icon, size: 20, color: textCol),
                 SizedBox(width: spacing.sm),
                 Expanded(
-                  child: Text(
-                    statusTexto,
-                    style: typography.bodyMedium.copyWith(
-                      color: textCol,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: spacing.sm,
+                    runSpacing: spacing.xs,
+                    children: [
+                      Text(
+                        statusTexto,
+                        style: typography.bodyMedium.copyWith(
+                          color: textCol,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (widget.nota.dataVencimento != null)
+                        Text(
+                          'Vencimento: ${_formatDate(widget.nota.dataVencimento)}',
+                          style: typography.caption.copyWith(
+                            color: textCol,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                if (widget.nota.dataVencimento != null)
-                  Text(
-                    'Vencimento: ${_formatDate(widget.nota.dataVencimento)}',
-                    style: typography.caption.copyWith(
-                      color: textCol,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
               ],
             ),
     );

@@ -26,6 +26,8 @@ class NotaWorkspaceMaterialsTab extends StatefulWidget {
 class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
   List<NotaSapMaterial> _materiais = [];
   bool _isLoading = true;
+  bool _excluindo = false;
+  int _loadSeq = 0;
   String? _erro;
 
   @override
@@ -34,27 +36,49 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
     _carregarMateriais();
   }
 
+  @override
+  void didUpdateWidget(covariant NotaWorkspaceMaterialsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.notaSapId != widget.notaSapId ||
+        oldWidget.service != widget.service) {
+      _carregarMateriais();
+    }
+  }
+
+  String _formatarQuantidade(double quantidade) {
+    if (quantidade == quantidade.truncateToDouble()) {
+      return quantidade.toInt().toString();
+    }
+    return quantidade.toString();
+  }
+
   Future<void> _carregarMateriais() async {
+    if (!mounted) return;
+    final seq = ++_loadSeq;
+    final notaSapIdAlvo = widget.notaSapId;
     setState(() {
       _isLoading = true;
       _erro = null;
     });
 
     try {
-      final list = await widget.service.listarMateriais(widget.notaSapId);
-      if (mounted) {
-        setState(() {
-          _materiais = list;
-          _isLoading = false;
-        });
+      final list = await widget.service.listarMateriais(notaSapIdAlvo);
+      if (!mounted || seq != _loadSeq || widget.notaSapId != notaSapIdAlvo) {
+        return;
       }
+      setState(() {
+        _materiais = list;
+        _isLoading = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _erro = 'Não foi possível carregar os materiais: $e';
-          _isLoading = false;
-        });
+      debugPrint('[NotaWorkspaceMaterialsTab] Erro ao carregar materiais: $e');
+      if (!mounted || seq != _loadSeq || widget.notaSapId != notaSapIdAlvo) {
+        return;
       }
+      setState(() {
+        _erro = 'Não foi possível carregar os materiais. Tente novamente.';
+        _isLoading = false;
+      });
     }
   }
 
@@ -71,7 +95,8 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
     final descricaoController =
         TextEditingController(text: materialExistente?.descricao ?? '');
     final quantidadeController = TextEditingController(
-        text: (materialExistente?.quantidade ?? 1.0).toString());
+      text: _formatarQuantidade(materialExistente?.quantidade ?? 1.0),
+    );
     final unidadeController =
         TextEditingController(text: materialExistente?.unidade ?? 'UN');
     final observacaoController =
@@ -79,315 +104,399 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
     var status =
         materialExistente?.statusMaterial ?? NotaMaterialStatus.naoVerificado;
 
-    final salvou = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: colors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(TFRadius.r12),
-                side: BorderSide(color: colors.borderSubtle),
-              ),
-              title: Text(
-                isEdicao ? 'Editar Material' : 'Adicionar Material',
-                style: typography.sectionTitle
-                    .copyWith(color: colors.textPrimary),
-              ),
-              content: SizedBox(
-                width: 480,
-                child: Form(
-                  key: formKey,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextFormField(
-                                controller: codigoController,
-                                decoration: InputDecoration(
-                                  labelText: 'Código SAP',
-                                  hintText: 'Ex: 104256',
-                                  filled: true,
-                                  fillColor: colors.surfaceSecondary,
-                                  border: OutlineInputBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(TFRadius.r8),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: spacing.md),
-                            Expanded(
-                              flex: 3,
-                              child: DropdownButtonFormField<NotaMaterialStatus>(
-                                isExpanded: true,
-                                initialValue: status,
-                                decoration: InputDecoration(
-                                  labelText: 'Status do Material',
-                                  filled: true,
-                                  fillColor: colors.surfaceSecondary,
-                                  border: OutlineInputBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(TFRadius.r8),
-                                  ),
-                                ),
-                                items: NotaMaterialStatus.values.map((s) {
-                                  return DropdownMenuItem(
-                                    value: s,
-                                    child: Text(
-                                      s.label,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: _getMaterialStatusColor(s),
-                                        fontWeight: FontWeight.w600,
+    bool? salvou;
+    try {
+      salvou = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          var salvando = false;
+          return StatefulBuilder(
+            builder: (dlgContext, setDialogState) {
+              final dlgColors = dlgContext.tfColors;
+              final campoCodigo = TextFormField(
+                controller: codigoController,
+                enabled: !salvando,
+                decoration: InputDecoration(
+                  labelText: 'Código SAP',
+                  hintText: 'Ex: 104256',
+                  filled: true,
+                  fillColor: dlgColors.surfaceSecondary,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                  ),
+                ),
+              );
+              final campoStatus = DropdownButtonFormField<NotaMaterialStatus>(
+                isExpanded: true,
+                initialValue: status,
+                decoration: InputDecoration(
+                  labelText: 'Status do Material',
+                  filled: true,
+                  fillColor: dlgColors.surfaceSecondary,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                  ),
+                ),
+                items: NotaMaterialStatus.values.map((s) {
+                  return DropdownMenuItem(
+                    value: s,
+                    child: Text(
+                      s.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: _getMaterialStatusColor(dlgContext, s),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                }).toList(),
+                onChanged: salvando
+                    ? null
+                    : (val) {
+                        if (val != null) {
+                          setDialogState(() => status = val);
+                        }
+                      },
+              );
+              final campoQtd = TextFormField(
+                controller: quantidadeController,
+                enabled: !salvando,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                validator: (val) {
+                  if (val == null || val.trim().isEmpty) {
+                    return 'Obrigatório';
+                  }
+                  final n = double.tryParse(val.replaceAll(',', '.'));
+                  if (n == null || n <= 0) {
+                    return 'Qtd inválida';
+                  }
+                  return null;
+                },
+                decoration: InputDecoration(
+                  labelText: 'Quantidade *',
+                  filled: true,
+                  fillColor: dlgColors.surfaceSecondary,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                  ),
+                ),
+              );
+              final campoUnidade = TextFormField(
+                controller: unidadeController,
+                enabled: !salvando,
+                decoration: InputDecoration(
+                  labelText: 'Unidade',
+                  hintText: 'UN, M, KG, PC...',
+                  filled: true,
+                  fillColor: dlgColors.surfaceSecondary,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                  ),
+                ),
+              );
+
+              return PopScope(
+                canPop: !salvando,
+                child: AlertDialog(
+                  backgroundColor: dlgColors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(TFRadius.r12),
+                    side: BorderSide(color: dlgColors.borderSubtle),
+                  ),
+                  title: Text(
+                    isEdicao ? 'Editar Material' : 'Adicionar Material',
+                    style: typography.sectionTitle
+                        .copyWith(color: dlgColors.textPrimary),
+                  ),
+                  content: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 480,
+                      maxHeight: MediaQuery.sizeOf(dlgContext).height * 0.72,
+                    ),
+                    child: SizedBox(
+                      width: double.maxFinite,
+                      child: Form(
+                        key: formKey,
+                        child: SingleChildScrollView(
+                          child: LayoutBuilder(
+                            builder: (_, box) {
+                              final empilharPares = box.maxWidth < 380;
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (empilharPares) ...[
+                                    campoCodigo,
+                                    SizedBox(height: spacing.md),
+                                    campoStatus,
+                                  ] else
+                                    Row(
+                                      children: [
+                                        Expanded(flex: 2, child: campoCodigo),
+                                        SizedBox(width: spacing.md),
+                                        Expanded(flex: 3, child: campoStatus),
+                                      ],
+                                    ),
+                                  SizedBox(height: spacing.md),
+                                  TextFormField(
+                                    controller: descricaoController,
+                                    enabled: !salvando,
+                                    validator: (val) {
+                                      if (val == null || val.trim().isEmpty) {
+                                        return 'Informe a descrição do material';
+                                      }
+                                      return null;
+                                    },
+                                    decoration: InputDecoration(
+                                      labelText: 'Descrição *',
+                                      hintText:
+                                          'Ex: Disjuntor Tripolar 200A 69kV...',
+                                      filled: true,
+                                      fillColor: dlgColors.surfaceSecondary,
+                                      border: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(TFRadius.r8),
                                       ),
                                     ),
-                                  );
-                                }).toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setDialogState(() => status = val);
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: spacing.md),
-                        TextFormField(
-                          controller: descricaoController,
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) {
-                              return 'Informe a descrição do material';
-                            }
-                            return null;
-                          },
-                          decoration: InputDecoration(
-                            labelText: 'Descrição *',
-                            hintText: 'Ex: Disjuntor Tripolar 200A 69kV...',
-                            filled: true,
-                            fillColor: colors.surfaceSecondary,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(TFRadius.r8),
-                            ),
+                                  ),
+                                  SizedBox(height: spacing.md),
+                                  if (empilharPares) ...[
+                                    campoQtd,
+                                    SizedBox(height: spacing.md),
+                                    campoUnidade,
+                                  ] else
+                                    Row(
+                                      children: [
+                                        Expanded(child: campoQtd),
+                                        SizedBox(width: spacing.md),
+                                        Expanded(child: campoUnidade),
+                                      ],
+                                    ),
+                                  SizedBox(height: spacing.md),
+                                  TextFormField(
+                                    controller: observacaoController,
+                                    enabled: !salvando,
+                                    maxLines: 2,
+                                    decoration: InputDecoration(
+                                      labelText: 'Observação / Reserva',
+                                      hintText:
+                                          'Ex: Material localizado no almoxarifado central...',
+                                      filled: true,
+                                      fillColor: dlgColors.surfaceSecondary,
+                                      border: OutlineInputBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(TFRadius.r8),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
-                        SizedBox(height: spacing.md),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: quantidadeController,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                validator: (val) {
-                                  if (val == null || val.trim().isEmpty) {
-                                    return 'Obrigatório';
-                                  }
-                                  final n = double.tryParse(
-                                      val.replaceAll(',', '.'));
-                                  if (n == null || n <= 0) {
-                                    return 'Qtd inválida';
-                                  }
-                                  return null;
-                                },
-                                decoration: InputDecoration(
-                                  labelText: 'Quantidade *',
-                                  filled: true,
-                                  fillColor: colors.surfaceSecondary,
-                                  border: OutlineInputBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(TFRadius.r8),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: spacing.md),
-                            Expanded(
-                              child: TextFormField(
-                                controller: unidadeController,
-                                decoration: InputDecoration(
-                                  labelText: 'Unidade',
-                                  hintText: 'UN, M, KG, PC...',
-                                  filled: true,
-                                  fillColor: colors.surfaceSecondary,
-                                  border: OutlineInputBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(TFRadius.r8),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: spacing.md),
-                        TextFormField(
-                          controller: observacaoController,
-                          maxLines: 2,
-                          decoration: InputDecoration(
-                            labelText: 'Observação / Reserva',
-                            hintText: 'Ex: Material localizado no almoxarifado central...',
-                            filled: true,
-                            fillColor: colors.surfaceSecondary,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(TFRadius.r8),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: Text('Cancelar',
-                      style: TextStyle(color: colors.textSecondary)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.primary,
-                    foregroundColor: colors.primaryForeground,
-                  ),
-                  onPressed: () async {
-                    if (formKey.currentState?.validate() ?? false) {
-                      final qtd = double.parse(
-                          quantidadeController.text.replaceAll(',', '.'));
-                      final novoMaterial = NotaSapMaterial(
-                        id: materialExistente?.id,
-                        notaSapId: widget.notaSapId,
-                        analiseId: widget.analiseId,
-                        codigoSap: codigoController.text.trim().isEmpty
-                            ? null
-                            : codigoController.text.trim(),
-                        descricao: descricaoController.text.trim(),
-                        quantidade: qtd,
-                        unidade: unidadeController.text.trim().isEmpty
-                            ? 'UN'
-                            : unidadeController.text.trim().toUpperCase(),
-                        statusMaterial: status,
-                        observacao: observacaoController.text.trim().isEmpty
-                            ? null
-                            : observacaoController.text.trim(),
-                        createdAt: materialExistente?.createdAt ?? DateTime.now(),
-                        updatedAt: DateTime.now(),
-                      );
+                  actions: [
+                    TextButton(
+                      onPressed:
+                          salvando ? null : () => Navigator.of(ctx).pop(false),
+                      child: Text(
+                        'Cancelar',
+                        style: TextStyle(color: dlgColors.textSecondary),
+                      ),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: dlgColors.primary,
+                        foregroundColor: dlgColors.primaryForeground,
+                      ),
+                      onPressed: salvando
+                          ? null
+                          : () async {
+                              if (!(formKey.currentState?.validate() ?? false)) {
+                                return;
+                              }
+                              final qtd = double.parse(
+                                quantidadeController.text.replaceAll(',', '.'),
+                              );
+                              final novoMaterial = NotaSapMaterial(
+                                id: materialExistente?.id,
+                                notaSapId: widget.notaSapId,
+                                analiseId: widget.analiseId,
+                                codigoSap: codigoController.text.trim().isEmpty
+                                    ? null
+                                    : codigoController.text.trim(),
+                                descricao: descricaoController.text.trim(),
+                                quantidade: qtd,
+                                unidade: unidadeController.text.trim().isEmpty
+                                    ? 'UN'
+                                    : unidadeController.text
+                                        .trim()
+                                        .toUpperCase(),
+                                statusMaterial: status,
+                                observacao:
+                                    observacaoController.text.trim().isEmpty
+                                        ? null
+                                        : observacaoController.text.trim(),
+                                createdAt: materialExistente?.createdAt ??
+                                    DateTime.now(),
+                                updatedAt: DateTime.now(),
+                              );
 
-                      try {
-                        if (isEdicao) {
-                          await widget.service.atualizarMaterial(novoMaterial);
-                        } else {
-                          await widget.service.adicionarMaterial(novoMaterial);
-                        }
-                        if (ctx.mounted) {
-                          Navigator.of(ctx).pop(true);
-                        }
-                      } catch (e) {
-                        if (ctx.mounted) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(
-                              content: Text('Erro ao salvar material: $e'),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      }
-                    }
-                  },
-                  child: Text(isEdicao ? 'Salvar' : 'Adicionar'),
+                              setDialogState(() => salvando = true);
+                              try {
+                                if (isEdicao) {
+                                  await widget.service
+                                      .atualizarMaterial(novoMaterial);
+                                } else {
+                                  await widget.service
+                                      .adicionarMaterial(novoMaterial);
+                                }
+                                if (ctx.mounted) {
+                                  Navigator.of(ctx).pop(true);
+                                }
+                              } catch (e) {
+                                debugPrint(
+                                  '[NotaWorkspaceMaterialsTab] Erro ao salvar material: $e',
+                                );
+                                if (ctx.mounted) {
+                                  setDialogState(() => salvando = false);
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Não foi possível salvar o material. Tente novamente.',
+                                        style: TextStyle(
+                                          color: colors.dangerForeground,
+                                        ),
+                                      ),
+                                      backgroundColor: colors.danger,
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      child: salvando
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: dlgColors.primaryForeground,
+                              ),
+                            )
+                          : Text(isEdicao ? 'Salvar' : 'Adicionar'),
+                    ),
+                  ],
                 ),
-              ],
-            );
-          },
-        );
-      },
-    );
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      codigoController.dispose();
+      descricaoController.dispose();
+      quantidadeController.dispose();
+      unidadeController.dispose();
+      observacaoController.dispose();
+    }
 
+    if (!mounted) return;
     if (salvou == true) {
       _carregarMateriais();
     }
   }
 
   Future<void> _confirmarExclusao(NotaSapMaterial mat) async {
-    if (mat.id == null) return;
+    if (_excluindo || mat.id == null) return;
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
     final confirmou = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: colors.surface,
-        title: Text('Excluir Material',
-            style: typography.sectionTitle.copyWith(color: colors.textPrimary)),
-        content: Text(
-          'Deseja realmente remover o material "${mat.descricao}" da lista?',
-          style: typography.bodyMedium.copyWith(color: colors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('Cancelar',
-                style: TextStyle(color: colors.textSecondary)),
+      builder: (ctx) {
+        final dlgColors = ctx.tfColors;
+        return AlertDialog(
+          backgroundColor: dlgColors.surface,
+          title: Text(
+            'Excluir Material',
+            style: typography.sectionTitle.copyWith(color: dlgColors.textPrimary),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red.shade700,
-              foregroundColor: Colors.white,
+          content: Text(
+            'Deseja realmente remover o material "${mat.descricao}" da lista?',
+            style: typography.bodyMedium.copyWith(color: dlgColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(
+                'Cancelar',
+                style: TextStyle(color: dlgColors.textSecondary),
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Excluir'),
-          ),
-        ],
-      ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dlgColors.danger,
+                foregroundColor: dlgColors.dangerForeground,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
     );
 
-    if (confirmou == true) {
-      try {
-        await widget.service.excluirMaterial(mat.id!);
-        _carregarMateriais();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Material removido com sucesso'),
-              duration: Duration(seconds: 2),
+    if (!mounted || confirmou != true) return;
+    setState(() => _excluindo = true);
+    try {
+      await widget.service.excluirMaterial(mat.id!);
+      if (!mounted) return;
+      _carregarMateriais();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Material removido com sucesso'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[NotaWorkspaceMaterialsTab] Erro ao excluir material: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível excluir o material. Tente novamente.',
+              style: TextStyle(color: colors.dangerForeground),
             ),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao excluir material: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
+            backgroundColor: colors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _excluindo = false);
       }
     }
   }
 
-  Color _getMaterialStatusColor(NotaMaterialStatus s) {
+  Color _getMaterialStatusColor(BuildContext context, NotaMaterialStatus s) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     switch (s) {
       case NotaMaterialStatus.naoVerificado:
-        return Colors.grey.shade600;
+        return context.tfColors.textSecondary;
       case NotaMaterialStatus.disponivel:
-        return Colors.green.shade700;
+        return isDark ? Colors.green.shade300 : Colors.green.shade700;
       case NotaMaterialStatus.reservado:
-        return Colors.blue.shade700;
+        return isDark ? Colors.blue.shade300 : Colors.blue.shade700;
       case NotaMaterialStatus.aguardandoMaterial:
-        return Colors.orange.shade800;
+        return isDark ? Colors.orange.shade300 : Colors.orange.shade800;
       case NotaMaterialStatus.aguardandoCompra:
-        return Colors.amber.shade900;
+        return isDark ? Colors.amber.shade300 : Colors.amber.shade900;
       case NotaMaterialStatus.substituido:
-        return Colors.purple.shade700;
+        return isDark ? Colors.purple.shade300 : Colors.purple.shade700;
     }
   }
 
@@ -470,35 +579,77 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                           ),
                         ],
                       )
-                    : Row(
-                        children: [
-                          Icon(Icons.inventory_2_outlined,
-                              color: colors.primary, size: 20),
-                          SizedBox(width: spacing.sm),
-                          Expanded(
-                            child: Text(
-                              'Materiais previstos ou reservados para a intervenção. Esta lista é puramente de apoio e NÃO bloqueia a programação da Nota SAP.',
-                              style: typography.caption.copyWith(
-                                color: colors.textSecondary,
-                                fontWeight: FontWeight.w500,
+                    : LayoutBuilder(
+                        builder: (ctx, bannerBox) {
+                          if (bannerBox.maxWidth < 370) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(Icons.inventory_2_outlined,
+                                        color: colors.primary, size: 20),
+                                    SizedBox(width: spacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        'Materiais previstos ou reservados para a intervenção. Esta lista é puramente de apoio e NÃO bloqueia a programação da Nota SAP.',
+                                        style: typography.caption.copyWith(
+                                          color: colors.textSecondary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                SizedBox(height: spacing.sm),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: colors.primary,
+                                    foregroundColor: colors.primaryForeground,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: spacing.md,
+                                      vertical: spacing.sm,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.add, size: 16),
+                                  label: const Text('Adicionar Material'),
+                                  onPressed: () => _abrirDialogFormulario(),
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Icon(Icons.inventory_2_outlined,
+                                  color: colors.primary, size: 20),
+                              SizedBox(width: spacing.sm),
+                              Expanded(
+                                child: Text(
+                                  'Materiais previstos ou reservados para a intervenção. Esta lista é puramente de apoio e NÃO bloqueia a programação da Nota SAP.',
+                                  style: typography.caption.copyWith(
+                                    color: colors.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          SizedBox(width: spacing.sm),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: colors.primary,
-                              foregroundColor: colors.primaryForeground,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: spacing.md,
-                                vertical: spacing.sm,
+                              SizedBox(width: spacing.sm),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: colors.primary,
+                                  foregroundColor: colors.primaryForeground,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: spacing.md,
+                                    vertical: spacing.sm,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Adicionar Material'),
+                                onPressed: () => _abrirDialogFormulario(),
                               ),
-                            ),
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Adicionar Material'),
-                            onPressed: () => _abrirDialogFormulario(),
-                          ),
-                        ],
+                            ],
+                          );
+                        },
                       ),
               ),
 
@@ -513,15 +664,23 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
             Container(
               padding: EdgeInsets.all(spacing.lg),
               decoration: BoxDecoration(
-                color: Colors.red.withAlpha(20),
+                color: colors.dangerBackground,
                 borderRadius: BorderRadius.circular(TFRadius.r8),
-                border: Border.all(color: Colors.red.withAlpha(80)),
+                border: Border.all(
+                  color: colors.danger.withValues(alpha: 0.45),
+                ),
               ),
               child: Column(
                 children: [
-                  Text(_erro!,
-                      style: TextStyle(color: Colors.red.shade800),
-                      textAlign: TextAlign.center),
+                  Text(
+                    _erro!,
+                    style: TextStyle(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? colors.danger
+                          : Colors.red.shade800,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
                   SizedBox(height: spacing.md),
                   OutlinedButton(
                     onPressed: _carregarMateriais,
@@ -604,7 +763,8 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
               DataColumn(label: Text('Ações')),
             ],
             rows: _materiais.map((mat) {
-              final statusColor = _getMaterialStatusColor(mat.statusMaterial);
+              final statusColor =
+                  _getMaterialStatusColor(context, mat.statusMaterial);
 
               return DataRow(
                 cells: [
@@ -626,7 +786,7 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                   ),
                   DataCell(
                     Text(
-                      '${mat.quantidade.toString().replaceAll('.0', '')} ${mat.unidade}',
+                      '${_formatarQuantidade(mat.quantidade)} ${mat.unidade}',
                       style: typography.bodyMedium
                           .copyWith(fontWeight: FontWeight.w600),
                     ),
@@ -674,9 +834,10 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline, size: 18),
-                          color: Colors.red.shade600,
+                          color: colors.danger,
                           tooltip: 'Excluir',
-                          onPressed: () => _confirmarExclusao(mat),
+                          onPressed:
+                              _excluindo ? null : () => _confirmarExclusao(mat),
                         ),
                       ],
                     ),
@@ -703,7 +864,8 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
       separatorBuilder: (_, __) => SizedBox(height: spacing.sm),
       itemBuilder: (context, index) {
         final mat = _materiais[index];
-        final statusColor = _getMaterialStatusColor(mat.statusMaterial);
+        final statusColor =
+            _getMaterialStatusColor(context, mat.statusMaterial);
 
         return Card(
           elevation: 0,
@@ -764,7 +926,7 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                       runSpacing: spacing.xs,
                       children: [
                         Text(
-                          'Quantidade: ${mat.quantidade.toString().replaceAll('.0', '')} ${mat.unidade}',
+                          'Quantidade: ${_formatarQuantidade(mat.quantidade)} ${mat.unidade}',
                           style: typography.caption.copyWith(
                             color: colors.textPrimary,
                             fontWeight: FontWeight.w600,
@@ -781,9 +943,11 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete_outline, size: 18),
-                              color: Colors.red.shade600,
+                              color: colors.danger,
                               tooltip: 'Excluir',
-                              onPressed: () => _confirmarExclusao(mat),
+                              onPressed: _excluindo
+                                  ? null
+                                  : () => _confirmarExclusao(mat),
                             ),
                           ],
                         ),
@@ -817,20 +981,24 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: statusColor.withAlpha(30),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: statusColor.withAlpha(100)),
-                        ),
-                        child: Text(
-                          mat.statusMaterial.label,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: statusColor,
-                            fontWeight: FontWeight.w600,
+                      SizedBox(width: spacing.xs),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: statusColor.withAlpha(30),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: statusColor.withAlpha(100)),
+                          ),
+                          child: Text(
+                            mat.statusMaterial.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: statusColor,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
@@ -839,23 +1007,27 @@ class _NotaWorkspaceMaterialsTabState extends State<NotaWorkspaceMaterialsTab> {
                   SizedBox(height: spacing.sm),
                   Row(
                     children: [
-                      Text(
-                        'Quantidade: ${mat.quantidade.toString().replaceAll('.0', '')} ${mat.unidade}',
-                        style: typography.caption.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          'Quantidade: ${_formatarQuantidade(mat.quantidade)} ${mat.unidade}',
+                          style: typography.caption.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const Spacer(),
                       IconButton(
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         color: colors.primary,
+                        tooltip: 'Editar',
                         onPressed: () => _abrirDialogFormulario(mat),
                       ),
                       IconButton(
                         icon: const Icon(Icons.delete_outline, size: 18),
-                        color: Colors.red.shade600,
-                        onPressed: () => _confirmarExclusao(mat),
+                        color: colors.danger,
+                        tooltip: 'Excluir',
+                        onPressed:
+                            _excluindo ? null : () => _confirmarExclusao(mat),
                       ),
                     ],
                   ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/foundations/tf_colors.dart';
+import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../models/nota_sap_tag.dart';
 import '../../services/theme_service.dart';
 import '../../services/usuario_service.dart';
@@ -56,6 +57,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
 
   // Estados da lista
   bool _carregando = true;
+  int _loadSeq = 0;
   String? _erro;
   List<NotaSapTag> _catalogoDisponivel = [];
   List<NotaSapTag> _tagsFiltradas = [];
@@ -114,17 +116,26 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
     _tagService = widget.tagService ?? NotaSapTagService();
     _carregarCatalogo();
     _buscaController.addListener(_aplicarFiltro);
+    _novaCategoriaController.addListener(_onCategoriaTextoChanged);
     _inicializarEscopoPadrao();
   }
 
   @override
   void dispose() {
+    _loadSeq++;
     _buscaController.removeListener(_aplicarFiltro);
+    _novaCategoriaController.removeListener(_onCategoriaTextoChanged);
     _buscaController.dispose();
     _novoNomeController.dispose();
     _novaDescricaoController.dispose();
     _novaCategoriaController.dispose();
     super.dispose();
+  }
+
+  void _onCategoriaTextoChanged() {
+    if (_modoCriacao && mounted) {
+      setState(() {});
+    }
   }
 
   void _inicializarEscopoPadrao() {
@@ -134,13 +145,13 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
     if (user.isRoot) {
       _novoEscopoTipo = NotaSapTagEscopo.global;
       _novoEscopoId = null;
-    } else if (user.segmentos.isNotEmpty && user.segmentoIds.isNotEmpty) {
+    } else if (user.segmentoIds.isNotEmpty) {
       _novoEscopoTipo = NotaSapTagEscopo.segmento;
       _novoEscopoId = user.segmentoIds.first;
-    } else if (user.regionais.isNotEmpty && user.regionalIds.isNotEmpty) {
+    } else if (user.regionalIds.isNotEmpty) {
       _novoEscopoTipo = NotaSapTagEscopo.regional;
       _novoEscopoId = user.regionalIds.first;
-    } else if (user.divisoes.isNotEmpty && user.divisaoIds.isNotEmpty) {
+    } else if (user.divisaoIds.isNotEmpty) {
       _novoEscopoTipo = NotaSapTagEscopo.divisao;
       _novoEscopoId = user.divisaoIds.first;
     } else {
@@ -150,6 +161,8 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
   }
 
   Future<void> _carregarCatalogo() async {
+    if (!mounted) return;
+    final seq = ++_loadSeq;
     setState(() {
       _carregando = true;
       _erro = null;
@@ -158,62 +171,66 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
     try {
       final user = _currentUser;
       if (user == null) {
-        if (mounted) {
-          setState(() {
-            _carregando = false;
-          });
-        }
+        if (!mounted || seq != _loadSeq) return;
+        setState(() {
+          _erro = 'Nenhum usuário autenticado para consultar as tags.';
+          _carregando = false;
+        });
         return;
       }
 
       final tags = await _tagService.listarCatalogoDisponivel(usuario: user);
+      if (!mounted || seq != _loadSeq) return;
 
       // Exclui tags que a nota já possui
       final idsAtuais = widget.tagsAtuaisDaNota.map((t) => t.id).toSet();
       final disponiveisParaAdicionar =
           tags.where((t) => !idsAtuais.contains(t.id)).toList();
 
-      if (mounted) {
-        setState(() {
-          _catalogoDisponivel = disponiveisParaAdicionar;
-          _carregando = false;
-          _aplicarFiltro();
-        });
-      }
+      setState(() {
+        _catalogoDisponivel = disponiveisParaAdicionar;
+        _carregando = false;
+        _filtrarLista();
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _erro = 'Erro ao carregar tags disponíveis: $e';
-          _carregando = false;
-        });
-      }
+      debugPrint('[NotaSapTagSelectorDialog] Erro ao carregar tags: $e');
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _erro =
+            'Não foi possível carregar as tags disponíveis. Tente novamente.';
+        _carregando = false;
+      });
     }
   }
 
-  void _aplicarFiltro() {
+  void _filtrarLista() {
     final query = _buscaController.text.trim().toLowerCase();
-    setState(() {
-      _tagsFiltradas = _catalogoDisponivel.where((tag) {
-        final matchesQuery = query.isEmpty ||
-            tag.nome.toLowerCase().contains(query) ||
-            (tag.descricao?.toLowerCase().contains(query) ?? false) ||
-            (tag.categoria?.toLowerCase().contains(query) ?? false);
+    _tagsFiltradas = _catalogoDisponivel.where((tag) {
+      final matchesQuery = query.isEmpty ||
+          tag.nome.toLowerCase().contains(query) ||
+          (tag.descricao?.toLowerCase().contains(query) ?? false) ||
+          (tag.categoria?.toLowerCase().contains(query) ?? false);
 
-        final matchesCategoria = _categoriaSelecionada == null ||
-            tag.categoria == _categoriaSelecionada;
+      final matchesCategoria = _categoriaSelecionada == null ||
+          tag.categoria == _categoriaSelecionada;
 
-        return matchesQuery && matchesCategoria;
-      }).toList();
-    });
+      return matchesQuery && matchesCategoria;
+    }).toList();
   }
 
-  Color _corDaTag(String? hex) {
-    if (hex == null || hex.isEmpty) return Colors.blueGrey;
+  void _aplicarFiltro() {
+    if (!mounted) return;
+    setState(_filtrarLista);
+  }
+
+  Color _corDaTag(BuildContext context, String? hex) {
+    final fallback = context.tfColors.textSecondary;
+    if (hex == null || hex.isEmpty) return fallback;
     try {
       final cleaned = hex.replaceAll('#', '');
       return Color(int.parse('0xFF$cleaned'));
     } catch (_) {
-      return Colors.blueGrey;
+      return fallback;
     }
   }
 
@@ -229,11 +246,12 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
   }
 
   Future<void> _salvarECriarTag() async {
-    if (!_formCriacaoKey.currentState!.validate()) return;
+    if (_salvandoNovaTag) return;
+    if (!(_formCriacaoKey.currentState?.validate() ?? false)) return;
 
     final user = _currentUser;
     if (user == null) {
-      setState(() => _erroCriacao = 'Nenhum usuário logado.');
+      setState(() => _erroCriacao = 'Nenhum usuário autenticado.');
       return;
     }
 
@@ -287,14 +305,14 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
       );
 
       if (mounted) {
-        // Retorna a tag criada diretamente para ser vinculada à nota
         Navigator.of(context).pop(tagSalva);
       }
     } catch (e) {
+      debugPrint('[NotaSapTagSelectorDialog] Erro ao criar tag: $e');
       if (mounted) {
         setState(() {
           _salvandoNovaTag = false;
-          _erroCriacao = 'Erro ao criar tag: $e';
+          _erroCriacao = 'Não foi possível criar a tag. Tente novamente.';
         });
       }
     }
@@ -302,102 +320,126 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.tfColors;
     final mediaQuery = MediaQuery.of(context);
     final isClaro = ThemeService.getCurrentTheme() == AppTheme.light;
     final isClaroEstreito =
         isClaro && mediaQuery.size.width < TFBreakpoints.xs;
     final isClaroDesktop = isClaro && !isClaroEstreito;
-    final double dialogContentHeight = isClaroEstreito
-        ? (mediaQuery.size.height - mediaQuery.viewInsets.vertical - 210)
-            .clamp(240.0, 520.0)
-            .toDouble()
-        : 520.0;
+    final double dialogContentHeight =
+        (mediaQuery.size.height - mediaQuery.viewInsets.vertical - 210)
+            .clamp(220.0, 520.0)
+            .toDouble();
 
-    return AlertDialog(
-      scrollable: isClaroEstreito,
-      insetPadding: isClaroEstreito
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12)
-          : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0),
-      titlePadding: isClaroEstreito
-          ? const EdgeInsets.fromLTRB(16, 14, 8, 0)
-          : const EdgeInsets.fromLTRB(20, 16, 16, 0),
-      contentPadding: isClaroEstreito
-          ? const EdgeInsets.fromLTRB(16, 10, 16, 0)
-          : const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      actionsPadding: isClaroEstreito
-          ? const EdgeInsets.fromLTRB(16, 4, 16, 10)
-          : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      actionsOverflowButtonSpacing: isClaroEstreito ? 8.0 : null,
-      title: _buildHeader(isClaroEstreito: isClaroEstreito),
-      content: SizedBox(
-        width: 500,
-        height: dialogContentHeight,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
-          child: _modoCriacao
-              ? _buildModoCriacao()
-              : _buildModoSelecao(
-                  isClaroEstreito: isClaroEstreito,
-                  isClaroDesktop: isClaroDesktop,
-                ),
+    return PopScope(
+      canPop: !_salvandoNovaTag,
+      child: AlertDialog(
+        backgroundColor: colors.surface,
+        scrollable: isClaroEstreito,
+        insetPadding: isClaroEstreito
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12)
+            : const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
+        titlePadding: isClaroEstreito
+            ? const EdgeInsets.fromLTRB(16, 14, 8, 0)
+            : const EdgeInsets.fromLTRB(20, 16, 16, 0),
+        contentPadding: isClaroEstreito
+            ? const EdgeInsets.fromLTRB(16, 10, 16, 0)
+            : const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        actionsPadding: isClaroEstreito
+            ? const EdgeInsets.fromLTRB(16, 4, 16, 10)
+            : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        actionsOverflowButtonSpacing: isClaroEstreito ? 8.0 : null,
+        title: _buildHeader(
+          context,
+          isClaroEstreito: isClaroEstreito,
+          isClaroDesktop: isClaroDesktop,
         ),
-      ),
-      actions: _modoCriacao
-          ? [
-              TextButton(
-                onPressed: _salvandoNovaTag
-                    ? null
-                    : () {
-                        setState(() {
-                          _modoCriacao = false;
-                          _erroCriacao = null;
-                        });
-                      },
-                child: const Text('Voltar'),
-              ),
-              ElevatedButton.icon(
-                onPressed: _salvandoNovaTag ? null : _salvarECriarTag,
-                icon: _salvandoNovaTag
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.check, size: 16),
-                label: Text(_salvandoNovaTag ? 'Salvando...' : 'Criar e Vincular'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blueAccent,
-                  foregroundColor: Colors.white,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
+          child: SizedBox(
+            width: isClaroEstreito ? 500 : double.maxFinite,
+            height: dialogContentHeight,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: _modoCriacao
+                  ? _buildModoCriacao(context)
+                  : _buildModoSelecao(
+                      context,
+                      isClaroEstreito: isClaroEstreito,
+                      isClaroDesktop: isClaroDesktop,
+                    ),
+            ),
+          ),
+        ),
+        actions: _modoCriacao
+            ? [
+                TextButton(
+                  onPressed: _salvandoNovaTag
+                      ? null
+                      : () {
+                          setState(() {
+                            _modoCriacao = false;
+                            _erroCriacao = null;
+                          });
+                        },
+                  child: const Text('Voltar'),
                 ),
-              ),
-            ]
-          : [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancelar'),
-              ),
-            ],
+                ElevatedButton.icon(
+                  onPressed: _salvandoNovaTag ? null : _salvarECriarTag,
+                  icon: _salvandoNovaTag
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colors.primaryForeground,
+                          ),
+                        )
+                      : const Icon(Icons.check, size: 16),
+                  label: Text(
+                    _salvandoNovaTag ? 'Salvando...' : 'Criar e Vincular',
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.primaryForeground,
+                  ),
+                ),
+              ]
+            : [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancelar'),
+                ),
+              ],
+      ),
     );
   }
 
-  Widget _buildHeader({required bool isClaroEstreito}) {
+  Widget _buildHeader(
+    BuildContext context, {
+    required bool isClaroEstreito,
+    required bool isClaroDesktop,
+  }) {
+    final colors = context.tfColors;
     final Widget leadingIcon = _modoCriacao
         ? IconButton(
             icon: const Icon(Icons.arrow_back),
             tooltip: 'Voltar para lista',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
-            onPressed: () {
-              setState(() {
-                _modoCriacao = false;
-                _erroCriacao = null;
-              });
-            },
+            onPressed: _salvandoNovaTag
+                ? null
+                : () {
+                    setState(() {
+                      _modoCriacao = false;
+                      _erroCriacao = null;
+                    });
+                  },
           )
-        : const Icon(Icons.label_outline, color: Colors.blueAccent);
+        : Icon(
+            Icons.label_outline,
+            color: isClaroDesktop ? Colors.blueAccent : colors.primary,
+          );
 
     final String titulo =
         _modoCriacao ? 'Criar Nova Tag' : 'Adicionar Tag à Nota';
@@ -405,7 +447,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
     final Widget closeButton = IconButton(
       icon: const Icon(Icons.close),
       tooltip: 'Fechar',
-      onPressed: () => Navigator.of(context).pop(),
+      onPressed: _salvandoNovaTag ? null : () => Navigator.of(context).pop(),
     );
 
     if (isClaroEstreito) {
@@ -421,9 +463,10 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
               Expanded(
                 child: Text(
                   titulo,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 18,
+                    color: colors.textPrimary,
                   ),
                   softWrap: true,
                 ),
@@ -464,24 +507,36 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
         Expanded(
           child: Text(
             titulo,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 18,
+              color: colors.textPrimary,
+            ),
             overflow: TextOverflow.ellipsis,
           ),
         ),
         const SizedBox(width: 8),
         if (!_modoCriacao)
-          ElevatedButton.icon(
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('Nova Tag', style: TextStyle(fontSize: 12)),
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              backgroundColor: Colors.blueAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          Flexible(
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text(
+                'Nova Tag',
+                style: TextStyle(fontSize: 12),
+                overflow: TextOverflow.ellipsis,
               ),
+              style: ElevatedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                backgroundColor:
+                    isClaroDesktop ? Colors.blueAccent : colors.primary,
+                foregroundColor: colors.primaryForeground,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: () => _abrirCriacaoComNome(),
             ),
-            onPressed: () => _abrirCriacaoComNome(),
           ),
         closeButton,
       ],
@@ -491,13 +546,17 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
   // ---------------------------------------------------------------------------
   // MODO 1: SELEÇÃO DE TAGS EXISTENTES
   // ---------------------------------------------------------------------------
-  Widget _buildModoSelecao({
+  Widget _buildModoSelecao(
+    BuildContext context, {
     required bool isClaroEstreito,
     required bool isClaroDesktop,
   }) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final categorias = _catalogoDisponivel
         .map((t) => t.categoria)
         .whereType<String>()
+        .where((c) => c.trim().isNotEmpty)
         .toSet()
         .toList()
       ..sort();
@@ -552,7 +611,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                   onSelected: (val) {
                     setState(() {
                       _categoriaSelecionada = null;
-                      _aplicarFiltro();
+                      _filtrarLista();
                     });
                   },
                 ),
@@ -566,7 +625,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                       onSelected: (val) {
                         setState(() {
                           _categoriaSelecionada = val ? cat : null;
-                          _aplicarFiltro();
+                          _filtrarLista();
                         });
                       },
                     ),
@@ -584,9 +643,34 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
               : _erro != null
                   ? Center(
                       child: SingleChildScrollView(
-                        child: Text(
-                          _erro!,
-                          style: const TextStyle(color: Colors.redAccent),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              size: 36,
+                              color: colors.danger,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _erro!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: isDark
+                                    ? colors.danger
+                                    : TFPrimitiveColors.red700,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              key: const ValueKey<String>(
+                                'tag_selector_retry_btn',
+                              ),
+                              onPressed: _carregarCatalogo,
+                              icon: const Icon(Icons.refresh, size: 16),
+                              label: const Text('Tentar novamente'),
+                            ),
+                          ],
                         ),
                       ),
                     )
@@ -596,8 +680,11 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.label_off_outlined,
-                                    size: 44, color: Colors.grey.shade400),
+                                Icon(
+                                  Icons.label_off_outlined,
+                                  size: 44,
+                                  color: colors.textMuted,
+                                ),
                                 const SizedBox(height: 8),
                                 Text(
                                   _catalogoDisponivel.isEmpty
@@ -605,13 +692,16 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                                       : 'Nenhuma tag encontrada para "$query".',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    color: Colors.grey.shade600,
+                                    color: colors.textSecondary,
                                     fontSize: 13,
                                   ),
                                 ),
                                 const SizedBox(height: 16),
                                 ElevatedButton.icon(
-                                  icon: const Icon(Icons.add_circle_outline, size: 16),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                    size: 16,
+                                  ),
                                   label: Text(
                                     query.isNotEmpty
                                         ? 'Criar tag "$query"'
@@ -619,8 +709,8 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                                     style: const TextStyle(fontSize: 13),
                                   ),
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.blueAccent,
-                                    foregroundColor: Colors.white,
+                                    backgroundColor: colors.primary,
+                                    foregroundColor: colors.primaryForeground,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 16,
                                       vertical: 10,
@@ -636,11 +726,15 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                         )
                       : ListView.separated(
                           itemCount: _tagsFiltradas.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          separatorBuilder: (_, __) => Divider(
+                            height: 1,
+                            color: colors.borderSubtle,
+                          ),
                           itemBuilder: (context, index) {
                             final tag = _tagsFiltradas[index];
-                            final cor = _corDaTag(tag.cor);
+                            final cor = _corDaTag(context, tag.cor);
                             return _buildTagResultItem(
+                              context,
                               tag,
                               cor,
                               isClaroEstreito: isClaroEstreito,
@@ -654,11 +748,16 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
   }
 
   Widget _buildTagResultItem(
+    BuildContext context,
     NotaSapTag tag,
     Color cor, {
     required bool isClaroEstreito,
     required bool isClaroDesktop,
   }) {
+    final colors = context.tfColors;
+    final temCategoria =
+        tag.categoria != null && tag.categoria!.trim().isNotEmpty;
+
     if (isClaroEstreito) {
       return InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -686,9 +785,10 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                   children: [
                     Text(
                       tag.nome,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 14,
+                        color: colors.textPrimary,
                       ),
                       softWrap: true,
                     ),
@@ -703,7 +803,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
+                            color: colors.surfaceSecondary,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -711,19 +811,19 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                             softWrap: true,
                             style: TextStyle(
                               fontSize: 10,
-                              color: Colors.grey.shade700,
+                              color: colors.textSecondary,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
-                        if (tag.categoria != null && tag.categoria!.isNotEmpty)
+                        if (temCategoria)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.blueGrey.shade50,
+                              color: colors.infoBackground,
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
@@ -731,7 +831,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                               softWrap: true,
                               style: TextStyle(
                                 fontSize: 10,
-                                color: Colors.blueGrey.shade800,
+                                color: colors.info,
                               ),
                             ),
                           ),
@@ -745,7 +845,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade600,
+                          color: colors.textSecondary,
                         ),
                       ),
                     ],
@@ -758,13 +858,13 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                 child: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: Colors.blueAccent.withAlpha(20),
+                    color: colors.primary.withAlpha(20),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.add,
                     size: 18,
-                    color: Colors.blueAccent,
+                    color: colors.primary,
                   ),
                 ),
               ),
@@ -801,9 +901,12 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                     Flexible(
                       child: Text(
                         tag.nome,
-                        style: const TextStyle(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 14,
+                          color: colors.textPrimary,
                         ),
                       ),
                     ),
@@ -818,7 +921,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
+                            color: colors.surfaceSecondary,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
@@ -827,14 +930,14 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 10,
-                              color: Colors.grey.shade700,
+                              color: colors.textSecondary,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
                       ),
                     ),
-                    if (tag.categoria != null && tag.categoria!.isNotEmpty) ...[
+                    if (temCategoria) ...[
                       const SizedBox(width: 6),
                       ConstrainedBox(
                         constraints: BoxConstraints(
@@ -848,7 +951,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.blueGrey.shade50,
+                              color: colors.infoBackground,
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
@@ -857,7 +960,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 10,
-                                color: Colors.blueGrey.shade800,
+                                color: colors.info,
                               ),
                             ),
                           ),
@@ -868,52 +971,51 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                 );
               },
             )
-          : Row(
+          : Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: Text(
-                    tag.nome,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
+                Text(
+                  tag.nome,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                    color: colors.textPrimary,
                   ),
                 ),
-                const SizedBox(width: 8),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade200,
+                    color: colors.surfaceSecondary,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     tag.escopoTipo.descricao,
                     style: TextStyle(
                       fontSize: 10,
-                      color: Colors.grey.shade700,
+                      color: colors.textSecondary,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-                if (tag.categoria != null) ...[
-                  const SizedBox(width: 6),
+                if (temCategoria)
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Colors.blueGrey.shade50,
+                      color: colors.infoBackground,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       tag.categoria!,
                       style: TextStyle(
                         fontSize: 10,
-                        color: Colors.blueGrey.shade800,
+                        color: colors.info,
                       ),
                     ),
                   ),
-                ],
               ],
             ),
       subtitle: tag.descricao != null && tag.descricao!.isNotEmpty
@@ -923,7 +1025,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.grey.shade600,
+                color: colors.textSecondary,
               ),
             )
           : null,
@@ -932,13 +1034,13 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
         child: Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: Colors.blueAccent.withAlpha(20),
+            color: colors.primary.withAlpha(20),
             shape: BoxShape.circle,
           ),
-          child: const Icon(
+          child: Icon(
             Icons.add,
             size: 18,
-            color: Colors.blueAccent,
+            color: colors.primary,
           ),
         ),
       ),
@@ -949,7 +1051,9 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
   // ---------------------------------------------------------------------------
   // MODO 2: FORMULÁRIO DE CRIAÇÃO DE NOVA TAG
   // ---------------------------------------------------------------------------
-  Widget _buildModoCriacao() {
+  Widget _buildModoCriacao(BuildContext context) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = _currentUser;
     final opcoesEscopo = _obterOpcoesEscopo(user);
 
@@ -965,18 +1069,25 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                 padding: const EdgeInsets.all(8),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: colors.dangerBackground,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.shade200),
+                  border: Border.all(
+                    color: colors.danger.withValues(alpha: 0.45),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                    Icon(Icons.error_outline, color: colors.danger, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _erroCriacao!,
-                        style: TextStyle(color: Colors.red.shade800, fontSize: 12),
+                        style: TextStyle(
+                          color: isDark
+                              ? colors.danger
+                              : TFPrimitiveColors.red700,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
@@ -987,6 +1098,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
             // Nome da Tag
             TextFormField(
               controller: _novoNomeController,
+              enabled: !_salvandoNovaTag,
               autofocus: true,
               decoration: InputDecoration(
                 labelText: 'Nome da Tag *',
@@ -995,7 +1107,8 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
               validator: (val) {
                 if (val == null || val.trim().isEmpty) {
@@ -1009,6 +1122,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
             // Categoria com sugestões rápidas
             TextFormField(
               controller: _novaCategoriaController,
+              enabled: !_salvandoNovaTag,
               decoration: InputDecoration(
                 labelText: 'Categoria',
                 hintText: 'Ex: MANUTENÇÃO, SEGURANÇA...',
@@ -1016,7 +1130,8 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
             ),
             const SizedBox(height: 6),
@@ -1031,37 +1146,51 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                     cat,
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                      color: isSelected ? Colors.blue.shade900 : Colors.black87,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.normal,
+                      color: isSelected ? colors.info : colors.textPrimary,
                     ),
                   ),
-                  backgroundColor:
-                      isSelected ? Colors.blue.shade100 : Colors.grey.shade100,
+                  backgroundColor: isSelected
+                      ? colors.infoBackground
+                      : colors.surfaceSecondary,
                   padding: const EdgeInsets.symmetric(horizontal: 2),
-                  onPressed: () {
-                    setState(() {
-                      _novaCategoriaController.text = cat;
-                    });
-                  },
+                  onPressed: _salvandoNovaTag
+                      ? null
+                      : () {
+                          setState(() {
+                            _novaCategoriaController.text = cat;
+                          });
+                        },
                 );
               }).toList(),
             ),
             const SizedBox(height: 12),
 
             // Seletor de Cor
-            const Text(
+            Text(
               'Cor da Tag',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: colors.textPrimary,
+              ),
             ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: _paletaCores.map((corHex) {
-                final cor = _corDaTag(corHex);
-                final isSelected = _corSelecionada.toUpperCase() == corHex.toUpperCase();
+                final cor = _corDaTag(context, corHex);
+                final isSelected =
+                    _corSelecionada.toUpperCase() == corHex.toUpperCase();
+                final checkColor = cor.computeLuminance() > 0.5
+                    ? Colors.black
+                    : Colors.white;
                 return GestureDetector(
-                  onTap: () => setState(() => _corSelecionada = corHex),
+                  onTap: _salvandoNovaTag
+                      ? null
+                      : () => setState(() => _corSelecionada = corHex),
                   child: Container(
                     width: 30,
                     height: 30,
@@ -1069,7 +1198,9 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                       color: cor,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: isSelected ? Colors.black87 : Colors.transparent,
+                        color: isSelected
+                            ? colors.textPrimary
+                            : Colors.transparent,
                         width: 2.5,
                       ),
                       boxShadow: [
@@ -1081,7 +1212,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                       ],
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check, color: Colors.white, size: 16)
+                        ? Icon(Icons.check, color: checkColor, size: 16)
                         : null,
                   ),
                 );
@@ -1092,6 +1223,7 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
             // Descrição Opcional
             TextFormField(
               controller: _novaDescricaoController,
+              enabled: !_salvandoNovaTag,
               maxLines: 2,
               decoration: InputDecoration(
                 labelText: 'Descrição (opcional)',
@@ -1100,7 +1232,8 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
             ),
             const SizedBox(height: 14),
@@ -1111,16 +1244,20 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
               spacing: 6,
               runSpacing: 2,
               children: [
-                const Icon(Icons.apartment_outlined, size: 18, color: Colors.blueAccent),
-                const Text(
+                Icon(Icons.apartment_outlined, size: 18, color: colors.primary),
+                Text(
                   'Escopo da Tag',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
                 ),
                 Text(
                   user?.isRoot == true
                       ? '(Root: todos os escopos)'
                       : '(Conforme perfil)',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 11, color: colors.textSecondary),
                 ),
               ],
             ),
@@ -1128,14 +1265,15 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
 
             Container(
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(color: colors.borderDefault),
                 borderRadius: BorderRadius.circular(8),
-                color: Colors.grey.shade50,
+                color: colors.surfaceSecondary,
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<_OpcaoEscopo>(
                   isExpanded: true,
+                  dropdownColor: colors.surface,
                   value: opcoesEscopo.any((op) =>
                           op.tipo == _novoEscopoTipo && op.id == _novoEscopoId)
                       ? opcoesEscopo.firstWhere((op) =>
@@ -1146,12 +1284,15 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                       value: op,
                       child: Row(
                         children: [
-                          Icon(op.icone, size: 16, color: Colors.blueGrey),
+                          Icon(op.icone, size: 16, color: colors.textSecondary),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               op.titulo,
-                              style: const TextStyle(fontSize: 13),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: colors.textPrimary,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -1159,14 +1300,16 @@ class _NotaSapTagSelectorDialogState extends State<NotaSapTagSelectorDialog> {
                       ),
                     );
                   }).toList(),
-                  onChanged: (selecionado) {
-                    if (selecionado != null) {
-                      setState(() {
-                        _novoEscopoTipo = selecionado.tipo;
-                        _novoEscopoId = selecionado.id;
-                      });
-                    }
-                  },
+                  onChanged: _salvandoNovaTag
+                      ? null
+                      : (selecionado) {
+                          if (selecionado != null) {
+                            setState(() {
+                              _novoEscopoTipo = selecionado.tipo;
+                              _novoEscopoId = selecionado.id;
+                            });
+                          }
+                        },
                 ),
               ),
             ),
