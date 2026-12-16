@@ -108,9 +108,12 @@ class TaskApoioNegociacaoHelper {
       }
       return true;
     } catch (e) {
+      debugPrint('⚠️ Erro ao executar ação de apoio: $e');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível concluir a ação: $e')),
+          const SnackBar(
+            content: Text('Não foi possível concluir a ação. Tente novamente.'),
+          ),
         );
       }
       return false;
@@ -122,35 +125,39 @@ class TaskApoioNegociacaoHelper {
     String tituloAcao,
   ) async {
     final ctrl = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tituloAcao),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Justificativa obrigatória *',
-            border: OutlineInputBorder(),
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(tituloAcao),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Justificativa obrigatória *',
+              border: OutlineInputBorder(),
+            ),
           ),
+          actions: [
+            TFButton(
+              label: 'Voltar',
+              variant: TFButtonVariant.tertiary,
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+            TFButton(
+              label: 'Confirmar',
+              variant: TFButtonVariant.primary,
+              onPressed: () {
+                if (ctrl.text.trim().isEmpty) return;
+                Navigator.of(ctx).pop(ctrl.text.trim());
+              },
+            ),
+          ],
         ),
-        actions: [
-          TFButton(
-            label: 'Voltar',
-            variant: TFButtonVariant.tertiary,
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-          TFButton(
-            label: 'Confirmar',
-            variant: TFButtonVariant.primary,
-            onPressed: () {
-              if (ctrl.text.trim().isEmpty) return;
-              Navigator.of(ctx).pop(ctrl.text.trim());
-            },
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
+    }
   }
 
   static Future<(DateTime, DateTime, String)?> _pedirContraproposta(
@@ -160,96 +167,102 @@ class TaskApoioNegociacaoHelper {
     final ctrl = TextEditingController();
     var ini = sol.dataInicioSolicitada;
     var fim = sol.dataFimSolicitada;
-    return showDialog<(DateTime, DateTime, String)>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Apresentar Contraproposta'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Período proposto: ${_fmt.format(ini.toLocal())} a ${_fmt.format(fim.toLocal())}',
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
+    try {
+      return await showDialog<(DateTime, DateTime, String)>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: const Text('Apresentar Contraproposta'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  OutlinedButton(
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: ctx,
-                        initialDate: ini,
-                        firstDate: DateTime(2024),
-                        lastDate: DateTime(2032),
-                      );
-                      if (d != null) {
-                        setDlg(
-                          () => ini = DateTime(
-                            d.year,
-                            d.month,
-                            d.day,
-                            ini.hour,
-                            ini.minute,
-                          ),
-                        );
-                      }
-                    },
-                    child: const Text('Alterar início'),
+                  Text(
+                    'Período proposto: ${_fmt.format(ini.toLocal())} a ${_fmt.format(fim.toLocal())}',
                   ),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: ctx,
-                        initialDate: fim,
-                        firstDate: DateTime(2024),
-                        lastDate: DateTime(2032),
-                      );
-                      if (d != null) {
-                        setDlg(
-                          () => fim = DateTime(
-                            d.year,
-                            d.month,
-                            d.day,
-                            fim.hour,
-                            fim.minute,
-                          ),
-                        );
-                      }
-                    },
-                    child: const Text('Alterar fim'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () async {
+                          final d = await showDatePicker(
+                            context: ctx,
+                            initialDate: ini,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime(2032),
+                          );
+                          if (d != null && ctx.mounted) {
+                            setDlg(
+                              () => ini = DateTime(
+                                d.year,
+                                d.month,
+                                d.day,
+                                ini.hour,
+                                ini.minute,
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text('Alterar início'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          final d = await showDatePicker(
+                            context: ctx,
+                            initialDate: fim,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime(2032),
+                          );
+                          if (d != null && ctx.mounted) {
+                            setDlg(
+                              () => fim = DateTime(
+                                d.year,
+                                d.month,
+                                d.day,
+                                fim.hour,
+                                fim.minute,
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text('Alterar fim'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Justificativa da contraproposta *',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Justificativa da contraproposta *',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TFButton(
+                label: 'Cancelar',
+                variant: TFButtonVariant.tertiary,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              TFButton(
+                label: 'Enviar contraproposta',
+                variant: TFButtonVariant.primary,
+                onPressed: () {
+                  if (ctrl.text.trim().isEmpty || fim.isBefore(ini)) return;
+                  Navigator.of(ctx).pop((ini, fim, ctrl.text.trim()));
+                },
               ),
             ],
           ),
-          actions: [
-            TFButton(
-              label: 'Cancelar',
-              variant: TFButtonVariant.tertiary,
-              onPressed: () => Navigator.of(ctx).pop(),
-            ),
-            TFButton(
-              label: 'Enviar contraproposta',
-              variant: TFButtonVariant.primary,
-              onPressed: () {
-                if (ctrl.text.trim().isEmpty || fim.isBefore(ini)) return;
-                Navigator.of(ctx).pop((ini, fim, ctrl.text.trim()));
-              },
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
+    }
   }
 }
 

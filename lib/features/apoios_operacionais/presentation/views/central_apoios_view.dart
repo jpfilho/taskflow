@@ -95,6 +95,9 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
   final TextEditingController _buscaCtrl = TextEditingController();
 
   bool _carregando = false;
+  bool _acaoEmAndamento = false;
+  int _loadSeq = 0;
+  late TaskApoioDisponibilidadeEstado _ultimaDisponibilidade;
   String? _erro;
   List<TaskApoioSolicitacao> _todasSolicitacoes = const [];
   final Map<String, TaskApoioSituacao> _situacoes = {};
@@ -133,9 +136,23 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         setState(() => _paginaAtual = 0);
       }
     });
+    _ultimaDisponibilidade = widget.controller.disponibilidade;
+    widget.controller.addListener(_onControllerChanged);
     widget.controller.registrarTasksConhecidas(widget.atividadesDisponiveis);
-    _registrarOpcoesCatalogo();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _registrarOpcoesCatalogo();
+    });
     _carregar();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final novaDisp = widget.controller.disponibilidade;
+    if (novaDisp != _ultimaDisponibilidade) {
+      _ultimaDisponibilidade = novaDisp;
+      _carregar();
+    }
   }
 
   void _registrarOpcoesCatalogo() {
@@ -157,11 +174,23 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
   @override
   void didUpdateWidget(covariant CentralApoiosView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.atividadesDisponiveis != widget.atividadesDisponiveis) {
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      _ultimaDisponibilidade = widget.controller.disponibilidade;
+      widget.controller.addListener(_onControllerChanged);
+      widget.controller.registrarTasksConhecidas(widget.atividadesDisponiveis);
+      _registrarOpcoesCatalogo();
+      _carregar();
+    } else if (oldWidget.atividadesDisponiveis != widget.atividadesDisponiveis) {
       widget.controller.registrarTasksConhecidas(widget.atividadesDisponiveis);
     }
-    if (oldWidget.controller.disponibilidade !=
-        widget.controller.disponibilidade) {
+    if (oldWidget.regionais != widget.regionais ||
+        oldWidget.divisoes != widget.divisoes ||
+        oldWidget.segmentos != widget.segmentos) {
+      _registrarOpcoesCatalogo();
+    }
+    if (widget.controller.disponibilidade != _ultimaDisponibilidade) {
+      _ultimaDisponibilidade = widget.controller.disponibilidade;
       _carregar();
     }
     if (oldWidget.periodoInicio != widget.periodoInicio ||
@@ -194,22 +223,27 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _tabController.dispose();
     _buscaCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _carregar() async {
+    final seq = ++_loadSeq;
     if (widget.controller.isBackendProtegido) {
+      if (!mounted) return;
       setState(() {
         _todasSolicitacoes = const [];
         _situacoes.clear();
+        _solicitacaoSelecionadaId = null;
         _erro = null;
         _carregando = false;
       });
       return;
     }
 
+    if (!mounted) return;
     setState(() {
       _carregando = true;
       _erro = null;
@@ -221,16 +255,17 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         widget.controller.carregarTiposAtivos(),
         widget.controller.service.buscarSolicitacoes(),
       ]);
+      if (!mounted || seq != _loadSeq) return;
       final lista = results[2] as List<TaskApoioSolicitacao>;
 
       final situacoesList = await Future.wait(
         lista.map((sol) => widget.controller.avaliarSituacao(sol)),
       );
+      if (!mounted || seq != _loadSeq) return;
       final mapaSit = <String, TaskApoioSituacao>{
         for (var i = 0; i < lista.length; i++) lista[i].id: situacoesList[i],
       };
 
-      if (!mounted) return;
       setState(() {
         _todasSolicitacoes = lista;
         _situacoes
@@ -243,12 +278,14 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
       }
     } catch (e) {
       debugPrint('⚠️ Erro ao carregar apoios operacionais: $e');
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(
         () => _erro = 'Não foi possível carregar os apoios operacionais.',
       );
     } finally {
-      if (mounted) setState(() => _carregando = false);
+      if (mounted && seq == _loadSeq) {
+        setState(() => _carregando = false);
+      }
     }
   }
 
@@ -725,15 +762,42 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
               ? Icons.open_in_new
               : Icons.visibility_outlined,
           onPressed: () async {
+            if (_acaoEmAndamento) return;
             if (taskRel != null && widget.onAbrirAtividade != null) {
               widget.onAbrirAtividade!(taskRel);
               return;
             }
-            final task = taskRel ??
-                await widget.controller
-                    .buscarTaskRelacionadaPorId(sol.taskSolicitanteId!);
-            if (!mounted) return;
-            if (task == null) {
+            _acaoEmAndamento = true;
+            try {
+              final task = taskRel ??
+                  await widget.controller
+                      .buscarTaskRelacionadaPorId(sol.taskSolicitanteId!);
+              if (!mounted) return;
+              if (task == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Não foi possível carregar os dados desta atividade.',
+                    ),
+                  ),
+                );
+                return;
+              }
+              if (widget.onAbrirAtividade != null) {
+                widget.onAbrirAtividade!(task);
+                return;
+              }
+              await showDialog(
+                context: context,
+                builder: (_) => TaskViewDialog(
+                  task: task,
+                  apoioController: widget.controller,
+                  onEdit: null,
+                ),
+              );
+            } catch (e) {
+              debugPrint('⚠️ Erro ao abrir atividade relacionada: $e');
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text(
@@ -741,20 +805,9 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                   ),
                 ),
               );
-              return;
+            } finally {
+              _acaoEmAndamento = false;
             }
-            if (widget.onAbrirAtividade != null) {
-              widget.onAbrirAtividade!(task);
-              return;
-            }
-            await showDialog(
-              context: context,
-              builder: (_) => TaskViewDialog(
-                task: task,
-                apoioController: widget.controller,
-                onEdit: null,
-              ),
-            );
           },
         ),
       );
@@ -795,8 +848,9 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
       usuarioAtualId: widget.usuarioAtualId,
       usuarioAtualNome: widget.usuarioAtualNome,
     );
-    if (ok) {
+    if (ok && mounted) {
       await _carregar();
+      if (!mounted) return;
       widget.onAtualizarNotificacoes?.call();
     }
   }
@@ -872,171 +926,212 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
   // DIÁLOGOS DE NOVA SOLICITAÇÃO / CRIAÇÃO / VINCULAÇÃO
   // ===========================================================================
   Future<void> _abrirNovaSolicitacao() async {
-    if (widget.controller.isBackendProtegido) return;
-    await Future.wait([
-      widget.controller.carregarTiposAtivos(),
-      widget.controller.carregarCatalogoUnidades(),
-    ]);
-    if (!mounted) return;
-
-    final tipos = widget.controller.tiposAtivos;
-    final regionais = widget.regionais.isNotEmpty
-        ? widget.regionais
-        : widget.controller.regionaisCatalogo;
-    final divisoes = widget.divisoes.isNotEmpty
-        ? widget.divisoes
-        : widget.controller.divisoesCatalogo;
-    final segmentos = widget.segmentos.isNotEmpty
-        ? widget.segmentos
-        : widget.controller.segmentosCatalogo;
-
-    final regSolicitante = widget.regionalAtualId ??
-        (_regsUsuario.isNotEmpty
-            ? _regsUsuario.first
-            : (regionais.isNotEmpty ? regionais.first.id : ''));
-    final divSolicitante = widget.divisaoAtualId ??
-        (_divsUsuario.isNotEmpty
-            ? _divsUsuario.first
-            : (divisoes.isNotEmpty ? divisoes.first.id : ''));
-    final segSolicitante = _segsUsuario.isNotEmpty ? _segsUsuario.first : null;
-
-    final sol = await showDialog<TaskApoioSolicitacao>(
-      context: context,
-      builder: (_) => TaskApoioSolicitarDialog(
-        taskSolicitanteTitulo: 'Nova solicitação via Central de Apoios',
-        regionalSolicitanteId: regSolicitante,
-        divisaoSolicitanteId: divSolicitante,
-        segmentoSolicitanteId: segSolicitante,
-        usuarioSolicitanteId: widget.usuarioAtualId,
-        dataInicioSugerida:
-            widget.periodoInicio ?? DateTime.now().add(const Duration(days: 1)),
-        dataFimSugerida:
-            widget.periodoFim ?? DateTime.now().add(const Duration(days: 2)),
-        tiposApoio: tipos,
-        regionais: regionais,
-        divisoes: divisoes,
-        segmentos: segmentos,
-        onCarregarSegmentosPorDivisao: widget.controller.isModoDemonstracao
-            ? null
-            : (divId) async {
-                final segs = await SegmentoService().getSegmentosPorDivisao(divId);
-                return segs
-                    .map(
-                      (s) => TaskApoioUnidadeOpcao(
-                        id: s.id,
-                        nome: s.segmento,
-                        parentId: divId,
-                      ),
-                    )
-                    .toList();
-              },
-      ),
-    );
-    if (sol == null || !mounted) return;
+    if (widget.controller.isBackendProtegido || _acaoEmAndamento) return;
+    _acaoEmAndamento = true;
     try {
-      await widget.controller.service.criarSolicitacao(sol);
-      await _carregar();
-      widget.onAtualizarNotificacoes?.call();
-      if (mounted) {
+      try {
+        await Future.wait([
+          widget.controller.carregarTiposAtivos(),
+          widget.controller.carregarCatalogoUnidades(),
+        ]);
+      } catch (e) {
+        debugPrint('⚠️ Erro ao preparar nova solicitação de apoio: $e');
+        if (!mounted) return;
+        final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Solicitação de apoio salva com sucesso.'),
-            backgroundColor: Colors.green,
+          SnackBar(
+            content: Text(
+              'Não foi possível carregar os dados para nova solicitação.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
           ),
         );
+        return;
       }
-    } catch (e) {
-      debugPrint('⚠️ Erro ao salvar solicitação de apoio: $e');
-      if (mounted) {
+      if (!mounted) return;
+
+      final tipos = widget.controller.tiposAtivos;
+      final regionais = widget.regionais.isNotEmpty
+          ? widget.regionais
+          : widget.controller.regionaisCatalogo;
+      final divisoes = widget.divisoes.isNotEmpty
+          ? widget.divisoes
+          : widget.controller.divisoesCatalogo;
+      final segmentos = widget.segmentos.isNotEmpty
+          ? widget.segmentos
+          : widget.controller.segmentosCatalogo;
+
+      final regSolicitante = widget.regionalAtualId ??
+          (_regsUsuario.isNotEmpty
+              ? _regsUsuario.first
+              : (regionais.isNotEmpty ? regionais.first.id : ''));
+      final divSolicitante = widget.divisaoAtualId ??
+          (_divsUsuario.isNotEmpty
+              ? _divsUsuario.first
+              : (divisoes.isNotEmpty ? divisoes.first.id : ''));
+      final segSolicitante = _segsUsuario.isNotEmpty ? _segsUsuario.first : null;
+
+      final sol = await showDialog<TaskApoioSolicitacao>(
+        context: context,
+        builder: (_) => TaskApoioSolicitarDialog(
+          taskSolicitanteTitulo: 'Nova solicitação via Central de Apoios',
+          regionalSolicitanteId: regSolicitante,
+          divisaoSolicitanteId: divSolicitante,
+          segmentoSolicitanteId: segSolicitante,
+          usuarioSolicitanteId: widget.usuarioAtualId,
+          dataInicioSugerida:
+              widget.periodoInicio ?? DateTime.now().add(const Duration(days: 1)),
+          dataFimSugerida:
+              widget.periodoFim ?? DateTime.now().add(const Duration(days: 2)),
+          tiposApoio: tipos,
+          regionais: regionais,
+          divisoes: divisoes,
+          segmentos: segmentos,
+          onCarregarSegmentosPorDivisao: widget.controller.isModoDemonstracao
+              ? null
+              : (divId) async {
+                  final segs = await SegmentoService().getSegmentosPorDivisao(divId);
+                  return segs
+                      .map(
+                        (s) => TaskApoioUnidadeOpcao(
+                          id: s.id,
+                          nome: s.segmento,
+                          parentId: divId,
+                        ),
+                      )
+                      .toList();
+                },
+        ),
+      );
+      if (sol == null || !mounted) return;
+      try {
+        await widget.controller.service.criarSolicitacao(sol);
+        if (!mounted) return;
+        await _carregar();
+        if (!mounted) return;
+        widget.onAtualizarNotificacoes?.call();
+        final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Não foi possível salvar a solicitação de apoio.'),
-            backgroundColor: Colors.red,
+          SnackBar(
+            content: Text(
+              'Solicitação de apoio salva com sucesso.',
+              style: TextStyle(color: colors.successForeground),
+            ),
+            backgroundColor: colors.success,
           ),
         );
+      } catch (e) {
+        debugPrint('⚠️ Erro ao salvar solicitação de apoio: $e');
+        if (mounted) {
+          final colors = context.tfColors;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Não foi possível salvar a solicitação de apoio.',
+                style: TextStyle(color: colors.dangerForeground),
+              ),
+              backgroundColor: colors.danger,
+            ),
+          );
+        }
       }
+    } finally {
+      _acaoEmAndamento = false;
     }
   }
 
   Future<void> _abrirVincularExistente(TaskApoioSolicitacao sol) async {
-    final tasksLista = widget.controller.tasksConhecidas.values.toList();
-    final res = await showDialog<TaskApoioVincularResultado>(
-      context: context,
-      builder: (_) => TaskApoioVincularDialog(
-        taskPrincipalId: sol.taskSolicitanteId ?? sol.id,
-        divisaoPrincipalId: sol.divisaoSolicitanteId,
-        onBuscarAtividades: ({
-          String? termo,
-          String? regional,
-          String? divisao,
-          String? status,
-          int limit = 20,
-          int offset = 0,
-        }) async {
-          final q = (termo ?? '').trim().toLowerCase();
-          return tasksLista.where((t) {
-            if (t.id == sol.taskSolicitanteId) return false;
-            if (q.isEmpty) return true;
-            return t.tarefa.toLowerCase().contains(q) ||
-                t.divisao.toLowerCase().contains(q);
-          }).toList();
-        },
-      ),
-    );
-    if (res == null || !mounted) return;
+    if (_acaoEmAndamento) return;
+    _acaoEmAndamento = true;
     try {
-      final solAceita = await _garantirAceiteAntesDeVincular(sol);
-      final taskPrincipalId = solAceita.taskSolicitanteId;
-      if (taskPrincipalId != null && taskPrincipalId.isNotEmpty) {
-        final taskPrinc =
-            widget.controller.tasksConhecidas[taskPrincipalId] ??
-            Task(
-              id: taskPrincipalId,
-              tarefa: solAceita.taskSolicitanteTituloSnapshot,
-              dataInicio: TaskApoioFormatters.inicioVigente(solAceita),
-              dataFim: TaskApoioFormatters.fimVigente(solAceita),
-              status: 'PROG',
-              tipo: 'Manutenção',
-              coordenador: '',
-              regional: '',
-              divisao: '',
-            );
-        await widget.controller.service.vincularAtividadeExistente(
-          id: const Uuid().v4(),
-          solicitacaoId: solAceita.id,
-          taskPrincipal: taskPrinc,
-          taskApoio: res.taskSelecionada,
-          tipoApoioId: solAceita.tipoApoioId,
-          autorizadoDireto: res.autorizadoDireto,
-          observacao: res.observacao,
-          createdBy: widget.usuarioAtualId,
-          atorNome: widget.usuarioAtualNome,
-        );
-      }
-      await _carregar();
-      widget.onAtualizarNotificacoes?.call();
-      if (mounted) {
+      final tasksLista = widget.controller.tasksConhecidas.values.toList();
+      final res = await showDialog<TaskApoioVincularResultado>(
+        context: context,
+        builder: (_) => TaskApoioVincularDialog(
+          taskPrincipalId: sol.taskSolicitanteId ?? sol.id,
+          divisaoPrincipalId: sol.divisaoSolicitanteId,
+          onBuscarAtividades: ({
+            String? termo,
+            String? regional,
+            String? divisao,
+            String? status,
+            int limit = 20,
+            int offset = 0,
+          }) async {
+            final q = (termo ?? '').trim().toLowerCase();
+            return tasksLista.where((t) {
+              if (t.id == sol.taskSolicitanteId) return false;
+              if (q.isEmpty) return true;
+              return t.tarefa.toLowerCase().contains(q) ||
+                  t.divisao.toLowerCase().contains(q);
+            }).toList();
+          },
+        ),
+      );
+      if (res == null || !mounted) return;
+      try {
+        final solAceita = await _garantirAceiteAntesDeVincular(sol);
+        final taskPrincipalId = solAceita.taskSolicitanteId;
+        if (taskPrincipalId != null && taskPrincipalId.isNotEmpty) {
+          final taskPrinc =
+              widget.controller.tasksConhecidas[taskPrincipalId] ??
+              Task(
+                id: taskPrincipalId,
+                tarefa: solAceita.taskSolicitanteTituloSnapshot,
+                dataInicio: TaskApoioFormatters.inicioVigente(solAceita),
+                dataFim: TaskApoioFormatters.fimVigente(solAceita),
+                status: 'PROG',
+                tipo: 'Manutenção',
+                coordenador: '',
+                regional: '',
+                divisao: '',
+              );
+          await widget.controller.service.vincularAtividadeExistente(
+            id: const Uuid().v4(),
+            solicitacaoId: solAceita.id,
+            taskPrincipal: taskPrinc,
+            taskApoio: res.taskSelecionada,
+            tipoApoioId: solAceita.tipoApoioId,
+            autorizadoDireto: res.autorizadoDireto,
+            observacao: res.observacao,
+            createdBy: widget.usuarioAtualId,
+            atorNome: widget.usuarioAtualNome,
+          );
+        }
+        if (!mounted) return;
+        await _carregar();
+        if (!mounted) return;
+        widget.onAtualizarNotificacoes?.call();
+        final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               taskPrincipalId != null && taskPrincipalId.isNotEmpty
                   ? 'Tarefa vinculada ao apoio com sucesso.'
                   : 'Solicitação aceita. Não foi possível criar vínculo porque a solicitação não possui tarefa principal.',
+              style: TextStyle(color: colors.successForeground),
             ),
-            backgroundColor: Colors.green,
+            backgroundColor: colors.success,
           ),
         );
+      } catch (e) {
+        debugPrint('⚠️ Erro ao vincular tarefa ao apoio: $e');
+        if (mounted) {
+          final colors = context.tfColors;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Não foi possível vincular a tarefa ao apoio.',
+                style: TextStyle(color: colors.dangerForeground),
+              ),
+              backgroundColor: colors.danger,
+            ),
+          );
+        }
       }
-    } catch (e) {
-      debugPrint('⚠️ Erro ao vincular tarefa ao apoio: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Não foi possível vincular a tarefa ao apoio.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+    } finally {
+      _acaoEmAndamento = false;
     }
   }
 
@@ -1065,168 +1160,198 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
   }
 
   Future<void> _abrirCriarAtividadeApoio(TaskApoioSolicitacao sol) async {
+    if (_acaoEmAndamento) return;
     if (widget.onCriarAtividadeApoio != null &&
         widget.controller.isModoDemonstracao) {
       widget.onCriarAtividadeApoio!({'solicitacao_id': sol.id});
       return;
     }
 
-    final inicio = TaskApoioFormatters.inicioVigente(sol);
-    final fim = TaskApoioFormatters.fimVigente(sol);
+    _acaoEmAndamento = true;
+    try {
+      final inicio = TaskApoioFormatters.inicioVigente(sol);
+      final fim = TaskApoioFormatters.fimVigente(sol);
 
-    if (!widget.controller.isModoDemonstracao) {
-      final novaTask = await showDialog<Task>(
-        context: context,
-        builder: (_) => TaskFormDialog(
-          startDate: inicio,
-          endDate: fim,
-          apoioSolicitacao: sol,
-        ),
-      );
-      if (novaTask == null || !mounted) return;
-      try {
-        final created = await TaskService().createTask(novaTask);
-        final solAceita = await _garantirAceiteAntesDeVincular(sol);
-        final taskPrincipalId = solAceita.taskSolicitanteId;
-        if (taskPrincipalId != null && taskPrincipalId.isNotEmpty) {
-          final taskPrinc =
-              widget.controller.tasksConhecidas[taskPrincipalId] ??
-              Task(
-                id: taskPrincipalId,
-                tarefa: solAceita.taskSolicitanteTituloSnapshot,
-                dataInicio: inicio,
-                dataFim: fim,
-                status: 'PROG',
-                tipo: 'Manutenção',
-                coordenador: '',
-                regional: '',
-                divisao: '',
-              );
-          await widget.controller.service.vincularAtividadeExistente(
-            id: const Uuid().v4(),
-            solicitacaoId: solAceita.id,
-            taskPrincipal: taskPrinc,
-            taskApoio: created,
-            tipoApoioId: solAceita.tipoApoioId,
-            autorizadoDireto: true,
-            observacao: 'Tarefa de apoio criada diretamente pela Central.',
-            createdBy: widget.usuarioAtualId,
-            atorNome: widget.usuarioAtualNome,
-          );
-        }
-        await _carregar();
-        widget.onAtualizarNotificacoes?.call();
-        if (mounted) {
+      if (!widget.controller.isModoDemonstracao) {
+        final novaTask = await showDialog<Task>(
+          context: context,
+          builder: (_) => TaskFormDialog(
+            startDate: inicio,
+            endDate: fim,
+            apoioSolicitacao: sol,
+          ),
+        );
+        if (novaTask == null || !mounted) return;
+        var taskCriada = false;
+        try {
+          final created = await TaskService().createTask(novaTask);
+          taskCriada = true;
+          final solAceita = await _garantirAceiteAntesDeVincular(sol);
+          final taskPrincipalId = solAceita.taskSolicitanteId;
+          if (taskPrincipalId != null && taskPrincipalId.isNotEmpty) {
+            final taskPrinc =
+                widget.controller.tasksConhecidas[taskPrincipalId] ??
+                Task(
+                  id: taskPrincipalId,
+                  tarefa: solAceita.taskSolicitanteTituloSnapshot,
+                  dataInicio: inicio,
+                  dataFim: fim,
+                  status: 'PROG',
+                  tipo: 'Manutenção',
+                  coordenador: '',
+                  regional: '',
+                  divisao: '',
+                );
+            await widget.controller.service.vincularAtividadeExistente(
+              id: const Uuid().v4(),
+              solicitacaoId: solAceita.id,
+              taskPrincipal: taskPrinc,
+              taskApoio: created,
+              tipoApoioId: solAceita.tipoApoioId,
+              autorizadoDireto: true,
+              observacao: 'Tarefa de apoio criada diretamente pela Central.',
+              createdBy: widget.usuarioAtualId,
+              atorNome: widget.usuarioAtualNome,
+            );
+          }
+          if (!mounted) return;
+          await _carregar();
+          if (!mounted) return;
+          widget.onAtualizarNotificacoes?.call();
+          final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
                 taskPrincipalId != null && taskPrincipalId.isNotEmpty
                     ? 'Tarefa de apoio criada e vinculada com sucesso.'
                     : 'Tarefa de apoio criada e solicitação aceita com sucesso.',
+                style: TextStyle(color: colors.successForeground),
               ),
-              backgroundColor: Colors.green,
+              backgroundColor: colors.success,
             ),
           );
+        } catch (e) {
+          debugPrint('⚠️ Erro ao criar e vincular tarefa de apoio: $e');
+          if (taskCriada && mounted) {
+            await _carregar();
+          }
+          if (mounted) {
+            final colors = context.tfColors;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  taskCriada
+                      ? 'Atividade criada, mas não foi possível concluir o vínculo do apoio.'
+                      : 'Não foi possível criar e vincular a tarefa de apoio.',
+                  style: TextStyle(color: colors.dangerForeground),
+                ),
+                backgroundColor: colors.danger,
+              ),
+            );
+          }
         }
-      } catch (e) {
-        debugPrint('⚠️ Erro ao criar e vincular tarefa de apoio: $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Não foi possível criar e vincular a tarefa de apoio.'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
+        return;
       }
-      return;
-    }
 
-    final tituloCtrl = TextEditingController(
-      text: 'Apoio: ${sol.descricao}',
-    );
-    final obsCtrl = TextEditingController(
-      text: 'Atendimento à atividade: ${sol.taskSolicitanteTituloSnapshot}',
-    );
+      final tituloCtrl = TextEditingController(
+        text: 'Apoio: ${sol.descricao}',
+      );
+      final obsCtrl = TextEditingController(
+        text: 'Atendimento à atividade: ${sol.taskSolicitanteTituloSnapshot}',
+      );
 
-    final confirmado = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Criar atividade de apoio'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Solicitação: ${sol.descricao}',
-                style: ctx.tfTypography.bodySmall.copyWith(
-                  color: ctx.tfColors.textSecondary,
+      try {
+        final confirmado = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Criar atividade de apoio'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Solicitação: ${sol.descricao}',
+                      style: ctx.tfTypography.bodySmall.copyWith(
+                        color: ctx.tfColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: tituloCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Título da atividade de apoio *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: obsCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Observações',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Período: ${TaskApoioFormatters.formatarPeriodoHumano(inicio, fim)}',
+                      style: ctx.tfTypography.labelSmall,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: tituloCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Título da atividade de apoio *',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancelar'),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: obsCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Observações',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Período: ${TaskApoioFormatters.formatarPeriodoHumano(inicio, fim)}',
-                style: ctx.tfTypography.labelSmall,
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Criar e vincular'),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Criar e vincular'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmado != true || !mounted) return;
-    try {
-      await widget.controller.criarAtividadeDeApoioEVincular(
-        solicitacao: sol,
-        titulo: tituloCtrl.text.trim().isEmpty
-            ? 'Apoio: ${sol.descricao}'
-            : tituloCtrl.text.trim(),
-        descricao: obsCtrl.text.trim(),
-        inicio: inicio,
-        fim: fim,
-        atorUsuarioId: widget.usuarioAtualId,
-        atorNome: widget.usuarioAtualNome,
-      );
-      await _carregar();
-      widget.onAtualizarNotificacoes?.call();
-    } catch (e) {
-      debugPrint('⚠️ Erro ao criar atividade de apoio (demo): $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Não foi possível criar a atividade de apoio.'),
-          ),
         );
+
+        if (confirmado != true || !mounted) return;
+        try {
+          await widget.controller.criarAtividadeDeApoioEVincular(
+            solicitacao: sol,
+            titulo: tituloCtrl.text.trim().isEmpty
+                ? 'Apoio: ${sol.descricao}'
+                : tituloCtrl.text.trim(),
+            descricao: obsCtrl.text.trim(),
+            inicio: inicio,
+            fim: fim,
+            atorUsuarioId: widget.usuarioAtualId,
+            atorNome: widget.usuarioAtualNome,
+          );
+          if (!mounted) return;
+          await _carregar();
+          if (!mounted) return;
+          widget.onAtualizarNotificacoes?.call();
+        } catch (e) {
+          debugPrint('⚠️ Erro ao criar atividade de apoio (demo): $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Não foi possível criar a atividade de apoio.'),
+              ),
+            );
+          }
+        }
+      } finally {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          tituloCtrl.dispose();
+          obsCtrl.dispose();
+        });
       }
+    } finally {
+      _acaoEmAndamento = false;
     }
   }
 
@@ -1244,8 +1369,8 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setStateDlg) => AlertDialog(
           title: const Text('Filtros avançados'),
-          content: SizedBox(
-            width: 440,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1261,7 +1386,10 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Todos')),
                       ...tipos.map(
-                        (t) => DropdownMenuItem(value: t.id, child: Text(t.nome)),
+                        (t) => DropdownMenuItem(
+                          value: t.id,
+                          child: Text(t.nome, overflow: TextOverflow.ellipsis),
+                        ),
                       ),
                     ],
                     onChanged: (v) => setStateDlg(() => tipoTmp = v),
@@ -1277,7 +1405,10 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Todas')),
                       ...TaskApoioSituacaoOperacional.values.map(
-                        (e) => DropdownMenuItem(value: e, child: Text(e.label)),
+                        (e) => DropdownMenuItem(
+                          value: e,
+                          child: Text(e.label, overflow: TextOverflow.ellipsis),
+                        ),
                       ),
                     ],
                     onChanged: (v) => setStateDlg(() => sitTmp = v),
@@ -1293,7 +1424,10 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Todas')),
                       ...TaskApoioCriticidade.values.map(
-                        (c) => DropdownMenuItem(value: c, child: Text(c.label)),
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c.label, overflow: TextOverflow.ellipsis),
+                        ),
                       ),
                     ],
                     onChanged: (v) => setStateDlg(() => critTmp = v),
@@ -1309,7 +1443,10 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Todas')),
                       ...TaskApoioPrioridade.values.map(
-                        (p) => DropdownMenuItem(value: p, child: Text(p.label)),
+                        (p) => DropdownMenuItem(
+                          value: p,
+                          child: Text(p.label, overflow: TextOverflow.ellipsis),
+                        ),
                       ),
                     ],
                     onChanged: (v) => setStateDlg(() => prioTmp = v),
@@ -1439,146 +1576,162 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                       )
                     : 'Todos os períodos';
 
+            final useMobileOuterScroll =
+                !isClaroEstreito && !isDesktop && tabIndex != 4;
+
+            final headerAndControls = <Widget>[
+              // 1. Cabeçalho corporativo compacto
+              _buildCabecalho(
+                context,
+                isMobile: isMobile,
+                isClaroEstreito: isClaroEstreito,
+                unidadeContexto: unidadeContexto,
+                periodoTexto: periodoTexto,
+              ),
+
+              if (widget.controller.isBackendProtegido)
+                _buildBannerProtegido(
+                  context,
+                  isClaroEstreito: isClaroEstreito,
+                )
+              else if (widget.controller.isModoDemonstracao)
+                _buildBannerDemo(
+                  context,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+
+              // 2. Indicadores Gerenciais (6 KPIs recolhíveis e consistentes)
+              if (!widget.controller.isBackendProtegido)
+                _buildIndicadoresSection(
+                  context,
+                  isMobile: isMobile,
+                  isClaroEstreito: isClaroEstreito,
+                  recebidas: recebidasList.length,
+                  enviadas: enviadasList.length,
+                  aguardando: aguardandoCount,
+                  aceitasSemProg: aceitasSemProgCount,
+                  programadas: programadasList.length,
+                  risco: riscoCount,
+                ),
+
+              // 3. Navegação por Abas
+              Container(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border(
+                    top: BorderSide(color: colors.borderSubtle),
+                    bottom: BorderSide(color: colors.borderSubtle),
+                  ),
+                ),
+                child: TabBar(
+                  controller: _tabController,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  labelPadding: isClaroEstreito
+                      ? const EdgeInsets.symmetric(horizontal: 12)
+                      : null,
+                  labelStyle: typo.labelMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                  tabs: [
+                    Tab(text: 'Recebidas (${recebidasList.length})'),
+                    Tab(text: 'Enviadas (${enviadasList.length})'),
+                    Tab(text: 'Programados (${programadasList.length})'),
+                    Tab(
+                      text: 'Pendências e riscos (${pendenciasList.length})',
+                    ),
+                    const Tab(text: 'Gestão & Reunião'),
+                  ],
+                ),
+              ),
+
+              // 4. Barra de Filtros Compacta (oculta na aba Gestão & Reunião)
+              if (tabIndex != 4 && !widget.controller.isBackendProtegido)
+                _buildBarraFiltros(
+                  context,
+                  isMobile: isMobile,
+                  isClaroEstreito: isClaroEstreito,
+                ),
+            ];
+
+            final mainWorkspace = _carregando
+                ? const Center(
+                    child: TFLoading(
+                      message: 'Carregando apoios operacionais...',
+                    ),
+                  )
+                : _erro != null
+                    ? Center(
+                        child: TFEmptyState(
+                          icon: Icons.cloud_off_outlined,
+                          title: 'Não foi possível carregar os apoios',
+                          description: _erro!,
+                          action: TFButton(
+                            label: 'Tentar novamente',
+                            variant: TFButtonVariant.secondary,
+                            onPressed: _carregar,
+                          ),
+                        ),
+                      )
+                    : tabIndex == 4
+                        ? ApoiosGerencialDashboardView(
+                            controller: widget.controller,
+                            solicitacoes: universo,
+                            situacoes: _situacoes,
+                            usuarioAtualId: widget.usuarioAtualId,
+                            usuarioAtualNome: widget.usuarioAtualNome,
+                            divisaoAtualId: widget.divisaoAtualId,
+                            onSelecionarIndicador: (cat) {
+                              _tabController.animateTo(3);
+                              setState(() {
+                                _filtroKpiAtivo = cat == 'emRisco'
+                                    ? 'risco'
+                                    : (cat == 'aceitosSemProg'
+                                        ? 'aceitos_sem_prog'
+                                        : null);
+                              });
+                            },
+                            onAbrirAtividade: widget.onAbrirAtividade,
+                          )
+                        : (isDesktop && !isClaroEstreito)
+                            ? _buildDesktopWorkspace(
+                                context,
+                                itensPagina: itensPagina,
+                                totalItens: listaFiltrada.length,
+                                paginaAtual: paginaSegura,
+                                totalPaginas: totalPaginas,
+                                selecionada: selecionada,
+                              )
+                            : _buildMobileList(
+                                context,
+                                itensPagina: itensPagina,
+                                totalItens: listaFiltrada.length,
+                                paginaAtual: paginaSegura,
+                                totalPaginas: totalPaginas,
+                                isClaroEstreito: isClaroEstreito,
+                                shrinkWrapList: useMobileOuterScroll,
+                              );
+
             return Container(
               color: colors.background,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 1. Cabeçalho corporativo compacto
-                  _buildCabecalho(
-                    context,
-                    isMobile: isMobile,
-                    isClaroEstreito: isClaroEstreito,
-                    unidadeContexto: unidadeContexto,
-                    periodoTexto: periodoTexto,
-                  ),
-
-                  if (widget.controller.isBackendProtegido)
-                    _buildBannerProtegido(
-                      context,
-                      isClaroEstreito: isClaroEstreito,
+              child: useMobileOuterScroll
+                  ? SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ...headerAndControls,
+                          mainWorkspace,
+                        ],
+                      ),
                     )
-                  else if (widget.controller.isModoDemonstracao)
-                    _buildBannerDemo(
-                      context,
-                      isClaroEstreito: isClaroEstreito,
-                    ),
-
-                  // 2. Indicadores Gerenciais (6 KPIs recolhíveis e consistentes)
-                  if (!widget.controller.isBackendProtegido)
-                    _buildIndicadoresSection(
-                      context,
-                      isMobile: isMobile,
-                      isClaroEstreito: isClaroEstreito,
-                      recebidas: recebidasList.length,
-                      enviadas: enviadasList.length,
-                      aguardando: aguardandoCount,
-                      aceitasSemProg: aceitasSemProgCount,
-                      programadas: programadasList.length,
-                      risco: riscoCount,
-                    ),
-
-                  // 3. Navegação por Abas
-                  Container(
-                    decoration: BoxDecoration(
-                      color: colors.surface,
-                      border: Border(
-                        top: BorderSide(color: colors.borderSubtle),
-                        bottom: BorderSide(color: colors.borderSubtle),
-                      ),
-                    ),
-                    child: TabBar(
-                      controller: _tabController,
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      labelPadding: isClaroEstreito
-                          ? const EdgeInsets.symmetric(horizontal: 12)
-                          : null,
-                      labelStyle: typo.labelMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                      tabs: [
-                        Tab(text: 'Recebidas (${recebidasList.length})'),
-                        Tab(text: 'Enviadas (${enviadasList.length})'),
-                        Tab(text: 'Programados (${programadasList.length})'),
-                        Tab(
-                          text:
-                              'Pendências e riscos (${pendenciasList.length})',
-                        ),
-                        const Tab(text: 'Gestão & Reunião'),
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ...headerAndControls,
+                        Expanded(child: mainWorkspace),
                       ],
                     ),
-                  ),
-
-                  // 4. Barra de Filtros Compacta (oculta na aba Gestão & Reunião)
-                  if (tabIndex != 4 && !widget.controller.isBackendProtegido)
-                    _buildBarraFiltros(
-                      context,
-                      isMobile: isMobile,
-                      isClaroEstreito: isClaroEstreito,
-                    ),
-
-                  // 5. Área de Trabalho Principal
-                  Expanded(
-                    child: _carregando
-                        ? const Center(
-                            child: TFLoading(
-                              message: 'Carregando apoios operacionais...',
-                            ),
-                          )
-                        : _erro != null
-                            ? Center(
-                                child: TFEmptyState(
-                                  icon: Icons.cloud_off_outlined,
-                                  title: 'Não foi possível carregar os apoios',
-                                  description: _erro!,
-                                  action: TFButton(
-                                    label: 'Tentar novamente',
-                                    variant: TFButtonVariant.secondary,
-                                    onPressed: _carregar,
-                                  ),
-                                ),
-                              )
-                            : tabIndex == 4
-                                ? ApoiosGerencialDashboardView(
-                                    controller: widget.controller,
-                                    solicitacoes: universo,
-                                    situacoes: _situacoes,
-                                    usuarioAtualId: widget.usuarioAtualId,
-                                    usuarioAtualNome: widget.usuarioAtualNome,
-                                    divisaoAtualId: widget.divisaoAtualId,
-                                    onSelecionarIndicador: (cat) {
-                                      _tabController.animateTo(3);
-                                      setState(() {
-                                        _filtroKpiAtivo = cat == 'emRisco'
-                                            ? 'risco'
-                                            : (cat == 'aceitosSemProg'
-                                                ? 'aceitos_sem_prog'
-                                                : null);
-                                      });
-                                    },
-                                    onAbrirAtividade: widget.onAbrirAtividade,
-                                  )
-                                : (isDesktop && !isClaroEstreito)
-                                    ? _buildDesktopWorkspace(
-                                        context,
-                                        itensPagina: itensPagina,
-                                        totalItens: listaFiltrada.length,
-                                        paginaAtual: paginaSegura,
-                                        totalPaginas: totalPaginas,
-                                        selecionada: selecionada,
-                                      )
-                                    : _buildMobileList(
-                                        context,
-                                        itensPagina: itensPagina,
-                                        totalItens: listaFiltrada.length,
-                                        paginaAtual: paginaSegura,
-                                        totalPaginas: totalPaginas,
-                                        isClaroEstreito: isClaroEstreito,
-                                      ),
-                  ),
-                ],
-              ),
             );
           },
         );
@@ -1767,9 +1920,15 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
               children: [
                 FilledButton.icon(
                   onPressed: () async {
-                    final ok = await ApoiosReauthDialog.show(context);
-                    if (ok && mounted) {
-                      await _carregar();
+                    if (_acaoEmAndamento) return;
+                    _acaoEmAndamento = true;
+                    try {
+                      final ok = await ApoiosReauthDialog.show(context);
+                      if (ok && mounted) {
+                        await _carregar();
+                      }
+                    } finally {
+                      _acaoEmAndamento = false;
                     }
                   },
                   icon: const Icon(Icons.lock_open_outlined, size: 16),
@@ -1794,8 +1953,27 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                 if (TaskApoioDemoFixtures.isDevDemoAllowed)
                   OutlinedButton(
                     onPressed: () async {
-                      await widget.controller.ativarModoDemonstracaoDev();
-                      await _carregar();
+                      if (_acaoEmAndamento) return;
+                      _acaoEmAndamento = true;
+                      final messenger = ScaffoldMessenger.of(this.context);
+                      try {
+                        await widget.controller.ativarModoDemonstracaoDev();
+                        if (!mounted) return;
+                        await _carregar();
+                      } catch (e) {
+                        debugPrint('⚠️ Erro ao ativar modo demo DEV: $e');
+                        if (mounted) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Não foi possível ativar o modo demonstração.',
+                              ),
+                            ),
+                          );
+                        }
+                      } finally {
+                        _acaoEmAndamento = false;
+                      }
                     },
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.textPrimary,
@@ -1845,9 +2023,15 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
             variant: TFButtonVariant.primary,
             size: TFButtonSize.small,
             onPressed: () async {
-              final ok = await ApoiosReauthDialog.show(context);
-              if (ok && mounted) {
-                await _carregar();
+              if (_acaoEmAndamento) return;
+              _acaoEmAndamento = true;
+              try {
+                final ok = await ApoiosReauthDialog.show(context);
+                if (ok && mounted) {
+                  await _carregar();
+                }
+              } finally {
+                _acaoEmAndamento = false;
               }
             },
           ),
@@ -1857,8 +2041,27 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
               variant: TFButtonVariant.secondary,
               size: TFButtonSize.small,
               onPressed: () async {
-                await widget.controller.ativarModoDemonstracaoDev();
-                await _carregar();
+                if (_acaoEmAndamento) return;
+                _acaoEmAndamento = true;
+                final messenger = ScaffoldMessenger.of(this.context);
+                try {
+                  await widget.controller.ativarModoDemonstracaoDev();
+                  if (!mounted) return;
+                  await _carregar();
+                } catch (e) {
+                  debugPrint('⚠️ Erro ao ativar modo demo DEV: $e');
+                  if (mounted) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Não foi possível ativar o modo demonstração.',
+                        ),
+                      ),
+                    );
+                  }
+                } finally {
+                  _acaoEmAndamento = false;
+                }
               },
             ),
         ],
@@ -2133,13 +2336,15 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                       color: colors.textSecondary,
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      _indicadoresExpandidos
-                          ? 'Indicadores do período'
-                          : 'Mostrar indicadores do período',
-                      style: typo.labelSmall.copyWith(
-                        color: colors.textSecondary,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        _indicadoresExpandidos
+                            ? 'Indicadores do período'
+                            : 'Mostrar indicadores do período',
+                        style: typo.labelSmall.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -2363,9 +2568,11 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
         runSpacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SizedBox(
-            width: isMobile ? double.infinity : 250,
-            height: 38,
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: isMobile ? double.infinity : 250,
+              minHeight: 38,
+            ),
             child: TextField(
               controller: _buscaCtrl,
               onChanged: (_) => setState(() => _paginaAtual = 0),
@@ -2881,12 +3088,14 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                                       : colors.textPrimary,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  secundarias[i].label,
-                                  style: TextStyle(
-                                    color: secundarias[i].isDestructive
-                                        ? colors.danger
-                                        : colors.textPrimary,
+                                Flexible(
+                                  child: Text(
+                                    secundarias[i].label,
+                                    style: TextStyle(
+                                      color: secundarias[i].isDestructive
+                                          ? colors.danger
+                                          : colors.textPrimary,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2918,6 +3127,7 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
     required int paginaAtual,
     required int totalPaginas,
     bool isClaroEstreito = false,
+    bool shrinkWrapList = false,
   }) {
     final colors = context.tfColors;
     final typo = context.tfTypography;
@@ -2938,14 +3148,13 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
       );
     }
 
-    return Column(
-      children: [
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(12),
-            itemCount: itensPagina.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (ctx, i) {
+    final listWidget = ListView.separated(
+      shrinkWrap: shrinkWrapList,
+      physics: shrinkWrapList ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.all(12),
+      itemCount: itensPagina.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (ctx, i) {
               final s = itensPagina[i];
               final sit = _situacoes[s.id];
               final info = sit != null
@@ -3034,23 +3243,15 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                           : MainAxisAlignment.start,
                       children: [
                         if (principal != null)
-                          isClaroEstreito
-                              ? Flexible(
-                                  child: TFButton(
-                                    label: principal.label,
-                                    leadingIcon: principal.icon,
-                                    variant: TFButtonVariant.secondary,
-                                    size: TFButtonSize.small,
-                                    onPressed: principal.onPressed,
-                                  ),
-                                )
-                              : TFButton(
-                                  label: principal.label,
-                                  leadingIcon: principal.icon,
-                                  variant: TFButtonVariant.secondary,
-                                  size: TFButtonSize.small,
-                                  onPressed: principal.onPressed,
-                                )
+                          Flexible(
+                            child: TFButton(
+                              label: principal.label,
+                              leadingIcon: principal.icon,
+                              variant: TFButtonVariant.secondary,
+                              size: TFButtonSize.small,
+                              onPressed: principal.onPressed,
+                            ),
+                          )
                         else if (isClaroEstreito)
                           const SizedBox.shrink(),
                         if (!isClaroEstreito) const Spacer(),
@@ -3072,8 +3273,12 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
                 ),
               );
             },
-          ),
-        ),
+          );
+
+    return Column(
+      mainAxisSize: shrinkWrapList ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        if (shrinkWrapList) listWidget else Expanded(child: listWidget),
         _buildPaginacao(
           context,
           totalItens: totalItens,
@@ -3188,6 +3393,8 @@ class _CentralApoiosViewState extends State<CentralApoiosView>
             const SizedBox(width: 8),
             DropdownButton<CentralApoiosOrdenacao>(
               value: _ordenacao,
+              dropdownColor: colors.surfaceElevated,
+              iconEnabledColor: colors.textSecondary,
               underline: const SizedBox.shrink(),
               style: typo.labelSmall.copyWith(color: colors.textPrimary),
               items: CentralApoiosOrdenacao.values

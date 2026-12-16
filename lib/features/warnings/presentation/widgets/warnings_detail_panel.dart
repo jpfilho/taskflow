@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../../../design_system/taskflow_design_system.dart';
 import '../../data/models/task_warning.dart';
 import '../../../../services/theme_service.dart';
 import '../../../../utils/clipboard_helper.dart';
 import 'warning_severity_theme.dart';
-import '../../../../utils/conflict_detection.dart';
 import '../../../../models/task.dart';
 
 /// Painel lateral de alertas da tarefa (layout referência: Task Alert Side Panel).
@@ -51,14 +51,12 @@ class WarningsDetailPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.tfColors;
     final isClaroMobile = _isClaroMobile(context);
-    final bg = isDark ? const Color(0xFF111827) : const Color(0xFFF9FAFB);
-    final surface = isDark ? const Color(0xFF1F2937) : Colors.white;
-    final borderColor = isDark
-        ? const Color(0xFF374151)
-        : const Color(0xFFE5E7EB);
-    final primaryColor = const Color(0xFF1A56DB);
+    final bg = colors.background;
+    final surface = colors.surface;
+    final borderColor = colors.borderDefault;
+    final primaryColor = colors.primary;
 
     return Container(
       constraints: const BoxConstraints(maxWidth: _panelMaxWidth),
@@ -151,6 +149,9 @@ class WarningsDetailPanel extends StatelessWidget {
                   ),
                 ...warnings.map(
                   (w) => _WarningCard(
+                    key: ValueKey(
+                      '${w.taskId}_${w.warningCode}_${w.message.hashCode}',
+                    ),
                     warning: w,
                     isClaroMobile: isClaroMobile,
                   ),
@@ -160,7 +161,11 @@ class WarningsDetailPanel extends StatelessWidget {
                     debugTaskStatus != null ||
                     debugTaskStatusId != null)
                   _buildDebugSection(context),
-                _buildNoOtherAlerts(theme, isClaroMobile: isClaroMobile),
+                _buildNoOtherAlerts(
+                  context,
+                  theme,
+                  isClaroMobile: isClaroMobile,
+                ),
                 if (actionButtons.isNotEmpty && !pinFooter) ...[
                   SizedBox(height: isClaroMobile ? 8 : 16),
                   _buildInlineActionsSection(
@@ -205,228 +210,6 @@ class WarningsDetailPanel extends StatelessWidget {
     );
   }
 
-  /// Monta um bloco adicional quando for conflito de executores (W3),
-  /// usando a mesma lógica do Gantt para listar TODOS os executores em conflito,
-  /// agrupados por dia do período de execução da tarefa.
-  Widget? _buildConflictEnrichment(BuildContext context) {
-    if (warnings.isEmpty) return null;
-    // Encontrar primeiro warning W3 (conflito de executor)
-    final w = warnings.firstWhere(
-      (x) =>
-          x.warningCode.toUpperCase().startsWith('W3') ||
-          x.message.toLowerCase().contains('conflito de executor'),
-      orElse: () => const TaskWarning(
-        taskId: '',
-        warningCode: '',
-        severity: 'LOW',
-        message: '',
-        fixHint: '',
-      ),
-    );
-    if (w.taskId.isEmpty) return null;
-    if (task == null || allTasks == null || allTasks!.isEmpty) return null;
-    final execIds = ConflictDetection.getExecutorIdsForTask(task!);
-    if (execIds.isEmpty) return null;
-
-    // Mapa id->nome para exibição
-    final idToName = <String, String>{};
-    for (final t in allTasks!) {
-      for (final ep in t.executorPeriods) {
-        if (ep.executorId.trim().isNotEmpty &&
-            ep.executorNome.trim().isNotEmpty) {
-          idToName[ep.executorId.trim()] = ep.executorNome.trim();
-          idToName[ep.executorNome.trim()] = ep.executorNome.trim();
-        }
-      }
-      for (final name in t.executores) {
-        if (name.trim().isNotEmpty) idToName[name.trim()] = name.trim();
-      }
-      if (t.executor.isNotEmpty) {
-        for (final name in t.executor.split(',')) {
-          if (name.trim().isNotEmpty) idToName[name.trim()] = name.trim();
-        }
-      }
-    }
-
-    // Descobrir o range de execução (somente EXECUCAO)
-    DateTime? minStart;
-    DateTime? maxEnd;
-    for (final ep in task!.executorPeriods) {
-      for (final p in ep.periods) {
-        if (p.tipoPeriodo.toUpperCase() != 'EXECUCAO') continue;
-        minStart = (minStart == null || p.dataInicio.isBefore(minStart))
-            ? p.dataInicio
-            : minStart;
-        maxEnd = (maxEnd == null || p.dataFim.isAfter(maxEnd))
-            ? p.dataFim
-            : maxEnd;
-      }
-    }
-    if (minStart == null || maxEnd == null) {
-      for (final s in task!.ganttSegments) {
-        if (s.tipoPeriodo.toUpperCase() != 'EXECUCAO') continue;
-        minStart = (minStart == null || s.dataInicio.isBefore(minStart))
-            ? s.dataInicio
-            : minStart;
-        maxEnd = (maxEnd == null || s.dataFim.isAfter(maxEnd))
-            ? s.dataFim
-            : maxEnd;
-      }
-    }
-    if (minStart == null || maxEnd == null) return null;
-
-    // Coletar conflitos por dia → nome → descrições
-    final dayToNameToDescs = <DateTime, Map<String, List<String>>>{};
-    var current = DateTime(minStart.year, minStart.month, minStart.day);
-    final endDay = DateTime(maxEnd.year, maxEnd.month, maxEnd.day);
-    while (!current.isAfter(endDay)) {
-      final namesToDescs = <String, List<String>>{};
-      for (final id in execIds) {
-        if (!ConflictDetection.hasConflictOnDayForExecutor(
-          allTasks!,
-          current,
-          id,
-        )) {
-          continue;
-        }
-        final descs = ConflictDetection.getConflictDescriptionsForDay(
-          allTasks!,
-          current,
-          id,
-          allTasks: allTasks!,
-        )..sort();
-        if (descs.isEmpty) continue;
-        final display = _displayName(idToName, id);
-        if (display.isEmpty) continue;
-        namesToDescs[display] = descs;
-      }
-      if (namesToDescs.isNotEmpty) {
-        dayToNameToDescs[current] = namesToDescs;
-      }
-      current = current.add(const Duration(days: 1));
-    }
-    if (dayToNameToDescs.isEmpty) return null;
-
-    // Renderização: título + blocos por dia + bullets por executor
-    final theme = Theme.of(context);
-    final daysSorted = dayToNameToDescs.keys.toList()..sort();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: theme.colorScheme.outline.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'EXECUTORES EM CONFLITO',
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.onSurfaceVariant,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 8),
-          // Resumo: total de dias e chips com contagem de executores por dia
-          Text(
-            '${daysSorted.length} dia(s) com conflito',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final d in daysSorted)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: theme.colorScheme.outline.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    '${_formatDate(d)} · ${dayToNameToDescs[d]!.length} exec',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...daysSorted.map((d) {
-            final entries = dayToNameToDescs[d]!.entries.toList()
-              ..sort((a, b) => a.key.compareTo(b.key));
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _formatDate(d),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  ...entries.map(
-                    (e) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('• '),
-                          Expanded(
-                            child: Text(
-                              '${e.key}: ${e.value.join(' ; ')}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurface,
-                                height: 1.3,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  String _displayName(Map<String, String> idToName, String idOrName) {
-    final t = idOrName.trim();
-    if (t.isEmpty) return '';
-    // Se for UUID e existir mapeamento, usa nome; caso contrário, usa o próprio valor
-    final uuidRegex = RegExp(
-      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-    );
-    if (uuidRegex.hasMatch(t)) return idToName[t] ?? '';
-    return idToName[t] ?? t;
-  }
-
-  String _formatDate(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-
   Widget _buildHeader(
     BuildContext context,
     Color borderColor, {
@@ -464,7 +247,9 @@ class WarningsDetailPanel extends StatelessWidget {
             height: isCompactHeader ? 24 : 32,
             child: Icon(
               Icons.warning_amber_rounded,
-              color: isClaroMobile ? Colors.amber.shade700 : Colors.amber,
+              color: isClaroMobile
+                  ? Colors.amber.shade700
+                  : context.tfColors.warning,
               size: isCompactHeader ? 22 : 28,
             ),
           ),
@@ -496,13 +281,13 @@ class WarningsDetailPanel extends StatelessWidget {
               style: isClaroMobile
                   ? IconButton.styleFrom(
                       foregroundColor: theme.colorScheme.onSurface,
-                      backgroundColor: Colors.white,
+                      backgroundColor: context.tfColors.surface,
                       side: BorderSide(color: borderColor),
                       minimumSize: const Size(48, 48),
                       tapTargetSize: MaterialTapTargetSize.padded,
                     )
                   : IconButton.styleFrom(
-                      foregroundColor: theme.colorScheme.onSurfaceVariant,
+                      foregroundColor: context.tfColors.textSecondary,
                     ),
               tooltip: 'Fechar',
             ),
@@ -543,23 +328,26 @@ class WarningsDetailPanel extends StatelessWidget {
 
   Widget _buildDebugSection(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = context.tfColors;
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
-      child: Theme(
-        data: theme.copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
           initiallyExpanded: false,
           tilePadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
           leading: Icon(
             Icons.bug_report_outlined,
             size: 20,
-            color: theme.colorScheme.outline,
+            color: colors.textSecondary,
           ),
           title: Text(
             'Debug (tarefa na lista do app)',
             style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.outline,
+              color: colors.textSecondary,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -577,23 +365,26 @@ class WarningsDetailPanel extends StatelessWidget {
             Text(
               'W5 só deve aparecer se status = PROG. Se status = RPGR aqui mas o alerta mostra PROG, o banco ainda tem PROG (salve de novo). Se statusId aponta para RPGR mas status = PROG, ao salvar o app envia status=RPGR.',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
+                color: colors.textSecondary,
                 fontStyle: FontStyle.italic,
               ),
             ),
           ],
+        ),
         ),
       ),
     );
   }
 
   Widget _buildNoOtherAlerts(
+    BuildContext context,
     ThemeData theme, {
     required bool isClaroMobile,
   }) {
+    final colors = context.tfColors;
     final mutedColor = isClaroMobile
         ? theme.colorScheme.onSurfaceVariant
-        : theme.colorScheme.outline;
+        : colors.textSecondary;
     return Center(
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: isClaroMobile ? 20 : 32),
@@ -636,7 +427,7 @@ class WarningsDetailPanel extends StatelessWidget {
           ),
           style: FilledButton.styleFrom(
             backgroundColor: primaryColor,
-            foregroundColor: Colors.white,
+            foregroundColor: context.tfColors.primaryForeground,
             minimumSize: isClaroMobile ? const Size(0, 48) : null,
             tapTargetSize: isClaroMobile ? MaterialTapTargetSize.padded : null,
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -734,11 +525,8 @@ class WarningsDetailPanel extends StatelessWidget {
     List<Widget> actionButtons, {
     required bool isClaroMobile,
   }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final footerBg = isDark
-        ? const Color(0xFF1F2937).withValues(alpha: 0.5)
-        : const Color(0xFFF9FAFB);
+    final colors = context.tfColors;
+    final footerBg = colors.surfaceSecondary;
 
     final buttonsColumn = Column(
       mainAxisSize: MainAxisSize.min,
@@ -768,7 +556,11 @@ class _WarningCard extends StatefulWidget {
   final TaskWarning warning;
   final bool isClaroMobile;
 
-  const _WarningCard({required this.warning, this.isClaroMobile = false});
+  const _WarningCard({
+    super.key,
+    required this.warning,
+    this.isClaroMobile = false,
+  });
 
   @override
   State<_WarningCard> createState() => _WarningCardState();
@@ -804,15 +596,22 @@ class _WarningCardState extends State<_WarningCard> {
     final bgColor = WarningSeverityTheme.backgroundColorForSeverity(w.severity);
     final severityLabel = WarningSeverityTheme.labelForSeverity(w.severity);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = context.tfColors;
     final isClaroMobile = widget.isClaroMobile;
 
     Color borderColor;
     Color cardBg;
     if (severity == 'HIGH') {
-      borderColor = isDark ? Colors.red.shade900 : Colors.red.shade200;
+      borderColor = isDark ? colors.danger : Colors.red.shade200;
       cardBg = isDark
-          ? Colors.red.shade900.withValues(alpha: 0.2)
+          ? colors.dangerBackground
           : Colors.red.shade50.withValues(alpha: 0.5);
+    } else if (isDark) {
+      borderColor = (severity == 'MEDIUM' ? colors.warning : colors.info)
+          .withValues(alpha: 0.45);
+      cardBg = severity == 'MEDIUM'
+          ? colors.warningBackground
+          : (severity == 'LOW' ? colors.surfaceElevated : colors.surfaceSecondary);
     } else {
       borderColor = color.withValues(alpha: 0.5);
       cardBg = bgColor;
@@ -848,23 +647,25 @@ class _WarningCardState extends State<_WarningCard> {
               ),
             ),
             if (_expanded) ...[
-              SizedBox(height: isClaroMobile ? 16 : 24),
-              Text(
-                'COMO RESOLVER',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  letterSpacing: 1.2,
+              if (w.fixHint.trim().isNotEmpty) ...[
+                SizedBox(height: isClaroMobile ? 16 : 24),
+                Text(
+                  'COMO RESOLVER',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    letterSpacing: 1.2,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                w.fixHint,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  height: 1.4,
+                const SizedBox(height: 8),
+                Text(
+                  w.fixHint,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
                 ),
-              ),
+              ],
               // Para conflitos de executores (W3) e de frota, não repetir "Dados relevantes";
               // os detalhes ricos ficam apenas no tooltip do Gantt.
               if (!isExecConflict &&
@@ -991,50 +792,78 @@ class _WarningCardState extends State<_WarningCard> {
       );
     }
 
+    final colors = context.tfColors;
+    final nonClaroBadgeFg = isDark
+        ? (severity == 'MEDIUM'
+              ? colors.warning
+              : (severity == 'LOW' ? colors.warning : colors.info))
+        : _claroBadgeTextColor(severity, colors.textPrimary);
+
     return InkWell(
       onTap: () => setState(() => _expanded = !_expanded),
       borderRadius: BorderRadius.circular(8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: severity == 'HIGH'
-                  ? (isDark ? Colors.red.shade900 : Colors.red.shade100)
-                  : color.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              warning.warningCode,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: severity == 'HIGH'
-                    ? (isDark ? Colors.red.shade200 : Colors.red.shade700)
-                    : color,
-              ),
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: severity == 'HIGH'
+                        ? (isDark ? colors.dangerBackground : Colors.red.shade100)
+                        : (isDark
+                              ? colors.surfaceSecondary
+                              : color.withValues(alpha: 0.2)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    warning.warningCode,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: severity == 'HIGH'
+                          ? (isDark ? colors.danger : Colors.red.shade800)
+                          : nonClaroBadgeFg,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: severity == 'HIGH'
+                        ? Colors.red.shade700
+                        : (isDark
+                              ? colors.surfaceSecondary
+                              : color.withValues(alpha: 0.28)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    severityLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: severity == 'HIGH'
+                          ? Colors.white
+                          : nonClaroBadgeFg,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: severity == 'HIGH'
-                  ? Colors.red.shade500
-                  : color.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              severityLabel,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: severity == 'HIGH' ? Colors.white : color,
-                letterSpacing: 0.5,
-              ),
-            ),
-          ),
-          const Spacer(),
+          const SizedBox(width: 8),
           Icon(
             _expanded ? Icons.expand_less : Icons.expand_more,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1066,27 +895,33 @@ class _DebugRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = context.tfColors;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-                fontWeight: FontWeight.w500,
+          Flexible(
+            flex: 2,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ),
+          const SizedBox(width: 8),
           Expanded(
+            flex: 3,
             child: SelectableText(
               value,
               style: theme.textTheme.bodySmall?.copyWith(
                 fontFamily: 'monospace',
-                color: theme.colorScheme.onSurface,
+                color: colors.textPrimary,
               ),
             ),
           ),
@@ -1117,7 +952,8 @@ class _DetailRowState extends State<_DetailRow> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final primaryColor = const Color(0xFF1A56DB);
+    final primaryColor = context.tfColors.primary;
+    final canCopy = widget.value.trim().isNotEmpty;
 
     if (widget.isClaroMobile) {
       return Container(
@@ -1155,28 +991,30 @@ class _DetailRowState extends State<_DetailRow> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            IconButton(
-              onPressed: () {
-                ClipboardHelper.copyAndNotify(
-                  context,
-                  widget.value,
-                  successMessage: 'Copiado',
-                  duration: const Duration(seconds: 1),
-                );
-              },
-              icon: Icon(Icons.copy_outlined, size: 20, color: primaryColor),
-              style: IconButton.styleFrom(
-                padding: const EdgeInsets.all(12),
-                minimumSize: const Size(48, 48),
-                tapTargetSize: MaterialTapTargetSize.padded,
-                backgroundColor: primaryColor.withValues(alpha: 0.08),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+            if (canCopy) ...[
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: () {
+                  ClipboardHelper.copyAndNotify(
+                    context,
+                    widget.value,
+                    successMessage: 'Copiado',
+                    duration: const Duration(seconds: 1),
+                  );
+                },
+                icon: Icon(Icons.copy_outlined, size: 20, color: primaryColor),
+                style: IconButton.styleFrom(
+                  padding: const EdgeInsets.all(12),
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  backgroundColor: primaryColor.withValues(alpha: 0.08),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
+                tooltip: 'Copiar',
               ),
-              tooltip: 'Copiar',
-            ),
+            ],
           ],
         ),
       );
@@ -1198,6 +1036,7 @@ class _DetailRowState extends State<_DetailRow> {
                 ),
               ),
             ),
+            const SizedBox(width: 8),
             Expanded(
               flex: 2,
               child: Row(
@@ -1212,34 +1051,36 @@ class _DetailRowState extends State<_DetailRow> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  AnimatedOpacity(
-                    opacity: _hover ? 1 : 0,
-                    duration: const Duration(milliseconds: 150),
-                    child: IconButton(
-                      onPressed: () {
-                        ClipboardHelper.copyAndNotify(
-                          context,
-                          widget.value,
-                          successMessage: 'Copiado',
-                          duration: const Duration(seconds: 1),
-                        );
-                      },
-                      icon: Icon(
-                        Icons.copy_outlined,
-                        size: 18,
-                        color: primaryColor,
+                  if (canCopy) ...[
+                    const SizedBox(width: 4),
+                    AnimatedOpacity(
+                      opacity: _hover ? 1 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: IconButton(
+                        onPressed: () {
+                          ClipboardHelper.copyAndNotify(
+                            context,
+                            widget.value,
+                            successMessage: 'Copiado',
+                            duration: const Duration(seconds: 1),
+                          );
+                        },
+                        icon: Icon(
+                          Icons.copy_outlined,
+                          size: 18,
+                          color: primaryColor,
+                        ),
+                        style: IconButton.styleFrom(
+                          padding: const EdgeInsets.all(4),
+                          minimumSize: const Size(32, 32),
+                          backgroundColor: _hover
+                              ? primaryColor.withValues(alpha: 0.1)
+                              : null,
+                        ),
+                        tooltip: 'Copiar',
                       ),
-                      style: IconButton.styleFrom(
-                        padding: const EdgeInsets.all(4),
-                        minimumSize: const Size(32, 32),
-                        backgroundColor: _hover
-                            ? primaryColor.withValues(alpha: 0.1)
-                            : null,
-                      ),
-                      tooltip: 'Copiar',
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
