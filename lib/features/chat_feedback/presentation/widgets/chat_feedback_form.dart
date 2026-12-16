@@ -46,11 +46,42 @@ class _ChatFeedbackFormState extends State<ChatFeedbackForm> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialData != null) {
-      _statusExecucao = widget.initialData!['status'] ?? 'NÃO INFORMADO';
-      _percentual = widget.initialData!['percentual']?.toDouble() ?? 0.0;
-      _motivoNaoExecucao = widget.initialData!['motivoNaoExecucao'];
-      _commentController.text = widget.initialData!['comentario'] ?? '';
+    _syncFromWidget(resetComment: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatFeedbackForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.itemInfo['id'] != widget.itemInfo['id'] ||
+        oldWidget.initialData != widget.initialData) {
+      _syncFromWidget(resetComment: true);
+    }
+  }
+
+  void _syncFromWidget({bool resetComment = false}) {
+    final data = widget.initialData;
+    if (data == null) {
+      _statusExecucao = 'NÃO INFORMADO';
+      _percentual = 0.0;
+      _motivoNaoExecucao = null;
+      if (resetComment) _commentController.text = '';
+      return;
+    }
+    final rawStatus = data['status']?.toString();
+    _statusExecucao = _statusOptions.contains(rawStatus)
+        ? rawStatus!
+        : 'NÃO INFORMADO';
+    final rawPct = data['percentual'];
+    final parsedPct = rawPct is num
+        ? rawPct.toDouble()
+        : double.tryParse(rawPct?.toString() ?? '') ?? 0.0;
+    _percentual = parsedPct.clamp(0.0, 100.0).toDouble();
+    final rawMotivo = data['motivoNaoExecucao']?.toString();
+    _motivoNaoExecucao = _motivoOptions.contains(rawMotivo)
+        ? rawMotivo
+        : null;
+    if (resetComment) {
+      _commentController.text = data['comentario']?.toString() ?? '';
     }
   }
 
@@ -169,6 +200,12 @@ class _ChatFeedbackFormState extends State<ChatFeedbackForm> {
                       _motivoNaoExecucao = null;
                     } else if (val == 'NÃO') {
                       _percentual = 0;
+                    } else if (val == 'PARCIAL') {
+                      if (_percentual >= 100) {
+                        _percentual = 99;
+                      }
+                    } else if (val == 'NÃO INFORMADO') {
+                      _motivoNaoExecucao = null;
                     }
                   });
                   _notifyChanges();
@@ -377,17 +414,18 @@ class _ChatFeedbackFormState extends State<ChatFeedbackForm> {
               children: [
                 Text(
                   widget.refType == 'NOTA'
-                      ? 'Nota ${widget.itemInfo['nota']}'
-                      : 'Ordem ${widget.itemInfo['ordem']}',
+                      ? 'Nota ${widget.itemInfo['nota'] ?? '-'}'
+                      : 'Ordem ${widget.itemInfo['ordem'] ?? '-'}',
                   style: typography.sectionTitle.copyWith(
                     color: colors.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (widget.itemInfo['descricao'] != null) ...[
+                if (widget.itemInfo['descricao'] != null &&
+                    widget.itemInfo['descricao'].toString().trim().isNotEmpty) ...[
                   SizedBox(height: spacing.xs),
                   Text(
-                    widget.itemInfo['descricao'].toString(),
+                    widget.itemInfo['descricao'].toString().trim(),
                     style: typography.bodyLarge.copyWith(
                       color: colors.textSecondary,
                     ),

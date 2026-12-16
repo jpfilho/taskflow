@@ -52,6 +52,15 @@ class _ColorPickerDialogState extends State<ColorPickerDialog> {
   }
 
   @override
+  void didUpdateWidget(covariant ColorPickerDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialColor != widget.initialColor) {
+      _selectedColor = widget.initialColor;
+      _hsvColor = HSVColor.fromColor(_selectedColor);
+    }
+  }
+
+  @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
@@ -243,7 +252,10 @@ class _ColorPickerDialogState extends State<ColorPickerDialog> {
               horizontal: isCompact ? 16 : 40,
               vertical: isCompact ? 16 : 24,
             )
-          : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0),
+          : EdgeInsets.symmetric(
+              horizontal: isCompact ? 16 : 40.0,
+              vertical: isCompact ? 16 : 24.0,
+            ),
       titlePadding: isClaro
           ? EdgeInsets.fromLTRB(
               isCompact ? 20 : _claroDesktopHorizontalPadding,
@@ -343,7 +355,8 @@ class _ColorPickerDialogState extends State<ColorPickerDialog> {
     if (!isClaro) {
       return Container(
         width: double.infinity,
-        height: 92,
+        constraints: const BoxConstraints(minHeight: 92),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
           color: _selectedColor,
           borderRadius: BorderRadius.circular(10),
@@ -353,7 +366,11 @@ class _ColorPickerDialogState extends State<ColorPickerDialog> {
           child: Text(
             hexCode,
             style: TextStyle(
-              color: _getContrastColor(_selectedColor),
+              color: _getContrastColor(
+                _selectedColor,
+                useWcagThreshold: true,
+                blendBackground: colors.surfaceElevated,
+              ),
               fontSize: 18,
               fontWeight: FontWeight.bold,
             ),
@@ -411,22 +428,34 @@ class _ColorPickerDialogState extends State<ColorPickerDialog> {
     }
 
     if (!isClaro) {
-      return GestureDetector(
-        onTap: onSelect,
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: isSelected ? colors.primary : colors.borderDefault,
-              width: isSelected ? 3 : 1,
+      final presetHex = _formatHex(color);
+      final checkColor = _getContrastColor(
+        color,
+        useWcagThreshold: true,
+        blendBackground: colors.surfaceElevated,
+      );
+      return Semantics(
+        button: true,
+        selected: isSelected,
+        label: 'Cor rápida $presetHex',
+        child: InkWell(
+          onTap: onSelect,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: isSelected ? colors.primary : colors.borderDefault,
+                width: isSelected ? 3 : 1,
+              ),
             ),
+            child: isSelected
+                ? Icon(Icons.check, color: checkColor, size: 18)
+                : null,
           ),
-          child: isSelected
-              ? Icon(Icons.check, color: _getContrastColor(color), size: 18)
-              : null,
         ),
       );
     }

@@ -55,6 +55,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
 
   // Estados de dados
   bool _isLoading = true;
+  int _loadRequestId = 0;
   String? _error;
   List<Map<String, dynamic>> _notas = [];
   List<Map<String, dynamic>> _ordens = [];
@@ -132,28 +133,41 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
   }
 
   Future<void> _loadData() async {
+    final reqId = ++_loadRequestId;
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error = null;
     });
 
     try {
-      final loadedNotas = await (widget.notasLoader ?? _defaultLoadNotas)(
-        widget.taskId,
-      );
-      final loadedOrdens = await (widget.ordensLoader ?? _defaultLoadOrdens)(
-        widget.taskId,
-      );
+      final results = await Future.wait([
+        (widget.notasLoader ?? _defaultLoadNotas)(widget.taskId),
+        (widget.ordensLoader ?? _defaultLoadOrdens)(widget.taskId),
+      ]);
+      final loadedNotas = results[0];
+      final loadedOrdens = results[1];
+      final loadedNotaIds = loadedNotas
+          .map((n) => n['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final loadedOrdemIds = loadedOrdens
+          .map((o) => o['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
 
-      if (mounted) {
+      if (mounted && reqId == _loadRequestId) {
         setState(() {
           _notas = loadedNotas;
           _ordens = loadedOrdens;
+          _selectedNotaIds.removeWhere((id) => !loadedNotaIds.contains(id));
+          _selectedOrdemIds.removeWhere((id) => !loadedOrdemIds.contains(id));
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      debugPrint('⚠️ Erro ao carregar itens para ChatFeedback: $e');
+      if (mounted && reqId == _loadRequestId) {
         setState(() {
           _error =
               'Ocorreu um erro ao carregar notas e ordens.\nPor favor, tente novamente.';
@@ -736,7 +750,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
         ),
         SizedBox(height: isClaro ? spacing.lg : 16),
         ElevatedButton.icon(
-          onPressed: _loadData,
+          onPressed: _isLoading ? null : _loadData,
           style: isClaro
               ? _buildClaroPrimaryButtonStyle(
                   tfTheme,
@@ -750,7 +764,12 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
     );
 
     if (!isClaro) {
-      return Center(child: content);
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: content,
+        ),
+      );
     }
 
     return Center(
@@ -770,11 +789,13 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
     required double textScale,
   }) {
     if (!isClaro) {
+      final legacyAccent = tfTheme.colors.primary;
       return TabBar(
         key: const ValueKey('chat_feedback_picker_tab_bar'),
         controller: _tabController,
-        labelColor: Theme.of(context).primaryColor,
+        labelColor: legacyAccent,
         unselectedLabelColor: Colors.grey,
+        indicatorColor: legacyAccent,
         tabs: [
           Tab(
             key: const ValueKey('chat_feedback_picker_tab_notas'),
@@ -894,6 +915,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
     required bool isCompactClaro,
   }) {
     if (!isClaro) {
+      final legacyColors = tfTheme.colors;
       return Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -901,13 +923,13 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
             // Row do GERAL
             Material(
               color: _isGeralSelected
-                  ? Theme.of(context).primaryColor.withValues(alpha: 0.1)
+                  ? legacyColors.primary.withValues(alpha: 0.1)
                   : Colors.transparent,
               shape: RoundedRectangleBorder(
                 side: BorderSide(
                   color: _isGeralSelected
-                      ? Theme.of(context).primaryColor
-                      : Colors.grey.shade300,
+                      ? legacyColors.primary
+                      : legacyColors.borderDefault,
                 ),
                 borderRadius: BorderRadius.circular(8),
               ),
@@ -918,74 +940,95 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                 onChanged: (_) => _selectGeral(),
                 title: const Text('Comentário Geral (Nenhum item específico)'),
                 subtitle: const Text('Limpa todas as seleções abaixo'),
-                activeColor: Theme.of(context).primaryColor,
+                activeColor: legacyColors.primary,
               ),
             ),
             const SizedBox(height: 16),
             // Busca e Filtro
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    key: const ValueKey('chat_feedback_picker_search_field'),
-                    controller: _searchController,
-                    focusNode: _searchFocusNode,
-                    decoration: InputDecoration(
-                      hintText: 'Buscar por número ou descrição...',
-                      prefixIcon: const Icon(Icons.search),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
+            LayoutBuilder(
+              builder: (ctx, box) {
+                final stackLegacy = box.maxWidth < 460;
+                final searchField = TextField(
+                  key: const ValueKey('chat_feedback_picker_search_field'),
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  decoration: InputDecoration(
+                    hintText: 'Buscar por número ou descrição...',
+                    prefixIcon: const Icon(Icons.search),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
+                  onChanged: (val) {
+                    setState(() {
+                      _searchQuery = val;
+                    });
+                  },
+                );
+                final filterField = DropdownButtonFormField<String>(
+                  key: const ValueKey('chat_feedback_picker_status_filter'),
+                  focusNode: _filterFocusNode,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
+                  initialValue: _selectedFilter,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'all',
+                      child: Text('Todos', overflow: TextOverflow.ellipsis),
+                    ),
+                    DropdownMenuItem(
+                      value: 'pending',
+                      child: Text(
+                        'Somente pendentes',
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    onChanged: (val) {
+                    DropdownMenuItem(
+                      value: 'answered',
+                      child: Text(
+                        'Já respondidos',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
                       setState(() {
-                        _searchQuery = val;
+                        _selectedFilter = val;
                       });
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 1,
-                  child: DropdownButtonFormField<String>(
-                    key: const ValueKey('chat_feedback_picker_status_filter'),
-                    focusNode: _filterFocusNode,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                    ),
-                    initialValue: _selectedFilter,
-                    items: const [
-                      DropdownMenuItem(value: 'all', child: Text('Todos')),
-                      DropdownMenuItem(
-                        value: 'pending',
-                        child: Text('Somente pendentes'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'answered',
-                        child: Text('Já respondidos'),
-                      ),
+                    }
+                  },
+                );
+                if (stackLegacy) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      searchField,
+                      const SizedBox(height: 8),
+                      filterField,
                     ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() {
-                          _selectedFilter = val;
-                        });
-                      }
-                    },
-                  ),
-                ),
-              ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(flex: 2, child: searchField),
+                    const SizedBox(width: 12),
+                    Expanded(flex: 1, child: filterField),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -1224,7 +1267,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
         itemCount: items.length,
         itemBuilder: (context, index) {
           final item = items[index];
-          final id = item['id'];
+          final id = item['id']?.toString() ?? '';
           final isSelected = isNota
               ? _selectedNotaIds.contains(id)
               : _selectedOrdemIds.contains(id);
@@ -1241,7 +1284,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
               shape: RoundedRectangleBorder(
                 side: BorderSide(
                   color: isSelected
-                      ? Theme.of(context).primaryColor
+                      ? colors.primary
                       : Colors.transparent,
                   width: 2,
                 ),
@@ -1313,7 +1356,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
             );
           }
 
-          final hasDraft = id is String && _hasDraftFeedback(id);
+          final hasDraft = id.isNotEmpty && _hasDraftFeedback(id);
           final isAnswered = item['has_feedback'] == true;
 
           return Card(
@@ -1385,7 +1428,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
     return Column(
       children: [
         Container(
-          color: isClaro ? colors.surfaceSecondary : Colors.grey.shade100,
+          color: colors.surfaceSecondary,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
@@ -1394,48 +1437,40 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                 flex: 2,
                 child: Text(
                   'Número',
-                  style: isClaro
-                      ? typography.labelMedium.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        )
-                      : const TextStyle(fontWeight: FontWeight.bold),
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Expanded(
                 flex: 4,
                 child: Text(
                   'Descrição',
-                  style: isClaro
-                      ? typography.labelMedium.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        )
-                      : const TextStyle(fontWeight: FontWeight.bold),
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Expanded(
                 flex: 2,
                 child: Text(
                   'Sala',
-                  style: isClaro
-                      ? typography.labelMedium.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        )
-                      : const TextStyle(fontWeight: FontWeight.bold),
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Expanded(
                 flex: 2,
                 child: Text(
                   'Status',
-                  style: isClaro
-                      ? typography.labelMedium.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        )
-                      : const TextStyle(fontWeight: FontWeight.bold),
+                  style: typography.labelMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -1452,12 +1487,12 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                 : const Divider(height: 1),
             itemBuilder: (context, index) {
               final item = items[index];
-              final id = item['id'];
+              final id = item['id']?.toString() ?? '';
               final isSelected = isNota
                   ? _selectedNotaIds.contains(id)
                   : _selectedOrdemIds.contains(id);
               final numKey = isNota ? 'nota' : 'ordem';
-              final hasDraft = id is String && _hasDraftFeedback(id);
+              final hasDraft = id.isNotEmpty && _hasDraftFeedback(id);
               final isAnswered = item['has_feedback'] == true;
 
               return InkWell(
@@ -1471,9 +1506,7 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                             ? Color.alphaBlend(colors.selected, colors.surface)
                             : colors.surface)
                       : (isSelected
-                            ? Theme.of(
-                                context,
-                              ).primaryColor.withValues(alpha: 0.05)
+                            ? colors.primary.withValues(alpha: 0.08)
                             : Colors.transparent),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -1606,8 +1639,11 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
     if (!isClaro) {
       return Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
           children: [
             if (_isGeralSelected)
               const Text(
@@ -1622,14 +1658,15 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                 '$_totalSelected item(ns) selecionado(s)',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 TextButton(
                   key: const ValueKey('chat_feedback_picker_cancel_button'),
                   onPressed: () => Navigator.pop(context),
                   child: const Text('Cancelar'),
                 ),
-                const SizedBox(width: 8),
                 ElevatedButton(
                   key: const ValueKey('chat_feedback_picker_continue_button'),
                   onPressed: _canProceed ? _onProceed : null,
@@ -1761,13 +1798,19 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
         .toList();
 
     void onConfirmAll() {
+      final activeIds = {..._selectedNotaIds, ..._selectedOrdemIds};
+      final filteredFeedbacks = <String, Map<String, dynamic>>{
+        for (final entry in _feedbacks.entries)
+          if (activeIds.contains(entry.key))
+            entry.key: Map<String, dynamic>.from(entry.value),
+      };
       Navigator.pop(context, {
         'isGeral': _isGeralSelected,
         'selectedNotaIds': _selectedNotaIds.toList(),
         'selectedOrdemIds': _selectedOrdemIds.toList(),
         'selectedNotasInfo': selectedNotasInfo,
         'selectedOrdensInfo': selectedOrdensInfo,
-        'feedbacks': _feedbacks,
+        'feedbacks': filteredFeedbacks,
       });
     }
 
@@ -1793,10 +1836,11 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                 const SizedBox(height: 8),
                 ...selectedNotasInfo.map(
                   (n) => ChatFeedbackForm(
+                    key: ValueKey('feedback_form_nota_${n['id']}'),
                     itemInfo: n,
                     refType: 'NOTA',
                     initialData: _feedbacks[n['id']],
-                    onChanged: (data) => _feedbacks[n['id']] = data,
+                    onChanged: (data) => _feedbacks[n['id'].toString()] = data,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1817,10 +1861,11 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
                 const SizedBox(height: 8),
                 ...selectedOrdensInfo.map(
                   (o) => ChatFeedbackForm(
+                    key: ValueKey('feedback_form_ordem_${o['id']}'),
                     itemInfo: o,
                     refType: 'ORDEM',
                     initialData: _feedbacks[o['id']],
-                    onChanged: (data) => _feedbacks[o['id']] = data,
+                    onChanged: (data) => _feedbacks[o['id'].toString()] = data,
                   ),
                 ),
               ],
@@ -1833,15 +1878,16 @@ class _ChatFeedbackItemPickerState extends State<ChatFeedbackItemPicker>
         if (!isClaro)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 TextButton(
                   key: const ValueKey('chat_feedback_picker_back_button'),
                   onPressed: () => setState(() => _isFilling = false),
                   child: const Text('Voltar'),
                 ),
-                const SizedBox(width: 8),
                 ElevatedButton(
                   key: const ValueKey('chat_feedback_picker_confirm_button'),
                   onPressed: onConfirmAll,

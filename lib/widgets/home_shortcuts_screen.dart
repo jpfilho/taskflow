@@ -7,30 +7,30 @@ import '../design_system/taskflow_design_system.dart';
 import 'perfil_usuario_view.dart';
 
 /// Cores corporativas específicas por módulo (garantindo contraste e legibilidade perfeita)
-Color _getModuleColor(int index, TFSemanticColors colors) {
+Color _getModuleColor(int index, TFSemanticColors colors, {bool isDark = false}) {
   switch (index) {
     case 0:
       return colors.primary; // Programação / Atividades
     case 1:
-      return const Color(0xFF4F46E5); // Equipe (Indigo)
+      return isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5); // Equipe
     case 2:
-      return const Color(0xFF0D9488); // Frota (Teal)
+      return isDark ? const Color(0xFF2DD4BF) : const Color(0xFF0D9488); // Frota
     case 20:
       return colors.success; // Horas SAP (Verde)
     case 27:
       return colors.warning; // Confirmação de Ordens (Âmbar)
     case 16:
-      return const Color(0xFF7C3AED); // Notas SAP (Violeta)
+      return isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED); // Notas SAP
     case 17:
-      return const Color(0xFF1D4ED8); // Ordens (Azul Marinho)
+      return isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8); // Ordens
     case 18:
-      return const Color(0xFF2563EB); // ATs
+      return isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB); // ATs
     case 19:
-      return const Color(0xFFEA580C); // SIs (Laranja)
+      return isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C); // SIs
     case 15:
-      return const Color(0xFF0284C7); // Chat (Sky)
+      return isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7); // Chat
     case 23:
-      return const Color(0xFFDB2777); // Mídia (Pink)
+      return isDark ? const Color(0xFFF472B6) : const Color(0xFFDB2777); // Mídia
     case 26:
       return colors.danger; // Bugs e Melhorias (Vermelho)
     default:
@@ -234,24 +234,15 @@ class HomeShortcutsScreen extends StatelessWidget {
                               overflow: isClaroEstreito ? null : TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
-                            if (isClaroEstreito)
-                              Wrap(
-                                spacing: spacing.sm,
-                                runSpacing: spacing.xs,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  roleBadge,
-                                  syncIndicator,
-                                ],
-                              )
-                            else
-                              Row(
-                                children: [
-                                  roleBadge,
-                                  SizedBox(width: spacing.sm),
-                                  syncIndicator,
-                                ],
-                              ),
+                            Wrap(
+                              spacing: spacing.sm,
+                              runSpacing: spacing.xs,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                roleBadge,
+                                syncIndicator,
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -304,14 +295,22 @@ class HomeShortcutsScreen extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            sectionTitle,
+                            Expanded(child: sectionTitle),
+                            const SizedBox(width: 8),
                             sectionCount,
                           ],
                         ),
                       SizedBox(height: spacing.md),
 
                       // Grid de Módulos Operacionais com TFCard oficial
-                      if (isClaroEstreito)
+                      if (allItems.isEmpty)
+                        TFEmptyState(
+                          icon: Icons.apps_outlined,
+                          title: 'Nenhum módulo disponível',
+                          description:
+                              'Não há atalhos habilitados para este perfil.',
+                        )
+                      else if (isClaroEstreito)
                         _buildClaroEstreitoGrid(
                           items: allItems,
                           colors: colors,
@@ -330,85 +329,100 @@ class HomeShortcutsScreen extends StatelessWidget {
                           itemCount: allItems.length,
                           itemBuilder: (context, i) {
                             final item = allItems[i];
-                            final moduleColor = _getModuleColor(item.index, colors);
+                            final isDarkTheme =
+                                Theme.of(context).brightness == Brightness.dark;
+                            final moduleColor = _getModuleColor(
+                              item.index,
+                              colors,
+                              isDark: isDarkTheme,
+                            );
                             final subtitle = _getModuleSubtitle(item.index);
                             final hasAlert = item.index == 0 && criticalAlertsCount != null && criticalAlertsCount! > 0;
 
-                            return TFCard(
-                              variant: TFCardVariant.interactive,
-                              onTap: () => onShortcutTap(item.index),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  // Linha superior: Ícone com fundo temático + badge opcional
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Container(
-                                        width: 38,
-                                        height: 38,
-                                        decoration: BoxDecoration(
-                                          color: moduleColor.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        child: Icon(
-                                          item.icon,
-                                          color: moduleColor,
-                                          size: 20,
-                                        ),
-                                      ),
-                                      if (hasAlert)
+                            return Semantics(
+                              button: true,
+                              label: item.label,
+                              child: TFCard(
+                                variant: TFCardVariant.interactive,
+                                onTap: () => onShortcutTap(item.index),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    // Linha superior: Ícone com fundo temático + badge opcional
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          width: 38,
+                                          height: 38,
                                           decoration: BoxDecoration(
-                                            color: colors.danger,
-                                            borderRadius: BorderRadius.circular(10),
+                                            color: moduleColor.withValues(alpha: 0.12),
+                                            borderRadius: BorderRadius.circular(8),
                                           ),
-                                          child: Text(
-                                            '$criticalAlertsCount',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
+                                          child: Icon(
+                                            item.icon,
+                                            color: moduleColor,
+                                            size: 20,
+                                          ),
+                                        ),
+                                        if (hasAlert)
+                                          Flexible(
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: colors.danger,
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                '$criticalAlertsCount',
+                                                style: TextStyle(
+                                                  color: colors.dangerForeground,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
                                             ),
+                                          )
+                                        else
+                                          Icon(
+                                            TFIcons.chevronRight,
+                                            color: colors.textMuted.withValues(alpha: 0.5),
+                                            size: 16,
                                           ),
-                                        )
-                                      else
-                                        Icon(
-                                          TFIcons.chevronRight,
-                                          color: colors.textMuted.withValues(alpha: 0.5),
-                                          size: 16,
-                                        ),
-                                    ],
-                                  ),
-                                  // Informações do Módulo
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.label,
-                                        style: typography.bodyMedium.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: colors.textPrimary,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                      ],
+                                    ),
+                                    // Informações do Módulo
+                                    Flexible(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.label,
+                                            style: typography.bodyMedium.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: colors.textPrimary,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          const SizedBox(height: 1),
+                                          Text(
+                                            subtitle,
+                                            style: typography.labelSmall.copyWith(
+                                              color: colors.textMuted,
+                                              fontSize: 11,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
                                       ),
-                                      const SizedBox(height: 1),
-                                      Text(
-                                        subtitle,
-                                        style: typography.labelSmall.copyWith(
-                                          color: colors.textMuted,
-                                          fontSize: 11,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -510,54 +524,67 @@ class HomeShortcutsScreen extends StatelessWidget {
                       ),
                     ),
                   )
-                : SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _NavButton(
-                            icon: Icons.home_rounded,
-                            label: 'Início',
-                            isSelected: true,
-                            colors: colors,
-                            typography: typography,
-                            onTap: () {},
-                          ),
-                          _NavButton(
-                            icon: Icons.grid_view_rounded,
-                            label: 'Programação',
-                            isSelected: false,
-                            colors: colors,
-                            typography: typography,
-                            onTap: () => onShortcutTap(0),
-                          ),
-                          _NavButton(
-                            icon: Icons.dynamic_feed_rounded,
-                            label: 'Feed',
-                            isSelected: false,
-                            colors: colors,
-                            typography: typography,
-                            onTap: () => onShortcutTap(0, viewMode: 'feed', selectedTab: 4),
-                          ),
-                          _NavButton(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            label: 'Chat',
-                            isSelected: false,
-                            colors: colors,
-                            typography: typography,
-                            onTap: () => onShortcutTap(15),
-                          ),
-                          _NavButton(
-                            icon: Icons.settings_rounded,
-                            label: 'Config',
-                            isSelected: false,
-                            colors: colors,
-                            typography: typography,
-                            onTap: () => onShortcutTap(14),
-                          ),
-                        ],
+                : Material(
+                    type: MaterialType.transparency,
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            Expanded(
+                              child: _NavButton(
+                                icon: Icons.home_rounded,
+                                label: 'Início',
+                                isSelected: true,
+                                colors: colors,
+                                typography: typography,
+                                onTap: () {},
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavButton(
+                                icon: Icons.grid_view_rounded,
+                                label: 'Programação',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                onTap: () => onShortcutTap(0),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavButton(
+                                icon: Icons.dynamic_feed_rounded,
+                                label: 'Feed',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                onTap: () => onShortcutTap(0, viewMode: 'feed', selectedTab: 4),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavButton(
+                                icon: Icons.chat_bubble_outline_rounded,
+                                label: 'Chat',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                onTap: () => onShortcutTap(15),
+                              ),
+                            ),
+                            Expanded(
+                              child: _NavButton(
+                                icon: Icons.settings_rounded,
+                                label: 'Config',
+                                isSelected: false,
+                                colors: colors,
+                                typography: typography,
+                                onTap: () => onShortcutTap(14),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -682,7 +709,7 @@ class HomeShortcutsScreen extends StatelessWidget {
     required TFSemanticColors colors,
     required TFTypography typography,
   }) {
-    final moduleColor = _getModuleColor(item.index, colors);
+    final moduleColor = _getModuleColor(item.index, colors, isDark: false);
     final subtitle = _getModuleSubtitle(item.index);
     final hasAlert = item.index == 0 && criticalAlertsCount != null && criticalAlertsCount! > 0;
 
@@ -727,8 +754,8 @@ class HomeShortcutsScreen extends StatelessWidget {
                         ),
                         child: Text(
                           '$criticalAlertsCount',
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: colors.dangerForeground,
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),
@@ -798,8 +825,8 @@ class HomeShortcutsScreen extends StatelessWidget {
       final parts = nome.trim().split(RegExp(r'\s+'));
       return parts.first;
     }
-    if (email != null && email.isNotEmpty) {
-      final part = email.split('@').first;
+    if (email != null && email.trim().isNotEmpty) {
+      final part = email.trim().split('@').first;
       if (part.isNotEmpty) {
         return part[0].toUpperCase() + part.substring(1).toLowerCase();
       }
@@ -917,21 +944,15 @@ class _NavButton extends StatelessWidget {
               size: 22,
             ),
             const SizedBox(height: 3),
-            if (compact)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: labelStyle,
-                ),
-              )
-            else
-              Text(
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
                 label,
+                maxLines: 1,
+                softWrap: false,
                 style: labelStyle,
               ),
+            ),
           ],
         ),
       ),
