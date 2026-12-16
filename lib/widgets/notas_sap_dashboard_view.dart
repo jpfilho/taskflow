@@ -9,12 +9,16 @@ import '../utils/responsive.dart';
 import 'dashboard/notas_sap_analise_dashboard_section.dart';
 
 class NotasSAPDashboardView extends StatelessWidget {
+  static const Key vencimentoPorMesCardKey = Key('notas_vencimento_por_mes_card');
+  static const Key vencimentoPeriodoSelectorKey = Key('notas_vencimento_periodo_selector');
+
   final List<NotaSAP> notas;
   final Map<String, NotaSapResumoAnalise>? resumosAnalise;
   final Set<String>? notasProgramadasIds;
   final OnDrillDownAnalise? onDrillDown;
   final VoidCallback? onRefresh;
   final AppTheme? appTheme;
+  final DateTime Function()? clock;
 
   const NotasSAPDashboardView({
     super.key,
@@ -24,6 +28,7 @@ class NotasSAPDashboardView extends StatelessWidget {
     this.onDrillDown,
     this.onRefresh,
     this.appTheme,
+    this.clock,
   });
 
   @override
@@ -395,195 +400,10 @@ class NotasSAPDashboardView extends StatelessWidget {
   }
 
   Widget _buildNotasVencimentoPorMesChart(BuildContext context, List<NotaSAP> notas, bool isMobile) {
-    final colors = context.tfColors;
-
-    // Calcular notas que vencem por mês no ano vigente
-    final anoAtual = DateTime.now().year;
-    final vencimentoPorMes = <int, int>{};
-    
-    // Inicializar todos os meses com 0
-    for (int mes = 1; mes <= 12; mes++) {
-      vencimentoPorMes[mes] = 0;
-    }
-    
-    // Contar notas que vencem em cada mês
-    for (var nota in notas) {
-      if (nota.dataVencimento != null) {
-        final vencimento = nota.dataVencimento!;
-        if (vencimento.year == anoAtual) {
-          final mes = vencimento.month;
-          vencimentoPorMes[mes] = (vencimentoPorMes[mes] ?? 0) + 1;
-        }
-      }
-    }
-    
-    // Converter para lista ordenada
-    final meses = List.generate(12, (index) => index + 1);
-    final valores = meses.map((mes) => vencimentoPorMes[mes]!.toDouble()).toList();
-    final maxValue = valores.isNotEmpty && valores.any((v) => v > 0)
-        ? valores.reduce((a, b) => a > b ? a : b) * 1.2
-        : 10.0;
-    
-    final nomesMeses = [
-      'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
-      'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
-    ];
-    
-    final textScale = _effectiveTextScale(context);
-    final expandHeight = isMobile || textScale > 1.15;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return _buildChartCard(
-      context,
-      'Notas que Vencem em $anoAtual',
-      Icons.calendar_today,
-      colors.primary,
-      _buildHorizontalBarChart(
-        context,
-        meses,
-        valores,
-        nomesMeses,
-        maxValue,
-        (mes) => _getColorForMonth(mes, isDark: isDark),
-        isMobile,
-        expandHeight: expandHeight,
-      ),
-      null,
-      isMobile,
-      expandHeight: expandHeight,
-    );
-  }
-
-  Color _getColorForMonth(int mes, {required bool isDark}) {
-    final colors = isDark
-        ? const [
-            TFPrimitiveColors.blue300,
-            TFPrimitiveColors.blue400,
-            TFPrimitiveColors.blue500,
-            TFPrimitiveColors.blue600,
-          ]
-        : const [
-            TFPrimitiveColors.blue600,
-            TFPrimitiveColors.blue700,
-            TFPrimitiveColors.blue800,
-            TFPrimitiveColors.navy800,
-          ];
-    return colors[(mes - 1) % colors.length];
-  }
-
-  Widget _buildHorizontalBarChart(
-    BuildContext context,
-    List<int> meses,
-    List<double> valores,
-    List<String> nomesMeses,
-    double maxValue,
-    Color Function(int) getColor,
-    bool isMobile, {
-    bool expandHeight = false,
-  }) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
-    final clampedScale = _effectiveTextScale(context).clamp(1.0, 2.0);
-    final labelWidth = ((isMobile ? 36.0 : 40.0) * clampedScale).ceilToDouble();
-    final countWidth = ((isMobile ? 30.0 : 35.0) * clampedScale).ceilToDouble();
-    final barHeight = ((isMobile ? 24.0 : 28.0) * clampedScale).ceilToDouble();
-
-    final rows = meses.asMap().entries.map((entry) {
-      final index = entry.key;
-      final mes = entry.value;
-      final valor = valores[index];
-      final percentage = maxValue > 0 ? (valor / maxValue) : 0.0;
-
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            SizedBox(
-              width: labelWidth,
-              child: Text(
-                nomesMeses[mes - 1],
-                style: typography.caption.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-                maxLines: 1,
-                softWrap: false,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: SizedBox(
-                height: barHeight,
-                child: Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    Container(
-                      height: barHeight,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceSecondary,
-                        borderRadius: BorderRadius.circular(TFRadius.r4),
-                      ),
-                    ),
-                    if (percentage > 0)
-                      FractionallySizedBox(
-                        widthFactor: percentage,
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          height: barHeight,
-                          decoration: BoxDecoration(
-                            color: getColor(mes),
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                          ),
-                          alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: (!expandHeight && valor > 0)
-                              ? Text(
-                                  valor.toInt().toString(),
-                                  style: typography.caption.copyWith(
-                                    color: getColor(mes).computeLuminance() > 0.45
-                                        ? TFPrimitiveColors.slate900
-                                        : TFPrimitiveColors.slate50,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: countWidth,
-              child: Text(
-                valor.toInt().toString(),
-                style: typography.caption.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                softWrap: false,
-              ),
-            ),
-          ],
-        ),
-      );
-    }).toList();
-
-    if (expandHeight) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: rows,
-      );
-    }
-
-    return SizedBox(
-      height: isMobile ? 380 : 460,
-      child: ListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        children: rows,
-      ),
+    return _NotasVencimentoPorMesCard(
+      notas: notas,
+      isMobile: isMobile,
+      clock: clock,
     );
   }
 
@@ -1799,6 +1619,423 @@ class NotasAbertasPorLocalCard extends StatelessWidget {
             ),
           );
         }).toList(),
+      ),
+    );
+  }
+}
+
+class _NotasVencimentoPorMesCard extends StatefulWidget {
+  final List<NotaSAP> notas;
+  final bool isMobile;
+  final DateTime Function()? clock;
+
+  const _NotasVencimentoPorMesCard({
+    required this.notas,
+    required this.isMobile,
+    this.clock,
+  });
+
+  @override
+  State<_NotasVencimentoPorMesCard> createState() =>
+      _NotasVencimentoPorMesCardState();
+}
+
+class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> {
+  static const int _rolling12MonthsValue = -1;
+  static const List<String> _nomesMeses = [
+    'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
+    'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
+  ];
+
+  int? _anoSelecionado;
+
+  double _effectiveTextScale(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
+    return scale < 1.0 ? 1.0 : scale;
+  }
+
+  Color _getColorForMonth(int mes, {required bool isDark}) {
+    final colors = isDark
+        ? const [
+            TFPrimitiveColors.blue300,
+            TFPrimitiveColors.blue400,
+            TFPrimitiveColors.blue500,
+            TFPrimitiveColors.blue600,
+          ]
+        : const [
+            TFPrimitiveColors.blue600,
+            TFPrimitiveColors.blue700,
+            TFPrimitiveColors.blue800,
+            TFPrimitiveColors.navy800,
+          ];
+    return colors[(mes - 1) % colors.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textScale = _effectiveTextScale(context);
+    final clampedScale = textScale.clamp(1.0, 2.0);
+    final hideInlineBarLabel = widget.isMobile || textScale > 1.15;
+
+    final now = widget.clock?.call() ?? DateTime.now();
+    final anosDisponiveis = <int>{
+      now.year,
+      now.year + 1,
+      for (final nota in widget.notas)
+        if (nota.dataVencimento != null) nota.dataVencimento!.year,
+    }.toList()
+      ..sort();
+
+    final anoSelecionado =
+        (_anoSelecionado != null && anosDisponiveis.contains(_anoSelecionado))
+            ? _anoSelecionado
+            : null;
+    final isRollingMode = anoSelecionado == null;
+
+    final buckets = <({String label, int monthNumber, int count})>[];
+    var anteriores = 0;
+    var posteriores = 0;
+
+    if (isRollingMode) {
+      final counts = List<int>.filled(12, 0);
+      final inicioJanela = DateTime(now.year, now.month, 1);
+      final fimJanelaExclusivo = DateTime(now.year, now.month + 12, 1);
+
+      for (final nota in widget.notas) {
+        final vencimento = nota.dataVencimento;
+        if (vencimento == null) continue;
+        final mesVencimento = DateTime(vencimento.year, vencimento.month, 1);
+        if (mesVencimento.isBefore(inicioJanela)) {
+          anteriores++;
+        } else if (!mesVencimento.isBefore(fimJanelaExclusivo)) {
+          posteriores++;
+        } else {
+          final index =
+              (vencimento.year - now.year) * 12 + (vencimento.month - now.month);
+          if (index >= 0 && index < 12) {
+            counts[index]++;
+          }
+        }
+      }
+
+      for (var i = 0; i < 12; i++) {
+        final mesRef = DateTime(now.year, now.month + i, 1);
+        final anoCurto = (mesRef.year % 100).toString().padLeft(2, '0');
+        buckets.add((
+          label: '${_nomesMeses[mesRef.month - 1]}/$anoCurto',
+          monthNumber: mesRef.month,
+          count: counts[i],
+        ));
+      }
+    } else {
+      final counts = List<int>.filled(12, 0);
+      for (final nota in widget.notas) {
+        final vencimento = nota.dataVencimento;
+        if (vencimento == null) continue;
+        if (vencimento.year < anoSelecionado) {
+          anteriores++;
+        } else if (vencimento.year > anoSelecionado) {
+          posteriores++;
+        } else {
+          counts[vencimento.month - 1]++;
+        }
+      }
+
+      for (var mes = 1; mes <= 12; mes++) {
+        buckets.add((
+          label: _nomesMeses[mes - 1],
+          monthNumber: mes,
+          count: counts[mes - 1],
+        ));
+      }
+    }
+
+    final hasPositive = buckets.any((b) => b.count > 0);
+    final maxValue = hasPositive
+        ? buckets.map((b) => b.count).reduce((a, b) => a > b ? a : b) * 1.2
+        : 10.0;
+
+    final title = isRollingMode
+        ? 'Notas por Vencimento (Próx. 12m)'
+        : 'Notas que Vencem em $anoSelecionado';
+    final selectorLabel = isRollingMode ? 'Próx. 12m' : '$anoSelecionado';
+
+    final labelWidth = ((isRollingMode
+                ? (widget.isMobile ? 48.0 : 54.0)
+                : (widget.isMobile ? 36.0 : 40.0)) *
+            clampedScale)
+        .ceilToDouble();
+    final countWidth =
+        ((widget.isMobile ? 30.0 : 35.0) * clampedScale).ceilToDouble();
+    final barHeight =
+        ((widget.isMobile ? 22.0 : 24.0) * clampedScale).ceilToDouble();
+
+    final rows = buckets.map((bucket) {
+      final percentage = maxValue > 0 ? (bucket.count / maxValue) : 0.0;
+      final barColor = _getColorForMonth(bucket.monthNumber, isDark: isDark);
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            SizedBox(
+              width: labelWidth,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    bucket.label,
+                    style: typography.caption.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: SizedBox(
+                height: barHeight,
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Container(
+                      height: barHeight,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(TFRadius.r4),
+                      ),
+                    ),
+                    if (percentage > 0)
+                      FractionallySizedBox(
+                        widthFactor: percentage,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          height: barHeight,
+                          decoration: BoxDecoration(
+                            color: barColor,
+                            borderRadius: BorderRadius.circular(TFRadius.r4),
+                          ),
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: (!hideInlineBarLabel && bucket.count > 0)
+                              ? Text(
+                                  bucket.count.toString(),
+                                  style: typography.caption.copyWith(
+                                    color: barColor.computeLuminance() > 0.45
+                                        ? TFPrimitiveColors.slate900
+                                        : TFPrimitiveColors.slate50,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: countWidth,
+              child: Text(
+                bucket.count.toString(),
+                style: typography.caption.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
+          ],
+        ),
+      );
+    }).toList();
+
+    final hasResumoForaJanela = anteriores > 0 || posteriores > 0;
+    final posteriorLabel =
+        isRollingMode ? 'Após 12m: $posteriores' : 'Posteriores a $anoSelecionado: $posteriores';
+    final anteriorLabel =
+        isRollingMode ? 'Anteriores: $anteriores' : 'Anteriores a $anoSelecionado: $anteriores';
+
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final stackHeaderSelector =
+        (viewportWidth / textScale) < 360 || (widget.isMobile && textScale >= 1.5);
+
+    final selectorButton = PopupMenuButton<int>(
+      key: NotasSAPDashboardView.vencimentoPeriodoSelectorKey,
+      tooltip: 'Selecionar horizonte de vencimento',
+      initialValue: anoSelecionado ?? _rolling12MonthsValue,
+      onSelected: (value) {
+        setState(() {
+          _anoSelecionado = value == _rolling12MonthsValue ? null : value;
+        });
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<int>(
+          value: _rolling12MonthsValue,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isRollingMode ? Icons.check : Icons.calendar_view_month,
+                size: 16,
+                color: isRollingMode ? colors.primary : colors.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              const Text('Próx. 12 meses'),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(height: 8),
+        for (final ano in anosDisponiveis)
+          PopupMenuItem<int>(
+            value: ano,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  anoSelecionado == ano ? Icons.check : Icons.calendar_today,
+                  size: 16,
+                  color: anoSelecionado == ano
+                      ? colors.primary
+                      : colors.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Text('$ano'),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(TFRadius.r4),
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              selectorLabel,
+              style: typography.caption.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colors.textPrimary,
+              ),
+              maxLines: 1,
+              softWrap: false,
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.arrow_drop_down,
+              size: 16,
+              color: colors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final titleRow = Row(
+      children: [
+        Icon(Icons.calendar_today, color: colors.primary, size: 20),
+        const SizedBox(width: TFSpacing.s4),
+        Expanded(
+          child: Text(
+            title,
+            style: typography.cardTitle.copyWith(
+              fontSize: widget.isMobile ? 16 : 18,
+            ),
+            softWrap: true,
+          ),
+        ),
+      ],
+    );
+
+    return TFCard(
+      key: NotasSAPDashboardView.vencimentoPorMesCardKey,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(TFSpacing.s12),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.08),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(TFRadius.r8),
+              ),
+            ),
+            child: stackHeaderSelector
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      titleRow,
+                      const SizedBox(height: TFSpacing.s8),
+                      selectorButton,
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: titleRow),
+                      const SizedBox(width: TFSpacing.s8),
+                      selectorButton,
+                    ],
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(TFSpacing.s12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
+          ),
+          if (hasResumoForaJanela) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TFSpacing.s12,
+                vertical: TFSpacing.s8,
+              ),
+              child: Wrap(
+                spacing: TFSpacing.s12,
+                runSpacing: TFSpacing.s4,
+                children: [
+                  if (anteriores > 0)
+                    Text(
+                      anteriorLabel,
+                      style: typography.caption.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  if (posteriores > 0)
+                    Text(
+                      posteriorLabel,
+                      style: typography.caption.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

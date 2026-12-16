@@ -2156,7 +2156,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       // Aplicar filtro de programação (programadas/não programadas)
       if (_filtroProgramacao != null) {
         todasNotas = todasNotas.where((nota) {
-          final isProgramada = _notasProgramadasIds.contains(nota.id);
+          final isProgramada = _notasProgramadasIds.contains(nota.id) ||
+              (nota.tarefaId != null && nota.tarefaId!.isNotEmpty);
           if (_filtroProgramacao == 'programadas') {
             return isProgramada;
           } else if (_filtroProgramacao == 'nao_programadas') {
@@ -2578,7 +2579,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         // Aplicar filtro de programação (programadas/não programadas)
         if (_filtroProgramacao != null) {
           todasNotas = todasNotas.where((nota) {
-            final isProgramada = _notasProgramadasIds.contains(nota.id);
+            final isProgramada = _notasProgramadasIds.contains(nota.id) ||
+                (nota.tarefaId != null && nota.tarefaId!.isNotEmpty);
             if (_filtroProgramacao == 'programadas') {
               return isProgramada;
             } else if (_filtroProgramacao == 'nao_programadas') {
@@ -2621,9 +2623,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     ];
     final tipoNotaSegments = isCompact
         ? const [
-            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive)),
-            ButtonSegment(value: 'abertas', icon: Icon(Icons.hourglass_empty)),
-            ButtonSegment(value: 'concluidas', icon: Icon(Icons.check_circle)),
+            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive), tooltip: 'Todas'),
+            ButtonSegment(value: 'abertas', icon: Icon(Icons.hourglass_empty), tooltip: 'Abertas'),
+            ButtonSegment(value: 'concluidas', icon: Icon(Icons.check_circle), tooltip: 'Concluídas'),
           ]
         : const [
             ButtonSegment(value: null, label: Text('Todas')),
@@ -2632,9 +2634,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           ];
     final programacaoSegments = isCompact
         ? const [
-            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive)),
-            ButtonSegment(value: 'programadas', icon: Icon(Icons.event_available)),
-            ButtonSegment(value: 'nao_programadas', icon: Icon(Icons.event_busy)),
+            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive), tooltip: 'Todas'),
+            ButtonSegment(value: 'programadas', icon: Icon(Icons.event_available), tooltip: 'Programadas'),
+            ButtonSegment(value: 'nao_programadas', icon: Icon(Icons.event_busy), tooltip: 'Não Programadas'),
           ]
         : const [
             ButtonSegment(value: null, label: Text('Todas')),
@@ -3075,7 +3077,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                         'Notas SAP',
                         style: typography.sectionTitle.copyWith(fontSize: 14.5, fontWeight: FontWeight.w700),
                       ),
-                    if (_modoVisualizacao != 'planejamento_macro' && _modoVisualizacao != 'dashboard') ...[
+                    if (_modoVisualizacao != 'planejamento_macro') ...[
                       SegmentedButton<String?>(
                         segments: tipoNotaSegments,
                         selected: {_filtroTipoNota},
@@ -3086,8 +3088,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _paginaAtual = 0;
                           });
                           _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
+                          if (_usaListaEmMemoria) {
+                            _aplicarFiltrosEmMemoria();
+                          } else {
+                            _loadNotas();
+                            _loadTodasNotasParaEstatisticas();
+                          }
                         },
                         style: SapTableStyle.quickFilterSegmentedStyle(context),
                       ),
@@ -3101,8 +3107,12 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                             _paginaAtual = 0;
                           });
                           _saveSavedFilters();
-                          _loadNotas();
-                          _loadTodasNotasParaEstatisticas();
+                          if (_usaListaEmMemoria) {
+                            _aplicarFiltrosEmMemoria();
+                          } else {
+                            _loadNotas();
+                            _loadTodasNotasParaEstatisticas();
+                          }
                         },
                         style: SapTableStyle.quickFilterSegmentedStyle(context),
                       ),
@@ -3654,10 +3664,11 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           )
                         : _modoVisualizacao == 'dashboard'
                             ? NotasSAPDashboardView(
-                                key: ValueKey('dashboard_${_todasNotasOrdenadas.length}_${_filtroTipoNota}_${_filtroLocais.length}_${_filtroTipos.length}_${_filtroNotas.length}_${_filtroPrioridades.length}_${_filtroStatusUsuario.length}_${_filtroResponsaveis.length}_${_filtroGPMs.length}_${_filtroAnaliseStatus}_${_filtroComAnexos}_${_filtroComComentarios}_${_filtroComMateriais}_${_filtroCentroTrabalho}_${_filtroPeriodoVencimento?.start.toIso8601String()}_${_filtroPeriodoVencimento?.end.toIso8601String()}_$_searchQuery'),
+                                key: ValueKey('dashboard_${_todasNotasOrdenadas.length}_${_filtroTipoNota}_${_filtroProgramacao}_${_filtroAposTolerancia}_${_tipoFiltro}_${_notasProgramadasIds.length}_${_filtroLocais.length}_${_filtroTipos.length}_${_filtroNotas.length}_${_filtroPrioridades.length}_${_filtroStatusUsuario.length}_${_filtroResponsaveis.length}_${_filtroGPMs.length}_${_filtroAnaliseStatus}_${_filtroComAnexos}_${_filtroComComentarios}_${_filtroComMateriais}_${_filtroCentroTrabalho}_${_filtroPeriodoVencimento?.start.toIso8601String()}_${_filtroPeriodoVencimento?.end.toIso8601String()}_$_searchQuery'),
                                 notas: _todasNotasOrdenadas,
                                 resumosAnalise: _resumosAnalise,
                                 notasProgramadasIds: _notasProgramadasIds,
+                                clock: widget.clock,
                                 onDrillDown: ({
                                   String? statusAnalise,
                                   bool? comAnexos,

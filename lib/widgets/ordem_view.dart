@@ -331,6 +331,7 @@ class _OrdemViewState extends State<OrdemView> {
       };
       _ordensProgramadasIds = widget.ordensProgramadasIniciais!.keys.toSet();
     }
+    _ordensProgramadasCarregadas = true;
     final ordens = _dedupePorNumero(ordensBrutas);
     final filtradas = _aplicarFiltrosLocais(ordens);
     final ordenadas = List<Ordem>.from(filtradas);
@@ -1599,9 +1600,9 @@ class _OrdemViewState extends State<OrdemView> {
     final isCompact = isMobile || isTablet;
     final tipoOrdemSegments = isCompact
         ? const [
-            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive)),
-            ButtonSegment(value: 'abertas', icon: Icon(Icons.hourglass_empty)),
-            ButtonSegment(value: 'concluidas', icon: Icon(Icons.check_circle)),
+            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive), tooltip: 'Todas'),
+            ButtonSegment(value: 'abertas', icon: Icon(Icons.hourglass_empty), tooltip: 'Abertas'),
+            ButtonSegment(value: 'concluidas', icon: Icon(Icons.check_circle), tooltip: 'Concluídas'),
           ]
         : const [
             ButtonSegment(value: null, label: Text('Todas')),
@@ -1610,9 +1611,9 @@ class _OrdemViewState extends State<OrdemView> {
           ];
     final programacaoSegments = isCompact
         ? const [
-            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive)),
-            ButtonSegment(value: 'programadas', icon: Icon(Icons.event_available)),
-            ButtonSegment(value: 'nao_programadas', icon: Icon(Icons.event_busy)),
+            ButtonSegment(value: null, icon: Icon(Icons.all_inclusive), tooltip: 'Todas'),
+            ButtonSegment(value: 'programadas', icon: Icon(Icons.event_available), tooltip: 'Programadas'),
+            ButtonSegment(value: 'nao_programadas', icon: Icon(Icons.event_busy), tooltip: 'Não Programadas'),
           ]
         : const [
             ButtonSegment(value: null, label: Text('Todas')),
@@ -2220,7 +2221,7 @@ class _OrdemViewState extends State<OrdemView> {
               }
               if (_modoVisualizacao == 'dashboard') {
                 return OrdemDashboardView(
-                  key: ValueKey('dashboard_${_todasOrdens.length}_${_filtroTipoOrdem}_${_filtroLocais.length}_${_filtroSalas.length}_${_filtroTipos.length}_${_filtroOrdens.length}_${_filtroGPMs.length}_${_filtroPeriodoTolerancia?.start.toIso8601String()}_${_filtroPeriodoTolerancia?.end.toIso8601String()}_$_searchQuery'),
+                  key: ValueKey('dashboard_${_todasOrdens.length}_${_filtroTipoOrdem}_${_filtroProgramacao}_${_filtroAposTolerancia}_${_filtroStatusTarefa.length}_${_ordensProgramadasIds.length}_${_filtroLocais.length}_${_filtroSalas.length}_${_filtroTipos.length}_${_filtroOrdens.length}_${_filtroGPMs.length}_${_filtroPeriodoTolerancia?.start.toIso8601String()}_${_filtroPeriodoTolerancia?.end.toIso8601String()}_$_searchQuery'),
                   ordens: _todasOrdens,
                   ordensProgramadasIds: _ordensProgramadasIds,
                 );
