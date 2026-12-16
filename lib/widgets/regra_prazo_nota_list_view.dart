@@ -14,12 +14,18 @@ class RegraPrazoNotaListView extends StatefulWidget {
 }
 
 class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
-  final RegraPrazoNotaService _service = RegraPrazoNotaService();
-  final SegmentoService _segmentoService = SegmentoService();
+  RegraPrazoNotaService? _serviceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  RegraPrazoNotaService get _service =>
+      _serviceInstance ??= RegraPrazoNotaService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
   List<RegraPrazoNota> _regrasList = [];
   List<RegraPrazoNota> _filteredRegrasList = [];
   Map<String, Segmento> _segmentosMap = {};
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   int _currentPage = 1;
   final int _itemsPerPage = 10;
@@ -39,6 +45,7 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
   }
 
   Future<void> _loadRegras() async {
+    final seq = ++_loadSeq;
     setState(() => _isLoading = true);
 
     try {
@@ -55,25 +62,32 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
         segmentosMap[segmento.id] = segmento;
       }
 
-      if (mounted) {
-        setState(() {
-          _regrasList = regrasList;
-          _filteredRegrasList = regrasList;
-          _segmentosMap = segmentosMap;
-          _isLoading = false;
-          _currentPage = 1;
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      final filtered = RegraPrazoNotaListContent.filterRegras(
+        regrasList,
+        segmentosMap,
+        _searchController.text,
+      );
+      setState(() {
+        _regrasList = regrasList;
+        _filteredRegrasList = filtered;
+        _segmentosMap = segmentosMap;
+        _isLoading = false;
+        _currentPage = 1;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      debugPrint('Erro ao carregar regras de prazo: $e');
+      if (!mounted || seq != _loadSeq) return;
+      setState(() => _isLoading = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar regras de prazo: $e'),
+          const SnackBar(
+            content: Text('Não foi possível carregar as regras de prazo.'),
             backgroundColor: Colors.red,
           ),
         );
-      }
+      });
     }
   }
 
@@ -167,6 +181,7 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
   }
 
   Future<void> _deleteRegra(RegraPrazoNota regra) async {
+    if (_mutacaoEmAndamento) return;
     final confirmed = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar Exclusão',
@@ -179,8 +194,10 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
     );
 
     if (confirmed == true) {
+      _mutacaoEmAndamento = true;
       try {
         final deleted = await _service.deleteRegra(regra.id);
+        if (!mounted) return;
         if (deleted) {
           await _loadRegras();
           if (mounted) {
@@ -192,24 +209,25 @@ class _RegraPrazoNotaListViewState extends State<RegraPrazoNotaListView> {
             );
           }
         } else {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Erro ao excluir regra de prazo'),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-        }
-      } catch (e) {
-        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao excluir regra: $e'),
+            const SnackBar(
+              content: Text('Erro ao excluir regra de prazo'),
               backgroundColor: Colors.red,
             ),
           );
         }
+      } catch (e) {
+        debugPrint('Erro ao excluir regra: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Erro ao excluir regra de prazo.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

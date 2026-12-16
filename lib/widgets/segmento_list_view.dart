@@ -13,12 +13,17 @@ class SegmentoListView extends StatefulWidget {
 }
 
 class _SegmentoListViewState extends State<SegmentoListView> {
-  final SegmentoService _segmentoService = SegmentoService();
+  SegmentoService? _segmentoServiceInstance;
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
   List<Segmento> _segmentos = [];
   List<Segmento> _filteredSegmentos = [];
   bool _isLoading = true;
   bool _isTableView = true;
   bool _hasExplicitViewMode = false;
+  int _loadSeq = 0;
+  int _searchSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -36,39 +41,48 @@ class _SegmentoListViewState extends State<SegmentoListView> {
   }
 
   Future<void> _loadSegmentos() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
     });
 
     try {
       final segmentos = await _segmentoService.getAllSegmentos();
-      if (mounted) {
-        setState(() {
-          _segmentos = segmentos;
-          _filteredSegmentos = segmentos;
-          _isLoading = false;
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      final query = _searchController.text.trim().toLowerCase();
+      final filtered = query.isEmpty
+          ? segmentos
+          : segmentos
+              .where((s) => s.segmento.toLowerCase().contains(query))
+              .toList();
+      setState(() {
+        _segmentos = segmentos;
+        _filteredSegmentos = filtered;
+        _isLoading = false;
+      });
     } catch (e) {
       debugPrint('Erro ao carregar segmentos: $e');
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _isLoading = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao carregar segmentos: $e'),
+            content: const Text('Não foi possível carregar os segmentos.'),
             backgroundColor: colors.danger,
           ),
         );
-      }
+      });
     }
   }
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
+      _searchSeq++;
       setState(() {
         _filteredSegmentos = _segmentos;
       });
@@ -78,13 +92,13 @@ class _SegmentoListViewState extends State<SegmentoListView> {
   }
 
   Future<void> _searchSegmentos(String query) async {
+    final seq = ++_searchSeq;
     try {
       final results = await _segmentoService.searchSegmentos(query);
-      if (mounted) {
-        setState(() {
-          _filteredSegmentos = results;
-        });
-      }
+      if (!mounted || seq != _searchSeq) return;
+      setState(() {
+        _filteredSegmentos = results;
+      });
     } catch (e) {
       debugPrint('Erro ao buscar segmentos: $e');
     }
@@ -195,6 +209,7 @@ class _SegmentoListViewState extends State<SegmentoListView> {
   }
 
   Future<void> _deleteSegmento(Segmento segmento) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar Exclusão',
@@ -205,19 +220,32 @@ class _SegmentoListViewState extends State<SegmentoListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _segmentoService.deleteSegmento(segmento.id);
-      if (deleted) {
-        await _loadSegmentos();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted = await _segmentoService.deleteSegmento(segmento.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadSegmentos();
+          if (mounted) {
+            final colors = context.tfColors;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Segmento excluído com sucesso!'),
+                backgroundColor: colors.success,
+              ),
+            );
+          }
+        } else {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Segmento excluído com sucesso!'),
-              backgroundColor: colors.success,
+              content: const Text('Erro ao excluir segmento'),
+              backgroundColor: colors.danger,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir segmento: $e');
         if (mounted) {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -227,6 +255,8 @@ class _SegmentoListViewState extends State<SegmentoListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

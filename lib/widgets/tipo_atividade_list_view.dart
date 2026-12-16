@@ -13,11 +13,16 @@ class TipoAtividadeListView extends StatefulWidget {
 }
 
 class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
-  final TipoAtividadeService _tipoAtividadeService = TipoAtividadeService();
+  TipoAtividadeService? _tipoAtividadeServiceInstance;
+  TipoAtividadeService get _tipoAtividadeService =>
+      _tipoAtividadeServiceInstance ??= TipoAtividadeService();
   List<TipoAtividade> _tiposAtividade = [];
   List<TipoAtividade> _filteredTiposAtividade = [];
   bool _isLoading = true;
   bool _isTableView = true;
+  int _loadSeq = 0;
+  int _searchSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -35,36 +40,51 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
   }
 
   Future<void> _loadTiposAtividade() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
     });
 
     try {
       final tipos = await _tipoAtividadeService.getAllTiposAtividade();
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      final query = _searchController.text.trim().toLowerCase();
+      final filtered = query.isEmpty
+          ? tipos
+          : tipos
+              .where(
+                (t) =>
+                    t.codigo.toLowerCase().contains(query) ||
+                    t.descricao.toLowerCase().contains(query),
+              )
+              .toList();
       setState(() {
         _tiposAtividade = tipos;
-        _filteredTiposAtividade = tipos;
+        _filteredTiposAtividade = filtered;
         _isLoading = false;
       });
     } catch (e) {
-      print('Erro ao carregar tipos de atividade: $e');
-      if (!mounted) return;
+      debugPrint('Erro ao carregar tipos de atividade: $e');
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _isLoading = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erro ao carregar tipos de atividade: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível carregar os tipos de atividade.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      });
     }
   }
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
+      _searchSeq++;
       setState(() {
         _filteredTiposAtividade = _tiposAtividade;
       });
@@ -74,14 +94,15 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
   }
 
   Future<void> _searchTiposAtividade(String query) async {
+    final seq = ++_searchSeq;
     try {
       final results = await _tipoAtividadeService.searchTiposAtividade(query);
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _filteredTiposAtividade = results;
       });
     } catch (e) {
-      print('Erro ao buscar tipos de atividade: $e');
+      debugPrint('Erro ao buscar tipos de atividade: $e');
     }
   }
 
@@ -218,6 +239,7 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
   }
 
   Future<void> _deleteTipoAtividade(TipoAtividade tipoAtividade) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar exclusão',
@@ -228,18 +250,31 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _tipoAtividadeService.deleteTipoAtividade(tipoAtividade.id);
-      if (deleted) {
-        await _loadTiposAtividade();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted =
+            await _tipoAtividadeService.deleteTipoAtividade(tipoAtividade.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadTiposAtividade();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Tipo de atividade excluído com sucesso!'),
+                backgroundColor: Colors.green,
+              ),
+            );
+          }
+        } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Tipo de atividade excluído com sucesso!'),
-              backgroundColor: Colors.green,
+              content: Text('Erro ao excluir tipo de atividade.'),
+              backgroundColor: Colors.red,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir tipo de atividade: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -248,6 +283,8 @@ class _TipoAtividadeListViewState extends State<TipoAtividadeListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

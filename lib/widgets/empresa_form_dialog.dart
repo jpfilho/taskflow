@@ -21,8 +21,12 @@ class EmpresaFormDialog extends StatefulWidget {
 class _EmpresaFormDialogState extends State<EmpresaFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _empresaController;
-  final RegionalService _regionalService = RegionalService();
-  final DivisaoService _divisaoService = DivisaoService();
+  RegionalService? _regionalServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
   List<Regional> _regionais = [];
   List<Divisao> _divisoes = [];
   Regional? _selectedRegional;
@@ -55,31 +59,47 @@ class _EmpresaFormDialogState extends State<EmpresaFormDialog> {
 
     try {
       final regionais = await _regionalService.getAllRegionais();
+      if (!mounted) return;
       setState(() {
         _regionais = regionais;
         _isLoadingRegionais = false;
 
-        if (widget.empresa != null && widget.empresa!.regionalId.isNotEmpty) {
+        if (regionais.isEmpty) {
+          _selectedRegional = null;
+          _isLoadingDivisoes = false;
+        } else if (widget.empresa != null &&
+            widget.empresa!.regionalId.isNotEmpty) {
           _selectedRegional = regionais.firstWhere(
             (r) => r.id == widget.empresa!.regionalId,
-            orElse: () => regionais.isNotEmpty ? regionais.first : regionais.first,
+            orElse: () => regionais.first,
           );
           _loadDivisoes();
-        } else if (regionais.isNotEmpty) {
+        } else {
           _selectedRegional = regionais.first;
           _loadDivisoes();
         }
       });
     } catch (e) {
-      print('Erro ao carregar regionais: $e');
+      debugPrint('Erro ao carregar regionais: $e');
+      if (!mounted) return;
       setState(() {
         _isLoadingRegionais = false;
+        _isLoadingDivisoes = false;
       });
     }
   }
 
   Future<void> _loadDivisoes() async {
-    if (_selectedRegional == null) return;
+    if (_selectedRegional == null) {
+      if (mounted && _isLoadingDivisoes) {
+        setState(() {
+          _divisoes = [];
+          _selectedDivisao = null;
+          _isLoadingDivisoes = false;
+        });
+      }
+      return;
+    }
 
     setState(() {
       _isLoadingDivisoes = true;
@@ -87,6 +107,7 @@ class _EmpresaFormDialogState extends State<EmpresaFormDialog> {
 
     try {
       final divisoes = await _divisaoService.getAllDivisoes();
+      if (!mounted) return;
       final divisoesFiltradas = divisoes
           .where((d) => d.atuaNaRegional(_selectedRegional!.id))
           .toList();
@@ -95,21 +116,21 @@ class _EmpresaFormDialogState extends State<EmpresaFormDialog> {
         _divisoes = divisoesFiltradas;
         _isLoadingDivisoes = false;
 
-        if (widget.empresa != null && widget.empresa!.divisaoId.isNotEmpty) {
+        if (divisoesFiltradas.isEmpty) {
+          _selectedDivisao = null;
+        } else if (widget.empresa != null &&
+            widget.empresa!.divisaoId.isNotEmpty) {
           _selectedDivisao = divisoesFiltradas.firstWhere(
             (d) => d.id == widget.empresa!.divisaoId,
-            orElse: () => divisoesFiltradas.isNotEmpty
-                ? divisoesFiltradas.first
-                : divisoesFiltradas.first,
+            orElse: () => divisoesFiltradas.first,
           );
-        } else if (divisoesFiltradas.isNotEmpty) {
-          _selectedDivisao = divisoesFiltradas.first;
         } else {
-          _selectedDivisao = null;
+          _selectedDivisao = divisoesFiltradas.first;
         }
       });
     } catch (e) {
-      print('Erro ao carregar divisões: $e');
+      debugPrint('Erro ao carregar divisões: $e');
+      if (!mounted) return;
       setState(() {
         _isLoadingDivisoes = false;
       });
@@ -125,6 +146,7 @@ class _EmpresaFormDialogState extends State<EmpresaFormDialog> {
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
       if (_selectedRegional == null) {
         ScaffoldMessenger.of(context).showSnackBar(

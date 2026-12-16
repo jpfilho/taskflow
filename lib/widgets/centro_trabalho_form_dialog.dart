@@ -26,9 +26,15 @@ class _CentroTrabalhoFormDialogState extends State<CentroTrabalhoFormDialog> {
   late TextEditingController _descricaoController;
   late TextEditingController _gpmController;
   
-  final RegionalService _regionalService = RegionalService();
-  final DivisaoService _divisaoService = DivisaoService();
-  final SegmentoService _segmentoService = SegmentoService();
+  RegionalService? _regionalServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
   
   List<Regional> _regionais = [];
   List<Divisao> _divisoes = [];
@@ -84,6 +90,7 @@ class _CentroTrabalhoFormDialogState extends State<CentroTrabalhoFormDialog> {
         _segmentoService.getAllSegmentos(),
       ]);
 
+      if (!mounted) return;
       setState(() {
         _regionais = futures[0] as List<Regional>;
         _divisoes = futures[1] as List<Divisao>;
@@ -92,28 +99,32 @@ class _CentroTrabalhoFormDialogState extends State<CentroTrabalhoFormDialog> {
 
         // Selecionar valores se estiver editando
         if (widget.centroTrabalho != null) {
-          if (widget.centroTrabalho!.regionalId.isNotEmpty) {
+          if (widget.centroTrabalho!.regionalId.isNotEmpty &&
+              _regionais.isNotEmpty) {
             _selectedRegional = _regionais.firstWhere(
               (r) => r.id == widget.centroTrabalho!.regionalId,
-              orElse: () => _regionais.isNotEmpty ? _regionais.first : _regionais.first,
+              orElse: () => _regionais.first,
             );
           }
-          if (widget.centroTrabalho!.divisaoId.isNotEmpty) {
+          if (widget.centroTrabalho!.divisaoId.isNotEmpty &&
+              _divisoes.isNotEmpty) {
             _selectedDivisao = _divisoes.firstWhere(
               (d) => d.id == widget.centroTrabalho!.divisaoId,
-              orElse: () => _divisoes.isNotEmpty ? _divisoes.first : _divisoes.first,
+              orElse: () => _divisoes.first,
             );
           }
-          if (widget.centroTrabalho!.segmentoId.isNotEmpty) {
+          if (widget.centroTrabalho!.segmentoId.isNotEmpty &&
+              _segmentos.isNotEmpty) {
             _selectedSegmento = _segmentos.firstWhere(
               (s) => s.id == widget.centroTrabalho!.segmentoId,
-              orElse: () => _segmentos.isNotEmpty ? _segmentos.first : _segmentos.first,
+              orElse: () => _segmentos.first,
             );
           }
         }
       });
     } catch (e) {
       debugPrint('Erro ao carregar dados: $e');
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
@@ -170,6 +181,7 @@ class _CentroTrabalhoFormDialogState extends State<CentroTrabalhoFormDialog> {
         return;
       }
 
+      if (_isSaving) return;
       setState(() => _isSaving = true);
       final centroTrabalho = CentroTrabalho(
         id: widget.centroTrabalho?.id ?? '',

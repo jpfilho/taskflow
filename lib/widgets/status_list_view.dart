@@ -14,10 +14,15 @@ class StatusListView extends StatefulWidget {
 }
 
 class _StatusListViewState extends State<StatusListView> {
-  final StatusService _statusService = StatusService();
+  StatusService? _statusServiceInstance;
+  StatusService get _statusService =>
+      _statusServiceInstance ??= StatusService();
   List<Status> _statusList = [];
   List<Status> _filteredStatusList = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  int _searchSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   bool _isTableView = false; // false = lista (cards), true = tabela
 
@@ -28,10 +33,14 @@ class _StatusListViewState extends State<StatusListView> {
     super.initState();
     _loadStatus();
     _searchController.addListener(_onSearchChanged);
-    // Escutar mudanças nos status
-    _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
-      _loadStatus(); // Recarregar quando houver mudança
-    });
+    // Escutar mudanças nos status sem quebrar offline quando Supabase não estiver ativo
+    try {
+      _statusChangeSubscription = _statusService.statusChangeStream.listen((_) {
+        _loadStatus(); // Recarregar quando houver mudança
+      });
+    } catch (e) {
+      debugPrint('Status stream indisponível: $e');
+    }
     // No desktop, tabela é o padrão
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && TFBreakpoints.isDesktop(context)) {
@@ -51,37 +60,52 @@ class _StatusListViewState extends State<StatusListView> {
   }
 
   Future<void> _loadStatus() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
     });
 
     try {
       final statusList = await _statusService.getAllStatus();
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      final query = _searchController.text.trim().toLowerCase();
+      final filtered = query.isEmpty
+          ? statusList
+          : statusList
+              .where(
+                (s) =>
+                    s.status.toLowerCase().contains(query) ||
+                    s.codigo.toLowerCase().contains(query),
+              )
+              .toList();
       setState(() {
         _statusList = statusList;
-        _filteredStatusList = statusList;
+        _filteredStatusList = filtered;
         _isLoading = false;
       });
     } catch (e) {
       debugPrint('Erro ao carregar status: $e');
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _isLoading = false;
       });
-      final colors = context.tfColors;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erro ao carregar status: $e'),
-          backgroundColor: colors.danger,
-        ),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
+        final colors = context.tfColors;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Não foi possível carregar os status.'),
+            backgroundColor: colors.danger,
+          ),
+        );
+      });
     }
   }
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
+      _searchSeq++;
       setState(() {
         _filteredStatusList = _statusList;
       });
@@ -91,9 +115,10 @@ class _StatusListViewState extends State<StatusListView> {
   }
 
   Future<void> _searchStatus(String query) async {
+    final seq = ++_searchSeq;
     try {
       final results = await _statusService.searchStatus(query);
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _filteredStatusList = results;
       });
@@ -208,6 +233,7 @@ class _StatusListViewState extends State<StatusListView> {
   }
 
   Future<void> _deleteStatus(Status status) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar Exclusão',
@@ -218,19 +244,32 @@ class _StatusListViewState extends State<StatusListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _statusService.deleteStatus(status.id);
-      if (deleted) {
-        await _loadStatus();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted = await _statusService.deleteStatus(status.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadStatus();
+          if (mounted) {
+            final colors = context.tfColors;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Status excluído com sucesso!'),
+                backgroundColor: colors.success,
+              ),
+            );
+          }
+        } else {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Status excluído com sucesso!'),
-              backgroundColor: colors.success,
+              content: const Text('Erro ao excluir status'),
+              backgroundColor: colors.danger,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir status: $e');
         if (mounted) {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -240,6 +279,8 @@ class _StatusListViewState extends State<StatusListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

@@ -39,8 +39,15 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
   final _segmentosSectionKey = GlobalKey();
   late TextEditingController _divisaoController;
   final FocusNode _divisaoFocusNode = FocusNode();
-  final RegionalService _regionalService = RegionalService();
-  final SegmentoService _segmentoService = SegmentoService();
+  RegionalService? _regionalServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
   List<Regional> _regionais = [];
   List<Segmento> _segmentos = [];
   List<String> _selectedRegionalIds = [];
@@ -91,8 +98,8 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
       final supabase = SupabaseConfig.client;
       final divisaoId = widget.divisao!.id;
 
-      final divisaoCompleta = await DivisaoService().getDivisaoById(divisaoId);
-      if (divisaoCompleta == null) {
+      final divisaoCompleta = await _divisaoService.getDivisaoById(divisaoId);
+      if (!mounted || divisaoCompleta == null) {
         return;
       }
 
@@ -168,7 +175,7 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
 
     try {
       final regionais = await _regionalService.getAllRegionais();
-
+      if (!mounted) return;
       setState(() {
         _regionais = regionais;
         _isLoadingRegionais = false;
@@ -176,7 +183,8 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
         // Se for criação e nenhuma selecionada, não pré-seleciona para o usuário escolher conscientemente
       });
     } catch (e) {
-      print('Erro ao carregar regionais: $e');
+      debugPrint('Erro ao carregar regionais: $e');
+      if (!mounted) return;
       setState(() {
         _isLoadingRegionais = false;
       });
@@ -190,13 +198,14 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
 
     try {
       final segmentos = await _segmentoService.getAllSegmentos();
-
+      if (!mounted) return;
       setState(() {
         _segmentos = segmentos;
         _isLoadingSegmentos = false;
       });
     } catch (e) {
-      print('Erro ao carregar segmentos: $e');
+      debugPrint('Erro ao carregar segmentos: $e');
+      if (!mounted) return;
       setState(() {
         _isLoadingSegmentos = false;
       });
@@ -422,11 +431,13 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Regionais de Atuação *',
-                  style: typography.bodyMedium.copyWith(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    'Regionais de Atuação *',
+                    style: typography.bodyMedium.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 if (_selectedRegionalIds.isNotEmpty)
@@ -563,8 +574,14 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
                                 setState(() {
                                   if (isSelected) {
                                     _selectedSegmentoIds.remove(segmento.id);
-                                    _telegramChatIdControllers[segmento.id]?.dispose();
-                                    _telegramChatIdControllers.remove(segmento.id);
+                                    final removedController =
+                                        _telegramChatIdControllers.remove(segmento.id);
+                                    if (removedController != null) {
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                        removedController.dispose();
+                                      });
+                                    }
                                   } else {
                                     _selectedSegmentoIds.add(segmento.id);
                                     if (!_telegramChatIdControllers.containsKey(segmento.id)) {
@@ -601,8 +618,14 @@ class _DivisaoFormDialogState extends State<DivisaoFormDialog> {
                                             }
                                           } else {
                                             _selectedSegmentoIds.remove(segmento.id);
-                                            _telegramChatIdControllers[segmento.id]?.dispose();
-                                            _telegramChatIdControllers.remove(segmento.id);
+                                            final removedController =
+                                                _telegramChatIdControllers.remove(segmento.id);
+                                            if (removedController != null) {
+                                              WidgetsBinding.instance
+                                                  .addPostFrameCallback((_) {
+                                                removedController.dispose();
+                                              });
+                                            }
                                           }
                                         });
                                       },

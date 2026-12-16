@@ -44,6 +44,7 @@ class _RegionalFormDialogState extends State<RegionalFormDialog> {
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
       final regional = Regional(

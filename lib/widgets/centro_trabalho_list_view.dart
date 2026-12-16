@@ -13,10 +13,14 @@ class CentroTrabalhoListView extends StatefulWidget {
 }
 
 class _CentroTrabalhoListViewState extends State<CentroTrabalhoListView> {
-  final CentroTrabalhoService _centroTrabalhoService = CentroTrabalhoService();
+  CentroTrabalhoService? _centroTrabalhoServiceInstance;
+  CentroTrabalhoService get _centroTrabalhoService =>
+      _centroTrabalhoServiceInstance ??= CentroTrabalhoService();
   List<CentroTrabalho> _centrosTrabalho = [];
   List<CentroTrabalho> _filteredCentrosTrabalho = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   bool _isTableView = false; // false = lista (cards), true = tabela
 
@@ -85,13 +89,14 @@ class _CentroTrabalhoListViewState extends State<CentroTrabalhoListView> {
   }
 
   Future<void> _loadCentrosTrabalho() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
     });
 
     try {
       final centrosTrabalho = await _centroTrabalhoService.getAllCentrosTrabalho();
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _centrosTrabalho = centrosTrabalho;
         _filteredCentrosTrabalho = _applyFilter(centrosTrabalho);
@@ -99,17 +104,21 @@ class _CentroTrabalhoListViewState extends State<CentroTrabalhoListView> {
       });
     } catch (e) {
       debugPrint('Erro ao carregar centros de trabalho: $e');
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _isLoading = false;
       });
-      final colors = context.tfColors;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erro ao carregar locais: $e'),
-          backgroundColor: colors.danger,
-        ),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
+        final colors = context.tfColors;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content:
+                const Text('Não foi possível carregar os centros de trabalho.'),
+            backgroundColor: colors.danger,
+          ),
+        );
+      });
     }
   }
 
@@ -224,6 +233,7 @@ class _CentroTrabalhoListViewState extends State<CentroTrabalhoListView> {
   }
 
   Future<void> _deleteCentroTrabalho(CentroTrabalho centroTrabalho) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar Exclusão',
@@ -235,19 +245,33 @@ class _CentroTrabalhoListViewState extends State<CentroTrabalhoListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _centroTrabalhoService.deleteCentroTrabalho(centroTrabalho.id);
-      if (deleted) {
-        await _loadCentrosTrabalho();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted =
+            await _centroTrabalhoService.deleteCentroTrabalho(centroTrabalho.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadCentrosTrabalho();
+          if (mounted) {
+            final colors = context.tfColors;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Centro de Trabalho excluído com sucesso!'),
+                backgroundColor: colors.success,
+              ),
+            );
+          }
+        } else {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Centro de Trabalho excluído com sucesso!'),
-              backgroundColor: colors.success,
+              content: const Text('Erro ao excluir centro de trabalho'),
+              backgroundColor: colors.danger,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir centro de trabalho: $e');
         if (mounted) {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -257,6 +281,8 @@ class _CentroTrabalhoListViewState extends State<CentroTrabalhoListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

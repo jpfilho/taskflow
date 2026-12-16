@@ -29,9 +29,15 @@ class _LocalFormDialogState extends State<LocalFormDialog> {
   late TextEditingController _localInstalacaoSapController;
   late FocusNode _localFocusNode;
 
-  final RegionalService _regionalService = RegionalService();
-  final DivisaoService _divisaoService = DivisaoService();
-  final SegmentoService _segmentoService = SegmentoService();
+  RegionalService? _regionalServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
 
   List<Regional> _regionais = [];
   List<Divisao> _divisoes = [];
@@ -171,6 +177,7 @@ class _LocalFormDialogState extends State<LocalFormDialog> {
         return;
       }
 
+      if (_isSaving) return;
       setState(() => _isSaving = true);
 
       final local = Local(

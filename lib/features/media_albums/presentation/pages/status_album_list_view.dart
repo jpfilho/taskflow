@@ -13,10 +13,14 @@ class StatusAlbumListView extends StatefulWidget {
 }
 
 class _StatusAlbumListViewState extends State<StatusAlbumListView> {
-  final StatusAlbumRepository _repository = StatusAlbumRepository();
+  StatusAlbumRepository? _repositoryInstance;
+  StatusAlbumRepository get _repository =>
+      _repositoryInstance ??= StatusAlbumRepository();
   List<StatusAlbum> _statusAlbums = [];
   List<StatusAlbum> _filteredStatusAlbums = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -34,20 +38,24 @@ class _StatusAlbumListViewState extends State<StatusAlbumListView> {
   }
 
   Future<void> _loadStatusAlbums() async {
+    final seq = ++_loadSeq;
     setState(() => _isLoading = true);
     try {
       final status = await _repository.getAllStatusAlbums();
-      if (mounted) {
-        setState(() {
-          _statusAlbums = status;
-          _filteredStatusAlbums = status;
-          _isLoading = false;
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      final filtered = StatusAlbumListContent.filterStatusAlbums(
+        status,
+        _searchController.text,
+      );
+      setState(() {
+        _statusAlbums = status;
+        _filteredStatusAlbums = filtered;
+        _isLoading = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      debugPrint('Erro ao carregar status de álbum: $e');
+      if (!mounted || seq != _loadSeq) return;
+      setState(() => _isLoading = false);
     }
   }
 
@@ -89,6 +97,7 @@ class _StatusAlbumListViewState extends State<StatusAlbumListView> {
   }
 
   Future<void> _deleteStatusAlbum(StatusAlbum statusAlbum) async {
+    if (_mutacaoEmAndamento) return;
     final confirmed = await TFModalDialog.confirm(
       context: context,
       title: 'Excluir Status de Álbum',
@@ -99,9 +108,17 @@ class _StatusAlbumListViewState extends State<StatusAlbumListView> {
     );
 
     if (confirmed == true) {
-      final success = await _repository.deleteStatusAlbum(statusAlbum.id);
-      if (success) {
-        _loadStatusAlbums();
+      _mutacaoEmAndamento = true;
+      try {
+        final success = await _repository.deleteStatusAlbum(statusAlbum.id);
+        if (!mounted) return;
+        if (success) {
+          await _loadStatusAlbums();
+        }
+      } catch (e) {
+        debugPrint('Erro ao excluir status de álbum: $e');
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

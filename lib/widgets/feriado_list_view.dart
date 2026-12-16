@@ -12,11 +12,15 @@ class FeriadoListView extends StatefulWidget {
 }
 
 class _FeriadoListViewState extends State<FeriadoListView> {
-  final FeriadoService _feriadoService = FeriadoService();
+  FeriadoService? _feriadoServiceInstance;
+  FeriadoService get _feriadoService =>
+      _feriadoServiceInstance ??= FeriadoService();
   List<Feriado> _feriados = [];
   List<Feriado> _filteredFeriados = [];
   bool _isLoading = true;
   bool _isTableView = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   int _currentPage = 1;
   final int _itemsPerPage = 10;
@@ -36,26 +40,36 @@ class _FeriadoListViewState extends State<FeriadoListView> {
   }
 
   Future<void> _loadFeriados() async {
+    final seq = ++_loadSeq;
     setState(() => _isLoading = true);
     try {
       final feriados = await _feriadoService.getAllFeriados();
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
+      final query = _searchController.text;
+      final filtered = query.trim().isEmpty
+          ? feriados
+          : feriados
+              .where((f) => FeriadoListContent.matchesSearch(f, query))
+              .toList();
       setState(() {
         _feriados = feriados;
-        _filteredFeriados = feriados;
+        _filteredFeriados = filtered;
         _isLoading = false;
         _currentPage = 1;
       });
     } catch (e) {
       debugPrint('Erro ao carregar feriados: $e');
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erro ao carregar feriados: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível carregar os feriados.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      });
     }
   }
 
@@ -95,6 +109,7 @@ class _FeriadoListViewState extends State<FeriadoListView> {
   }
 
   Future<void> _deleteFeriado(Feriado feriado) async {
+    if (_mutacaoEmAndamento) return;
     final confirmed = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar exclusão',
@@ -107,8 +122,10 @@ class _FeriadoListViewState extends State<FeriadoListView> {
     );
 
     if (confirmed == true) {
+      _mutacaoEmAndamento = true;
       try {
         await _feriadoService.deleteFeriado(feriado.id);
+        if (!mounted) return;
         await _loadFeriados();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -119,14 +136,17 @@ class _FeriadoListViewState extends State<FeriadoListView> {
           );
         }
       } catch (e) {
+        debugPrint('Erro ao excluir feriado: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao excluir feriado: $e'),
+            const SnackBar(
+              content: Text('Não foi possível excluir o feriado.'),
               backgroundColor: Colors.red,
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }
@@ -1287,11 +1307,16 @@ class FeriadoListContent extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            'Página $currentPage de $totalPages (${filteredFeriados.length} itens)',
-            style: typography.bodySmall.copyWith(color: colors.textSecondary),
+          Expanded(
+            child: Text(
+              'Página $currentPage de $totalPages (${filteredFeriados.length} itens)',
+              style: typography.bodySmall.copyWith(color: colors.textSecondary),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               TFIconButton(
                 icon: TFIcons.chevronLeft,

@@ -12,11 +12,16 @@ class RegionalListView extends StatefulWidget {
 }
 
 class _RegionalListViewState extends State<RegionalListView> {
-  final RegionalService _regionalService = RegionalService();
+  RegionalService? _regionalServiceInstance;
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
   List<Regional> _regionais = [];
   List<Regional> _filteredRegionais = [];
   bool _isLoading = true;
   bool _isTableView = true;
+  int _loadSeq = 0;
+  int _searchSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   int _currentPage = 1;
   final int _itemsPerPage = 10;
@@ -30,42 +35,59 @@ class _RegionalListViewState extends State<RegionalListView> {
 
   @override
   void dispose() {
+    _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _loadRegionais() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
     });
 
     try {
       final regionais = await _regionalService.getAllRegionais();
+      if (!mounted || seq != _loadSeq) return;
+      final query = _searchController.text.trim().toLowerCase();
+      final filtered = query.isEmpty
+          ? regionais
+          : regionais
+              .where(
+                (r) =>
+                    r.regional.toLowerCase().contains(query) ||
+                    r.divisao.toLowerCase().contains(query) ||
+                    r.empresa.toLowerCase().contains(query),
+              )
+              .toList();
       setState(() {
         _regionais = regionais;
-        _filteredRegionais = regionais;
+        _filteredRegionais = filtered;
         _isLoading = false;
         _currentPage = 1;
       });
     } catch (e) {
-      print('Erro ao carregar regionais: $e');
+      debugPrint('Erro ao carregar regionais: $e');
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _isLoading = false;
       });
-      if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar regionais: $e'),
+          const SnackBar(
+            content: Text('Não foi possível carregar as regionais.'),
             backgroundColor: Colors.red,
           ),
         );
-      }
+      });
     }
   }
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
+      _searchSeq++;
       setState(() {
         _filteredRegionais = _regionais;
         _currentPage = 1;
@@ -76,14 +98,16 @@ class _RegionalListViewState extends State<RegionalListView> {
   }
 
   Future<void> _searchRegionais(String query) async {
+    final seq = ++_searchSeq;
     try {
       final results = await _regionalService.searchRegionais(query);
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _filteredRegionais = results;
         _currentPage = 1;
       });
     } catch (e) {
-      print('Erro ao buscar regionais: $e');
+      debugPrint('Erro ao buscar regionais: $e');
     }
   }
 
@@ -211,6 +235,7 @@ class _RegionalListViewState extends State<RegionalListView> {
   }
 
   Future<void> _deleteRegional(Regional regional) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar exclusão',
@@ -223,18 +248,30 @@ class _RegionalListViewState extends State<RegionalListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _regionalService.deleteRegional(regional.id);
-      if (deleted) {
-        await _loadRegionais();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted = await _regionalService.deleteRegional(regional.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadRegionais();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Regional excluída com sucesso!'),
+                backgroundColor: Colors.green,
+              ),
+            );
+          }
+        } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Regional excluída com sucesso!'),
-              backgroundColor: Colors.green,
+              content: Text('Erro ao excluir regional.'),
+              backgroundColor: Colors.red,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir regional: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -243,6 +280,8 @@ class _RegionalListViewState extends State<RegionalListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }
@@ -1359,8 +1398,11 @@ class RegionalListContent extends StatelessWidget {
           top: BorderSide(color: context.tfColors.borderSubtle, width: 1),
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+        spacing: spacing.sm,
+        runSpacing: spacing.xs,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
             'Mostrando ${paginatedRegionais.length} de ${filteredRegionais.length} regionais',
@@ -1369,6 +1411,7 @@ class RegionalListContent extends StatelessWidget {
             ),
           ),
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               TFButton(
                 label: 'Anterior',

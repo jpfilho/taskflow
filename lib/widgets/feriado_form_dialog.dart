@@ -55,8 +55,11 @@ class _FeriadoFormDialogState extends State<FeriadoFormDialog> {
 
   final _formKey = GlobalKey<FormState>();
   final _descricaoFieldKey = GlobalKey();
-  late final FeriadoService _feriadoService;
-  late final LocalService _localService;
+  FeriadoService? _feriadoServiceInstance;
+  LocalService? _localServiceInstance;
+  FeriadoService get _feriadoService =>
+      _feriadoServiceInstance ??= FeriadoService();
+  LocalService get _localService => _localServiceInstance ??= LocalService();
 
   DateTime? _selectedDate;
   final _descricaoController = TextEditingController();
@@ -100,8 +103,8 @@ class _FeriadoFormDialogState extends State<FeriadoFormDialog> {
   void initState() {
     super.initState();
     final testScope = FeriadoFormTestScope.maybeOf(context);
-    _feriadoService = testScope?.feriadoService ?? FeriadoService();
-    _localService = testScope?.localService ?? LocalService();
+    _feriadoServiceInstance = testScope?.feriadoService;
+    _localServiceInstance = testScope?.localService;
 
     if (widget.feriado != null) {
       _selectedDate = widget.feriado!.data;
@@ -145,26 +148,34 @@ class _FeriadoFormDialogState extends State<FeriadoFormDialog> {
   }
 
   Future<void> _loadLocais() async {
-    final locaisPermitidos =
-        await _feriadoService.getLocaisPermitidosParaUsuarioAtual();
-    final todosLocais = await _localService.getAllLocais();
+    try {
+      final locaisPermitidos =
+          await _feriadoService.getLocaisPermitidosParaUsuarioAtual();
+      final todosLocais = await _localService.getAllLocais();
 
-    if (!mounted) return;
-    setState(() {
-      _locaisPermitidos = locaisPermitidos;
-      _todosLocais = todosLocais;
+      if (!mounted) return;
+      setState(() {
+        _locaisPermitidos = locaisPermitidos;
+        _todosLocais = todosLocais;
 
-      if (widget.feriado != null) {
-        _locaisSelecionados = widget.feriado!.localIds.toSet();
-      } else {
-        if (_selectedTipo == 'NACIONAL') {
-          _locaisSelecionados = todosLocais.map((l) => l.id).toSet();
+        if (widget.feriado != null) {
+          _locaisSelecionados = widget.feriado!.localIds.toSet();
         } else {
-          _locaisSelecionados = locaisPermitidos.map((l) => l.id).toSet();
+          if (_selectedTipo == 'NACIONAL') {
+            _locaisSelecionados = todosLocais.map((l) => l.id).toSet();
+          } else {
+            _locaisSelecionados = locaisPermitidos.map((l) => l.id).toSet();
+          }
         }
-      }
-      _isLoadingLocais = false;
-    });
+        _isLoadingLocais = false;
+      });
+    } catch (e) {
+      debugPrint('Erro ao carregar locais do feriado: $e');
+      if (!mounted) return;
+      setState(() {
+        _isLoadingLocais = false;
+      });
+    }
   }
 
   @override

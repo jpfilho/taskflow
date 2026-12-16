@@ -27,7 +27,10 @@ class _RegraPrazoNotaFormDialogState extends State<RegraPrazoNotaFormDialog> {
   bool _isSaving = false;
   List<Segmento> _segmentos = [];
   bool _isLoadingSegmentos = true;
-  final SegmentoService _segmentoService = SegmentoService();
+  bool _segmentosError = false;
+  SegmentoService? _segmentoServiceInstance;
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
 
   final List<String> _prioridades = [
     'Alta',
@@ -61,6 +64,12 @@ class _RegraPrazoNotaFormDialogState extends State<RegraPrazoNotaFormDialog> {
   }
 
   Future<void> _loadSegmentos() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingSegmentos = true;
+        _segmentosError = false;
+      });
+    }
     try {
       final segmentos = await _segmentoService.getAllSegmentos();
       if (mounted) {
@@ -70,9 +79,11 @@ class _RegraPrazoNotaFormDialogState extends State<RegraPrazoNotaFormDialog> {
         });
       }
     } catch (e) {
+      debugPrint('Erro ao carregar segmentos: $e');
       if (mounted) {
         setState(() {
           _isLoadingSegmentos = false;
+          _segmentosError = true;
         });
       }
     }
@@ -221,7 +232,29 @@ class _RegraPrazoNotaFormDialogState extends State<RegraPrazoNotaFormDialog> {
                       ),
                     ),
                   )
-                : TFCard(
+                : _segmentosError
+                    ? TFCard(
+                        child: Padding(
+                          padding: EdgeInsets.all(spacing.sm),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Não foi possível carregar os segmentos.',
+                                  style: typography.bodySmall.copyWith(
+                                    color: colors.danger,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _loadSegmentos,
+                                child: const Text('Tentar novamente'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : TFCard(
                     child: Material(
                       color: Colors.transparent,
                       child: ExpansionTile(
