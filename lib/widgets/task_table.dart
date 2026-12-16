@@ -68,6 +68,7 @@ class TaskTable extends StatefulWidget {
   final Future<Map<String, int>> Function(List<String> taskIds)? ordensCountLoader;
   final Future<List<NotaSAP>> Function(String taskId)? notasByTaskLoader;
   final Future<List<Ordem>> Function(String taskId)? ordensByTaskLoader;
+  final Future<List<AT>> Function(String taskId)? atsByTaskLoader;
   final Future<List<SI>> Function(String taskId)? sisByTaskLoader;
   final bool canBatchShiftDates;
   final Future<void> Function()? onBatchDatesShifted;
@@ -112,6 +113,7 @@ class TaskTable extends StatefulWidget {
     this.ordensCountLoader,
     this.notasByTaskLoader,
     this.ordensByTaskLoader,
+    this.atsByTaskLoader,
     this.sisByTaskLoader,
     this.canBatchShiftDates = false,
     this.onBatchDatesShifted,
@@ -2251,10 +2253,7 @@ class _TaskTableState extends State<TaskTable> {
       tone: notaTone,
       count: notasCount,
       showCount: hasNotas,
-      onTap: () {
-        print('🟡 [TAP] NotaSAPCell TAPPED! taskId=${task.id} hasNotas=$hasNotas count=$notasCount');
-        _mostrarNotasSAP(task);
-      },
+      onTap: () => _mostrarNotasSAP(task),
       customIcon: SapToleranciaIcon(
         task: task,
         icon: Icons.description,
@@ -2370,6 +2369,8 @@ class _TaskTableState extends State<TaskTable> {
   }
 
   Future<void> _mostrarFrotas(Task task) async {
+    if (_openingDetailModal) return;
+    _openingDetailModal = true;
     try {
       final frotaNome = _frotasNomes[task.id] ?? task.frota;
       if (!mounted) return;
@@ -2383,18 +2384,24 @@ class _TaskTableState extends State<TaskTable> {
 
       _mostrarDialogFrotas(frotaNome, task);
     } catch (e) {
+      debugPrint('⚠️ Erro ao carregar frota: $e');
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar frota: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar a frota vinculada. Tente novamente.',
+            ),
+          ),
+        );
       }
+    } finally {
+      _openingDetailModal = false;
     }
   }
 
   Future<void> _mostrarNotasSAP(Task task) async {
     if (_openingDetailModal) return;
     _openingDetailModal = true;
-    print('🟢 [DEBUG] _mostrarNotasSAP START taskId=${task.id}');
 
     final fecharCarregamento = mostrarCarregamentoVinculosSap(
       context,
@@ -2411,18 +2418,11 @@ class _TaskTableState extends State<TaskTable> {
           widget.notasByTaskLoader ?? _notaSAPService.getNotasPorTarefa;
       final notas = await loader(task.id);
       fecharCarregamento();
-      print('🟢 [DEBUG] _mostrarNotasSAP AFTER AWAIT notas=${notas.length} mounted=$mounted');
-      if (!mounted) {
-        print('🔴 [DEBUG] _mostrarNotasSAP ABORTED - widget not mounted!');
-        return;
-      }
+      if (!mounted) return;
 
-      // Atualizar contagem on-demand se necessário
-      if (notas.isNotEmpty) {
-        setState(() {
-          _notasSAPCount[task.id] = notas.length;
-        });
-      }
+      setState(() {
+        _notasSAPCount[task.id] = notas.length;
+      });
 
       if (notas.isEmpty) {
         showDialog(
@@ -2444,18 +2444,25 @@ class _TaskTableState extends State<TaskTable> {
       _mostrarDialogNotasSAP(notas, task);
     } catch (e) {
       fecharCarregamento();
-      print('🔴 [DEBUG] _mostrarNotasSAP ERROR: $e');
+      debugPrint('⚠️ Erro ao carregar notas SAP: $e');
       if (mounted) {
         showDialog(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (dlgContext) => AlertDialog(
             title: const Text('Erro ao carregar notas'),
             content: const Text(
               'Não foi possível carregar as notas SAP vinculadas. Tente novamente.',
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () {
+                  Navigator.of(dlgContext).pop();
+                  _mostrarNotasSAP(task);
+                },
+                child: const Text('Tentar novamente'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dlgContext).pop(),
                 child: const Text('OK'),
               ),
             ],
@@ -2491,12 +2498,9 @@ class _TaskTableState extends State<TaskTable> {
       fecharCarregamento();
       if (!mounted) return;
 
-      // Atualizar contagem on-demand se necessário
-      if (ordens.isNotEmpty) {
-        setState(() {
-          _ordensCount[task.id] = ordens.length;
-        });
-      }
+      setState(() {
+        _ordensCount[task.id] = ordens.length;
+      });
 
       if (ordens.isEmpty) {
         showDialog(
@@ -2518,18 +2522,25 @@ class _TaskTableState extends State<TaskTable> {
       _mostrarDialogOrdens(ordens, task);
     } catch (e) {
       fecharCarregamento();
-      print('🔴 [DEBUG] _mostrarOrdens ERROR: $e');
+      debugPrint('⚠️ Erro ao carregar ordens vinculadas: $e');
       if (mounted) {
         showDialog(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (dlgContext) => AlertDialog(
             title: const Text('Erro ao carregar ordens'),
             content: const Text(
               'Não foi possível carregar as ordens vinculadas. Tente novamente.',
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () {
+                  Navigator.of(dlgContext).pop();
+                  _mostrarOrdens(task);
+                },
+                child: const Text('Tentar novamente'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dlgContext).pop(),
                 child: const Text('OK'),
               ),
             ],
@@ -2555,16 +2566,16 @@ class _TaskTableState extends State<TaskTable> {
       subtitulo: task.tarefa,
     );
     try {
-      final ats = await _atService.getATsPorTarefa(task.id);
+      final loader =
+          widget.atsByTaskLoader ??
+          (String id) => _atService.getATsPorTarefa(id, propagarErro: true);
+      final ats = await loader(task.id);
       fecharCarregamento();
       if (!mounted) return;
 
-      // Atualizar contagem on-demand se necessário
-      if (ats.isNotEmpty) {
-        setState(() {
-          _atsCount[task.id] = ats.length;
-        });
-      }
+      setState(() {
+        _atsCount[task.id] = ats.length;
+      });
 
       if (ats.isEmpty) {
         ScaffoldMessenger.of(
@@ -2574,13 +2585,18 @@ class _TaskTableState extends State<TaskTable> {
       }
 
       _mostrarDialogATs(ats, task);
-    } catch (_) {
+    } catch (e) {
       fecharCarregamento();
+      debugPrint('⚠️ Erro ao carregar ATs vinculadas: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+          SnackBar(
+            content: const Text(
               'Não foi possível carregar as ATs vinculadas. Tente novamente.',
+            ),
+            action: SnackBarAction(
+              label: 'Tentar novamente',
+              onPressed: () => _mostrarATs(task),
             ),
           ),
         );
@@ -2604,17 +2620,16 @@ class _TaskTableState extends State<TaskTable> {
       subtitulo: task.tarefa,
     );
     try {
-      final loader = widget.sisByTaskLoader ?? _siService.getSIsPorTarefa;
+      final loader =
+          widget.sisByTaskLoader ??
+          (String id) => _siService.getSIsPorTarefa(id, propagarErro: true);
       final sis = await loader(task.id);
       fecharCarregamento();
       if (!mounted) return;
 
-      // Atualizar contagem on-demand se necessário
-      if (sis.isNotEmpty) {
-        setState(() {
-          _sisCount[task.id] = sis.length;
-        });
-      }
+      setState(() {
+        _sisCount[task.id] = sis.length;
+      });
 
       if (sis.isEmpty) {
         // Se existir texto de SI na task, mostrar painel simples com o valor
@@ -2629,13 +2644,18 @@ class _TaskTableState extends State<TaskTable> {
       }
 
       _mostrarDialogSIs(sis, task);
-    } catch (_) {
+    } catch (e) {
       fecharCarregamento();
+      debugPrint('⚠️ Erro ao carregar SIs vinculadas: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+          SnackBar(
+            content: const Text(
               'Não foi possível carregar as SIs vinculadas. Tente novamente.',
+            ),
+            action: SnackBarAction(
+              label: 'Tentar novamente',
+              onPressed: () => _mostrarSIs(task),
             ),
           ),
         );
@@ -3185,116 +3205,139 @@ class _TaskTableState extends State<TaskTable> {
         var filtro = FiltroStatusVinculadas.todas;
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final colors = context.tfColors;
+            final typo = context.tfTypography;
+            final size = MediaQuery.of(context).size;
+            final headerColor = SapTableStyle.headerNavy(context);
             final ordensFiltradas = filtrarVinculadasPorStatus(
               ordens,
               filtro,
               (o) => o.estaAberta,
             );
             return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: Container(
-                width: MediaQuery.of(context).size.width * 0.9,
+              backgroundColor: colors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: TFRadius.borderRadiusLg,
+                side: BorderSide(color: colors.borderSubtle),
+              ),
+              child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.8,
+                  maxWidth: 720,
+                  maxHeight: size.height * 0.85,
                 ),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Colors.orange[600]!, Colors.orange[400]!],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(16),
-                          topRight: Radius.circular(16),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.list_alt,
-                              color: Colors.white,
-                              size: 24,
-                            ),
+                child: SizedBox(
+                  width: size.width * 0.9,
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: headerColor,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(12),
+                            topRight: Radius.circular(12),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    const Text(
-                                      'Ordens Vinculadas',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.list_alt,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Ordens Vinculadas',
+                                        style: typo.cardTitle.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      VinculadasStatusBadges(
+                                        total: ordens.length,
+                                        emAberto: ordens
+                                            .where((o) => o.estaAberta)
+                                            .length,
+                                        concluidas: ordens
+                                            .where((o) => o.estaConcluida)
+                                            .length,
+                                        filtroAtivo: filtro,
+                                        onFiltroChanged: (f) =>
+                                            setDialogState(() => filtro = f),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Tarefa: ${task.tarefa}',
+                                    style: typo.bodySmall.copyWith(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.88,
                                       ),
                                     ),
-                                    VinculadasStatusBadges(
-                                      total: ordens.length,
-                                      emAberto: ordens.where((o) => o.estaAberta).length,
-                                      concluidas: ordens.where((o) => o.estaConcluida).length,
-                                      filtroAtivo: filtro,
-                                      onFiltroChanged: (f) => setDialogState(() => filtro = f),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  'Tarefa: ${task.tarefa}',
-                                  style: TextStyle(
-                                    color: Colors.white.withOpacity(0.9),
-                                    fontSize: 14,
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white),
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: ordens.isNotEmpty && ordensFiltradas.isEmpty
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: VinculadasFiltroVazioState(
-                                  mensagem: filtro == FiltroStatusVinculadas.abertas
-                                      ? 'Nenhuma ordem em aberto vinculada.'
-                                      : 'Nenhuma ordem concluída vinculada.',
-                                  onMostrarTodas: () => setDialogState(
-                                    () => filtro = FiltroStatusVinculadas.todas,
-                                  ),
-                                ),
+                                ],
                               ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: ordensFiltradas.length,
-                              itemBuilder: (context, index) {
-                                final ordem = ordensFiltradas[index];
-                                return _buildOrdemCard(ordem, index, task: task);
-                              },
                             ),
-                    ),
-                  ],
+                            IconButton(
+                              tooltip: 'Fechar',
+                              icon: const Icon(Icons.close, color: Colors.white),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ordens.isNotEmpty && ordensFiltradas.isEmpty
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: VinculadasFiltroVazioState(
+                                    mensagem:
+                                        filtro ==
+                                            FiltroStatusVinculadas.abertas
+                                        ? 'Nenhuma ordem em aberto vinculada.'
+                                        : 'Nenhuma ordem concluída vinculada.',
+                                    onMostrarTodas: () => setDialogState(
+                                      () =>
+                                          filtro = FiltroStatusVinculadas.todas,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: ordensFiltradas.length,
+                                itemBuilder: (ctx, index) {
+                                  final ordem = ordensFiltradas[index];
+                                  return _buildOrdemCard(
+                                    ctx,
+                                    ordem,
+                                    index,
+                                    task: task,
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -3304,7 +3347,14 @@ class _TaskTableState extends State<TaskTable> {
     );
   }
 
-  Widget _buildOrdemCard(Ordem ordem, int index, {Task? task}) {
+  Widget _buildOrdemCard(
+    BuildContext context,
+    Ordem ordem,
+    int index, {
+    Task? task,
+  }) {
+    final colors = context.tfColors;
+    final typo = context.tfTypography;
     final foraTolerancia =
         task != null && SapToleranciaRegras.ordemForaTolerancia(task, ordem);
     final statusSis = ordem.statusSistema?.trim();
@@ -3316,211 +3366,275 @@ class _TaskTableState extends State<TaskTable> {
     final local = (ordem.localInstalacao?.trim().isNotEmpty == true)
         ? ordem.localInstalacao!.trim()
         : (ordem.denominacaoLocalInstalacao?.trim().isNotEmpty == true
-            ? ordem.denominacaoLocalInstalacao!.trim()
-            : ordem.local?.trim());
+              ? ordem.denominacaoLocalInstalacao!.trim()
+              : ordem.local?.trim());
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: colors.surfaceElevated,
+        borderRadius: TFRadius.borderRadiusLg,
         border: foraTolerancia
-            ? Border.all(color: Colors.red.shade600, width: 1.5)
-            : Border.all(color: Colors.orange.withOpacity(0.25)),
+            ? Border.all(color: colors.danger, width: 1.5)
+            : Border.all(color: colors.borderSubtle),
       ),
-      child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        childrenPadding: EdgeInsets.zero,
-        leading: Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: Colors.orange.withOpacity(0.12),
-            borderRadius: BorderRadius.circular(8),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: EdgeInsets.zero,
+          leading: Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.warningBackground,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.receipt_long_outlined,
+              color: colors.warning,
+              size: 20,
+            ),
           ),
-          child: const Icon(Icons.receipt_long_outlined, color: Colors.orange, size: 20),
-        ),
-        title: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Ordem: ${ordem.ordem}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: Color(0xFFE65100),
-                      ),
-                    ),
-                    if (foraTolerancia)
-                      ForaToleranciaBadge(
-                        tolerancia: ordem.tolerancia!,
-                        fimTarefa: task.dataFim,
-                      ),
-                    if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[200],
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          ordem.tipo!,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey[800],
-                          ),
-                        ),
-                      ),
-                    if (statusSis != null && statusSis.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _getStatusSistemaColor(statusSis).withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: _getStatusSistemaColor(statusSis).withOpacity(0.4),
-                          ),
-                        ),
-                        child: Text(
-                          statusSis,
-                          style: TextStyle(
-                            color: _getStatusSistemaColor(statusSis),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    if (statusUsu != null && statusUsu.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _getStatusUsuarioColor(statusUsu),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          statusUsu,
-                          style: TextStyle(
-                            color: _getStatusUsuarioTextColor(statusUsu),
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    if (sala != null && sala.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.indigo.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.indigo.withOpacity(0.25)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.meeting_room_outlined, size: 13, color: Colors.indigo),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Sala: $sala',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.indigo,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (descricao != null && descricao.isNotEmpty)
-                      Text(
-                        descricao,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey[850],
-                        ),
-                      ),
-                    if (local != null && local.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[100],
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey[300]!),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.location_on_outlined, size: 13, color: Colors.grey[700]),
-                            const SizedBox(width: 4),
-                            Text(
-                              local,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.grey[700],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.copy_rounded, size: 18, color: Colors.blue),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                onPressed: () => _copiarParaAreaTransferencia(ordem.ordem, 'Ordem copiada!'),
-                tooltip: 'Copiar ordem',
-              ),
-            ],
-          ),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          title: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
               children: [
-                const Divider(height: 1),
-                const SizedBox(height: 12),
-                _buildInfoRowModern('Tipo', ordem.tipo),
-                _buildInfoRowModern('Status Sistema', ordem.statusSistema),
-                _buildInfoRowModern('Status Usuário', ordem.statusUsuario),
-                _buildInfoRowModern('Texto Breve', ordem.textoBreve),
-                _buildInfoRowModern('Denominação Local', ordem.denominacaoLocalInstalacao),
-                _buildInfoRowModern('Denominação Objeto', ordem.denominacaoObjeto),
-                _buildInfoRowModern('Local Instalação', ordem.localInstalacao),
-                _buildInfoRowModern('Sala', ordem.sala),
-                _buildInfoRowModern('Local', ordem.local),
-                _buildInfoRowModern('Código SI', ordem.codigoSI),
-                _buildInfoRowModern('GPM', ordem.gpm),
-                if (ordem.inicioBase != null)
-                  _buildInfoRowModern('Início Base', _formatDate(ordem.inicioBase!)),
-                if (ordem.fimBase != null)
-                  _buildInfoRowModern('Fim Base', _formatDate(ordem.fimBase!)),
-                if (ordem.tolerancia != null)
-                  _buildInfoRowModern('Tolerância', _formatDate(ordem.tolerancia!)),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Ordem: ${ordem.ordem}',
+                        style: typo.bodyMedium.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      if (foraTolerancia)
+                        ForaToleranciaBadge(
+                          tolerancia: ordem.tolerancia!,
+                          fimTarefa: task.dataFim,
+                        ),
+                      if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            ordem.tipo!,
+                            style: typo.micro.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      if (statusSis != null && statusSis.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _getStatusSistemaColor(
+                              statusSis,
+                            ).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: _getStatusSistemaColor(
+                                statusSis,
+                              ).withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Text(
+                            statusSis,
+                            style: typo.micro.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      if (statusUsu != null && statusUsu.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _getStatusUsuarioColor(statusUsu),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            statusUsu,
+                            style: TextStyle(
+                              color: _getStatusUsuarioTextColor(statusUsu),
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      if (sala != null && sala.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.infoBackground,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: colors.info.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.meeting_room_outlined,
+                                size: 13,
+                                color: colors.info,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Sala: $sala',
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  style: typo.micro.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (descricao != null && descricao.isNotEmpty)
+                        Text(
+                          descricao,
+                          style: typo.bodySmall.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      if (local != null && local.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: colors.borderSubtle),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.location_on_outlined,
+                                size: 13,
+                                color: colors.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  local,
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  style: typo.micro.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(Icons.copy_rounded, size: 18, color: colors.primary),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  onPressed: () =>
+                      _copiarParaAreaTransferencia(ordem.ordem, 'Ordem copiada!'),
+                  tooltip: 'Copiar ordem',
+                ),
               ],
             ),
           ),
-        ],
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Divider(height: 1, color: colors.borderSubtle),
+                  const SizedBox(height: 12),
+                  _buildInfoRowModern(context, 'Tipo', ordem.tipo),
+                  _buildInfoRowModern(
+                    context,
+                    'Status Sistema',
+                    ordem.statusSistema,
+                  ),
+                  _buildInfoRowModern(
+                    context,
+                    'Status Usuário',
+                    ordem.statusUsuario,
+                  ),
+                  _buildInfoRowModern(context, 'Texto Breve', ordem.textoBreve),
+                  _buildInfoRowModern(
+                    context,
+                    'Denominação Local',
+                    ordem.denominacaoLocalInstalacao,
+                  ),
+                  _buildInfoRowModern(
+                    context,
+                    'Denominação Objeto',
+                    ordem.denominacaoObjeto,
+                  ),
+                  _buildInfoRowModern(
+                    context,
+                    'Local Instalação',
+                    ordem.localInstalacao,
+                  ),
+                  _buildInfoRowModern(context, 'Sala', ordem.sala),
+                  _buildInfoRowModern(context, 'Local', ordem.local),
+                  _buildInfoRowModern(context, 'Código SI', ordem.codigoSI),
+                  _buildInfoRowModern(context, 'GPM', ordem.gpm),
+                  if (ordem.inicioBase != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Início Base',
+                      _formatDate(ordem.inicioBase!),
+                    ),
+                  if (ordem.fimBase != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Fim Base',
+                      _formatDate(ordem.fimBase!),
+                    ),
+                  if (ordem.tolerancia != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Tolerância',
+                      _formatDate(ordem.tolerancia!),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -3528,162 +3642,179 @@ class _TaskTableState extends State<TaskTable> {
   void _mostrarDialogATs(List<AT> ats, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.8,
+      builder: (context) {
+        final colors = context.tfColors;
+        final typo = context.tfTypography;
+        final size = MediaQuery.of(context).size;
+        final headerColor = SapTableStyle.headerNavy(context);
+        return Dialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: TFRadius.borderRadiusLg,
+            side: BorderSide(color: colors.borderSubtle),
           ),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.purple[600]!, Colors.purple[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.assignment,
-                        color: Colors.white,
-                        size: 24,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 720,
+              maxHeight: size.height * 0.85,
+            ),
+            child: SizedBox(
+              width: size.width * 0.9,
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: headerColor,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(12),
+                        topRight: Radius.circular(12),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'ATs Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
-                            ),
+                          child: const Icon(
+                            Icons.assignment,
+                            color: Colors.white,
+                            size: 22,
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'ATs Vinculadas',
+                                style: typo.cardTitle.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Tarefa: ${task.tarefa}',
+                                style: typo.bodySmall.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Fechar',
+                          icon: const Icon(Icons.close, color: Colors.white),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: ats.length,
+                      itemBuilder: (ctx, index) =>
+                          _buildATCard(ctx, ats[index], index),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: ats.length,
-                  itemBuilder: (context, index) {
-                    final at = ats[index];
-                    return _buildATCard(at, index);
-                  },
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildATCard(AT at, int index) {
+  Widget _buildATCard(BuildContext context, AT at, int index) {
+    final colors = context.tfColors;
+    final typo = context.tfTypography;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-        border: Border.all(color: Colors.purple.withOpacity(0.2)),
+        color: colors.surfaceElevated,
+        borderRadius: TFRadius.borderRadiusLg,
+        border: Border.all(color: colors.borderSubtle),
       ),
-      child: ExpansionTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.purple.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ExpansionTile(
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: colors.infoBackground,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.assignment, color: colors.info, size: 20),
           ),
-          child: const Icon(Icons.assignment, color: Colors.purple, size: 20),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'AT: ${at.autorzTrab}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'AT: ${at.autorzTrab}',
+                  style: typo.bodyMedium.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colors.textPrimary,
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () =>
-                  _copiarParaAreaTransferencia(at.autorzTrab, 'AT copiada!'),
-              tooltip: 'Copiar AT',
+              IconButton(
+                icon: Icon(Icons.copy, size: 18, color: colors.primary),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                onPressed: () =>
+                    _copiarParaAreaTransferencia(at.autorzTrab, 'AT copiada!'),
+                tooltip: 'Copiar AT',
+              ),
+            ],
+          ),
+          subtitle: at.statusSistema != null
+              ? Text(
+                  'Status: ${at.statusSistema}',
+                  style: typo.bodySmall.copyWith(color: colors.textSecondary),
+                )
+              : null,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildInfoRowModern(context, 'Status Sistema', at.statusSistema),
+                  _buildInfoRowModern(context, 'Status Usuário', at.statusUsuario),
+                  _buildInfoRowModern(context, 'Texto Breve', at.textoBreve),
+                  _buildInfoRowModern(context, 'Edificação', at.edificacao),
+                  _buildInfoRowModern(
+                    context,
+                    'Local Instalação',
+                    at.localInstalacao,
+                  ),
+                  _buildInfoRowModern(context, 'Centro Trabalho', at.cntrTrab),
+                  _buildInfoRowModern(context, 'Cen', at.cen),
+                  _buildInfoRowModern(context, 'SI', at.si),
+                  if (at.dataInicio != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Data Início',
+                      _formatDate(at.dataInicio!),
+                    ),
+                  if (at.dataFim != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Data Fim',
+                      _formatDate(at.dataFim!),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
-        subtitle: at.statusSistema != null
-            ? Text('Status: ${at.statusSistema}')
-            : null,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRowModern('Status Sistema', at.statusSistema),
-                _buildInfoRowModern('Status Usuário', at.statusUsuario),
-                _buildInfoRowModern('Texto Breve', at.textoBreve),
-                _buildInfoRowModern('Edificação', at.edificacao),
-                _buildInfoRowModern('Local Instalação', at.localInstalacao),
-                _buildInfoRowModern('Centro Trabalho', at.cntrTrab),
-                _buildInfoRowModern('Cen', at.cen),
-                _buildInfoRowModern('SI', at.si),
-                if (at.dataInicio != null)
-                  _buildInfoRowModern(
-                    'Data Início',
-                    _formatDate(at.dataInicio!),
-                  ),
-                if (at.dataFim != null)
-                  _buildInfoRowModern('Data Fim', _formatDate(at.dataFim!)),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -3691,201 +3822,230 @@ class _TaskTableState extends State<TaskTable> {
   void _mostrarDialogSIs(List<SI> sis, Task task) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          width: MediaQuery.of(context).size.width * 0.9,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.8,
+      builder: (context) {
+        final colors = context.tfColors;
+        final typo = context.tfTypography;
+        final size = MediaQuery.of(context).size;
+        final headerColor = SapTableStyle.headerNavy(context);
+        return Dialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: TFRadius.borderRadiusLg,
+            side: BorderSide(color: colors.borderSubtle),
           ),
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.teal[600]!, Colors.teal[400]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.description,
-                        color: Colors.white,
-                        size: 24,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 720,
+              maxHeight: size.height * 0.85,
+            ),
+            child: SizedBox(
+              width: size.width * 0.9,
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: headerColor,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(12),
+                        topRight: Radius.circular(12),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'SIs Vinculadas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          Text(
-                            'Tarefa: ${task.tarefa}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 14,
-                            ),
+                          child: const Icon(
+                            Icons.description,
+                            color: Colors.white,
+                            size: 22,
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'SIs Vinculadas',
+                                style: typo.cardTitle.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Tarefa: ${task.tarefa}',
+                                style: typo.bodySmall.copyWith(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Fechar',
+                          icon: const Icon(Icons.close, color: Colors.white),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: sis.length,
+                      itemBuilder: (ctx, index) =>
+                          _buildSICard(ctx, sis[index], index),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: sis.length,
-                  itemBuilder: (context, index) {
-                    final si = sis[index];
-                    return _buildSICard(si, index);
-                  },
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildSICard(SI si, int index) {
+  Widget _buildSICard(BuildContext context, SI si, int index) {
+    final colors = context.tfColors;
+    final typo = context.tfTypography;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-        border: Border.all(color: Colors.teal.withOpacity(0.2)),
+        color: colors.surfaceElevated,
+        borderRadius: TFRadius.borderRadiusLg,
+        border: Border.all(color: colors.borderSubtle),
       ),
-      child: ExpansionTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.teal.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ExpansionTile(
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: colors.infoBackground,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.description, color: colors.info, size: 20),
           ),
-          child: const Icon(Icons.description, color: Colors.teal, size: 20),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'SI: ${si.solicitacao}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'SI: ${si.solicitacao}',
+                  style: typo.bodyMedium.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colors.textPrimary,
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy, size: 18, color: Colors.blue),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: () =>
-                  _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
-              tooltip: 'Copiar SI',
+              IconButton(
+                icon: Icon(Icons.copy, size: 18, color: colors.primary),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                onPressed: () =>
+                    _copiarParaAreaTransferencia(si.solicitacao, 'SI copiada!'),
+                tooltip: 'Copiar SI',
+              ),
+            ],
+          ),
+          subtitle: (si.tipo != null || si.resumoPeriodo != null)
+              ? Text(
+                  [
+                    if (si.tipo != null) 'Tipo: ${si.tipo}',
+                    if (si.resumoPeriodo != null) si.resumoPeriodo!,
+                  ].join(' · '),
+                  style: typo.bodySmall.copyWith(color: colors.textSecondary),
+                )
+              : null,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildInfoRowModern(context, 'Tipo', si.tipo),
+                  _buildInfoRowModern(context, 'Status Sistema', si.statusSistema),
+                  _buildInfoRowModern(context, 'Status Usuário', si.statusUsuario),
+                  _buildInfoRowModern(context, 'Texto Breve', si.textoBreve),
+                  _buildInfoRowModern(
+                    context,
+                    'Local Instalação',
+                    si.localInstalacao,
+                  ),
+                  _buildInfoRowModern(context, 'Criado Por', si.criadoPor),
+                  _buildInfoRowModern(context, 'Centro Trabalho', si.cntrTrab),
+                  _buildInfoRowModern(context, 'Cen', si.cen),
+                  _buildInfoRowModern(context, 'Atrib AT', si.atribAT),
+                  if (si.dataInicio != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Data Início',
+                      _formatDate(si.dataInicio!),
+                    ),
+                  if (si.horaInicioFormatada != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Hora Início',
+                      si.horaInicioFormatada,
+                    ),
+                  if (si.dataFim != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Data Fim',
+                      _formatDate(si.dataFim!),
+                    ),
+                  if (si.horaFimFormatada != null)
+                    _buildInfoRowModern(
+                      context,
+                      'Hora Fim',
+                      si.horaFimFormatada,
+                    ),
+                ],
+              ),
             ),
           ],
         ),
-        subtitle: (si.tipo != null || si.resumoPeriodo != null)
-            ? Text(
-                [
-                  if (si.tipo != null) 'Tipo: ${si.tipo}',
-                  if (si.resumoPeriodo != null) si.resumoPeriodo!,
-                ].join(' · '),
-              )
-            : null,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRowModern('Tipo', si.tipo),
-                _buildInfoRowModern('Status Sistema', si.statusSistema),
-                _buildInfoRowModern('Status Usuário', si.statusUsuario),
-                _buildInfoRowModern('Texto Breve', si.textoBreve),
-                _buildInfoRowModern('Local Instalação', si.localInstalacao),
-                _buildInfoRowModern('Criado Por', si.criadoPor),
-                _buildInfoRowModern('Centro Trabalho', si.cntrTrab),
-                _buildInfoRowModern('Cen', si.cen),
-                _buildInfoRowModern('Atrib AT', si.atribAT),
-                if (si.dataInicio != null)
-                  _buildInfoRowModern(
-                    'Data Início',
-                    _formatDate(si.dataInicio!),
-                  ),
-                if (si.horaInicioFormatada != null)
-                  _buildInfoRowModern('Hora Início', si.horaInicioFormatada),
-                if (si.dataFim != null)
-                  _buildInfoRowModern('Data Fim', _formatDate(si.dataFim!)),
-                if (si.horaFimFormatada != null)
-                  _buildInfoRowModern('Hora Fim', si.horaFimFormatada),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
 
-  Widget _buildInfoRowModern(String label, String? value) {
+  Widget _buildInfoRowModern(BuildContext context, String label, String? value) {
     if (value == null || value.isEmpty) return const SizedBox.shrink();
+    final colors = context.tfColors;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey[700],
+          Flexible(
+            flex: 2,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textSecondary,
+                ),
               ),
             ),
           ),
+          const SizedBox(width: 8),
           Expanded(
+            flex: 3,
             child: Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: Colors.black87,
+                color: colors.textPrimary,
                 height: 1.4,
               ),
               maxLines: label == 'Detalhes' ? null : 3,
@@ -4223,12 +4383,16 @@ class _TaskTableState extends State<TaskTable> {
         );
       }
     } catch (e) {
-      print('Erro ao abrir chat da tarefa: $e');
+      debugPrint('⚠️ Erro ao abrir chat da tarefa: $e');
       if (mounted) {
+        final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao abrir chat: $e'),
-            backgroundColor: Colors.red,
+            content: Text(
+              'Não foi possível abrir o chat da tarefa.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
           ),
         );
       }

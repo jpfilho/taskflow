@@ -650,7 +650,10 @@ class SIService {
   }
 
   // Buscar SIs vinculadas a uma tarefa
-  Future<List<SI>> getSIsPorTarefa(String taskId) async {
+  Future<List<SI>> getSIsPorTarefa(
+    String taskId, {
+    bool propagarErro = false,
+  }) async {
     try {
       final response = await _supabase
           .from('tasks_sis')
@@ -685,6 +688,7 @@ class SIService {
     } catch (e, stackTrace) {
       print('❌ Erro ao buscar SIs da tarefa: $e');
       print('❌ Stack trace: $stackTrace');
+      if (propagarErro) rethrow;
       return [];
     }
   }

@@ -803,7 +803,10 @@ class ATService {
   }
 
   // Buscar ATs vinculadas a uma tarefa
-  Future<List<AT>> getATsPorTarefa(String taskId) async {
+  Future<List<AT>> getATsPorTarefa(
+    String taskId, {
+    bool propagarErro = false,
+  }) async {
     try {
       final response = await _supabase
           .from('tasks_ats')
@@ -815,6 +818,7 @@ class ATService {
           .toList();
     } catch (e) {
       print('❌ Erro ao buscar ATs da tarefa: $e');
+      if (propagarErro) rethrow;
       return [];
     }
   }

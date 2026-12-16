@@ -242,12 +242,16 @@ class ForaToleranciaBadge extends StatelessWidget {
           children: [
             Icon(Icons.event_busy, size: 13, color: fgColor),
             const SizedBox(width: 4),
-            Text(
-              'Após tolerância (${SapToleranciaRegras.formatarData(tolerancia)}) +$dias d',
-              style: TextStyle(
-                color: fgColor,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
+            Flexible(
+              child: Text(
+                'Após tolerância (${SapToleranciaRegras.formatarData(tolerancia)}) +$dias d',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: TextStyle(
+                  color: fgColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],

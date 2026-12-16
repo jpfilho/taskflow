@@ -120,6 +120,10 @@ class ActivityGanttView extends StatefulWidget {
     void Function(int processadas, int total) onProgress,
   )?
   batchUndoExecutor;
+  final Future<List<NotaSAP>> Function(String taskId)? notasByTaskLoader;
+  final Future<List<Ordem>> Function(String taskId)? ordensByTaskLoader;
+  final Future<List<AT>> Function(String taskId)? atsByTaskLoader;
+  final Future<List<SI>> Function(String taskId)? sisByTaskLoader;
 
   const ActivityGanttView({
     super.key,
@@ -156,6 +160,10 @@ class ActivityGanttView extends StatefulWidget {
     this.onBatchDatesShifted,
     this.batchShiftExecutor,
     this.batchUndoExecutor,
+    this.notasByTaskLoader,
+    this.ordensByTaskLoader,
+    this.atsByTaskLoader,
+    this.sisByTaskLoader,
   });
 
   @override
@@ -4434,24 +4442,30 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       subtitulo: task.tarefa,
     );
     try {
-      final notas = await _notaSAPService.getNotasPorTarefa(task.id);
+      final loader = widget.notasByTaskLoader ?? _notaSAPService.getNotasPorTarefa;
+      final notas = await loader(task.id);
       fecharCarregamento();
       if (!mounted) return;
+      setState(() => _notasSAPCount[task.id] = notas.length);
       if (notas.isNotEmpty) {
-        setState(() => _notasSAPCount[task.id] = notas.length);
         _mostrarDialogNotasSAP(notas, task);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma nota SAP vinculada')),
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('⚠️ Erro ao carregar notas SAP vinculadas: $e');
       fecharCarregamento();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+        SnackBar(
+          content: const Text(
             'Não foi possível carregar as notas SAP vinculadas. Tente novamente.',
+          ),
+          action: SnackBarAction(
+            label: 'Tentar novamente',
+            onPressed: () => _mostrarNotasSAP(task),
           ),
         ),
       );
@@ -4474,27 +4488,35 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       subtitulo: task.tarefa,
     );
     try {
-      final ordens = await _ordemService.getOrdensPorTarefa(
-        task.id,
-        propagarErro: true,
-      );
+      final loader =
+          widget.ordensByTaskLoader ??
+          (String id) => _ordemService.getOrdensPorTarefa(
+                id,
+                propagarErro: true,
+              );
+      final ordens = await loader(task.id);
       fecharCarregamento();
       if (!mounted) return;
+      setState(() => _ordensCount[task.id] = ordens.length);
       if (ordens.isNotEmpty) {
-        setState(() => _ordensCount[task.id] = ordens.length);
         _mostrarDialogOrdens(ordens, task);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma ordem vinculada')),
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('⚠️ Erro ao carregar ordens vinculadas: $e');
       fecharCarregamento();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+        SnackBar(
+          content: const Text(
             'Não foi possível carregar as ordens vinculadas. Tente novamente.',
+          ),
+          action: SnackBarAction(
+            label: 'Tentar novamente',
+            onPressed: () => _mostrarOrdens(task),
           ),
         ),
       );
@@ -4517,24 +4539,32 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       subtitulo: task.tarefa,
     );
     try {
-      final ats = await _atService.getATsPorTarefa(task.id);
+      final loader =
+          widget.atsByTaskLoader ??
+          (String id) => _atService.getATsPorTarefa(id, propagarErro: true);
+      final ats = await loader(task.id);
       fecharCarregamento();
       if (!mounted) return;
+      setState(() => _atsCount[task.id] = ats.length);
       if (ats.isNotEmpty) {
-        setState(() => _atsCount[task.id] = ats.length);
         _mostrarDialogATs(ats, task);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma AT vinculada')),
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('⚠️ Erro ao carregar ATs vinculadas: $e');
       fecharCarregamento();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+        SnackBar(
+          content: const Text(
             'Não foi possível carregar as ATs vinculadas. Tente novamente.',
+          ),
+          action: SnackBarAction(
+            label: 'Tentar novamente',
+            onPressed: () => _mostrarATs(task),
           ),
         ),
       );
@@ -4557,24 +4587,34 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       subtitulo: task.tarefa,
     );
     try {
-      final sis = await _siService.getSIsPorTarefa(task.id);
+      final loader =
+          widget.sisByTaskLoader ??
+          (String id) => _siService.getSIsPorTarefa(id, propagarErro: true);
+      final sis = await loader(task.id);
       fecharCarregamento();
       if (!mounted) return;
+      setState(() => _sisCount[task.id] = sis.length);
       if (sis.isNotEmpty) {
-        setState(() => _sisCount[task.id] = sis.length);
         _mostrarDialogSIs(sis, task);
+      } else if (task.si.trim().isNotEmpty && task.si.trim() != '-N/A-') {
+        _mostrarDialogSiTextoGantt(task.si.trim(), task);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma SI vinculada')),
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('⚠️ Erro ao carregar SIs vinculadas: $e');
       fecharCarregamento();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+        SnackBar(
+          content: const Text(
             'Não foi possível carregar as SIs vinculadas. Tente novamente.',
+          ),
+          action: SnackBarAction(
+            label: 'Tentar novamente',
+            onPressed: () => _mostrarSIs(task),
           ),
         ),
       );
@@ -4582,6 +4622,72 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       fecharCarregamento();
       _abrindoModalVinculos = false;
     }
+  }
+
+  void _mostrarDialogSiTextoGantt(String si, Task task) {
+    showDialog(
+      context: context,
+      builder: (dlgCtx) {
+        final colors = dlgCtx.tfColors;
+        final typo = dlgCtx.tfTypography;
+        final size = MediaQuery.of(dlgCtx).size;
+        final width = (size.width * 0.6).clamp(300.0, 560.0);
+        return Dialog(
+          backgroundColor: colors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: TFRadius.borderRadiusLg,
+            side: BorderSide(color: colors.borderSubtle),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: width,
+              maxHeight: size.height * 0.75,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSecondary,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(12),
+                      topRight: Radius.circular(12),
+                    ),
+                    border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.description, color: colors.info, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'SI informada na tarefa',
+                          style: typo.cardTitle.copyWith(color: colors.textPrimary),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close, color: colors.textSecondary),
+                        tooltip: 'Fechar',
+                        onPressed: () => Navigator.of(dlgCtx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SelectableText(
+                    si,
+                    style: typo.bodyMedium.copyWith(color: colors.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _abrirChatTarefa(Task task) async {
@@ -4599,7 +4705,18 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             grupoChat = await chatService.criarOuObterGrupo(task.id, task.tarefa, comunidade.id!);
           }
         } else {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tarefa precisa ter divisão e segmento para abrir chat.'), backgroundColor: Colors.orange));
+          if (mounted) {
+            final colors = context.tfColors;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Tarefa precisa ter divisão e segmento para abrir chat.',
+                  style: TextStyle(color: colors.warningForeground),
+                ),
+                backgroundColor: colors.warning,
+              ),
+            );
+          }
           return;
         }
       }
@@ -4610,7 +4727,19 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         ));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erro ao abrir chat: $e'), backgroundColor: Colors.red));
+      debugPrint('⚠️ Erro ao abrir chat da tarefa: $e');
+      if (mounted) {
+        final colors = context.tfColors;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível abrir o chat da tarefa.',
+              style: TextStyle(color: colors.dangerForeground),
+            ),
+            backgroundColor: colors.danger,
+          ),
+        );
+      }
     }
   }
 
@@ -7085,12 +7214,16 @@ class _LegacyOrdemCard extends StatelessWidget {
                               color: Colors.indigo,
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              'Sala: $sala',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.indigo,
+                            Flexible(
+                              child: Text(
+                                'Sala: $sala',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.indigo,
+                                ),
                               ),
                             ),
                           ],
@@ -7125,12 +7258,16 @@ class _LegacyOrdemCard extends StatelessWidget {
                               color: Colors.grey[700],
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              local,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.grey[700],
+                            Flexible(
+                              child: Text(
+                                local,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.grey[700],
+                                ),
                               ),
                             ),
                           ],
@@ -7260,6 +7397,7 @@ class _LegacyATCard extends StatelessWidget {
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
+                  color: Colors.black87,
                 ),
               ),
             ),
@@ -7278,7 +7416,10 @@ class _LegacyATCard extends StatelessWidget {
           ],
         ),
         subtitle: at.statusSistema != null
-            ? Text('Status: ${at.statusSistema}')
+            ? Text(
+                'Status: ${at.statusSistema}',
+                style: const TextStyle(color: Colors.black54),
+              )
             : null,
         children: [
           Padding(
@@ -7366,6 +7507,7 @@ class _LegacySICard extends StatelessWidget {
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
+                  color: Colors.black87,
                 ),
               ),
             ),
@@ -7389,6 +7531,7 @@ class _LegacySICard extends StatelessWidget {
                   if (si.tipo != null) 'Tipo: ${si.tipo}',
                   if (si.resumoPeriodo != null) si.resumoPeriodo!,
                 ].join(' · '),
+                style: const TextStyle(color: Colors.black54),
               )
             : null,
         children: [
