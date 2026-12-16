@@ -3960,9 +3960,12 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
 
   Widget _buildSICell(Task task, double width, bool isMobile, Color statusBg) {
     final count = _sisCount[task.id] ?? 0;
-    final hasSi = task.si.isNotEmpty && task.si != '-N/A-';
     final needs = task.precisaSi;
-    final color = needs && !hasSi && count == 0 ? Colors.redAccent : (count > 0 || hasSi) ? Colors.teal : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
+    final color = needs && count == 0
+        ? Colors.redAccent
+        : count > 0
+            ? Colors.teal
+            : ActivityTableStyle.inactiveIconColor(context, Colors.grey[400]!);
     return SizedBox(
       width: width,
       child: InkWell(
@@ -4596,8 +4599,6 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       setState(() => _sisCount[task.id] = sis.length);
       if (sis.isNotEmpty) {
         _mostrarDialogSIs(sis, task);
-      } else if (task.si.trim().isNotEmpty && task.si.trim() != '-N/A-') {
-        _mostrarDialogSiTextoGantt(task.si.trim(), task);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhuma SI vinculada')),
@@ -4622,72 +4623,6 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       fecharCarregamento();
       _abrindoModalVinculos = false;
     }
-  }
-
-  void _mostrarDialogSiTextoGantt(String si, Task task) {
-    showDialog(
-      context: context,
-      builder: (dlgCtx) {
-        final colors = dlgCtx.tfColors;
-        final typo = dlgCtx.tfTypography;
-        final size = MediaQuery.of(dlgCtx).size;
-        final width = (size.width * 0.6).clamp(300.0, 560.0);
-        return Dialog(
-          backgroundColor: colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: TFRadius.borderRadiusLg,
-            side: BorderSide(color: colors.borderSubtle),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: width,
-              maxHeight: size.height * 0.75,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceSecondary,
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(12),
-                      topRight: Radius.circular(12),
-                    ),
-                    border: Border(bottom: BorderSide(color: colors.borderSubtle)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.description, color: colors.info, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'SI informada na tarefa',
-                          style: typo.cardTitle.copyWith(color: colors.textPrimary),
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(Icons.close, color: colors.textSecondary),
-                        tooltip: 'Fechar',
-                        onPressed: () => Navigator.of(dlgCtx).pop(),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SelectableText(
-                    si,
-                    style: typo.bodyMedium.copyWith(color: colors.textPrimary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _abrirChatTarefa(Task task) async {

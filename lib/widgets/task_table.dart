@@ -66,6 +66,7 @@ class TaskTable extends StatefulWidget {
   final String? currentUserName;
   final Future<Map<String, int>> Function(List<String> taskIds)? notasCountLoader;
   final Future<Map<String, int>> Function(List<String> taskIds)? ordensCountLoader;
+  final Future<Map<String, int>> Function(List<String> taskIds)? sisCountLoader;
   final Future<List<NotaSAP>> Function(String taskId)? notasByTaskLoader;
   final Future<List<Ordem>> Function(String taskId)? ordensByTaskLoader;
   final Future<List<AT>> Function(String taskId)? atsByTaskLoader;
@@ -111,6 +112,7 @@ class TaskTable extends StatefulWidget {
     this.currentUserName,
     this.notasCountLoader,
     this.ordensCountLoader,
+    this.sisCountLoader,
     this.notasByTaskLoader,
     this.ordensByTaskLoader,
     this.atsByTaskLoader,
@@ -493,8 +495,9 @@ class _TaskTableState extends State<TaskTable> {
       final atsFuture = _atService
           .contarATsPorTarefas(taskIds)
           .catchError((_) => <String, int>{});
-      final sisFuture = _siService
-          .contarSIsPorTarefas(taskIds)
+      final sisLoader =
+          widget.sisCountLoader ?? _siService.contarSIsPorTarefas;
+      final sisFuture = sisLoader(taskIds)
           .catchError((_) => <String, int>{});
       final frotasFuture = _frotaService
           .contarFrotasPorTarefas(taskIds)
@@ -565,7 +568,7 @@ class _TaskTableState extends State<TaskTable> {
         _notasSAPCount = results[2] as Map<String, int>;
         _ordensCount = results[3] as Map<String, int>;
         _atsCount = results[4] as Map<String, int>;
-        _sisCount = results[5] as Map<String, int>;
+        _sisCount = Map<String, int>.from(results[5] as Map<String, int>);
         _frotasCount = frotasCountMap;
         _frotasNomes = frotasNomesMap;
         _notasNaoEncerradas = notasNaoEnc;
@@ -2348,12 +2351,10 @@ class _TaskTableState extends State<TaskTable> {
   ) {
     final sisCount = _sisCount[task.id] ?? 0;
     final hasSIs = sisCount > 0;
-    final hasSiField = task.si.isNotEmpty && task.si != '-N/A-';
     final needsSi = task.precisaSi;
-    final hasAnySi = hasSIs || hasSiField;
-    final siTone = needsSi && !hasAnySi
+    final siTone = needsSi && !hasSIs
         ? TaskTableResourceTone.danger
-        : hasAnySi
+        : hasSIs
         ? TaskTableResourceTone.info
         : TaskTableResourceTone.inactive;
 
@@ -2364,7 +2365,7 @@ class _TaskTableState extends State<TaskTable> {
       tone: siTone,
       count: sisCount,
       showCount: hasSIs,
-      onTap: hasAnySi ? () => _mostrarSIs(task) : null,
+      onTap: hasSIs ? () => _mostrarSIs(task) : null,
     );
   }
 
@@ -2632,14 +2633,9 @@ class _TaskTableState extends State<TaskTable> {
       });
 
       if (sis.isEmpty) {
-        // Se existir texto de SI na task, mostrar painel simples com o valor
-        if (task.si.isNotEmpty && task.si != '-N/A-') {
-          _mostrarDialogSiTexto(task.si, task);
-        } else {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Nenhuma SI vinculada')));
-        }
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Nenhuma SI vinculada')));
         return;
       }
 
@@ -2664,90 +2660,6 @@ class _TaskTableState extends State<TaskTable> {
       fecharCarregamento();
       _openingDetailModal = false;
     }
-  }
-
-  void _mostrarDialogSiTexto(String si, Task task) {
-    showDialog(
-      context: context,
-      builder: (context) {
-        final colors = context.tfColors;
-        final size = MediaQuery.of(context).size;
-        final isMobile = Responsive.isMobile(context);
-        final width = isMobile
-            ? size.width * 0.92
-            : (size.width * 0.6).clamp(360.0, 560.0);
-        return Dialog(
-          backgroundColor: colors.surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: SizedBox(
-            width: width,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: size.height * 0.72,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: SapTableStyle.headerNavy(context),
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(16),
-                        topRight: Radius.circular(16),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.description, color: Colors.white),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'SI da Tarefa',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Fechar',
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.close, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'SI: ',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              si,
-                              style: TextStyle(color: colors.textPrimary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   void _mostrarDialogFrotas(String frotaNome, Task task) {

@@ -332,7 +332,7 @@ void main() {
   );
 
   testWidgets(
-    'celular 390x844 a 1,6x abre diálogo de SI em texto com TFDS sem overflow',
+    'celular 390x844 a 1,6x não abre texto SI da tarefa quando não há SI vinculada e exibe SIs vinculadas quando existir',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -362,6 +362,7 @@ void main() {
             ],
             scrollController: vController,
             horizontalController: hController,
+            sisCountLoader: (_) async => {'task-r27-si': 0},
             sisByTaskLoader: (_) async => const <SI>[],
           ),
         ),
@@ -372,20 +373,58 @@ void main() {
       hController.jumpTo(hController.position.maxScrollExtent);
       await tester.pumpAndSettle();
 
-      // A célula SI usa o ícone Icons.description em TaskTableResourceCounterCell
-      final siIcon = find.byIcon(Icons.description).hitTestable().last;
-      await tester.tap(siIcon);
+      // A célula SI está inativa e não abre o antigo diálogo de texto livre
+      final siIconSemVinculo = find.byIcon(Icons.description).hitTestable().last;
+      await tester.tap(siIconSemVinculo);
       await tester.pumpAndSettle();
 
-      expect(find.text('SI da Tarefa'), findsOneWidget);
-      expect(find.text(longSiText), findsOneWidget);
+      expect(find.text('SI da Tarefa'), findsNothing);
+      expect(find.text('SI informada na tarefa'), findsNothing);
+      expect(find.text(longSiText), findsNothing);
       expect(tester.takeException(), isNull);
 
-      await capturarR3(tester, 'task-table-si-texto-celular', pasta: 'r27');
+      // Com SI vinculada, o toque abre SIs Vinculadas normalmente
+      await tester.pumpWidget(
+        _wrapTable(
+          textScale: 1.6,
+          child: TaskTable(
+            key: const ValueKey('task-table-r27-com-si'),
+            tasks: [
+              _buildTask(
+                id: 'task-r27-si',
+                title: 'Atividade SI R27',
+                si: longSiText,
+              ),
+            ],
+            scrollController: vController,
+            horizontalController: hController,
+            sisCountLoader: (_) async => {'task-r27-si': 1},
+            sisByTaskLoader: (_) async => [
+              SI(
+                id: 'si-r27-1',
+                solicitacao: 'SI-2026-1010',
+                tipo: 'T5',
+                statusSistema: 'LIB',
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      hController.jumpTo(hController.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      final siIconComVinculo = find.byIcon(Icons.description).hitTestable().last;
+      await tester.tap(siIconComVinculo);
+      await tester.pumpAndSettle();
+
+      expect(find.text('SIs Vinculadas'), findsOneWidget);
+      expect(find.text('SI: SI-2026-1010'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       await tester.tap(find.byTooltip('Fechar'));
       await tester.pumpAndSettle();
-      expect(find.text('SI da Tarefa'), findsNothing);
+      expect(find.text('SIs Vinculadas'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

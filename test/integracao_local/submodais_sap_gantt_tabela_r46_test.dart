@@ -99,7 +99,7 @@ void main() {
     );
 
     testWidgets(
-      'ActivityGanttView exibe Tentar novamente ao falhar ATs e fallback SI texto quando lista vazia',
+      'ActivityGanttView exibe Tentar novamente ao falhar ATs e Nenhuma SI vinculada quando lista vazia',
       (tester) async {
         SharedPreferences.setMockInitialValues({
           'app_theme': AppTheme.light.index,
@@ -170,15 +170,16 @@ void main() {
         await tester.tap(find.byTooltip('Fechar').first);
         await tester.pumpAndSettle();
 
-        // Toque no ícone de SI (Icons.description) com lista vazia cai no fallback texto SI
+        // Toque no ícone de SI (Icons.description) com lista vazia exibe Nenhuma SI vinculada (sem fallback texto SI)
         final siIcon = find.byIcon(Icons.description).last;
         await tester.ensureVisible(siIcon);
         await tester.pumpAndSettle();
         await tester.tap(siIcon);
         await tester.pumpAndSettle();
 
-        expect(find.text('SI informada na tarefa'), findsOneWidget);
-        expect(find.text('SI-TEXTO-R46'), findsOneWidget);
+        expect(find.text('SI informada na tarefa'), findsNothing);
+        expect(find.text('SI-TEXTO-R46'), findsNothing);
+        expect(find.text('Nenhuma SI vinculada'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -216,6 +217,7 @@ void main() {
                 scrollController: vController,
                 horizontalController: hController,
                 ordensCountLoader: (_) async => {'task-r46-table': 1},
+                sisCountLoader: (_) async => {'task-r46-table': 1},
                 ordensByTaskLoader: (_) async => [
                   Ordem(
                     id: 'ord-r46-1',
