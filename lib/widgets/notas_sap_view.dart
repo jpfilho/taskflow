@@ -102,6 +102,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
   bool _filtroComComentarios = false;
   bool _filtroComMateriais = false;
   String? _filtroCentroTrabalho;
+  String? _filtroStatusSistema;
   List<NotaSAP> _notas = [];
   List<NotaSAP> _todasNotas = []; // Todas as notas para calcular estatísticas
   Set<String> _notasProgramadasIds = {}; // IDs das notas vinculadas a tarefas
@@ -224,7 +225,70 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     if (_filtroCentroTrabalho != null && _filtroCentroTrabalho!.trim().isNotEmpty) {
       count++;
     }
+    if (_filtroStatusSistema != null && _filtroStatusSistema!.trim().isNotEmpty) {
+      count++;
+    }
     return count;
+  }
+
+  static bool _valorCampoCorresponde(
+    String? rawValue,
+    Set<String> filtros,
+    String fallbackLabel,
+  ) {
+    if (filtros.isEmpty) return true;
+    final trimmed = rawValue?.trim() ?? '';
+    final effectiveValue = trimmed.isEmpty ? fallbackLabel : rawValue!;
+    return filtros.contains(effectiveValue) ||
+        (rawValue != null && filtros.contains(rawValue));
+  }
+
+  static bool _statusSistemaCorresponde(String? rawStatus, String filtroStatus) {
+    final trimmed = rawStatus?.trim() ?? '';
+    final effective = trimmed.isEmpty ? 'SEM STATUS' : trimmed.toUpperCase();
+    return effective == filtroStatus.trim().toUpperCase();
+  }
+
+  static List<String>? _sanitizeSetParaQuery(
+    Set<String> values,
+    String fallbackLabel,
+  ) {
+    if (values.isEmpty || values.contains(fallbackLabel)) return null;
+    return values.toList();
+  }
+
+  List<NotaSAP> _aplicarFiltrosCamposDashboard(List<NotaSAP> lista) {
+    var result = lista;
+    if (_filtroLocais.isNotEmpty) {
+      result = result
+          .where((n) => _valorCampoCorresponde(n.local, _filtroLocais, 'Sem Local'))
+          .toList();
+    }
+    if (_filtroTipos.isNotEmpty) {
+      result = result
+          .where((n) => _valorCampoCorresponde(n.tipo, _filtroTipos, 'Sem Tipo'))
+          .toList();
+    }
+    if (_filtroPrioridades.isNotEmpty) {
+      result = result
+          .where((n) => _valorCampoCorresponde(
+                n.textPrioridade,
+                _filtroPrioridades,
+                'Sem Prioridade',
+              ))
+          .toList();
+    }
+    if (_filtroGPMs.isNotEmpty) {
+      result = result
+          .where((n) => _valorCampoCorresponde(n.gpm, _filtroGPMs, 'Sem GPM'))
+          .toList();
+    }
+    if (_filtroStatusSistema != null && _filtroStatusSistema!.trim().isNotEmpty) {
+      result = result
+          .where((n) => _statusSistemaCorresponde(n.statusSistema, _filtroStatusSistema!))
+          .toList();
+    }
+    return result;
   }
 
   static String _labelTipoFiltro(String? tipoFiltro) {
@@ -628,20 +692,28 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     }
 
     if (_filtroLocais.isNotEmpty) {
-      lista = lista.where((n) => n.local != null && _filtroLocais.contains(n.local)).toList();
+      lista = lista
+          .where((n) => _valorCampoCorresponde(n.local, _filtroLocais, 'Sem Local'))
+          .toList();
     }
     if (_filtroSalas.isNotEmpty) {
       lista = lista.where((n) => n.sala != null && _filtroSalas.contains(n.sala)).toList();
     }
     if (_filtroTipos.isNotEmpty) {
-      lista = lista.where((n) => n.tipo != null && _filtroTipos.contains(n.tipo)).toList();
+      lista = lista
+          .where((n) => _valorCampoCorresponde(n.tipo, _filtroTipos, 'Sem Tipo'))
+          .toList();
     }
     if (_filtroNotas.isNotEmpty) {
       lista = lista.where((n) => _filtroNotas.contains(n.nota)).toList();
     }
     if (_filtroPrioridades.isNotEmpty) {
       lista = lista
-          .where((n) => n.textPrioridade != null && _filtroPrioridades.contains(n.textPrioridade))
+          .where((n) => _valorCampoCorresponde(
+                n.textPrioridade,
+                _filtroPrioridades,
+                'Sem Prioridade',
+              ))
           .toList();
     }
     if (_filtroStatusUsuario.isNotEmpty) {
@@ -657,7 +729,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           .toList();
     }
     if (_filtroGPMs.isNotEmpty) {
-      lista = lista.where((n) => n.gpm != null && _filtroGPMs.contains(n.gpm)).toList();
+      lista = lista
+          .where((n) => _valorCampoCorresponde(n.gpm, _filtroGPMs, 'Sem GPM'))
+          .toList();
+    }
+    if (_filtroStatusSistema != null && _filtroStatusSistema!.trim().isNotEmpty) {
+      lista = lista
+          .where((n) => _statusSistemaCorresponde(n.statusSistema, _filtroStatusSistema!))
+          .toList();
     }
 
     if (_filtroProgramacao != null) {
@@ -872,6 +951,10 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         saved,
         'filtroCentroTrabalho',
       );
+      _filtroStatusSistema = ScreenFilterCacheService.readNullableString(
+        saved,
+        'filtroStatusSistema',
+      );
       _filtrosExpandidos = ScreenFilterCacheService.readBool(
         saved,
         'filtrosExpandidos',
@@ -911,6 +994,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       'filtroComComentarios': _filtroComComentarios,
       'filtroComMateriais': _filtroComMateriais,
       'filtroCentroTrabalho': _filtroCentroTrabalho,
+      'filtroStatusSistema': _filtroStatusSistema,
       'filtrosExpandidos': _filtrosExpandidos,
       'filtroPeriodoVencimentoInicio': _filtroPeriodoVencimento != null
           ? _formatIsoDate(_filtroPeriodoVencimento!.start)
@@ -1065,6 +1149,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
 
   void _reaplicarFiltrosLocaisSobreBaseCarregada() {
     var todasNotas = List<NotaSAP>.from(_notasBaseCarregadas);
+    todasNotas = _aplicarFiltrosCamposDashboard(todasNotas);
 
     if (_filtroProgramacao != null) {
       todasNotas = todasNotas.where((nota) {
@@ -1358,6 +1443,125 @@ class _NotasSAPViewState extends State<NotasSAPView> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _toggleFiltroMesVencimentoDashboard(DateTimeRange range) {
+    final inicio = _dataCivil(range.start);
+    final fim = _dataCivil(range.end);
+    final atual = _filtroPeriodoVencimento;
+    final jaAtivo = atual != null &&
+        _dataCivil(atual.start) == inicio &&
+        _dataCivil(atual.end) == fim;
+    _aplicarAlteracaoPeriodoVencimento(
+      jaAtivo ? null : DateTimeRange(start: inicio, end: fim),
+    );
+  }
+
+  void _recarregarAposFiltroDashboard({bool somenteSobreBase = false}) {
+    if (_usaListaEmMemoria) {
+      _aplicarFiltrosEmMemoria();
+      if (_tableVerticalScrollController.hasClients) {
+        _tableVerticalScrollController.jumpTo(0);
+      }
+      return;
+    }
+    final temFiltroAssincrono = _filtroAnaliseStatus != null ||
+        _filtroComAnexos ||
+        _filtroComComentarios ||
+        _filtroComMateriais ||
+        _filtroTags.isNotEmpty;
+    if (somenteSobreBase &&
+        _listaInicialCarregada &&
+        !_isLoading &&
+        !_falhaConsultaNotas &&
+        !temFiltroAssincrono) {
+      _reaplicarFiltrosLocaisSobreBaseCarregada();
+    } else {
+      _loadNotas();
+      _loadTodasNotasParaEstatisticas();
+    }
+  }
+
+  void _toggleFiltroSetDashboard(Set<String> targetSet, String value) {
+    setState(() {
+      if (targetSet.length == 1 && targetSet.contains(value)) {
+        targetSet.clear();
+      } else {
+        targetSet
+          ..clear()
+          ..add(value);
+      }
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _recarregarAposFiltroDashboard();
+  }
+
+  void _toggleFiltroStatusSistemaDashboard(String status) {
+    setState(() {
+      _filtroStatusSistema = (_filtroStatusSistema == status) ? null : status;
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _recarregarAposFiltroDashboard(somenteSobreBase: true);
+  }
+
+  Widget _buildDashboardRemovivelChip({
+    required Key chipKey,
+    required String label,
+    required VoidCallback onClear,
+  }) {
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final fg = isDark ? Colors.white : accent;
+    final maxWidth = (MediaQuery.sizeOf(context).width - 24).clamp(180.0, 520.0);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Container(
+        key: chipKey,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          border: Border.all(
+            color: accent.withValues(alpha: isDark ? 0.50 : 0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.filter_alt_outlined, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: typography.caption.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Remover filtro',
+              child: InkWell(
+                onTap: onClear,
+                borderRadius: BorderRadius.circular(TFRadius.r4),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(Icons.close, size: 14, color: fg),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2134,14 +2338,14 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       // Carregar TODAS as notas (sem paginação) para ordenar corretamente
       var todasNotas = await _service.getAllNotas(
         filtroTipoNota: _filtroTipoNota,
-        filtroLocais: _filtroLocais.isNotEmpty ? _filtroLocais.toList() : null,
+        filtroLocais: _sanitizeSetParaQuery(_filtroLocais, 'Sem Local'),
         filtroSalas: _filtroSalas.isNotEmpty ? _filtroSalas.toList() : null,
-        filtroTipos: _filtroTipos.isNotEmpty ? _filtroTipos.toList() : null,
+        filtroTipos: _sanitizeSetParaQuery(_filtroTipos, 'Sem Tipo'),
         filtroNotas: _filtroNotas.isNotEmpty ? _filtroNotas.toList() : null,
-        filtroPrioridades: _filtroPrioridades.isNotEmpty ? _filtroPrioridades.toList() : null,
+        filtroPrioridades: _sanitizeSetParaQuery(_filtroPrioridades, 'Sem Prioridade'),
         filtroStatusUsuario: _filtroStatusUsuario.isNotEmpty ? _filtroStatusUsuario.toList() : null,
         filtroResponsaveis: _filtroResponsaveis.isNotEmpty ? _filtroResponsaveis.toList() : null,
-        filtroGPMs: _filtroGPMs.isNotEmpty ? _filtroGPMs.toList() : null,
+        filtroGPMs: _sanitizeSetParaQuery(_filtroGPMs, 'Sem GPM'),
         limit: null, // Sem limite para carregar todas
         offset: null, // Sem offset
         propagarErro: true,
@@ -2153,6 +2357,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       _notasBaseCarregadas = List<NotaSAP>.from(todasNotas);
 
       final filterSw = Stopwatch()..start();
+      todasNotas = _aplicarFiltrosCamposDashboard(todasNotas);
       // Aplicar filtro de programação (programadas/não programadas)
       if (_filtroProgramacao != null) {
         todasNotas = todasNotas.where((nota) {
@@ -2565,16 +2770,18 @@ class _NotasSAPViewState extends State<NotasSAPView> {
         print('⏱ [NotasSAPView] _loadTodasNotasParaEstatisticas: Carregando notas (cache vazio)');
         todasNotas = await _service.getAllNotas(
           filtroTipoNota: _filtroTipoNota,
-          filtroLocais: _filtroLocais.isNotEmpty ? _filtroLocais.toList() : null,
-          filtroTipos: _filtroTipos.isNotEmpty ? _filtroTipos.toList() : null,
+          filtroLocais: _sanitizeSetParaQuery(_filtroLocais, 'Sem Local'),
+          filtroTipos: _sanitizeSetParaQuery(_filtroTipos, 'Sem Tipo'),
           filtroNotas: _filtroNotas.isNotEmpty ? _filtroNotas.toList() : null,
-          filtroPrioridades: _filtroPrioridades.isNotEmpty ? _filtroPrioridades.toList() : null,
+          filtroPrioridades: _sanitizeSetParaQuery(_filtroPrioridades, 'Sem Prioridade'),
           filtroStatusUsuario: _filtroStatusUsuario.isNotEmpty ? _filtroStatusUsuario.toList() : null,
           filtroResponsaveis: _filtroResponsaveis.isNotEmpty ? _filtroResponsaveis.toList() : null,
-          filtroGPMs: _filtroGPMs.isNotEmpty ? _filtroGPMs.toList() : null,
+          filtroGPMs: _sanitizeSetParaQuery(_filtroGPMs, 'Sem GPM'),
           limit: null,
           offset: null,
         );
+
+        todasNotas = _aplicarFiltrosCamposDashboard(todasNotas);
 
         // Aplicar filtro de programação (programadas/não programadas)
         if (_filtroProgramacao != null) {
@@ -2913,6 +3120,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       _filtroComComentarios = false;
                       _filtroComMateriais = false;
                       _filtroCentroTrabalho = null;
+                      _filtroStatusSistema = null;
                       _tipoFiltro = null;
                       _paginaAtual = 0;
                     });
@@ -3553,10 +3761,107 @@ class _NotasSAPViewState extends State<NotasSAPView> {
               (_modoVisualizacao == 'calendario' && Responsive.isMobile(context)))
             Align(
               alignment: Alignment.centerLeft,
-              child: SapRoboSyncBadge(
-                tabela: SapRoboTabela.notasSap,
-                refreshTrigger: _roboSyncRefreshSeq,
-                outerPadding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SapRoboSyncBadge(
+                      tabela: SapRoboTabela.notasSap,
+                      refreshTrigger: _roboSyncRefreshSeq,
+                      outerPadding: EdgeInsets.zero,
+                    ),
+                    if (_modoVisualizacao == 'dashboard') ...[
+                      if (_filtroPeriodoVencimento != null)
+                        _buildPeriodoVencimentoAtivoBadge(),
+                      if (_filtroLocais.isNotEmpty)
+                        _buildDashboardRemovivelChip(
+                          chipKey: const ValueKey('notas_dashboard_chip_local'),
+                          label: _filtroLocais.length == 1
+                              ? 'Local: ${_filtroLocais.first}'
+                              : 'Locais (${_filtroLocais.length})',
+                          onClear: () {
+                            setState(() {
+                              _filtroLocais.clear();
+                              _paginaAtual = 0;
+                            });
+                            _saveSavedFilters();
+                            _recarregarAposFiltroDashboard();
+                          },
+                        ),
+                      if (_filtroTipos.isNotEmpty)
+                        _buildDashboardRemovivelChip(
+                          chipKey: const ValueKey('notas_dashboard_chip_tipo'),
+                          label: _filtroTipos.length == 1
+                              ? 'Tipo: ${_filtroTipos.first}'
+                              : 'Tipos (${_filtroTipos.length})',
+                          onClear: () {
+                            setState(() {
+                              _filtroTipos.clear();
+                              _paginaAtual = 0;
+                            });
+                            _saveSavedFilters();
+                            _recarregarAposFiltroDashboard();
+                          },
+                        ),
+                      if (_filtroPrioridades.isNotEmpty)
+                        _buildDashboardRemovivelChip(
+                          chipKey: const ValueKey('notas_dashboard_chip_prioridade'),
+                          label: _filtroPrioridades.length == 1
+                              ? 'Prioridade: ${_filtroPrioridades.first}'
+                              : 'Prioridades (${_filtroPrioridades.length})',
+                          onClear: () {
+                            setState(() {
+                              _filtroPrioridades.clear();
+                              _paginaAtual = 0;
+                            });
+                            _saveSavedFilters();
+                            _recarregarAposFiltroDashboard();
+                          },
+                        ),
+                      if (_filtroGPMs.isNotEmpty)
+                        _buildDashboardRemovivelChip(
+                          chipKey: const ValueKey('notas_dashboard_chip_gpm'),
+                          label: _filtroGPMs.length == 1
+                              ? 'GPM: ${_filtroGPMs.first}'
+                              : 'GPMs (${_filtroGPMs.length})',
+                          onClear: () {
+                            setState(() {
+                              _filtroGPMs.clear();
+                              _paginaAtual = 0;
+                            });
+                            _saveSavedFilters();
+                            _recarregarAposFiltroDashboard();
+                          },
+                        ),
+                      if (_filtroStatusSistema != null &&
+                          _filtroStatusSistema!.trim().isNotEmpty)
+                        _buildDashboardRemovivelChip(
+                          chipKey: const ValueKey('notas_dashboard_chip_status'),
+                          label: 'Status: ${_filtroStatusSistema!.trim()}',
+                          onClear: () => _toggleFiltroStatusSistemaDashboard(
+                            _filtroStatusSistema!,
+                          ),
+                        ),
+                      if (_filtroCentroTrabalho != null &&
+                          _filtroCentroTrabalho!.trim().isNotEmpty)
+                        _buildDashboardRemovivelChip(
+                          chipKey: const ValueKey('notas_dashboard_chip_ct'),
+                          label: 'CT: ${_filtroCentroTrabalho!.trim()}',
+                          onClear: () {
+                            setState(() {
+                              _filtroCentroTrabalho = null;
+                              _paginaAtual = 0;
+                            });
+                            _saveSavedFilters();
+                            _recarregarAposFiltroDashboard(somenteSobreBase: true);
+                          },
+                        ),
+                    ],
+                  ],
+                ),
               ),
             ),
 
@@ -3619,6 +3924,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                                       _filtroComComentarios = false;
                                       _filtroComMateriais = false;
                                       _filtroCentroTrabalho = null;
+                                      _filtroStatusSistema = null;
                                       _paginaAtual = 0;
                                     });
                                     _saveSavedFilters();
@@ -3664,11 +3970,22 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                           )
                         : _modoVisualizacao == 'dashboard'
                             ? NotasSAPDashboardView(
-                                key: ValueKey('dashboard_${_todasNotasOrdenadas.length}_${_filtroTipoNota}_${_filtroProgramacao}_${_filtroAposTolerancia}_${_tipoFiltro}_${_notasProgramadasIds.length}_${_filtroLocais.length}_${_filtroTipos.length}_${_filtroNotas.length}_${_filtroPrioridades.length}_${_filtroStatusUsuario.length}_${_filtroResponsaveis.length}_${_filtroGPMs.length}_${_filtroAnaliseStatus}_${_filtroComAnexos}_${_filtroComComentarios}_${_filtroComMateriais}_${_filtroCentroTrabalho}_${_filtroPeriodoVencimento?.start.toIso8601String()}_${_filtroPeriodoVencimento?.end.toIso8601String()}_$_searchQuery'),
+                                key: ValueKey('dashboard_${_todasNotasOrdenadas.length}_${_filtroTipoNota}_${_filtroProgramacao}_${_filtroAposTolerancia}_${_tipoFiltro}_${_notasProgramadasIds.length}_${_filtroLocais.length}_${_filtroTipos.length}_${_filtroNotas.length}_${_filtroPrioridades.length}_${_filtroStatusUsuario.length}_${_filtroResponsaveis.length}_${_filtroGPMs.length}_${_filtroAnaliseStatus}_${_filtroComAnexos}_${_filtroComComentarios}_${_filtroComMateriais}_${_filtroCentroTrabalho}_${_filtroStatusSistema}_${_filtroPeriodoVencimento?.start.toIso8601String()}_${_filtroPeriodoVencimento?.end.toIso8601String()}_$_searchQuery'),
                                 notas: _todasNotasOrdenadas,
                                 resumosAnalise: _resumosAnalise,
                                 notasProgramadasIds: _notasProgramadasIds,
                                 clock: widget.clock,
+                                activeMonthFilter: _filtroPeriodoVencimento,
+                                onFilterMonth: _toggleFiltroMesVencimentoDashboard,
+                                onFilterLocal: (local) =>
+                                    _toggleFiltroSetDashboard(_filtroLocais, local),
+                                onFilterPrioridade: (prioridade) =>
+                                    _toggleFiltroSetDashboard(_filtroPrioridades, prioridade),
+                                onFilterTipo: (tipo) =>
+                                    _toggleFiltroSetDashboard(_filtroTipos, tipo),
+                                onFilterStatusSistema: _toggleFiltroStatusSistemaDashboard,
+                                onFilterGpm: (gpm) =>
+                                    _toggleFiltroSetDashboard(_filtroGPMs, gpm),
                                 onDrillDown: ({
                                   String? statusAnalise,
                                   bool? comAnexos,

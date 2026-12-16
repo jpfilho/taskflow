@@ -52,12 +52,26 @@ class OrdemDashboardView extends StatelessWidget {
   final List<Ordem> ordens;
   final Set<String> ordensProgramadasIds;
   final AppTheme? appTheme;
+  final ValueChanged<DateTimeRange>? onFilterMonth;
+  final ValueChanged<String>? onFilterLocal;
+  final ValueChanged<String>? onFilterTipo;
+  final ValueChanged<String>? onFilterStatusSistema;
+  final ValueChanged<String>? onFilterGpm;
+  final DateTimeRange? activeMonthFilter;
+  final DateTime Function()? clock;
 
   const OrdemDashboardView({
     super.key,
     required this.ordens,
     this.ordensProgramadasIds = const {},
     this.appTheme,
+    this.onFilterMonth,
+    this.onFilterLocal,
+    this.onFilterTipo,
+    this.onFilterStatusSistema,
+    this.onFilterGpm,
+    this.activeMonthFilter,
+    this.clock,
   });
 
   double _effectiveTextScale(BuildContext context) {
@@ -468,6 +482,7 @@ class OrdemDashboardView extends StatelessWidget {
             ? ordensAbertasLocalClaroListKey
             : ordensAbertasLocalLegacyListKey,
         attachLocalTestKeys: true,
+        onItemTap: onFilterLocal,
       ),
       null,
       isMobile,
@@ -475,10 +490,20 @@ class OrdemDashboardView extends StatelessWidget {
     );
   }
 
+  bool _isMonthSelected(int year, int month) {
+    final active = activeMonthFilter;
+    if (active == null) return false;
+    final inicioMes = DateTime(year, month, 1);
+    final fimMes = DateTime(year, month + 1, 0);
+    final activeInicio = DateTime(active.start.year, active.start.month, active.start.day);
+    final activeFim = DateTime(active.end.year, active.end.month, active.end.day);
+    return activeInicio == inicioMes && activeFim == fimMes;
+  }
+
   Widget _buildOrdensVencimentoPorMesChart(BuildContext context, List<Ordem> ordens, bool isMobile) {
     final colors = context.tfColors;
 
-    final anoAtual = DateTime.now().year;
+    final anoAtual = (clock?.call() ?? DateTime.now()).year;
     final vencimentoPorMes = <int, int>{};
 
     for (int mes = 1; mes <= 12; mes++) {
@@ -519,6 +544,17 @@ class OrdemDashboardView extends StatelessWidget {
         maxValue,
         (mes) => _getColorForMonth(mes, isDark: isDark),
         isMobile,
+        yearForSelection: anoAtual,
+        onBarTap: onFilterMonth != null
+            ? (mes) {
+                onFilterMonth!(
+                  DateTimeRange(
+                    start: DateTime(anoAtual, mes, 1),
+                    end: DateTime(anoAtual, mes + 1, 0),
+                  ),
+                );
+              }
+            : null,
       ),
       null,
       isMobile,
@@ -584,6 +620,7 @@ class OrdemDashboardView extends StatelessWidget {
     bool useStackedLayout = false,
     Key? listKey,
     bool attachLocalTestKeys = false,
+    ValueChanged<String>? onItemTap,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -609,98 +646,119 @@ class OrdemDashboardView extends StatelessWidget {
 
         if (useStackedLayout) {
           final isLast = index == entries.length - 1;
+          final stackedContent = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      local,
+                      style: typography.bodySmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                      softWrap: true,
+                    ),
+                  ),
+                  const SizedBox(width: TFSpacing.s8),
+                  Text(
+                    count.toString(),
+                    style: typography.bodySmall.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: colors.textPrimary,
+                    ),
+                    textAlign: TextAlign.end,
+                  ),
+                ],
+              ),
+              const SizedBox(height: TFSpacing.s4),
+              _buildProportionalBar(
+                colors: colors,
+                barColor: barColor,
+                widthFactor: widthFactor,
+                height: 10,
+                trackKey: trackKey,
+                barKey: barKey,
+              ),
+            ],
+          );
           return Padding(
             key: rowKey,
             padding: EdgeInsets.only(bottom: isLast ? 0 : TFSpacing.s12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        local,
-                        style: typography.bodySmall.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: colors.textPrimary,
-                        ),
-                        softWrap: true,
-                      ),
+            child: onItemTap == null
+                ? stackedContent
+                : MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onItemTap(local),
+                      child: stackedContent,
                     ),
-                    const SizedBox(width: TFSpacing.s8),
-                    Text(
-                      count.toString(),
-                      style: typography.bodySmall.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
-                      ),
-                      textAlign: TextAlign.end,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: TFSpacing.s4),
-                _buildProportionalBar(
-                  colors: colors,
-                  barColor: barColor,
-                  widthFactor: widthFactor,
-                  height: 10,
-                  trackKey: trackKey,
-                  barKey: barKey,
-                ),
-              ],
-            ),
+                  ),
           );
         }
+
+        final rowContent = Row(
+          children: [
+            Tooltip(
+              message: local,
+              excludeFromSemantics: true,
+              child: SizedBox(
+                width: isMobile ? 65 : 85,
+                child: Text(
+                  local,
+                  style: typography.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontSize: isMobile ? 10 : 12,
+                    color: colors.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildProportionalBar(
+                colors: colors,
+                barColor: barColor,
+                widthFactor: widthFactor,
+                height: 18,
+                trackKey: trackKey,
+                barKey: barKey,
+              ),
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 35),
+              child: Text(
+                count.toString(),
+                style: typography.caption.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontSize: isMobile ? 10 : 12,
+                  color: colors.textPrimary,
+                ),
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        );
 
         return Padding(
           key: rowKey,
           padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Tooltip(
-                message: local,
-                excludeFromSemantics: true,
-                child: SizedBox(
-                  width: isMobile ? 65 : 85,
-                  child: Text(
-                    local,
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: isMobile ? 10 : 12,
-                      color: colors.textPrimary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+          child: onItemTap == null
+              ? rowContent
+              : MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onItemTap(local),
+                    child: rowContent,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildProportionalBar(
-                  colors: colors,
-                  barColor: barColor,
-                  widthFactor: widthFactor,
-                  height: 18,
-                  trackKey: trackKey,
-                  barKey: barKey,
-                ),
-              ),
-              const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 35),
-                child: Text(
-                  count.toString(),
-                  style: typography.caption.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: isMobile ? 10 : 12,
-                    color: colors.textPrimary,
-                  ),
-                  textAlign: TextAlign.end,
-                ),
-              ),
-            ],
-          ),
         );
       }).toList(),
     );
@@ -713,8 +771,10 @@ class OrdemDashboardView extends StatelessWidget {
     List<String> labelTexts,
     double maxValue,
     Color Function(int) colorFunction,
-    bool isMobile,
-  ) {
+    bool isMobile, {
+    int? yearForSelection,
+    ValueChanged<int>? onBarTap,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
@@ -726,9 +786,18 @@ class OrdemDashboardView extends StatelessWidget {
         final labelText = labelTexts[index];
         final percentage = maxValue > 0 ? value / maxValue : 0.0;
         final barColor = colorFunction(label);
+        final isSelected =
+            yearForSelection != null && _isMonthSelected(yearForSelection, label);
+        final canTap = onBarTap != null && (value > 0 || isSelected);
 
-        return Padding(
+        final rowContent = Container(
           padding: const EdgeInsets.symmetric(vertical: 3),
+          decoration: isSelected
+              ? BoxDecoration(
+                  color: colors.primary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(TFRadius.r4),
+                )
+              : null,
           child: Row(
             children: [
               ConstrainedBox(
@@ -738,7 +807,7 @@ class OrdemDashboardView extends StatelessWidget {
                   style: typography.caption.copyWith(
                     fontWeight: FontWeight.w600,
                     fontSize: isMobile ? 10 : 11,
-                    color: colors.textPrimary,
+                    color: isSelected ? colors.primary : colors.textPrimary,
                   ),
                 ),
               ),
@@ -774,12 +843,22 @@ class OrdemDashboardView extends StatelessWidget {
                   style: typography.caption.copyWith(
                     fontWeight: FontWeight.bold,
                     fontSize: isMobile ? 10 : 11,
-                    color: colors.textPrimary,
+                    color: isSelected ? colors.primary : colors.textPrimary,
                   ),
                   textAlign: TextAlign.end,
                 ),
               ),
             ],
+          ),
+        );
+
+        if (!canTap) return rowContent;
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onBarTap(label),
+            child: rowContent,
           ),
         );
       }).toList(),
@@ -802,7 +881,13 @@ class OrdemDashboardView extends StatelessWidget {
       'Ordens por Tipo',
       Icons.category,
       colors.info,
-      _buildHorizontalBarChartForLocals(context, sorted.take(8).toList(), maxValue, isMobile),
+      _buildHorizontalBarChartForLocals(
+        context,
+        sorted.take(8).toList(),
+        maxValue,
+        isMobile,
+        onItemTap: onFilterTipo,
+      ),
       null,
       isMobile,
     );
@@ -824,7 +909,13 @@ class OrdemDashboardView extends StatelessWidget {
       'Ordens por Status Sistema',
       Icons.pie_chart,
       colors.warning,
-      _buildHorizontalBarChartForLocals(context, sorted.take(8).toList(), maxValue, isMobile),
+      _buildHorizontalBarChartForLocals(
+        context,
+        sorted.take(8).toList(),
+        maxValue,
+        isMobile,
+        onItemTap: onFilterStatusSistema,
+      ),
       null,
       isMobile,
     );
@@ -1074,6 +1165,7 @@ class OrdemDashboardView extends StatelessWidget {
     required String title,
     required List<MapEntry<String, int>> entries,
     required Color valueColor,
+    ValueChanged<String>? onItemTap,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -1096,30 +1188,41 @@ class OrdemDashboardView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           ...entries.map(
-            (e) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      e.key,
-                      style: typography.bodyMedium,
-                      softWrap: true,
+            (e) {
+              final row = Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        e.key,
+                        style: typography.bodyMedium,
+                        softWrap: true,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: TFSpacing.s12),
-                  Text(
-                    '${e.value}',
-                    style: typography.bodyMedium.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: valueColor,
+                    const SizedBox(width: TFSpacing.s12),
+                    Text(
+                      '${e.value}',
+                      style: typography.bodyMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: valueColor,
+                      ),
+                      textAlign: TextAlign.end,
                     ),
-                    textAlign: TextAlign.end,
-                  ),
-                ],
-              ),
-            ),
+                  ],
+                ),
+              );
+              if (onItemTap == null) return row;
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onItemTap(e.key),
+                  child: row,
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -1141,6 +1244,7 @@ class OrdemDashboardView extends StatelessWidget {
       title: 'Top 5 Locais com Mais Ordens',
       entries: topLocais,
       valueColor: colors.primary,
+      onItemTap: onFilterLocal,
     );
 
     final gpmsCard = _buildTopRankingCard(
@@ -1149,6 +1253,7 @@ class OrdemDashboardView extends StatelessWidget {
       title: 'Top 5 GPMs com Mais Ordens',
       entries: topGPMs,
       valueColor: colors.info,
+      onItemTap: onFilterGpm,
     );
 
     return LayoutBuilder(

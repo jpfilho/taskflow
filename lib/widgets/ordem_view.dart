@@ -119,6 +119,7 @@ class _OrdemViewState extends State<OrdemView> {
   String? _filtroTipoOrdem = 'abertas'; // null = todas, 'abertas' ou 'concluidas'
   String? _filtroProgramacao; // null = todas, 'programadas' ou 'nao_programadas'
   bool _filtroAposTolerancia = false;
+  String? _filtroStatusSistema;
   DateTime? _dataInicio;
   DateTime? _dataFim;
   DateTimeRange? _filtroPeriodoTolerancia;
@@ -240,6 +241,10 @@ class _OrdemViewState extends State<OrdemView> {
         saved,
         'filtroGPMs',
       );
+      _filtroStatusSistema = ScreenFilterCacheService.readNullableString(
+        saved,
+        'filtroStatusSistema',
+      );
       _filtrosExpandidos = ScreenFilterCacheService.readBool(
         saved,
         'filtrosExpandidos',
@@ -264,6 +269,7 @@ class _OrdemViewState extends State<OrdemView> {
       'filtroTipos': _filtroTipos.toList(),
       'filtroOrdens': _filtroOrdens.toList(),
       'filtroGPMs': _filtroGPMs.toList(),
+      'filtroStatusSistema': _filtroStatusSistema,
       'filtrosExpandidos': _filtrosExpandidos,
       'filtroPeriodoToleranciaInicio': _filtroPeriodoTolerancia != null
           ? _formatIsoDate(_filtroPeriodoTolerancia!.start)
@@ -458,7 +464,28 @@ class _OrdemViewState extends State<OrdemView> {
         _filtroOrdens.length +
         _filtroGPMs.length +
         (_filtroAposTolerancia ? 1 : 0) +
-        (_filtroPeriodoTolerancia != null ? 1 : 0);
+        (_filtroPeriodoTolerancia != null ? 1 : 0) +
+        ((_filtroStatusSistema != null && _filtroStatusSistema!.trim().isNotEmpty)
+            ? 1
+            : 0);
+  }
+
+  static bool _valorCampoCorresponde(
+    String? rawValue,
+    Set<String> filtros,
+    String fallbackLabel,
+  ) {
+    if (filtros.isEmpty) return true;
+    final trimmed = rawValue?.trim() ?? '';
+    final effectiveValue = trimmed.isEmpty ? fallbackLabel : rawValue!;
+    return filtros.contains(effectiveValue) ||
+        (rawValue != null && filtros.contains(rawValue));
+  }
+
+  static bool _statusSistemaCorresponde(String? rawStatus, String filtroStatus) {
+    final trimmed = rawStatus?.trim() ?? '';
+    final effective = trimmed.isEmpty ? 'SEM STATUS' : trimmed.toUpperCase();
+    return effective == filtroStatus.trim().toUpperCase();
   }
 
 
@@ -718,7 +745,7 @@ class _OrdemViewState extends State<OrdemView> {
       }
 
       if (campoExcluir != 'local' && _filtroLocais.isNotEmpty) {
-        if (ordem.local == null || !_filtroLocais.contains(ordem.local)) {
+        if (!_valorCampoCorresponde(ordem.local, _filtroLocais, 'Sem Local')) {
           return false;
         }
       }
@@ -728,7 +755,7 @@ class _OrdemViewState extends State<OrdemView> {
         }
       }
       if (campoExcluir != 'tipo' && _filtroTipos.isNotEmpty) {
-        if (ordem.tipo == null || !_filtroTipos.contains(ordem.tipo)) {
+        if (!_valorCampoCorresponde(ordem.tipo, _filtroTipos, 'Sem Tipo')) {
           return false;
         }
       }
@@ -736,7 +763,16 @@ class _OrdemViewState extends State<OrdemView> {
         if (!_filtroOrdens.contains(ordem.ordem)) return false;
       }
       if (campoExcluir != 'gpm' && _filtroGPMs.isNotEmpty) {
-        if (ordem.gpm == null || !_filtroGPMs.contains(ordem.gpm)) {
+        if (!_valorCampoCorresponde(ordem.gpm, _filtroGPMs, 'Sem GPM')) {
+          return false;
+        }
+      }
+      if (_filtroStatusSistema != null &&
+          _filtroStatusSistema!.trim().isNotEmpty) {
+        if (!_statusSistemaCorresponde(
+              ordem.statusSistema,
+              _filtroStatusSistema!,
+            )) {
           return false;
         }
       }
@@ -864,11 +900,16 @@ class _OrdemViewState extends State<OrdemView> {
         }
       }
 
-      if (_filtroLocais.isNotEmpty && !_filtroLocais.contains(ordem.local ?? '')) return false;
+      if (!_valorCampoCorresponde(ordem.local, _filtroLocais, 'Sem Local')) return false;
       if (_filtroSalas.isNotEmpty && !_filtroSalas.contains(ordem.sala ?? '')) return false;
-      if (_filtroTipos.isNotEmpty && !_filtroTipos.contains(ordem.tipo ?? '')) return false;
+      if (!_valorCampoCorresponde(ordem.tipo, _filtroTipos, 'Sem Tipo')) return false;
       if (_filtroOrdens.isNotEmpty && !_filtroOrdens.contains(ordem.ordem)) return false;
-      if (_filtroGPMs.isNotEmpty && !_filtroGPMs.contains(ordem.gpm ?? '')) return false;
+      if (!_valorCampoCorresponde(ordem.gpm, _filtroGPMs, 'Sem GPM')) return false;
+      if (_filtroStatusSistema != null &&
+          _filtroStatusSistema!.trim().isNotEmpty &&
+          !_statusSistemaCorresponde(ordem.statusSistema, _filtroStatusSistema!)) {
+        return false;
+      }
 
       if (_dataInicio != null) {
         if (ordem.inicioBase == null) return false;
@@ -989,6 +1030,104 @@ class _OrdemViewState extends State<OrdemView> {
     });
     _saveSavedFilters();
     _reaplicarFiltrosLocais();
+  }
+
+  void _toggleFiltroMesToleranciaDashboard(DateTimeRange range) {
+    final inicio = _dataCivil(range.start);
+    final fim = _dataCivil(range.end);
+    final atual = _filtroPeriodoTolerancia;
+    final jaAtivo = atual != null &&
+        _dataCivil(atual.start) == inicio &&
+        _dataCivil(atual.end) == fim;
+    setState(() {
+      _filtroPeriodoTolerancia =
+          jaAtivo ? null : DateTimeRange(start: inicio, end: fim);
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _reaplicarFiltrosLocais();
+  }
+
+  void _toggleFiltroSetDashboard(Set<String> targetSet, String value) {
+    setState(() {
+      if (targetSet.length == 1 && targetSet.contains(value)) {
+        targetSet.clear();
+      } else {
+        targetSet
+          ..clear()
+          ..add(value);
+      }
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _reaplicarFiltrosLocais();
+  }
+
+  void _toggleFiltroStatusSistemaDashboard(String status) {
+    setState(() {
+      _filtroStatusSistema = (_filtroStatusSistema == status) ? null : status;
+      _paginaAtual = 0;
+    });
+    _saveSavedFilters();
+    _reaplicarFiltrosLocais();
+  }
+
+  Widget _buildDashboardRemovivelChip({
+    required Key chipKey,
+    required String label,
+    required VoidCallback onClear,
+  }) {
+    final typography = context.tfTypography;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = SapTableStyle.toolbarAccent(context);
+    final fg = isDark ? Colors.white : accent;
+    final maxWidth = (MediaQuery.sizeOf(context).width - 24).clamp(180.0, 520.0);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Container(
+        key: chipKey,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: isDark ? 0.22 : 0.10),
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          border: Border.all(
+            color: accent.withValues(alpha: isDark ? 0.50 : 0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.filter_alt_outlined, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: typography.caption.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Remover filtro',
+              child: InkWell(
+                onTap: onClear,
+                borderRadius: BorderRadius.circular(TFRadius.r4),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(Icons.close, size: 14, color: fg),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildPeriodoToleranciaFilterField() {
@@ -1748,6 +1887,7 @@ class _OrdemViewState extends State<OrdemView> {
                       _filtroGPMs.clear();
                       _filtroAposTolerancia = false;
                       _filtroPeriodoTolerancia = null;
+                      _filtroStatusSistema = null;
                       _paginaAtual = 0;
                     });
                     _saveSavedFilters();
@@ -2204,10 +2344,76 @@ class _OrdemViewState extends State<OrdemView> {
           else if (_modoVisualizacao == 'dashboard')
             Align(
               alignment: Alignment.centerLeft,
-              child: SapRoboSyncBadge(
-                tabela: SapRoboTabela.ordens,
-                refreshTrigger: _roboSyncRefreshSeq,
-                outerPadding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SapRoboSyncBadge(
+                      tabela: SapRoboTabela.ordens,
+                      refreshTrigger: _roboSyncRefreshSeq,
+                      outerPadding: EdgeInsets.zero,
+                    ),
+                    if (_filtroPeriodoTolerancia != null)
+                      _buildPeriodoToleranciaAtivoBadge(),
+                    if (_filtroLocais.isNotEmpty)
+                      _buildDashboardRemovivelChip(
+                        chipKey: const ValueKey('ordens_dashboard_chip_local'),
+                        label: _filtroLocais.length == 1
+                            ? 'Local: ${_filtroLocais.first}'
+                            : 'Locais (${_filtroLocais.length})',
+                        onClear: () {
+                          setState(() {
+                            _filtroLocais.clear();
+                            _paginaAtual = 0;
+                          });
+                          _saveSavedFilters();
+                          _reaplicarFiltrosLocais();
+                        },
+                      ),
+                    if (_filtroTipos.isNotEmpty)
+                      _buildDashboardRemovivelChip(
+                        chipKey: const ValueKey('ordens_dashboard_chip_tipo'),
+                        label: _filtroTipos.length == 1
+                            ? 'Tipo: ${_filtroTipos.first}'
+                            : 'Tipos (${_filtroTipos.length})',
+                        onClear: () {
+                          setState(() {
+                            _filtroTipos.clear();
+                            _paginaAtual = 0;
+                          });
+                          _saveSavedFilters();
+                          _reaplicarFiltrosLocais();
+                        },
+                      ),
+                    if (_filtroGPMs.isNotEmpty)
+                      _buildDashboardRemovivelChip(
+                        chipKey: const ValueKey('ordens_dashboard_chip_gpm'),
+                        label: _filtroGPMs.length == 1
+                            ? 'GPM: ${_filtroGPMs.first}'
+                            : 'GPMs (${_filtroGPMs.length})',
+                        onClear: () {
+                          setState(() {
+                            _filtroGPMs.clear();
+                            _paginaAtual = 0;
+                          });
+                          _saveSavedFilters();
+                          _reaplicarFiltrosLocais();
+                        },
+                      ),
+                    if (_filtroStatusSistema != null &&
+                        _filtroStatusSistema!.trim().isNotEmpty)
+                      _buildDashboardRemovivelChip(
+                        chipKey: const ValueKey('ordens_dashboard_chip_status'),
+                        label: 'Status: ${_filtroStatusSistema!.trim()}',
+                        onClear: () => _toggleFiltroStatusSistemaDashboard(
+                          _filtroStatusSistema!,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
 
@@ -2221,9 +2427,19 @@ class _OrdemViewState extends State<OrdemView> {
               }
               if (_modoVisualizacao == 'dashboard') {
                 return OrdemDashboardView(
-                  key: ValueKey('dashboard_${_todasOrdens.length}_${_filtroTipoOrdem}_${_filtroProgramacao}_${_filtroAposTolerancia}_${_filtroStatusTarefa.length}_${_ordensProgramadasIds.length}_${_filtroLocais.length}_${_filtroSalas.length}_${_filtroTipos.length}_${_filtroOrdens.length}_${_filtroGPMs.length}_${_filtroPeriodoTolerancia?.start.toIso8601String()}_${_filtroPeriodoTolerancia?.end.toIso8601String()}_$_searchQuery'),
+                  key: ValueKey('dashboard_${_todasOrdens.length}_${_filtroTipoOrdem}_${_filtroProgramacao}_${_filtroAposTolerancia}_${_filtroStatusTarefa.length}_${_ordensProgramadasIds.length}_${_filtroLocais.length}_${_filtroSalas.length}_${_filtroTipos.length}_${_filtroOrdens.length}_${_filtroGPMs.length}_${_filtroStatusSistema}_${_filtroPeriodoTolerancia?.start.toIso8601String()}_${_filtroPeriodoTolerancia?.end.toIso8601String()}_$_searchQuery'),
                   ordens: _todasOrdens,
                   ordensProgramadasIds: _ordensProgramadasIds,
+                  clock: widget.clock,
+                  activeMonthFilter: _filtroPeriodoTolerancia,
+                  onFilterMonth: _toggleFiltroMesToleranciaDashboard,
+                  onFilterLocal: (local) =>
+                      _toggleFiltroSetDashboard(_filtroLocais, local),
+                  onFilterTipo: (tipo) =>
+                      _toggleFiltroSetDashboard(_filtroTipos, tipo),
+                  onFilterStatusSistema: _toggleFiltroStatusSistemaDashboard,
+                  onFilterGpm: (gpm) =>
+                      _toggleFiltroSetDashboard(_filtroGPMs, gpm),
                 );
               }
               if (_ordens.isEmpty) {
@@ -2246,6 +2462,7 @@ class _OrdemViewState extends State<OrdemView> {
                                 _filtroOrdens.clear();
                                 _filtroGPMs.clear();
                                 _filtroPeriodoTolerancia = null;
+                                _filtroStatusSistema = null;
                                 _filtroTipoOrdem = 'abertas';
                                 _filtroProgramacao = null;
                                 _filtroAposTolerancia = false;

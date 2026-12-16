@@ -19,6 +19,13 @@ class NotasSAPDashboardView extends StatelessWidget {
   final VoidCallback? onRefresh;
   final AppTheme? appTheme;
   final DateTime Function()? clock;
+  final ValueChanged<DateTimeRange>? onFilterMonth;
+  final ValueChanged<String>? onFilterLocal;
+  final ValueChanged<String>? onFilterPrioridade;
+  final ValueChanged<String>? onFilterTipo;
+  final ValueChanged<String>? onFilterStatusSistema;
+  final ValueChanged<String>? onFilterGpm;
+  final DateTimeRange? activeMonthFilter;
 
   const NotasSAPDashboardView({
     super.key,
@@ -29,6 +36,13 @@ class NotasSAPDashboardView extends StatelessWidget {
     this.onRefresh,
     this.appTheme,
     this.clock,
+    this.onFilterMonth,
+    this.onFilterLocal,
+    this.onFilterPrioridade,
+    this.onFilterTipo,
+    this.onFilterStatusSistema,
+    this.onFilterGpm,
+    this.activeMonthFilter,
   });
 
   @override
@@ -396,6 +410,7 @@ class NotasSAPDashboardView extends StatelessWidget {
       notas: notas,
       appTheme: appTheme ?? ThemeService.getCurrentTheme(),
       isMobile: isMobile,
+      onSelectLocal: onFilterLocal,
     );
   }
 
@@ -404,6 +419,8 @@ class NotasSAPDashboardView extends StatelessWidget {
       notas: notas,
       isMobile: isMobile,
       clock: clock,
+      onFilterMonth: onFilterMonth,
+      activeMonthFilter: activeMonthFilter,
     );
   }
 
@@ -425,6 +442,18 @@ class NotasSAPDashboardView extends StatelessWidget {
       colors.primary,
       PieChart(
         PieChartData(
+          pieTouchData: PieTouchData(
+            enabled: true,
+            touchCallback: (FlTouchEvent event, PieTouchResponse? response) {
+              if (onFilterStatusSistema == null) return;
+              if (event is FlTapUpEvent) {
+                final idx = response?.touchedSection?.touchedSectionIndex;
+                if (idx != null && idx >= 0 && idx < topEntries.length) {
+                  onFilterStatusSistema!(topEntries[idx].key);
+                }
+              }
+            },
+          ),
           sectionsSpace: 2,
           centerSpaceRadius: isMobile ? 40 : 60,
           sections: topEntries.asMap().entries.map((entry) {
@@ -452,7 +481,7 @@ class NotasSAPDashboardView extends StatelessWidget {
           }).toList(),
         ),
       ),
-      _buildLegend(context, topEntries, isMobile),
+      _buildLegend(context, topEntries, isMobile, onItemTap: onFilterStatusSistema),
       isMobile,
     );
   }
@@ -485,6 +514,15 @@ class NotasSAPDashboardView extends StatelessWidget {
             touchTooltipData: BarTouchTooltipData(
               getTooltipColor: (group) => colors.surfaceSecondary,
             ),
+            touchCallback: (FlTouchEvent event, BarTouchResponse? response) {
+              if (onFilterPrioridade == null) return;
+              if (event is FlTapUpEvent) {
+                final idx = response?.spot?.touchedBarGroupIndex;
+                if (idx != null && idx >= 0 && idx < topEntries.length) {
+                  onFilterPrioridade!(topEntries[idx].key);
+                }
+              }
+            },
           ),
           titlesData: FlTitlesData(
             show: true,
@@ -496,7 +534,7 @@ class NotasSAPDashboardView extends StatelessWidget {
                     return const SizedBox.shrink();
                   }
                   final item = topEntries[value.toInt()];
-                  return Padding(
+                  final labelWidget = Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       item.key.length > 8 ? '${item.key.substring(0, 8)}...' : item.key,
@@ -504,6 +542,15 @@ class NotasSAPDashboardView extends StatelessWidget {
                         fontSize: isMobile ? 10 : 12,
                         color: colors.textSecondary,
                       ),
+                    ),
+                  );
+                  if (onFilterPrioridade == null) return labelWidget;
+                  return MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onFilterPrioridade!(item.key),
+                      child: labelWidget,
                     ),
                   );
                 },
@@ -604,6 +651,15 @@ class NotasSAPDashboardView extends StatelessWidget {
             touchTooltipData: BarTouchTooltipData(
               getTooltipColor: (group) => colors.surfaceSecondary,
             ),
+            touchCallback: (FlTouchEvent event, BarTouchResponse? response) {
+              if (onFilterTipo == null) return;
+              if (event is FlTapUpEvent) {
+                final idx = response?.spot?.touchedBarGroupIndex;
+                if (idx != null && idx >= 0 && idx < topEntries.length) {
+                  onFilterTipo!(topEntries[idx].key);
+                }
+              }
+            },
           ),
           titlesData: FlTitlesData(
             show: true,
@@ -615,7 +671,7 @@ class NotasSAPDashboardView extends StatelessWidget {
                     return const SizedBox.shrink();
                   }
                   final item = topEntries[value.toInt()];
-                  return Padding(
+                  final labelWidget = Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       item.key.length > 6 ? '${item.key.substring(0, 6)}...' : item.key,
@@ -623,6 +679,15 @@ class NotasSAPDashboardView extends StatelessWidget {
                         fontSize: isMobile ? 10 : 12,
                         color: colors.textSecondary,
                       ),
+                    ),
+                  );
+                  if (onFilterTipo == null) return labelWidget;
+                  return MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onFilterTipo!(item.key),
+                      child: labelWidget,
                     ),
                   );
                 },
@@ -964,9 +1029,25 @@ class NotasSAPDashboardView extends StatelessWidget {
 
     return Column(
       children: [
-        _buildTopList(context, 'Top Locais', Icons.location_on, colors.primary, porLocal, isMobile),
+        _buildTopList(
+          context,
+          'Top Locais',
+          Icons.location_on,
+          colors.primary,
+          porLocal,
+          isMobile,
+          onItemTap: onFilterLocal,
+        ),
         const SizedBox(height: TFSpacing.s12),
-        _buildTopList(context, 'Top GPMs', Icons.business, colors.info, porGPM, isMobile),
+        _buildTopList(
+          context,
+          'Top GPMs',
+          Icons.business,
+          colors.info,
+          porGPM,
+          isMobile,
+          onItemTap: onFilterGpm,
+        ),
       ],
     );
   }
@@ -977,8 +1058,9 @@ class NotasSAPDashboardView extends StatelessWidget {
     IconData icon,
     Color color,
     Map<String, int> items,
-    bool isMobile,
-  ) {
+    bool isMobile, {
+    ValueChanged<String>? onItemTap,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
@@ -1028,7 +1110,7 @@ class NotasSAPDashboardView extends StatelessWidget {
                   children: sortedItems.take(5).toList().asMap().entries.map((entry) {
                     final index = entry.key;
                     final item = entry.value;
-                    return Container(
+                    final itemCard = Container(
                       margin: const EdgeInsets.only(bottom: TFSpacing.s4),
                       padding: const EdgeInsets.all(TFSpacing.s8),
                       decoration: BoxDecoration(
@@ -1092,6 +1174,15 @@ class NotasSAPDashboardView extends StatelessWidget {
                             ),
                           ),
                         ],
+                      ),
+                    );
+                    if (onItemTap == null) return itemCard;
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onItemTap(item.key),
+                        child: itemCard,
                       ),
                     );
                   }).toList(),
@@ -1180,7 +1271,12 @@ class NotasSAPDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildLegend(BuildContext context, List<MapEntry<String, int>> entries, bool isMobile) {
+  Widget _buildLegend(
+    BuildContext context,
+    List<MapEntry<String, int>> entries,
+    bool isMobile, {
+    ValueChanged<String>? onItemTap,
+  }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
 
@@ -1199,7 +1295,7 @@ class NotasSAPDashboardView extends StatelessWidget {
       children: entries.asMap().entries.map((entry) {
         final index = entry.key;
         final item = entry.value;
-        return Row(
+        final legendItem = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
@@ -1227,6 +1323,15 @@ class NotasSAPDashboardView extends StatelessWidget {
               ),
             ),
           ],
+        );
+        if (onItemTap == null) return legendItem;
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onItemTap(item.key),
+            child: legendItem,
+          ),
         );
       }).toList(),
     );
@@ -1265,12 +1370,14 @@ class NotasAbertasPorLocalCard extends StatelessWidget {
   final List<NotaSAP> notas;
   final AppTheme appTheme;
   final bool? isMobile;
+  final ValueChanged<String>? onSelectLocal;
 
   const NotasAbertasPorLocalCard({
     super.key,
     required this.notas,
     required this.appTheme,
     this.isMobile,
+    this.onSelectLocal,
   });
 
   static bool shouldUseClaroNarrowLayout({
@@ -1459,60 +1566,69 @@ class NotasAbertasPorLocalCard extends StatelessWidget {
         return Padding(
           key: rowKey(index),
           padding: EdgeInsets.only(bottom: isLast ? 0 : TFSpacing.s12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          child: MouseRegion(
+            cursor: onSelectLocal != null
+                ? SystemMouseCursors.click
+                : MouseCursor.defer,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onSelectLocal != null ? () => onSelectLocal!(item.key) : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Text(
-                      item.key,
-                      style: typography.bodySmall.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w500,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.key,
+                          style: typography.bodySmall.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          softWrap: true,
+                        ),
                       ),
-                      softWrap: true,
-                    ),
+                      const SizedBox(width: TFSpacing.s8),
+                      Text(
+                        item.value.toString(),
+                        style: typography.bodySmall.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        textAlign: TextAlign.right,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: TFSpacing.s8),
-                  Text(
-                    item.value.toString(),
-                    style: typography.bodySmall.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w700,
+                  const SizedBox(height: TFSpacing.s4),
+                  Container(
+                    key: trackKey(index),
+                    height: 10,
+                    alignment: Alignment.centerLeft,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: colors.surfaceSecondary,
+                      borderRadius: BorderRadius.circular(TFRadius.r4),
                     ),
-                    textAlign: TextAlign.right,
+                    child: percentage > 0
+                        ? FractionallySizedBox(
+                            widthFactor: percentage,
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              key: barKey(index),
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: color,
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                              ),
+                            ),
+                          )
+                        : null,
                   ),
                 ],
               ),
-              const SizedBox(height: TFSpacing.s4),
-              Container(
-                key: trackKey(index),
-                height: 10,
-                alignment: Alignment.centerLeft,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: colors.surfaceSecondary,
-                  borderRadius: BorderRadius.circular(TFRadius.r4),
-                ),
-                child: percentage > 0
-                    ? FractionallySizedBox(
-                        widthFactor: percentage,
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          key: barKey(index),
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                          ),
-                        ),
-                      )
-                    : null,
-              ),
-            ],
+            ),
           ),
         );
       }).toList(),
@@ -1544,78 +1660,87 @@ class NotasAbertasPorLocalCard extends StatelessWidget {
 
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: isMobile ? 60 : 70,
-                  child: Text(
-                    item.key.length > (isMobile ? 8 : 12)
-                        ? '${item.key.substring(0, isMobile ? 8 : 12)}...'
-                        : item.key,
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: isMobile ? 24 : 28,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Container(
-                          height: isMobile ? 24 : 28,
-                          decoration: BoxDecoration(
-                            color: colors.surfaceSecondary,
-                            borderRadius: BorderRadius.circular(TFRadius.r4),
-                          ),
+            child: MouseRegion(
+              cursor: onSelectLocal != null
+                  ? SystemMouseCursors.click
+                  : MouseCursor.defer,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onSelectLocal != null ? () => onSelectLocal!(item.key) : null,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: isMobile ? 60 : 70,
+                      child: Text(
+                        item.key.length > (isMobile ? 8 : 12)
+                            ? '${item.key.substring(0, isMobile ? 8 : 12)}...'
+                            : item.key,
+                        style: typography.caption.copyWith(
+                          fontWeight: FontWeight.w500,
                         ),
-                        if (percentage > 0)
-                          FractionallySizedBox(
-                            widthFactor: percentage,
-                            alignment: Alignment.centerLeft,
-                            child: Container(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: isMobile ? 24 : 28,
+                        child: Stack(
+                          clipBehavior: Clip.hardEdge,
+                          children: [
+                            Container(
                               height: isMobile ? 24 : 28,
                               decoration: BoxDecoration(
-                                color: color,
-                                borderRadius: BorderRadius.circular(
-                                  TFRadius.r4,
+                                color: colors.surfaceSecondary,
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                              ),
+                            ),
+                            if (percentage > 0)
+                              FractionallySizedBox(
+                                widthFactor: percentage,
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  height: isMobile ? 24 : 28,
+                                  decoration: BoxDecoration(
+                                    color: color,
+                                    borderRadius: BorderRadius.circular(
+                                      TFRadius.r4,
+                                    ),
+                                  ),
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: valor > 0
+                                      ? Text(
+                                          valor.toInt().toString(),
+                                          style: typography.caption.copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
                                 ),
                               ),
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: valor > 0
-                                  ? Text(
-                                      valor.toInt().toString(),
-                                      style: typography.caption.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: isMobile ? 30 : 35,
-                  child: Text(
-                    valor.toInt().toString(),
-                    style: typography.caption.copyWith(
-                      fontWeight: FontWeight.bold,
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: isMobile ? 30 : 35,
+                      child: Text(
+                        valor.toInt().toString(),
+                        style: typography.caption.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.right,
+                      ),
                     ),
-                    textAlign: TextAlign.right,
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         }).toList(),
@@ -1628,11 +1753,15 @@ class _NotasVencimentoPorMesCard extends StatefulWidget {
   final List<NotaSAP> notas;
   final bool isMobile;
   final DateTime Function()? clock;
+  final ValueChanged<DateTimeRange>? onFilterMonth;
+  final DateTimeRange? activeMonthFilter;
 
   const _NotasVencimentoPorMesCard({
     required this.notas,
     required this.isMobile,
     this.clock,
+    this.onFilterMonth,
+    this.activeMonthFilter,
   });
 
   @override
@@ -1648,6 +1777,16 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
   ];
 
   int? _anoSelecionado;
+
+  bool _isMonthSelected(int year, int month) {
+    final active = widget.activeMonthFilter;
+    if (active == null) return false;
+    final inicioMes = DateTime(year, month, 1);
+    final fimMes = DateTime(year, month + 1, 0);
+    final activeInicio = DateTime(active.start.year, active.start.month, active.start.day);
+    final activeFim = DateTime(active.end.year, active.end.month, active.end.day);
+    return activeInicio == inicioMes && activeFim == fimMes;
+  }
 
   double _effectiveTextScale(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14.0) / 14.0;
@@ -1695,7 +1834,7 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
             : null;
     final isRollingMode = anoSelecionado == null;
 
-    final buckets = <({String label, int monthNumber, int count})>[];
+    final buckets = <({String label, int year, int monthNumber, int count})>[];
     var anteriores = 0;
     var posteriores = 0;
 
@@ -1726,6 +1865,7 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
         final anoCurto = (mesRef.year % 100).toString().padLeft(2, '0');
         buckets.add((
           label: '${_nomesMeses[mesRef.month - 1]}/$anoCurto',
+          year: mesRef.year,
           monthNumber: mesRef.month,
           count: counts[i],
         ));
@@ -1747,6 +1887,7 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
       for (var mes = 1; mes <= 12; mes++) {
         buckets.add((
           label: _nomesMeses[mes - 1],
+          year: anoSelecionado,
           monthNumber: mes,
           count: counts[mes - 1],
         ));
@@ -1776,9 +1917,18 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
     final rows = buckets.map((bucket) {
       final percentage = maxValue > 0 ? (bucket.count / maxValue) : 0.0;
       final barColor = _getColorForMonth(bucket.monthNumber, isDark: isDark);
+      final isSelected = _isMonthSelected(bucket.year, bucket.monthNumber);
+      final canTap =
+          widget.onFilterMonth != null && (bucket.count > 0 || isSelected);
 
-      return Padding(
+      final rowContent = Container(
         padding: const EdgeInsets.symmetric(vertical: 3),
+        decoration: isSelected
+            ? BoxDecoration(
+                color: colors.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(TFRadius.r4),
+              )
+            : null,
         child: Row(
           children: [
             SizedBox(
@@ -1791,7 +1941,8 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
                   child: Text(
                     bucket.label,
                     style: typography.caption.copyWith(
-                      fontWeight: FontWeight.w500,
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      color: isSelected ? colors.primary : colors.textPrimary,
                     ),
                     maxLines: 1,
                     softWrap: false,
@@ -1849,6 +2000,7 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
                 bucket.count.toString(),
                 style: typography.caption.copyWith(
                   fontWeight: FontWeight.bold,
+                  color: isSelected ? colors.primary : colors.textPrimary,
                 ),
                 textAlign: TextAlign.right,
                 maxLines: 1,
@@ -1856,6 +2008,23 @@ class _NotasVencimentoPorMesCardState extends State<_NotasVencimentoPorMesCard> 
               ),
             ),
           ],
+        ),
+      );
+
+      if (!canTap) return rowContent;
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            widget.onFilterMonth!(
+              DateTimeRange(
+                start: DateTime(bucket.year, bucket.monthNumber, 1),
+                end: DateTime(bucket.year, bucket.monthNumber + 1, 0),
+              ),
+            );
+          },
+          child: rowContent,
         ),
       );
     }).toList();
