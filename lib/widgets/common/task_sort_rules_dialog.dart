@@ -30,6 +30,7 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
 
   final TaskSortService _service = TaskSortService.instance;
   late List<TaskSortRule> _rules;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -80,9 +81,27 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
   }
 
   Future<void> _applyRules() async {
+    if (_isSaving) return;
+    final colors = context.tfColors;
     final nav = Navigator.of(context);
-    await _service.saveRules(_rules);
-    if (mounted) nav.pop(true);
+    setState(() => _isSaving = true);
+    try {
+      await _service.saveRules(_rules);
+      if (mounted) nav.pop(true);
+    } catch (e) {
+      debugPrint('[TaskSortRulesDialog] Erro ao salvar regras: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Não foi possível salvar a ordenação.'),
+            backgroundColor: colors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   bool _isClaroTheme(BuildContext context) {
@@ -227,15 +246,24 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
                           ),
                         )
                       : Center(
-                          child: TextButton.icon(
+                          child: TextButton(
                             onPressed: _addRule,
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text(
-                              'Adicionar Sub-ordenação (Critério de Desempate)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.add, size: 16),
+                                const SizedBox(width: 6),
+                                const Flexible(
+                                  child: Text(
+                                    'Adicionar Sub-ordenação (Critério de Desempate)',
+                                    softWrap: true,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -264,14 +292,17 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
         padding: const EdgeInsets.only(left: 32, top: 4, bottom: 4),
         child: Row(
           children: [
-            Icon(Icons.arrow_downward, size: 14, color: Colors.grey[400]),
+            Icon(Icons.arrow_downward, size: 14, color: colors.textSecondary),
             const SizedBox(width: 6),
-            Text(
-              'em caso de empate, depois ordenar por:',
-              style: TextStyle(
-                fontSize: 10,
-                color: Colors.grey[600],
-                fontStyle: FontStyle.italic,
+            Expanded(
+              child: Text(
+                'em caso de empate, depois ordenar por:',
+                softWrap: true,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: colors.textSecondary,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
             ),
           ],
@@ -345,7 +376,7 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
               height: 24,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: isPrimary ? colors.primary : Colors.grey[300],
+                color: isPrimary ? colors.primary : colors.surfaceSecondary,
                 shape: BoxShape.circle,
               ),
               child: Text(
@@ -353,7 +384,9 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: isPrimary ? Colors.white : Colors.black87,
+                  color: isPrimary
+                      ? colors.primaryForeground
+                      : colors.textPrimary,
                 ),
               ),
             ),
@@ -630,7 +663,8 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
       label: 'Aplicar',
       variant: TFButtonVariant.primary,
       leadingIcon: Icons.check,
-      onPressed: _applyRules,
+      loading: _isSaving,
+      onPressed: _isSaving ? null : _applyRules,
     );
   }
 
@@ -638,13 +672,11 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
     return TFButton(
       label: 'Restaurar Padrão',
       variant: TFButtonVariant.ghost,
-      onPressed: _resetToDefault,
+      onPressed: _isSaving ? null : _resetToDefault,
     );
   }
 
   Widget _buildCompactClaroFooter(BuildContext context) {
-    final colors = context.tfColors;
-    final typography = context.tfTypography;
     final spacing = context.tfSpacing;
 
     return Expanded(
@@ -656,28 +688,11 @@ class _TaskSortRulesDialogState extends State<TaskSortRulesDialog> {
           spacing: spacing.sm,
           runSpacing: spacing.xs,
           children: [
-            TextButton(
-              onPressed: _resetToDefault,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.textPrimary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: TFRadius.borderRadiusMd,
-                ),
-                minimumSize: const Size(0, 40),
-                padding: EdgeInsets.symmetric(
-                  horizontal: spacing.sm,
-                  vertical: spacing.xs,
-                ),
-              ),
-              child: Text(
-                'Restaurar Padrão',
-                softWrap: true,
-                textAlign: TextAlign.center,
-                style: typography.bodyMedium.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-              ),
+            TFButton(
+              label: 'Restaurar Padrão',
+              variant: TFButtonVariant.ghost,
+              size: TFButtonSize.small,
+              onPressed: _isSaving ? null : _resetToDefault,
             ),
             _buildApplyButton(),
           ],

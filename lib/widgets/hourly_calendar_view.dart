@@ -472,36 +472,45 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
       controller: _scrollController,
       thumbVisibility: true,
       child: SingleChildScrollView(
-        controller: _scrollController,
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Coluna de horas
-            Column(
-              children: [
-                const SizedBox(height: _headerHeight, width: _timeColWidth),
-                Container(
-                  width: _timeColWidth,
-                  height: _hourHeight * 24,
-                  color: Colors.white,
-                  child: Column(
-                    children: List.generate(24, (h) {
-                      return SizedBox(
-                        height: _hourHeight,
-                        child: Align(
-                          alignment: Alignment.topRight,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 6.0, top: 2),
-                            child: Text('${h.toString().padLeft(2, '0')}:00', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+        scrollDirection: Axis.vertical,
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Coluna de horas
+              Column(
+                children: [
+                  const SizedBox(height: _headerHeight, width: _timeColWidth),
+                  Container(
+                    width: _timeColWidth,
+                    height: _hourHeight * 24,
+                    color: Colors.white,
+                    child: Column(
+                      children: List.generate(24, (h) {
+                        return SizedBox(
+                          height: _hourHeight,
+                          child: Align(
+                            alignment: Alignment.topRight,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 6.0, top: 2),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  '${h.toString().padLeft(2, '0')}:00',
+                                  style: const TextStyle(fontSize: 11, color: Colors.black54),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      );
-                    }),
+                        );
+                      }),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
             // Colunas de dias
             ..._days.map((day) {
               final dayTasks = widget.tasks.where((t) => _segmentsForDay(t, day).isNotEmpty).toList();
@@ -517,9 +526,18 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
                         right: BorderSide(color: Color(0xFFE0E0E0)),
                       ),
                     ),
-                    child: Text(
-                      '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')} • ${_weekdayShort(day)}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')} • ${_weekdayShort(day)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   SizedBox(
@@ -562,6 +580,7 @@ class _HourlyCalendarViewState extends State<HourlyCalendarView> {
               );
             }),
           ],
+          ),
         ),
       ),
     );
@@ -842,22 +861,36 @@ class _TaskBlock extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           border: Border.all(color: border, width: 1),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              task.tarefa,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '${_fmt(segment.dataInicio)} - ${_fmt(segment.dataFim)}',
-              style: const TextStyle(fontSize: 11, color: Colors.black54),
-            ),
-          ],
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final showTime = constraints.maxHeight >= 36;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: Text(
+                    task.tarefa,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (showTime) ...[
+                  const SizedBox(height: 2),
+                  Flexible(
+                    child: Text(
+                      '${_fmt(segment.dataInicio)} - ${_fmt(segment.dataFim)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );

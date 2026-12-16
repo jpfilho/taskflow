@@ -66,6 +66,9 @@ class LinhasTransmissaoView extends StatefulWidget {
 class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
   bool _loading = false;
   bool _loadingEventos = false;
+  bool _abrindoDetalhe = false;
+  int _geoSeq = 0;
+  int _eventosSeq = 0;
   bool _hasCompletedFirstBuild = false;
   final MapController _mapController = MapController();
   List<Map<String, dynamic>> _regionais = [];
@@ -117,6 +120,8 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
   }
 
   Future<void> _carregarRegionais() async {
+    if (!mounted) return;
+    final seq = ++_geoSeq;
     setState(() => _loading = true);
     try {
       final List<Map<String, dynamic>> rawResp = widget.regionaisLoader != null
@@ -136,7 +141,7 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
           .toList();
       final String? firstId =
           list.isNotEmpty ? list.first['id']?.toString() : null;
-      if (!mounted) return;
+      if (!mounted || seq != _geoSeq) return;
       setState(() {
         _regionais = list;
         _regionalId = firstId;
@@ -147,18 +152,21 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
         setState(() => _loading = false);
       }
     } catch (e) {
-      if (!mounted) return;
+      debugPrint('[LinhasTransmissaoView] Erro ao carregar regionais: $e');
+      if (!mounted || seq != _geoSeq) return;
       setState(() => _loading = false);
       _showFeedbackSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar regionais: $e'),
-          backgroundColor: Colors.red,
+          content: const Text('Não foi possível carregar as regionais.'),
+          backgroundColor: context.tfColors.danger,
         ),
       );
     }
   }
 
   Future<void> _carregarDivisoes(String regionalId) async {
+    if (!mounted) return;
+    final seq = ++_geoSeq;
     setState(() => _loading = true);
     try {
       final List<Map<String, dynamic>> rawResp = widget.divisoesLoader != null
@@ -179,7 +187,7 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
           .toList();
       final String? firstId =
           list.isNotEmpty ? list.first['id']?.toString() : null;
-      if (!mounted) return;
+      if (!mounted || seq != _geoSeq) return;
       setState(() {
         _divisoes = list;
         _divisaoId = firstId;
@@ -194,19 +202,21 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
         });
       }
     } catch (e) {
-      if (!mounted) return;
+      debugPrint('[LinhasTransmissaoView] Erro ao carregar divisões: $e');
+      if (!mounted || seq != _geoSeq) return;
       setState(() => _loading = false);
       _showFeedbackSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar divisões: $e'),
-          backgroundColor: Colors.red,
+          content: const Text('Não foi possível carregar as divisões.'),
+          backgroundColor: context.tfColors.danger,
         ),
       );
     }
   }
 
   Future<void> _carregarArquivos() async {
-    if (_regionalId == null || _divisaoId == null) return;
+    if (_regionalId == null || _divisaoId == null || !mounted) return;
+    final seq = ++_geoSeq;
     setState(() => _loading = true);
     try {
       final List<Map<String, dynamic>> rawResp = widget.arquivosLoader != null
@@ -219,7 +229,7 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
               .order('id', ascending: false);
       final list = List<Map<String, dynamic>>.from(rawResp);
       final firstId = list.isNotEmpty ? list.first['id']?.toString() : null;
-      if (!mounted) return;
+      if (!mounted || seq != _geoSeq) return;
       setState(() {
         _arquivos = list;
       });
@@ -232,18 +242,21 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
         });
       }
     } catch (e) {
-      if (!mounted) return;
+      debugPrint('[LinhasTransmissaoView] Erro ao carregar arquivos: $e');
+      if (!mounted || seq != _geoSeq) return;
       setState(() => _loading = false);
       _showFeedbackSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar arquivos: $e'),
-          backgroundColor: Colors.red,
+          content: const Text('Não foi possível carregar os arquivos.'),
+          backgroundColor: context.tfColors.danger,
         ),
       );
     }
   }
 
   Future<void> _carregarFeatures(String kmzId) async {
+    if (!mounted) return;
+    final seq = ++_geoSeq;
     setState(() => _loading = true);
     try {
       final List<Map<String, dynamic>> rawResp = widget.featuresLoader != null
@@ -272,19 +285,20 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
           })
           .where((m) => (m['coords'] as List).isNotEmpty)
           .toList();
-      if (!mounted) return;
+      if (!mounted || seq != _geoSeq) return;
       setState(() {
         _features = list;
         _loading = false;
       });
       _fitToFeatures();
     } catch (e) {
-      if (!mounted) return;
+      debugPrint('[LinhasTransmissaoView] Erro ao carregar features: $e');
+      if (!mounted || seq != _geoSeq) return;
       setState(() => _loading = false);
       _showFeedbackSnackBar(
         SnackBar(
-          content: Text('Erro ao carregar features: $e'),
-          backgroundColor: Colors.red,
+          content: const Text('Não foi possível carregar o traçado da linha.'),
+          backgroundColor: context.tfColors.danger,
         ),
       );
     }
@@ -319,7 +333,7 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
       return _normalizeEventos(list);
     }
     final uri = Uri.parse('${SupabaseConfig.apiBaseUrl}$path');
-    final resp = await http.get(uri);
+    final resp = await http.get(uri).timeout(const Duration(seconds: 15));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw Exception('HTTP ${resp.statusCode}');
     }
@@ -329,10 +343,13 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
   }
 
   Future<void> _carregarEventos() async {
+    if (!mounted) return;
+    final seq = ++_eventosSeq;
     if (!_showQueimadas && !_showRaios) {
       setState(() {
         _queimadaPoints = [];
         _raioPoints = [];
+        _loadingEventos = false;
       });
       return;
     }
@@ -356,22 +373,25 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
               '/eventos/raios?limit=200&sinceMinutes=1440$bboxParam',
             )
           : [];
-      if (!mounted) return;
+      if (!mounted || seq != _eventosSeq) return;
       setState(() {
         _queimadaPoints = queimadas;
         _raioPoints = raios;
       });
     } catch (e) {
-      if (mounted) {
+      debugPrint('[LinhasTransmissaoView] Erro ao carregar eventos: $e');
+      if (mounted && seq == _eventosSeq) {
         _showFeedbackSnackBar(
           SnackBar(
-            content: Text('Erro ao carregar eventos: $e'),
-            backgroundColor: Colors.orange,
+            content: const Text('Não foi possível carregar os eventos do mapa.'),
+            backgroundColor: context.tfColors.danger,
           ),
         );
       }
     } finally {
-      if (mounted) setState(() => _loadingEventos = false);
+      if (mounted && seq == _eventosSeq) {
+        setState(() => _loadingEventos = false);
+      }
     }
   }
 
@@ -432,12 +452,14 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
     String? id,
     Map<String, dynamic>? raw,
   ) async {
+    if (_abrindoDetalhe) return;
     if (id == null) {
       _showFeedbackSnackBar(
         const SnackBar(content: Text('ID do evento não informado')),
       );
       return;
     }
+    _abrindoDetalhe = true;
     try {
       final Map<String, dynamic> body;
       if (widget.detalheQueimadaLoader != null) {
@@ -446,7 +468,7 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
         final uri = Uri.parse(
           '${SupabaseConfig.apiBaseUrl}/eventos/queimadas/$id/detalhe',
         );
-        final resp = await http.get(uri);
+        final resp = await http.get(uri).timeout(const Duration(seconds: 15));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           body = jsonDecode(resp.body) as Map<String, dynamic>;
         } else {
@@ -468,10 +490,16 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
         throw Exception(body['error'] ?? 'Erro ao consultar detalhe');
       }
     } catch (e) {
+      debugPrint('[LinhasTransmissaoView] Erro ao buscar detalhe: $e');
       if (!mounted) return;
       _showFeedbackSnackBar(
-        SnackBar(content: Text('Erro ao buscar detalhe: $e')),
+        SnackBar(
+          content: const Text('Não foi possível consultar o detalhe do evento.'),
+          backgroundColor: context.tfColors.danger,
+        ),
       );
+    } finally {
+      _abrindoDetalhe = false;
     }
   }
 
@@ -485,32 +513,35 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
     if (!isClaro) {
       showModalBottomSheet(
         context: context,
+        isScrollControlled: true,
         builder: (ctx) {
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Queimada',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Data/hora: ${evento['acq_time'] ?? evento['data_hora'] ?? '-'}',
-                ),
-                Text('Latitude: ${evento['latitude']}'),
-                Text('Longitude: ${evento['longitude']}'),
-                const SizedBox(height: 12),
-                Text(
-                  'Mais próximo:',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                Text('Nome: ${prox['nome'] ?? '-'}'),
-                Text('Tipo: ${prox['tipo'] ?? '-'}'),
-                Text('Distância: $distancia m'),
-              ],
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Queimada',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Data/hora: ${evento['acq_time'] ?? evento['data_hora'] ?? '-'}',
+                  ),
+                  Text('Latitude: ${evento['latitude']}'),
+                  Text('Longitude: ${evento['longitude']}'),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Mais próximo:',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  Text('Nome: ${prox['nome'] ?? '-'}'),
+                  Text('Tipo: ${prox['tipo'] ?? '-'}'),
+                  Text('Distância: $distancia m'),
+                ],
+              ),
             ),
           );
         },
@@ -1371,80 +1402,109 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(
-                                'lt_legacy_regional_${safeRegionalId ?? 'none'}_${_regionais.length}',
-                              ),
-                              initialValue: safeRegionalId,
-                              decoration: const InputDecoration(
-                                labelText: 'Regional',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: _regionais
-                                  .map(
-                                    (r) => DropdownMenuItem(
-                                      value: r['id']?.toString(),
-                                      child: Text(r['nome']?.toString() ?? ''),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                setState(() {
-                                  _regionalId = val;
-                                  _divisaoId = null;
-                                  _divisoes = [];
-                                });
-                                if (val != null) _carregarDivisoes(val);
-                              },
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final regionalField = DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'lt_legacy_regional_${safeRegionalId ?? 'none'}_${_regionais.length}',
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey(
-                                'lt_legacy_divisao_${safeDivisaoId ?? 'none'}_${_divisoes.length}',
-                              ),
-                              initialValue: safeDivisaoId,
-                              decoration: const InputDecoration(
-                                labelText: 'Divisão',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: _divisoes
-                                  .map(
-                                    (d) => DropdownMenuItem(
-                                      value: d['id']?.toString(),
-                                      child: Text(d['nome']?.toString() ?? ''),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                setState(() {
-                                  _divisaoId = val;
-                                });
-                                _carregarArquivos();
-                              },
+                            initialValue: safeRegionalId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Regional',
+                              border: OutlineInputBorder(),
+                              isDense: true,
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          ElevatedButton.icon(
+                            items: _regionais
+                                .map(
+                                  (r) => DropdownMenuItem(
+                                    value: r['id']?.toString(),
+                                    child: Text(
+                                      r['nome']?.toString() ?? '',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              setState(() {
+                                _regionalId = val;
+                                _divisaoId = null;
+                                _divisoes = [];
+                              });
+                              if (val != null) _carregarDivisoes(val);
+                            },
+                          );
+                          final divisaoField = DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'lt_legacy_divisao_${safeDivisaoId ?? 'none'}_${_divisoes.length}',
+                            ),
+                            initialValue: safeDivisaoId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Divisão',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: _divisoes
+                                .map(
+                                  (d) => DropdownMenuItem(
+                                    value: d['id']?.toString(),
+                                    child: Text(
+                                      d['nome']?.toString() ?? '',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              setState(() {
+                                _divisaoId = val;
+                              });
+                              _carregarArquivos();
+                            },
+                          );
+                          final refreshBtn = ElevatedButton.icon(
                             onPressed: _carregarArquivos,
                             icon: const Icon(Icons.refresh),
                             label: const Text('Atualizar'),
-                          ),
-                        ],
+                          );
+                          if (constraints.maxWidth < 520) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                regionalField,
+                                const SizedBox(height: 8),
+                                divisaoField,
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: refreshBtn,
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: regionalField),
+                              const SizedBox(width: 12),
+                              Expanded(child: divisaoField),
+                              const SizedBox(width: 12),
+                              refreshBtn,
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 8),
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 4,
                         children: [
                           Text(
                             'Arquivos: ${_arquivos.length} • Features carregadas: ${_features.length}',
                           ),
-                          const Spacer(),
                           DropdownButton<String>(
                             value: _baseMap,
                             underline: const SizedBox(),
@@ -1466,26 +1526,34 @@ class _LinhasTransmissaoViewState extends State<LinhasTransmissaoView> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          FilterChip(
-                            label: const Text('🔥 Queimadas'),
-                            selected: _showQueimadas,
-                            onSelected: (val) {
-                              setState(() => _showQueimadas = val);
-                              _carregarEventos();
-                            },
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              FilterChip(
+                                label: const Text('🔥 Queimadas'),
+                                selected: _showQueimadas,
+                                onSelected: (val) {
+                                  setState(() => _showQueimadas = val);
+                                  _carregarEventos();
+                                },
+                              ),
+                              FilterChip(
+                                label: const Text('⚡ Raios'),
+                                selected: _showRaios,
+                                onSelected: (val) {
+                                  setState(() => _showRaios = val);
+                                  _carregarEventos();
+                                },
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          FilterChip(
-                            label: const Text('⚡ Raios'),
-                            selected: _showRaios,
-                            onSelected: (val) {
-                              setState(() => _showRaios = val);
-                              _carregarEventos();
-                            },
-                          ),
-                          const Spacer(),
                           if (_loadingEventos)
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 8),

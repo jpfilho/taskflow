@@ -66,6 +66,8 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
   List<AtivoCluster> _clusters = [];
   List<AtivoCluster> _filteredClusters = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _programandoCluster = false;
   String? _loadError;
   bool _apenasNaoProgramados = true;
   String _searchQuery = '';
@@ -128,6 +130,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
 
   Future<void> _loadClusters() async {
     if (!mounted) return;
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -142,7 +145,7 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
               apenasNaoProgramados: _apenasNaoProgramados,
             );
 
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _clusters = clusters;
 
@@ -306,159 +309,172 @@ class _ClusterAtivosViewState extends State<ClusterAtivosView> {
       dataFim = ordemPrincipal.fimBase ?? dataInicio.add(const Duration(days: 1));
     }
 
-    // Abrir o diálogo de tarefas
-    final taskCriada = widget.taskDialogBuilder != null
-        ? await widget.taskDialogBuilder!(
-            context,
-            startDate: dataInicio,
-            endDate: dataFim,
-            notaSAP: notaPrincipal,
-            ordem: ordemPrincipal,
-          )
-        : await showDialog<Task>(
-            context: context,
-            builder: (context) => TaskFormDialog(
+    if (!mounted || _programandoCluster) return;
+    _programandoCluster = true;
+
+    try {
+      // Abrir o diálogo de tarefas
+      final taskCriada = widget.taskDialogBuilder != null
+          ? await widget.taskDialogBuilder!(
+              context,
               startDate: dataInicio,
               endDate: dataFim,
               notaSAP: notaPrincipal,
               ordem: ordemPrincipal,
-            ),
-          );
-
-    if (taskCriada == null || !mounted) return;
-
-    // Mostrar diálogo de progresso
-    int totalItens = 1 + selecionadasNotas.length + selecionadasOrdens.length;
-    int itensProcessados = 0;
-    String statusMsg = 'Criando tarefa...';
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogCtx, setDialogState) {
-            Future.microtask(() async {
-              try {
-                if (itensProcessados == 0) {
-                  // 1. Criar a tarefa no banco de dados
-                  final createdTask = widget.createTaskCallback != null
-                      ? await widget.createTaskCallback!(taskCriada)
-                      : await _taskService.createTask(taskCriada);
-                  itensProcessados++;
-                  setDialogState(() {
-                    statusMsg =
-                        'Vinculando demandas... ($itensProcessados/$totalItens)';
-                  });
-
-                  // 2. Vincular todas as Notas SAP selecionadas
-                  for (final nota in selecionadasNotas) {
-                    if (widget.vincularNotaCallback != null) {
-                      await widget.vincularNotaCallback!(createdTask.id, nota.id);
-                    } else {
-                      await _notaSapService.vincularNotaATarefa(
-                        createdTask.id,
-                        nota.id,
-                      );
-                    }
-                    itensProcessados++;
-                    setDialogState(() {
-                      statusMsg =
-                          'Vinculando Notas SAP... ($itensProcessados/$totalItens)';
-                    });
-                  }
-
-                  // 3. Vincular todas as Ordens selecionadas
-                  for (final ordem in selecionadasOrdens) {
-                    if (widget.vincularOrdemCallback != null) {
-                      await widget.vincularOrdemCallback!(
-                        createdTask.id,
-                        ordem.id,
-                      );
-                    } else {
-                      await _ordemService.vincularOrdemATarefa(
-                        createdTask.id,
-                        ordem.id,
-                      );
-                    }
-                    itensProcessados++;
-                    setDialogState(() {
-                      statusMsg =
-                          'Vinculando Ordens... ($itensProcessados/$totalItens)';
-                    });
-                  }
-
-                  // Fechar diálogo de progresso
-                  if (ctx.mounted) {
-                    Navigator.of(ctx).pop();
-                  }
-
-                  // Recarregar clusters
-                  _loadClusters();
-
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: const Text(
-                          'Tarefa programada e vinculações efetuadas com sucesso!',
-                        ),
-                        backgroundColor:
-                            isLight ? TFPrimitiveColors.green700 : Colors.green,
-                      ),
-                    );
-                  }
-                }
-              } catch (e) {
-                if (ctx.mounted) {
-                  Navigator.of(ctx).pop();
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Erro ao salvar programação: $e'),
-                      backgroundColor:
-                          isLight ? TFPrimitiveColors.red700 : Colors.red,
-                    ),
-                  );
-                }
-              }
-            });
-
-            return AlertDialog(
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(
-                    color: isLight ? TFPrimitiveColors.navy800 : null,
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Programando Ativo',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    statusMsg,
-                    style: TextStyle(
-                      color: isLight
-                          ? _resolveColors(context).textSecondary
-                          : Colors.grey,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  LinearProgressIndicator(
-                    value: itensProcessados / totalItens,
-                    backgroundColor: _resolveColors(context).surfaceSecondary,
-                    color: isLight ? TFPrimitiveColors.navy800 : null,
-                  ),
-                ],
+            )
+          : await showDialog<Task>(
+              context: context,
+              builder: (context) => TaskFormDialog(
+                startDate: dataInicio,
+                endDate: dataFim,
+                notaSAP: notaPrincipal,
+                ordem: ordemPrincipal,
               ),
             );
-          },
-        );
-      },
-    );
+
+      if (taskCriada == null || !mounted) return;
+
+      // Mostrar diálogo de progresso (executando criação e vínculos exatamente 1x)
+      final int totalItens = 1 + selecionadasNotas.length + selecionadasOrdens.length;
+      int itensProcessados = 0;
+      String statusMsg = 'Criando tarefa...';
+      bool execucaoIniciada = false;
+
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          return StatefulBuilder(
+            builder: (dialogCtx, setDialogState) {
+              if (!execucaoIniciada) {
+                execucaoIniciada = true;
+                Future.microtask(() async {
+                  void updateProgress(String msg) {
+                    itensProcessados++;
+                    if (dialogCtx.mounted) {
+                      setDialogState(() {
+                        statusMsg = msg;
+                      });
+                    }
+                  }
+
+                  try {
+                    // 1. Criar a tarefa no banco de dados
+                    final createdTask = widget.createTaskCallback != null
+                        ? await widget.createTaskCallback!(taskCriada)
+                        : await _taskService.createTask(taskCriada);
+                    updateProgress(
+                      'Vinculando demandas... (${itensProcessados + 1}/$totalItens)',
+                    );
+
+                    // 2. Vincular todas as Notas SAP selecionadas
+                    for (final nota in selecionadasNotas) {
+                      if (widget.vincularNotaCallback != null) {
+                        await widget.vincularNotaCallback!(createdTask.id, nota.id);
+                      } else {
+                        await _notaSapService.vincularNotaATarefa(
+                          createdTask.id,
+                          nota.id,
+                        );
+                      }
+                      updateProgress(
+                        'Vinculando Notas SAP... (${itensProcessados + 1}/$totalItens)',
+                      );
+                    }
+
+                    // 3. Vincular todas as Ordens selecionadas
+                    for (final ordem in selecionadasOrdens) {
+                      if (widget.vincularOrdemCallback != null) {
+                        await widget.vincularOrdemCallback!(
+                          createdTask.id,
+                          ordem.id,
+                        );
+                      } else {
+                        await _ordemService.vincularOrdemATarefa(
+                          createdTask.id,
+                          ordem.id,
+                        );
+                      }
+                      updateProgress(
+                        'Vinculando Ordens... (${itensProcessados + 1}/$totalItens)',
+                      );
+                    }
+
+                    // Fechar diálogo de progresso
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    }
+
+                    // Recarregar clusters
+                    _loadClusters();
+
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: const Text(
+                            'Tarefa programada e vinculações efetuadas com sucesso!',
+                          ),
+                          backgroundColor:
+                              isLight ? TFPrimitiveColors.green700 : Colors.green,
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    debugPrint('[ClusterAtivosView] Erro ao programar cluster: $e');
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    }
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: const Text('Não foi possível salvar a programação.'),
+                          backgroundColor:
+                              isLight ? TFPrimitiveColors.red700 : Colors.red,
+                        ),
+                      );
+                    }
+                  }
+                });
+              }
+
+              return AlertDialog(
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(
+                      color: isLight ? TFPrimitiveColors.navy800 : null,
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Programando Ativo',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      statusMsg,
+                      style: TextStyle(
+                        color: isLight
+                            ? _resolveColors(context).textSecondary
+                            : Colors.grey,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    LinearProgressIndicator(
+                      value: itensProcessados / totalItens,
+                      backgroundColor: _resolveColors(context).surfaceSecondary,
+                      color: isLight ? TFPrimitiveColors.navy800 : null,
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      _programandoCluster = false;
+    }
   }
 
   TFSemanticColors _resolveColors(BuildContext ctx) {

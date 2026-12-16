@@ -31,6 +31,7 @@ class _TaskTableColumnPickerDialogState
   final TaskTableColumnService _service = TaskTableColumnService.instance;
   late Set<TaskTableColumn> _selectedColumns;
   late String _activePresetId;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -72,22 +73,30 @@ class _TaskTableColumnPickerDialogState
   }
 
   Future<void> _showSavePresetDialog() async {
+    if (_isSaving) return;
     final controller = TextEditingController();
     final colors = context.tfColors;
     final isClaro = _isClaroTheme(context);
 
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        if (!isClaro) {
-          return AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.bookmark_add_outlined, size: 22, color: Colors.blue),
-                SizedBox(width: 8),
-                Text('Salvar Preset', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ],
-            ),
+    try {
+      final name = await showDialog<String>(
+        context: context,
+        builder: (ctx) {
+          if (!isClaro) {
+            return AlertDialog(
+              scrollable: true,
+              title: const Row(
+                children: [
+                  Icon(Icons.bookmark_add_outlined, size: 22, color: Colors.blue),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Salvar Preset',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,31 +291,52 @@ class _TaskTableColumnPickerDialogState
       },
     );
 
-    if (name != null && name.isNotEmpty && mounted) {
-      await _service.saveCustomPreset(name, _selectedColumns);
-      setState(() {
-        _activePresetId = _service.activePresetId;
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Preset "$name" salvo com sucesso nas preferências!'),
-            backgroundColor: colors.success,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      if (name != null && name.isNotEmpty && mounted) {
+        setState(() => _isSaving = true);
+        try {
+          await _service.saveCustomPreset(name, _selectedColumns);
+          if (!mounted) return;
+          setState(() {
+            _activePresetId = _service.activePresetId;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Preset "$name" salvo com sucesso nas preferências!'),
+              backgroundColor: colors.success,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        } catch (e) {
+          debugPrint('[TaskTableColumnPickerDialog] Erro ao salvar preset: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Não foi possível salvar o preset.'),
+                backgroundColor: colors.danger,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        } finally {
+          if (mounted) setState(() => _isSaving = false);
+        }
       }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
     }
   }
 
   Future<void> _deletePreset(TaskTablePreset preset) async {
+    if (_isSaving) return;
     final colors = context.tfColors;
-    await _service.deleteCustomPreset(preset.id);
-    setState(() {
-      _activePresetId = _service.activePresetId;
-    });
-    if (mounted) {
+    setState(() => _isSaving = true);
+    try {
+      await _service.deleteCustomPreset(preset.id);
+      if (!mounted) return;
+      setState(() {
+        _activePresetId = _service.activePresetId;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Preset "${preset.name}" excluído das preferências.'),
@@ -315,6 +345,42 @@ class _TaskTableColumnPickerDialogState
           duration: const Duration(seconds: 2),
         ),
       );
+    } catch (e) {
+      debugPrint('[TaskTableColumnPickerDialog] Erro ao excluir preset: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Não foi possível excluir o preset.'),
+            backgroundColor: colors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _handleApplyColumns() async {
+    if (_isSaving) return;
+    final colors = context.tfColors;
+    setState(() => _isSaving = true);
+    try {
+      await _service.saveColumns(_selectedColumns, presetId: _activePresetId);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      debugPrint('[TaskTableColumnPickerDialog] Erro ao aplicar colunas: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Não foi possível salvar as colunas.'),
+            backgroundColor: colors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -400,8 +466,11 @@ class _TaskTableColumnPickerDialogState
             const SizedBox(height: 16),
 
             // ── Cabeçalho de Presets com Ação de Salvar ──
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 Text(
                   'PRESETS SALVOS EM PREFERENCES',
@@ -553,10 +622,8 @@ class _TaskTableColumnPickerDialogState
         label: 'Aplicar',
         variant: TFButtonVariant.primary,
         leadingIcon: Icons.check,
-        onPressed: () async {
-          await _service.saveColumns(_selectedColumns, presetId: _activePresetId);
-          if (mounted) Navigator.of(context).pop(true);
-        },
+        loading: _isSaving,
+        onPressed: _isSaving ? null : () => _handleApplyColumns(),
       ),
       secondaryAction: TFButton(
         label: 'Cancelar',
@@ -863,13 +930,8 @@ class _TaskTableColumnPickerDialogState
               label: 'Aplicar',
               variant: TFButtonVariant.primary,
               leadingIcon: Icons.check,
-              onPressed: () async {
-                await _service.saveColumns(
-                  _selectedColumns,
-                  presetId: _activePresetId,
-                );
-                if (context.mounted) Navigator.of(context).pop(true);
-              },
+              loading: _isSaving,
+              onPressed: _isSaving ? null : () => _handleApplyColumns(),
             ),
           ],
         ),

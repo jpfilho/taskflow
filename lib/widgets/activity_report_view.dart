@@ -80,6 +80,7 @@ class ActivityReportView extends StatefulWidget {
 class _ActivityReportViewState extends State<ActivityReportView> {
   bool _isLoading = true;
   bool _isExportingExcel = false;
+  int _loadSeq = 0;
   String? _error;
   List<_NotaRow> _notaRows = [];
   List<_OrdemRow> _ordemRows = [];
@@ -114,6 +115,7 @@ class _ActivityReportViewState extends State<ActivityReportView> {
 
   // ── Carrega dados em paralelo ──────────────────────────────────────────────
   Future<void> _loadData() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -128,6 +130,7 @@ class _ActivityReportViewState extends State<ActivityReportView> {
       final ordensFuture = widget.ordemService.getOrdensProgramadas();
       final notasProgramadas = await notasFuture;
       final ordensProgramadas = await ordensFuture;
+      if (!mounted || seq != _loadSeq) return;
 
       // Helper: verifica se a tarefa se sobrepõe ao período selecionado
       bool overlapsPeriod(Map<String, dynamic> tarefaMap) {
@@ -199,15 +202,13 @@ class _ActivityReportViewState extends State<ActivityReportView> {
       final debug = 'NOTAS: $notasRaw brutos | sem tarefa: $notasSemTarefa | fora período: $notasForaPeriodo | sem nota: $notasSemNota | resultado: ${notaRows.length}\n'
                    'ORDENS: $ordensRaw brutos | sem tarefa: $ordensSemTarefa | fora período: $ordensForaPeriodo | resultado: ${ordemRows.length}\n'
                    'Período: ${widget.startDate.toIso8601String()} → ${widget.endDate.toIso8601String()}';
-      // ignore: avoid_print
-      print('[REPORT DEBUG] $debug');
-
+      debugPrint('[REPORT DEBUG] $debug');
 
       // Ordenar por número de nota/ordem
       notaRows.sort((a, b) => a.nota.nota.compareTo(b.nota.nota));
       ordemRows.sort((a, b) => a.ordem.ordem.compareTo(b.ordem.ordem));
 
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _notaRows = notaRows;
           _ordemRows = ordemRows;
@@ -216,7 +217,7 @@ class _ActivityReportViewState extends State<ActivityReportView> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _error = 'Erro ao carregar dados: $e';
           _isLoading = false;
@@ -304,15 +305,29 @@ class _ActivityReportViewState extends State<ActivityReportView> {
       ];
     }).toList();
 
-    platform.printReport(
-      title: 'Relatório de Atividades - ${_fmtPeriod()}',
-      period: _fmtPeriod(),
-      emission: _fmtNow(),
-      notasHeaders: notasHeaders,
-      notasData: notasData,
-      ordensHeaders: ordensHeaders,
-      ordensData: ordensData,
-    );
+    try {
+      platform.printReport(
+        title: 'Relatório de Atividades - ${_fmtPeriod()}',
+        period: _fmtPeriod(),
+        emission: _fmtNow(),
+        notasHeaders: notasHeaders,
+        notasData: notasData,
+        ordensHeaders: ordensHeaders,
+        ordensData: ordensData,
+      );
+    } catch (e) {
+      debugPrint('[ActivityReportView] Falha ao imprimir relatório: $e');
+      if (!mounted) return;
+      final colors = context.tfColors;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Não foi possível iniciar a impressão do relatório.',
+          ),
+          backgroundColor: colors.danger,
+        ),
+      );
+    }
   }
 
   // ── Ação de exportar Excel ────────────────────────────────────────────────
@@ -456,21 +471,24 @@ class _ActivityReportViewState extends State<ActivityReportView> {
           formatName: 'Excel (.xlsx)',
         );
       } else {
+        final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
                 'Erro ao exportar Excel: ${result.errorMessage ?? 'Falha desconhecida'}'),
-            backgroundColor: Colors.red,
+            backgroundColor: colors.danger,
             duration: const Duration(seconds: 4),
           ),
         );
       }
     } catch (e) {
+      debugPrint('[ActivityReportView] Falha ao exportar Excel: $e');
       if (mounted) {
+        final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao exportar para Excel: $e'),
-            backgroundColor: Colors.red,
+            content: const Text('Não foi possível exportar para Excel.'),
+            backgroundColor: colors.danger,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -755,10 +773,13 @@ class _ActivityReportViewState extends State<ActivityReportView> {
           children: [
             const TFLoading(mode: TFLoadingMode.inline),
             SizedBox(width: spacing.sm),
-            Text(
-              'Carregando registros...',
-              style: typography.bodySmall.copyWith(
-                color: colors.textSecondary,
+            Flexible(
+              child: Text(
+                'Carregando registros...',
+                overflow: TextOverflow.ellipsis,
+                style: typography.bodySmall.copyWith(
+                  color: colors.textSecondary,
+                ),
               ),
             ),
           ],
