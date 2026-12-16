@@ -16,9 +16,13 @@ class EquipeListView extends StatefulWidget {
 }
 
 class _EquipeListViewState extends State<EquipeListView> {
-  final EquipeService _equipeService = EquipeService();
+  EquipeService? _equipeServiceInstance;
+  EquipeService get _equipeService =>
+      _equipeServiceInstance ??= EquipeService();
   List<Equipe> _equipes = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
 
   @override
   void initState() {
@@ -27,6 +31,7 @@ class _EquipeListViewState extends State<EquipeListView> {
   }
 
   Future<void> _loadEquipes() async {
+    final seq = ++_loadSeq;
     PerformanceMonitor.start('EquipeListView._loadEquipes');
     setState(() {
       _isLoading = true;
@@ -51,28 +56,29 @@ class _EquipeListViewState extends State<EquipeListView> {
         equipes = await _equipeService.getAllEquipes();
       }
 
-      if (mounted) {
-        setState(() {
-          _equipes = equipes;
-          _isLoading = false;
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _equipes = equipes;
+        _isLoading = false;
+      });
       PerformanceMonitor.stop('EquipeListView._loadEquipes');
     } catch (e) {
       PerformanceMonitor.stop('EquipeListView._loadEquipes');
       debugPrint('Erro ao carregar equipes: $e');
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _isLoading = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         final colors = context.tfColors;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erro ao carregar equipes: $e'),
+            content: const Text('Não foi possível carregar as equipes.'),
             backgroundColor: colors.danger,
           ),
         );
-      }
+      });
     }
   }
 
@@ -212,6 +218,7 @@ class _EquipeListViewState extends State<EquipeListView> {
   }
 
   Future<void> _deleteEquipe(Equipe equipe) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar Exclusão',
@@ -223,19 +230,32 @@ class _EquipeListViewState extends State<EquipeListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _equipeService.deleteEquipe(equipe.id);
-      if (deleted) {
-        await _loadEquipes();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted = await _equipeService.deleteEquipe(equipe.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadEquipes();
+          if (mounted) {
+            final colors = context.tfColors;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Equipe excluída com sucesso!'),
+                backgroundColor: colors.success,
+              ),
+            );
+          }
+        } else {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('Equipe excluída com sucesso!'),
-              backgroundColor: colors.success,
+              content: const Text('Erro ao excluir equipe.'),
+              backgroundColor: colors.danger,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir equipe: $e');
         if (mounted) {
           final colors = context.tfColors;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -245,6 +265,8 @@ class _EquipeListViewState extends State<EquipeListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

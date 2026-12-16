@@ -19,14 +19,23 @@ class FrotaListView extends StatefulWidget {
 }
 
 class _FrotaListViewState extends State<FrotaListView> {
-  final FrotaService _frotaService = FrotaService();
-  final RegionalService _regionalService = RegionalService();
-  final DivisaoService _divisaoService = DivisaoService();
-  final SegmentoService _segmentoService = SegmentoService();
+  FrotaService? _frotaServiceInstance;
+  RegionalService? _regionalServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  FrotaService get _frotaService => _frotaServiceInstance ??= FrotaService();
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
 
   List<Frota> _frotas = [];
   List<Frota> _filteredFrotas = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   int _currentPage = 1;
   final int _itemsPerPage = 10;
@@ -140,28 +149,31 @@ class _FrotaListViewState extends State<FrotaListView> {
   }
 
   Future<void> _loadFrotas() async {
+    final seq = ++_loadSeq;
     setState(() => _isLoading = true);
 
     try {
       final frotas = await _frotaService.getAllFrotas();
-      if (mounted) {
-        setState(() {
-          _frotas = frotas;
-          _filteredFrotas = _applyFilter(frotas);
-          _isLoading = false;
-          _currentPage = 1;
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _frotas = frotas;
+        _filteredFrotas = _applyFilter(frotas);
+        _isLoading = false;
+        _currentPage = 1;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      debugPrint('Erro ao carregar frota: $e');
+      if (!mounted || seq != _loadSeq) return;
+      setState(() => _isLoading = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar frota: $e'),
+          const SnackBar(
+            content: Text('Não foi possível carregar a frota.'),
             backgroundColor: Colors.red,
           ),
         );
-      }
+      });
     }
   }
 
@@ -554,8 +566,11 @@ class _FrotaListViewState extends State<FrotaListView> {
           );
 
     if (confirmed == true) {
+      if (_mutacaoEmAndamento) return;
+      _mutacaoEmAndamento = true;
       try {
         await _frotaService.deleteFrota(frota.id);
+        if (!mounted) return;
         await _loadFrotas();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -566,14 +581,17 @@ class _FrotaListViewState extends State<FrotaListView> {
           );
         }
       } catch (e) {
+        debugPrint('Erro ao excluir frota: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao excluir frota: $e'),
+            const SnackBar(
+              content: Text('Não foi possível excluir a frota.'),
               backgroundColor: Colors.red,
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

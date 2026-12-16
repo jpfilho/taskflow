@@ -59,6 +59,7 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
 
   final Map<String, TaskApoioSolicitacao> _solicitacoesCache = {};
   final Set<String> _solicitacoesConsultadas = {};
+  bool _abrindoNotificacao = false;
 
   @override
   void initState() {
@@ -70,6 +71,16 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
         _sincronizarSolicitacoesRelacionadas();
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant NotificacoesPanelDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_sincronizarSolicitacoesRelacionadas);
+      widget.controller.addListener(_sincronizarSolicitacoesRelacionadas);
+      _sincronizarSolicitacoesRelacionadas();
+    }
   }
 
   @override
@@ -97,16 +108,21 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
       } catch (_) {}
     }
 
+    final failedIds = <String>{};
     final resultados = await Future.wait(
       pendentes.map((id) async {
         try {
           return await apoioCtrl.service.buscarSolicitacaoPorId(id);
         } catch (_) {
+          failedIds.add(id);
           return null;
         }
       }),
     );
 
+    if (failedIds.isNotEmpty) {
+      _solicitacoesConsultadas.removeAll(failedIds);
+    }
     if (!mounted) return;
     bool atualizou = false;
     for (final sol in resultados) {
@@ -128,14 +144,20 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
   }
 
   Future<void> _abrirNotificacao(NotificacaoInterna n) async {
-    if (!_exigeFeedback(n) && !n.lida) {
-      await widget.controller.marcarComoLida(n.id);
-    }
-    if (widget.onSelecionar != null) {
-      if (mounted) {
-        Navigator.of(context).pop();
+    if (_abrindoNotificacao) return;
+    _abrindoNotificacao = true;
+    try {
+      if (!_exigeFeedback(n) && !n.lida) {
+        await widget.controller.marcarComoLida(n.id);
       }
-      await widget.onSelecionar!(n);
+      if (widget.onSelecionar != null) {
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
+        await widget.onSelecionar!(n);
+      }
+    } finally {
+      _abrindoNotificacao = false;
     }
   }
 
@@ -1247,6 +1269,9 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
               SizedBox(
                 width: isMobile ? 190 : 210,
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'legacy_notif_categoria_${widget.controller.categoriaFiltro ?? ''}',
+                  ),
                   initialValue: widget.controller.categoriaFiltro ?? '',
                   isExpanded: true,
                   isDense: true,
@@ -1414,7 +1439,13 @@ class _NotificacoesPanelDialogState extends State<NotificacoesPanelDialog> {
 
   (bool?, bool?) _resolverPapelUsuario(TaskApoioSolicitacao? sol) {
     if (sol == null) return (null, null);
-    final user = AuthServiceSimples().currentUser;
+    final user = (() {
+      try {
+        return AuthServiceSimples().currentUser;
+      } catch (_) {
+        return null;
+      }
+    })();
     if (user == null) return (null, null);
 
     bool pertenceUnidade(String regId, String divId, String? segId) {

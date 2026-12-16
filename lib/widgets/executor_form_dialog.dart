@@ -30,10 +30,17 @@ class _ExecutorFormDialogState extends State<ExecutorFormDialog> {
   late TextEditingController _loginController;
   late TextEditingController _ramalController;
   late TextEditingController _telefoneController;
-  final DivisaoService _divisaoService = DivisaoService();
-  final SegmentoService _segmentoService = SegmentoService();
-  final EmpresaService _empresaService = EmpresaService();
-  final FuncaoService _funcaoService = FuncaoService();
+  DivisaoService? _divisaoServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  EmpresaService? _empresaServiceInstance;
+  FuncaoService? _funcaoServiceInstance;
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
+  EmpresaService get _empresaService =>
+      _empresaServiceInstance ??= EmpresaService();
+  FuncaoService get _funcaoService => _funcaoServiceInstance ??= FuncaoService();
   List<Divisao> _divisoes = [];
   List<Segmento> _segmentos = [];
   List<Empresa> _empresas = [];
@@ -43,6 +50,8 @@ class _ExecutorFormDialogState extends State<ExecutorFormDialog> {
   Empresa? _selectedEmpresa;
   Funcao? _selectedFuncao;
   bool _ativo = true;
+  bool _isLoadingDependencies = true;
+  bool _dependenciesError = false;
   bool _isSaving = false;
 
   @override
@@ -71,6 +80,12 @@ class _ExecutorFormDialogState extends State<ExecutorFormDialog> {
   }
 
   Future<void> _loadDependencies() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingDependencies = true;
+        _dependenciesError = false;
+      });
+    }
     try {
       final results = await Future.wait([
         _divisaoService.getAllDivisoes(),
@@ -79,45 +94,52 @@ class _ExecutorFormDialogState extends State<ExecutorFormDialog> {
         _funcaoService.getAllFuncoes(),
       ]);
 
-      if (mounted) {
-        final divisoes = results[0] as List<Divisao>;
-        final segmentos = results[1] as List<Segmento>;
-        final empresas = results[2] as List<Empresa>;
-        final funcoes = results[3] as List<Funcao>;
+      if (!mounted) return;
+      final divisoes = results[0] as List<Divisao>;
+      final segmentos = results[1] as List<Segmento>;
+      final empresas = results[2] as List<Empresa>;
+      final funcoes = results[3] as List<Funcao>;
 
-        setState(() {
-          _divisoes = divisoes;
-          _segmentos = segmentos;
-          _empresas = empresas;
-          _funcoes = funcoes;
+      setState(() {
+        _divisoes = divisoes;
+        _segmentos = segmentos;
+        _empresas = empresas;
+        _funcoes = funcoes;
+        _isLoadingDependencies = false;
 
-          if (widget.executor?.divisaoId != null) {
-            _selectedDivisao = divisoes.cast<Divisao?>().firstWhere(
-              (d) => d?.id == widget.executor!.divisaoId,
-              orElse: () => null,
-            );
-          }
+        if (widget.executor?.divisaoId != null) {
+          _selectedDivisao = divisoes.cast<Divisao?>().firstWhere(
+            (d) => d?.id == widget.executor!.divisaoId,
+            orElse: () => null,
+          );
+        }
 
-          if (widget.executor?.empresaId != null) {
-            _selectedEmpresa = empresas.cast<Empresa?>().firstWhere(
-              (e) => e?.id == widget.executor!.empresaId,
-              orElse: () => null,
-            );
-          }
+        if (widget.executor?.empresaId != null) {
+          _selectedEmpresa = empresas.cast<Empresa?>().firstWhere(
+            (e) => e?.id == widget.executor!.empresaId,
+            orElse: () => null,
+          );
+        }
 
-          if (widget.executor?.funcaoId != null) {
-            _selectedFuncao = funcoes.cast<Funcao?>().firstWhere(
-              (f) => f?.id == widget.executor!.funcaoId,
-              orElse: () => null,
-            );
-          }
+        if (widget.executor?.funcaoId != null) {
+          _selectedFuncao = funcoes.cast<Funcao?>().firstWhere(
+            (f) => f?.id == widget.executor!.funcaoId,
+            orElse: () => null,
+          );
+        }
 
-          if (widget.executor != null && widget.executor!.segmentoIds.isNotEmpty) {
-            _selectedSegmentoIds = widget.executor!.segmentoIds.toSet();
-          }
-        });
-      }
-    } catch (_) {}
+        if (widget.executor != null && widget.executor!.segmentoIds.isNotEmpty) {
+          _selectedSegmentoIds = widget.executor!.segmentoIds.toSet();
+        }
+      });
+    } catch (e) {
+      debugPrint('Erro ao carregar dependências do executor: $e');
+      if (!mounted) return;
+      setState(() {
+        _isLoadingDependencies = false;
+        _dependenciesError = true;
+      });
+    }
   }
 
   @override
@@ -132,7 +154,7 @@ class _ExecutorFormDialogState extends State<ExecutorFormDialog> {
   }
 
   void _save() {
-    if (_isSaving) return;
+    if (_isSaving || _isLoadingDependencies) return;
 
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
@@ -182,13 +204,65 @@ class _ExecutorFormDialogState extends State<ExecutorFormDialog> {
       subtitle: 'Cadastro e manutenção de colaboradores operacionais.',
       saveLabel: isEditing ? 'Salvar Alterações' : 'Criar Executor',
       isSaving: _isSaving,
-      onSave: _save,
+      onSave: _isLoadingDependencies ? () {} : _save,
       onCancel: () => Navigator.of(context).pop(),
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_isLoadingDependencies) ...[
+              Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.primary,
+                    ),
+                  ),
+                  SizedBox(width: spacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Carregando divisões, empresas e funções...',
+                      style: typography.bodySmall.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: spacing.md),
+            ] else if (_dependenciesError) ...[
+              Container(
+                padding: EdgeInsets.all(spacing.sm),
+                decoration: BoxDecoration(
+                  color: colors.danger.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(
+                    color: colors.danger.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Não foi possível carregar as listas de apoio.',
+                        style: typography.bodySmall.copyWith(
+                          color: colors.danger,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loadDependencies,
+                      child: const Text('Tentar novamente'),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: spacing.md),
+            ],
             TFTextField(
               controller: _nomeController,
               label: 'Nome Operacional',

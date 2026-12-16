@@ -26,9 +26,15 @@ class _FrotaFormDialogState extends State<FrotaFormDialog> {
   late TextEditingController _marcaController;
   late TextEditingController _placaController;
   late TextEditingController _observacoesController;
-  final RegionalService _regionalService = RegionalService();
-  final DivisaoService _divisaoService = DivisaoService();
-  final SegmentoService _segmentoService = SegmentoService();
+  RegionalService? _regionalServiceInstance;
+  DivisaoService? _divisaoServiceInstance;
+  SegmentoService? _segmentoServiceInstance;
+  RegionalService get _regionalService =>
+      _regionalServiceInstance ??= RegionalService();
+  DivisaoService get _divisaoService =>
+      _divisaoServiceInstance ??= DivisaoService();
+  SegmentoService get _segmentoService =>
+      _segmentoServiceInstance ??= SegmentoService();
   List<Regional> _regionais = [];
   List<Divisao> _divisoes = [];
   List<Segmento> _segmentos = [];
@@ -39,6 +45,8 @@ class _FrotaFormDialogState extends State<FrotaFormDialog> {
   String _propriedade = Frota.PROPRIO;
   bool _emManutencao = false;
   bool _ativo = true;
+  bool _isLoadingDependencies = true;
+  bool _dependenciesError = false;
   bool _isSaving = false;
 
   final List<Map<String, String>> _propriedades = [
@@ -82,6 +90,12 @@ class _FrotaFormDialogState extends State<FrotaFormDialog> {
   }
 
   Future<void> _loadDependencies() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingDependencies = true;
+        _dependenciesError = false;
+      });
+    }
     try {
       final results = await Future.wait([
         _regionalService.getAllRegionais(),
@@ -89,39 +103,46 @@ class _FrotaFormDialogState extends State<FrotaFormDialog> {
         _segmentoService.getAllSegmentos(),
       ]);
 
-      if (mounted) {
-        final regionais = results[0] as List<Regional>;
-        final divisoes = results[1] as List<Divisao>;
-        final segmentos = results[2] as List<Segmento>;
+      if (!mounted) return;
+      final regionais = results[0] as List<Regional>;
+      final divisoes = results[1] as List<Divisao>;
+      final segmentos = results[2] as List<Segmento>;
 
-        setState(() {
-          _regionais = regionais;
-          _divisoes = divisoes;
-          _segmentos = segmentos;
+      setState(() {
+        _regionais = regionais;
+        _divisoes = divisoes;
+        _segmentos = segmentos;
+        _isLoadingDependencies = false;
 
-          if (widget.frota?.regionalId != null) {
-            _selectedRegional = regionais.cast<Regional?>().firstWhere(
-              (r) => r?.id == widget.frota!.regionalId,
-              orElse: () => null,
-            );
-          }
+        if (widget.frota?.regionalId != null) {
+          _selectedRegional = regionais.cast<Regional?>().firstWhere(
+            (r) => r?.id == widget.frota!.regionalId,
+            orElse: () => null,
+          );
+        }
 
-          if (widget.frota?.divisaoId != null) {
-            _selectedDivisao = divisoes.cast<Divisao?>().firstWhere(
-              (d) => d?.id == widget.frota!.divisaoId,
-              orElse: () => null,
-            );
-          }
+        if (widget.frota?.divisaoId != null) {
+          _selectedDivisao = divisoes.cast<Divisao?>().firstWhere(
+            (d) => d?.id == widget.frota!.divisaoId,
+            orElse: () => null,
+          );
+        }
 
-          if (widget.frota?.segmentoId != null) {
-            _selectedSegmento = segmentos.cast<Segmento?>().firstWhere(
-              (s) => s?.id == widget.frota!.segmentoId,
-              orElse: () => null,
-            );
-          }
-        });
-      }
-    } catch (_) {}
+        if (widget.frota?.segmentoId != null) {
+          _selectedSegmento = segmentos.cast<Segmento?>().firstWhere(
+            (s) => s?.id == widget.frota!.segmentoId,
+            orElse: () => null,
+          );
+        }
+      });
+    } catch (e) {
+      debugPrint('Erro ao carregar dependências da frota: $e');
+      if (!mounted) return;
+      setState(() {
+        _isLoadingDependencies = false;
+        _dependenciesError = true;
+      });
+    }
   }
 
   @override
@@ -134,7 +155,7 @@ class _FrotaFormDialogState extends State<FrotaFormDialog> {
   }
 
   void _save() {
-    if (_isSaving) return;
+    if (_isSaving || _isLoadingDependencies) return;
 
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
@@ -172,13 +193,65 @@ class _FrotaFormDialogState extends State<FrotaFormDialog> {
       subtitle: 'Cadastre veículos e equipamentos operacionais da frota.',
       saveLabel: isEditing ? 'Salvar Alterações' : 'Criar Frota',
       isSaving: _isSaving,
-      onSave: _save,
+      onSave: _isLoadingDependencies ? () {} : _save,
       onCancel: () => Navigator.of(context).pop(),
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_isLoadingDependencies) ...[
+              Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: context.tfColors.primary,
+                    ),
+                  ),
+                  SizedBox(width: spacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Carregando regionais, divisões e segmentos...',
+                      style: context.tfTypography.bodySmall.copyWith(
+                        color: context.tfColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: spacing.md),
+            ] else if (_dependenciesError) ...[
+              Container(
+                padding: EdgeInsets.all(spacing.sm),
+                decoration: BoxDecoration(
+                  color: context.tfColors.danger.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  border: Border.all(
+                    color: context.tfColors.danger.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Não foi possível carregar os vínculos organizacionais.',
+                        style: context.tfTypography.bodySmall.copyWith(
+                          color: context.tfColors.danger,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loadDependencies,
+                      child: const Text('Tentar novamente'),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: spacing.md),
+            ],
             TFTextField(
               controller: _nomeController,
               label: 'Nome do Veículo',

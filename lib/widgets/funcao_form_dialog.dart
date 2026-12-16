@@ -41,6 +41,7 @@ class _FuncaoFormDialogState extends State<FuncaoFormDialog> {
   }
 
   void _save() {
+    if (_isSaving) return;
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
       final funcao = Funcao(

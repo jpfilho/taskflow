@@ -12,10 +12,15 @@ class FuncaoListView extends StatefulWidget {
 }
 
 class _FuncaoListViewState extends State<FuncaoListView> {
-  final FuncaoService _funcaoService = FuncaoService();
+  FuncaoService? _funcaoServiceInstance;
+  FuncaoService get _funcaoService =>
+      _funcaoServiceInstance ??= FuncaoService();
   List<Funcao> _funcoes = [];
   List<Funcao> _filteredFuncoes = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  int _searchSeq = 0;
+  bool _mutacaoEmAndamento = false;
   final TextEditingController _searchController = TextEditingController();
   bool _isTableView = false; // false = lista (cards), true = tabela
 
@@ -36,41 +41,57 @@ class _FuncaoListViewState extends State<FuncaoListView> {
 
   @override
   void dispose() {
+    _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _loadFuncoes() async {
+    final seq = ++_loadSeq;
     setState(() {
       _isLoading = true;
     });
 
     try {
       final funcoes = await _funcaoService.getAllFuncoes();
+      if (!mounted || seq != _loadSeq) return;
+      final query = _searchController.text.trim().toLowerCase();
+      final filtered = query.isEmpty
+          ? funcoes
+          : funcoes
+              .where(
+                (f) =>
+                    f.funcao.toLowerCase().contains(query) ||
+                    (f.descricao?.toLowerCase().contains(query) ?? false),
+              )
+              .toList();
       setState(() {
         _funcoes = funcoes;
-        _filteredFuncoes = funcoes;
+        _filteredFuncoes = filtered;
         _isLoading = false;
       });
     } catch (e) {
-      print('Erro ao carregar funções: $e');
+      debugPrint('Erro ao carregar funções: $e');
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _isLoading = false;
       });
-      if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar funções: $e'),
+          const SnackBar(
+            content: Text('Não foi possível carregar as funções.'),
             backgroundColor: Colors.red,
           ),
         );
-      }
+      });
     }
   }
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
+      _searchSeq++;
       setState(() {
         _filteredFuncoes = _funcoes;
       });
@@ -80,13 +101,15 @@ class _FuncaoListViewState extends State<FuncaoListView> {
   }
 
   Future<void> _searchFuncoes(String query) async {
+    final seq = ++_searchSeq;
     try {
       final results = await _funcaoService.searchFuncoes(query);
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _filteredFuncoes = results;
       });
     } catch (e) {
-      print('Erro ao buscar funções: $e');
+      debugPrint('Erro ao buscar funções: $e');
     }
   }
 
@@ -189,6 +212,7 @@ class _FuncaoListViewState extends State<FuncaoListView> {
   }
 
   Future<void> _deleteFuncao(Funcao funcao) async {
+    if (_mutacaoEmAndamento) return;
     final confirm = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar exclusão',
@@ -199,18 +223,30 @@ class _FuncaoListViewState extends State<FuncaoListView> {
     );
 
     if (confirm == true) {
-      final deleted = await _funcaoService.deleteFuncao(funcao.id);
-      if (deleted) {
-        await _loadFuncoes();
-        if (mounted) {
+      _mutacaoEmAndamento = true;
+      try {
+        final deleted = await _funcaoService.deleteFuncao(funcao.id);
+        if (!mounted) return;
+        if (deleted) {
+          await _loadFuncoes();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Função excluída com sucesso!'),
+                backgroundColor: Colors.green,
+              ),
+            );
+          }
+        } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Função excluída com sucesso!'),
-              backgroundColor: Colors.green,
+              content: Text('Erro ao excluir função.'),
+              backgroundColor: Colors.red,
             ),
           );
         }
-      } else {
+      } catch (e) {
+        debugPrint('Erro ao excluir função: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -219,6 +255,8 @@ class _FuncaoListViewState extends State<FuncaoListView> {
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }

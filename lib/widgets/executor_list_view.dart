@@ -14,9 +14,13 @@ class ExecutorListView extends StatefulWidget {
 }
 
 class _ExecutorListViewState extends State<ExecutorListView> {
-  final ExecutorService _executorService = ExecutorService();
+  ExecutorService? _executorServiceInstance;
+  ExecutorService get _executorService =>
+      _executorServiceInstance ??= ExecutorService();
   List<Executor> _executores = [];
   bool _isLoading = true;
+  int _loadSeq = 0;
+  bool _mutacaoEmAndamento = false;
 
   @override
   void initState() {
@@ -25,26 +29,29 @@ class _ExecutorListViewState extends State<ExecutorListView> {
   }
 
   Future<void> _loadExecutores() async {
+    final seq = ++_loadSeq;
     setState(() => _isLoading = true);
 
     try {
       final executores = await _executorService.getAllExecutores();
-      if (mounted) {
-        setState(() {
-          _executores = executores;
-          _isLoading = false;
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _executores = executores;
+        _isLoading = false;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      debugPrint('Erro ao carregar executores: $e');
+      if (!mounted || seq != _loadSeq) return;
+      setState(() => _isLoading = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || seq != _loadSeq) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erro ao carregar executores: $e'),
+          const SnackBar(
+            content: Text('Não foi possível carregar os executores.'),
             backgroundColor: Colors.red,
           ),
         );
-      }
+      });
     }
   }
 
@@ -162,6 +169,7 @@ class _ExecutorListViewState extends State<ExecutorListView> {
   }
 
   Future<void> _deleteExecutor(Executor executor) async {
+    if (_mutacaoEmAndamento) return;
     final confirmed = await TFModalDialog.confirm(
       context: context,
       title: 'Confirmar Exclusão',
@@ -173,8 +181,10 @@ class _ExecutorListViewState extends State<ExecutorListView> {
     );
 
     if (confirmed == true) {
+      _mutacaoEmAndamento = true;
       try {
         await _executorService.deleteExecutor(executor.id);
+        if (!mounted) return;
         await _loadExecutores();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -185,14 +195,17 @@ class _ExecutorListViewState extends State<ExecutorListView> {
           );
         }
       } catch (e) {
+        debugPrint('Erro ao excluir executor: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao excluir executor: $e'),
+            const SnackBar(
+              content: Text('Não foi possível excluir o executor.'),
               backgroundColor: Colors.red,
             ),
           );
         }
+      } finally {
+        _mutacaoEmAndamento = false;
       }
     }
   }
