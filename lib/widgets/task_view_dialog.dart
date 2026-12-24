@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import '../design_system/taskflow_design_system.dart';
 import 'common/activity_table_style.dart';
 import 'common/sap_table_style.dart';
 import '../models/task.dart';
 import '../services/nota_sap_service.dart';
+import '../services/nota_sap_pdf_export_service.dart';
 import '../services/ordem_service.dart';
 import '../services/at_service.dart';
 import '../services/si_service.dart';
@@ -23,7 +25,9 @@ import '../services/executor_service.dart';
 import '../services/chat_service.dart';
 import '../models/grupo_chat.dart';
 import '../utils/clipboard_helper.dart';
+import '../utils/file_export_helper.dart';
 import 'chat_screen.dart';
+import 'nota_workspace/nota_workspace_pdf_export_controls.dart';
 import 'task/task_sap_notes_section.dart';
 import '../features/apoios_operacionais/domain/enums/task_apoio_enums.dart';
 import '../features/apoios_operacionais/domain/models/task_apoio_solicitacao.dart';
@@ -48,6 +52,13 @@ class TaskViewDialog extends StatefulWidget {
   final Future<bool> Function(String email)? editPermissionChecker;
   final Future<Task?> Function(String taskId)? taskFetcher;
   final Future<Task> Function(Task task)? taskDuplicator;
+  final TaskPdfExportService? pdfExportService;
+  final Future<ExportResult> Function({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+    String? subject,
+  })? exportBytesFn;
 
   const TaskViewDialog({
     super.key,
@@ -64,6 +75,8 @@ class TaskViewDialog extends StatefulWidget {
     this.editPermissionChecker,
     this.taskFetcher,
     this.taskDuplicator,
+    this.pdfExportService,
+    this.exportBytesFn,
   });
 
   /// Gera uma cópia normalizada pronta para criação de tarefa duplicada.
@@ -133,6 +146,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   bool _canEdit = false;
   bool _openingEdit = false;
   bool _duplicating = false;
+  bool _exportandoPdf = false;
+  bool _exportacaoZip = false;
+  String? _erroExportacaoPdf;
+  int _exportSeq = 0;
 
   GrupoChat? _grupoChat;
   String? _chatLoadError;
@@ -154,6 +171,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   void didUpdateWidget(covariant TaskViewDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.task.id != widget.task.id) {
+      _exportSeq++;
+      _exportandoPdf = false;
+      _exportacaoZip = false;
+      _erroExportacaoPdf = null;
       _loadSAPData();
       _loadChatGrupo();
     }
@@ -293,6 +314,76 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       setState(() {
         _canEdit = false;
       });
+    }
+  }
+
+  Future<void> _exportarRelatorio({required bool zip}) async {
+    if (_loadingSAP || _exportandoPdf) return;
+    final tarefa = widget.task;
+    final pedido = ++_exportSeq;
+    final vinculos = TaskPdfVinculos(
+      notas: List.unmodifiable(_notasSAP),
+      ordens: List.unmodifiable(_ordens),
+      ats: List.unmodifiable(_ats),
+      sis: List.unmodifiable(_sis),
+      fontesIndisponiveis: List.unmodifiable(_sapFailedSources),
+    );
+    bool vigente() => mounted && pedido == _exportSeq && widget.task.id == tarefa.id;
+
+    setState(() {
+      _exportandoPdf = true;
+      _exportacaoZip = zip;
+      _erroExportacaoPdf = null;
+    });
+
+    try {
+      final agora = DateTime.now();
+      final slug = tarefa.tarefa
+          .trim()
+          .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      final prefixo = slug.isEmpty
+          ? tarefa.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')
+          : (slug.length > 40 ? slug.substring(0, 40) : slug);
+      final baseNome =
+          'tarefa_${prefixo}_${DateFormat('yyyyMMdd_HHmm').format(agora)}';
+      final gerador = widget.pdfExportService ?? const TaskPdfExportService();
+      final bytes = await gerador.exportar(
+        tarefa: tarefa,
+        vinculos: vinculos,
+        nomePdf: '$baseNome.pdf',
+        zip: zip,
+      );
+      if (!vigente()) return;
+      final resultado =
+          await (widget.exportBytesFn ?? FileExportHelper.exportBytes)(
+        bytes: bytes,
+        filename: '$baseNome.${zip ? 'zip' : 'pdf'}',
+        mimeType: zip ? 'application/zip' : 'application/pdf',
+        subject: 'Relatório da tarefa ${tarefa.tarefa}',
+      );
+      if (!vigente()) return;
+      if (!resultado.success) {
+        setState(() {
+          _erroExportacaoPdf = resultado.errorMessage ??
+              'Não foi possível exportar o arquivo da tarefa.';
+        });
+        return;
+      }
+      setState(() => _exportandoPdf = false);
+      await FileExportHelper.showExportSuccessDialog(context, resultado);
+    } catch (erro) {
+      if (vigente()) {
+        debugPrint('Exportação da tarefa: ${erro.runtimeType}');
+        setState(() {
+          _erroExportacaoPdf =
+              'Não foi possível gerar o relatório da tarefa. Tente novamente.';
+        });
+      }
+    } finally {
+      if (vigente() && _exportandoPdf) {
+        setState(() => _exportandoPdf = false);
+      }
     }
   }
 
@@ -2846,6 +2937,95 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           )
         : null;
 
+    final podeExportar = !_loadingSAP && !_exportandoPdf;
+    final tooltipExportar = _loadingSAP
+        ? 'Aguarde o carregamento dos vínculos SAP para exportar.'
+        : _exportandoPdf
+            ? (_exportacaoZip
+                ? 'Aguarde a conclusão da geração do ZIP.'
+                : 'Aguarde a conclusão da geração do PDF.')
+            : 'Exportar PDF completo da tarefa (vínculos, chat e anexos)';
+
+    final Widget exportCompactAction = Tooltip(
+      message: tooltipExportar,
+      child: PopupMenuButton<bool>(
+        enabled: podeExportar,
+        tooltip: '',
+        onSelected: (zip) => _exportarRelatorio(zip: zip),
+        itemBuilder: (ctx) => const [
+          PopupMenuItem<bool>(
+            value: false,
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.picture_as_pdf_outlined),
+              title: Text('Exportar PDF'),
+            ),
+          ),
+          PopupMenuItem<bool>(
+            value: true,
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.archive_outlined),
+              title: Text('Exportar ZIP'),
+            ),
+          ),
+        ],
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: colors.surfaceSecondary,
+            borderRadius: TFRadius.borderRadiusSm,
+            border: Border.all(color: colors.borderStrong, width: 1.2),
+          ),
+          child: Center(
+            child: _exportandoPdf
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    Icons.picture_as_pdf_outlined,
+                    size: 18,
+                    color: podeExportar
+                        ? colors.textPrimary
+                        : colors.textMuted,
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    final Widget exportPdfButton = NotaWorkspacePdfExportButton(
+      onPressed: podeExportar ? () => _exportarRelatorio(zip: false) : null,
+      tooltip: tooltipExportar,
+      gerando: _exportandoPdf && !_exportacaoZip,
+    );
+
+    final Widget exportZipButton = Tooltip(
+      message: _loadingSAP
+          ? 'Aguarde o carregamento dos vínculos SAP para exportar.'
+          : 'Exportar pacote ZIP (PDF + anexos originais da tarefa)',
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        onPressed: podeExportar ? () => _exportarRelatorio(zip: true) : null,
+        icon: _exportandoPdf && _exportacaoZip
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.archive_outlined),
+        label: Text(
+          _exportandoPdf && _exportacaoZip ? 'Gerando ZIP...' : 'Exportar ZIP',
+        ),
+      ),
+    );
+
     return Container(
       padding: isLightTheme
           ? EdgeInsets.symmetric(
@@ -2863,19 +3043,41 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           top: BorderSide(color: colors.borderDefault, width: 1),
         ),
       ),
-      child: SizedBox(
-        width: double.infinity,
-        child: Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 8,
-          children: [
-            if (duplicateActionButton != null) duplicateActionButton,
-            if (editActionButton != null) editActionButton,
-            closeActionButton,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_erroExportacaoPdf != null) ...[
+            NotaWorkspacePdfExportErrorBanner(
+              mensagem: _erroExportacaoPdf!,
+              onClose: () => setState(() => _erroExportacaoPdf = null),
+              onRetry: podeExportar
+                  ? () => _exportarRelatorio(zip: _exportacaoZip)
+                  : null,
+            ),
+            const SizedBox(height: 8),
           ],
-        ),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                if (isCompact)
+                  exportCompactAction
+                else ...[
+                  exportPdfButton,
+                  exportZipButton,
+                ],
+                if (duplicateActionButton != null) duplicateActionButton,
+                if (editActionButton != null) editActionButton,
+                closeActionButton,
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
