@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert' show latin1, utf8;
 import '../models/si.dart';
 import 'auth_service_simples.dart';
+import '../utils/sap_text_search.dart';
 import 'centro_trabalho_service.dart';
 
 class SIService {
@@ -300,6 +301,59 @@ class SIService {
     int? offset,
     String? orderBy,
     bool ascending = false,
+  }) =>
+      _getAllSIs(
+          filtroStatus: filtroStatus,
+          filtroLocal: filtroLocal,
+          filtroStatusUsuario: filtroStatusUsuario,
+          dataInicio: dataInicio,
+          dataFim: dataFim,
+        limit: limit,
+        offset: offset,
+        orderBy: orderBy,
+        ascending: ascending,
+      );
+
+  Future<List<SI>> buscarSIs({
+    required String termo,
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    String? orderBy,
+    bool ascending = false,
+  }) =>
+      collectSapSearch(
+        term: termo,
+        fetch: (offset, limit) => _getAllSIs(
+          filtroStatus: filtroStatus,
+          filtroLocal: filtroLocal,
+          filtroStatusUsuario: filtroStatusUsuario,
+          dataInicio: dataInicio,
+          dataFim: dataFim,
+          limit: limit,
+          offset: offset,
+          orderBy: orderBy,
+          ascending: ascending,
+          filtroBusca: sapOrSearch(termo, 'solicitacao'),
+        ),
+        id: (si) => si.id,
+        number: (si) => si.solicitacao,
+        description: (si) => si.textoBreve,
+      );
+
+  Future<List<SI>> _getAllSIs({
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    int? limit,
+    int? offset,
+    String? orderBy,
+    bool ascending = false,
+    String? filtroBusca,
   }) async {
     try {
       dynamic query = _supabase.from('sis_com_local').select();
@@ -353,12 +407,15 @@ class SIService {
         query = query.lte('data_fim', dataFim.toIso8601String().split('T')[0]);
       }
 
+      if (filtroBusca != null) query = query.or(filtroBusca);
+
       final orderCol = orderBy ?? 'data_inicio';
       query = query.order(orderCol, ascending: ascending, nullsFirst: false);
       if (orderCol != 'created_at') {
         query = query.order('created_at', ascending: false);
       }
 
+      if (offset != null) query = query.order('id', ascending: true);
       if (limit != null) {
         query = query.limit(limit);
       }

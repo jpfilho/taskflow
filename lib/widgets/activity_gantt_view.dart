@@ -91,6 +91,9 @@ class ActivityGanttView extends StatefulWidget {
   final Function(String, bool)? onTaskExpanded;
   final String? sortColumn;
   final Function(Task)? getSortValue;
+  final String? selectedTaskId;
+  final String? lastDuplicatedFromTaskId;
+  final int duplicationSelectionNonce;
   final Function(Task)? onTaskSelected;
   final void Function(Task, {String? executorIdToEdit})? onEdit;
   final Function(Task)? onDelete;
@@ -99,12 +102,14 @@ class ActivityGanttView extends StatefulWidget {
   final Map<String, List<TaskWarning>>? warningsByTaskId;
   final bool isLoading;
   final VoidCallback? onTasksUpdated;
+  final FutureOr<void> Function(Task updatedTask)? onTaskUpdated;
   final VoidCallback? onConflictsLoaded;
   final Set<String>? conflictFilterTaskIds;
   final ValueChanged<Set<String>?>? onFilterConflictTasks;
   final TaskApoioUiController? apoioController;
   final String? currentUserId;
   final String? currentUserName;
+  final bool canEdit;
   final bool canBatchShiftDates;
   final Future<void> Function()? onBatchDatesShifted;
   final Future<TaskBatchShiftOutcome> Function(
@@ -142,6 +147,9 @@ class ActivityGanttView extends StatefulWidget {
     this.onTaskExpanded,
     this.sortColumn,
     this.getSortValue,
+    this.selectedTaskId,
+    this.lastDuplicatedFromTaskId,
+    this.duplicationSelectionNonce = 0,
     this.onTaskSelected,
     this.onEdit,
     this.onDelete,
@@ -150,12 +158,14 @@ class ActivityGanttView extends StatefulWidget {
     this.warningsByTaskId,
     this.isLoading = false,
     this.onTasksUpdated,
+    this.onTaskUpdated,
     this.onConflictsLoaded,
     this.conflictFilterTaskIds,
     this.onFilterConflictTasks,
     this.apoioController,
     this.currentUserId,
     this.currentUserName,
+    this.canEdit = true,
     this.canBatchShiftDates = false,
     this.onBatchDatesShifted,
     this.batchShiftExecutor,
@@ -284,9 +294,20 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   bool _abrindoModalVinculos = false;
   bool _selectionMode = false;
   final Set<String> _selectedTaskIds = <String>{};
+  String? _pendingSelectionFromDuplicationId;
   List<TaskDateSnapshot> _lastShiftSnapshots = const [];
   bool _isUndoingShift = false;
   StreamSubscription<String>? _statusChangeSubscription;
+
+  // ── Seleção conjunta de barras e arraste coordenado (Item 5) ──────────────
+  final Set<GanttSegmentSelectionKey> _selectedSegmentKeys =
+      <GanttSegmentSelectionKey>{};
+  int _activeGroupDragDeltaDays = 0;
+  int? _pendingGroupDragDeltaDays;
+  bool _isSavingGroupDrag = false;
+  String? _groupPartialFailureBanner;
+  final Map<String, GanttSegmentSelectionKey> _frontSegmentByTaskId =
+      <String, GanttSegmentSelectionKey>{};
 
   static final RegExp _uuidRegex = RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
@@ -310,6 +331,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
     _displayStartDate = start;
     _displayEndDate = end;
 
+    HardwareKeyboard.instance.addHandler(_handleGlobalEscapeKey);
     _ganttHorizController.addListener(_syncGanttHorizScroll);
     TaskTableColumnService.instance.columnsNotifier.addListener(_onColumnsChanged);
     unawaited(TaskTableColumnService.instance.loadColumns());
@@ -389,11 +411,54 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       });
     }
 
+    if (widget.duplicationSelectionNonce != oldWidget.duplicationSelectionNonce &&
+        widget.selectedTaskId != null) {
+      final newId = widget.selectedTaskId!;
+      final fromId = widget.lastDuplicatedFromTaskId;
+      final newIsVisible = widget.tasks.any(
+        (t) =>
+            t.id == newId &&
+            !t.id.contains('_executor_') &&
+            !t.id.contains('_frota_'),
+      );
+      if (_selectionMode) {
+        setState(() {
+          if (fromId != null) {
+            _selectedTaskIds.remove(fromId);
+          }
+          if (newIsVisible) {
+            _selectedTaskIds.add(newId);
+          }
+          _pendingSelectionFromDuplicationId = null;
+        });
+      } else {
+        _pendingSelectionFromDuplicationId = newIsVisible ? newId : null;
+      }
+    } else if (oldWidget.selectedTaskId != widget.selectedTaskId) {
+      _pendingSelectionFromDuplicationId = null;
+    }
+
     if (oldWidget.conflictFilterTaskIds != null && widget.conflictFilterTaskIds == null) {
       _activeConflictFilterDay = null;
       _activeConflictFilterExecutorNames = [];
       _activeConflictFilterExecutorIds = {};
       _activeConflictFilterDescriptions = [];
+    }
+
+    if (oldWidget.canEdit && !widget.canEdit) {
+      setState(() {
+        _selectedSegmentKeys.clear();
+        _frontSegmentByTaskId.clear();
+        _activeGroupDragDeltaDays = 0;
+        _pendingGroupDragDeltaDays = null;
+        _groupPartialFailureBanner = null;
+        _isSegmentBeingDragged = false;
+        _selectionMode = false;
+        _selectedTaskIds.clear();
+        _pendingSelectionFromDuplicationId = null;
+      });
+    } else if (tasksChanged && _selectedSegmentKeys.isNotEmpty) {
+      _reconcileSelectedSegments();
     }
 
     if (tasksChanged || rangeChanged) {
@@ -447,6 +512,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalEscapeKey);
     _debounceConflictsTimer?.cancel();
     _conflictsVersionNotifier.dispose();
     _syncStreamSub?.cancel();
@@ -469,6 +535,750 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       ctrl.dispose();
     }
     super.dispose();
+  }
+
+  // =========================================================================
+  // Seleção conjunta de barras e arraste coordenado no Gantt (Item 5)
+  // =========================================================================
+
+  bool _isSegmentSelectableForGroup(Task task) {
+    return !task.id.contains('_executor_') && !task.id.contains('_frota_');
+  }
+
+  bool _handleGlobalEscapeKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
+    final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!isCurrentRoute) return false;
+
+    if (_pendingGroupDragDeltaDays != null || _activeGroupDragDeltaDays != 0) {
+      _cancelGroupDrag();
+      return true;
+    }
+    if (_selectedSegmentKeys.isNotEmpty) {
+      _clearSegmentSelection();
+      return true;
+    }
+    return false;
+  }
+
+  Set<GanttSegmentSelectionKey> _filterValidVisibleSegmentKeys(
+    Iterable<GanttSegmentSelectionKey> keys,
+  ) {
+    final tasksById = <String, Task>{
+      for (final t in widget.tasks) t.id: t,
+    };
+    final valid = <GanttSegmentSelectionKey>{};
+    for (final key in keys) {
+      final task = tasksById[key.taskId];
+      if (task != null &&
+          _isSegmentSelectableForGroup(task) &&
+          key.resolveSegmentIndex(task) != null) {
+        valid.add(key);
+      }
+    }
+    return valid;
+  }
+
+  void _pruneStaleFrontSegments() {
+    final tasksById = <String, Task>{
+      for (final t in widget.tasks) t.id: t,
+    };
+    _frontSegmentByTaskId.removeWhere((taskId, key) {
+      final task = tasksById[taskId];
+      return task == null || key.resolveSegmentIndex(task) == null;
+    });
+  }
+
+  void _reconcileSelectedSegments() {
+    final valid = _filterValidVisibleSegmentKeys(_selectedSegmentKeys);
+    _pruneStaleFrontSegments();
+    if (valid.length != _selectedSegmentKeys.length) {
+      setState(() {
+        _selectedSegmentKeys
+          ..clear()
+          ..addAll(valid);
+        if (_selectedSegmentKeys.length < 2) {
+          _activeGroupDragDeltaDays = 0;
+          _pendingGroupDragDeltaDays = null;
+        }
+        if (_selectedSegmentKeys.isEmpty &&
+            _groupPartialFailureBanner != null &&
+            _groupPartialFailureBanner!.contains('retome ou selecione novamente')) {
+          _groupPartialFailureBanner = _groupPartialFailureBanner!.replaceFirst(
+            'retome ou selecione novamente os períodos na grade.',
+            'selecione novamente os períodos na grade.',
+          );
+        }
+      });
+    }
+  }
+
+  void _toggleSegmentSelection(
+    GanttSegmentSelectionKey key, {
+    required bool additive,
+  }) {
+    if (!widget.canEdit || _isSavingGroupDrag) return;
+    setState(() {
+      _activeGroupDragDeltaDays = 0;
+      _pendingGroupDragDeltaDays = null;
+      if (additive) {
+        if (_selectedSegmentKeys.contains(key)) {
+          _selectedSegmentKeys.remove(key);
+        } else {
+          _selectedSegmentKeys.add(key);
+          _frontSegmentByTaskId[key.taskId] = key;
+        }
+      } else {
+        if (_selectedSegmentKeys.length == 1 &&
+            _selectedSegmentKeys.contains(key)) {
+          _selectedSegmentKeys.clear();
+        } else {
+          _selectedSegmentKeys
+            ..clear()
+            ..add(key);
+          _frontSegmentByTaskId[key.taskId] = key;
+        }
+      }
+    });
+  }
+
+  bool _segmentsOverlapCivil(GanttSegment a, GanttSegment b) {
+    final aIni = DateTime(a.dataInicio.year, a.dataInicio.month, a.dataInicio.day);
+    final aFim = DateTime(a.dataFim.year, a.dataFim.month, a.dataFim.day);
+    final bIni = DateTime(b.dataInicio.year, b.dataInicio.month, b.dataInicio.day);
+    final bFim = DateTime(b.dataFim.year, b.dataFim.month, b.dataFim.day);
+    return !aFim.isBefore(bIni) && !bFim.isBefore(aIni);
+  }
+
+  List<GanttSegmentSelectionKey> _overlappingKeysFor(
+    Task task,
+    int segmentIndex,
+  ) {
+    if (!_isSegmentSelectableForGroup(task) ||
+        segmentIndex < 0 ||
+        segmentIndex >= task.ganttSegments.length) {
+      return const [];
+    }
+    final target = task.ganttSegments[segmentIndex];
+    final result = <GanttSegmentSelectionKey>[];
+    for (var i = 0; i < task.ganttSegments.length; i++) {
+      if (_segmentsOverlapCivil(target, task.ganttSegments[i])) {
+        result.add(GanttSegmentSelectionKey.fromTaskSegment(task, i));
+      }
+    }
+    return result;
+  }
+
+  void _bringSegmentToFront(GanttSegmentSelectionKey key) {
+    setState(() {
+      _frontSegmentByTaskId[key.taskId] = key;
+    });
+  }
+
+  void _cycleOverlapFront(
+    Task task,
+    GanttSegmentSelectionKey currentKey,
+    List<GanttSegmentSelectionKey> overlapping,
+  ) {
+    if (overlapping.length <= 1) return;
+    final idx = overlapping.indexOf(currentKey);
+    final next = overlapping[(idx + 1) % overlapping.length];
+    _bringSegmentToFront(next);
+  }
+
+  List<({Task task, List<GanttSegmentSelectionKey> keys})>
+      _selectedOverlappingGroups() {
+    if (_selectedSegmentKeys.isEmpty) return const [];
+    final tasksById = <String, Task>{for (final t in widget.tasks) t.id: t};
+    final groups = <({Task task, List<GanttSegmentSelectionKey> keys})>[];
+    final visitedSignatures = <String>{};
+
+    for (final key in _selectedSegmentKeys) {
+      final task = tasksById[key.taskId];
+      if (task == null) continue;
+      final segIdx = key.resolveSegmentIndex(task);
+      if (segIdx == null) continue;
+      final overlapping = _overlappingKeysFor(task, segIdx);
+      if (overlapping.length <= 1) continue;
+      final sig =
+          '${task.id}:${overlapping.map((k) => '${k.label}@${k.dataInicio.toIso8601String()}@${k.occurrenceIndex}').join('|')}';
+      if (visitedSignatures.add(sig)) {
+        groups.add((task: task, keys: overlapping));
+      }
+    }
+    return groups;
+  }
+
+  void _clearSegmentSelection() {
+    if (_isSavingGroupDrag) return;
+    setState(() {
+      _selectedSegmentKeys.clear();
+      _activeGroupDragDeltaDays = 0;
+      _pendingGroupDragDeltaDays = null;
+    });
+  }
+
+  void _handleEmptyGanttTap() {
+    if (_pendingGroupDragDeltaDays != null || _activeGroupDragDeltaDays != 0) {
+      return;
+    }
+    if (_selectedSegmentKeys.isNotEmpty) {
+      _clearSegmentSelection();
+    }
+  }
+
+  void _onGroupDragStart() {
+    if (!widget.canBatchShiftDates) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Você não tem permissão para mover períodos nesta programação.',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+      }
+      return;
+    }
+    setState(() {
+      _activeGroupDragDeltaDays = 0;
+      _pendingGroupDragDeltaDays = null;
+      _groupPartialFailureBanner = null;
+    });
+  }
+
+  void _onGroupDragUpdate(int deltaDays) {
+    if (!widget.canBatchShiftDates) return;
+    final clamped = deltaDays.clamp(-365, 365);
+    if (_activeGroupDragDeltaDays != clamped) {
+      setState(() => _activeGroupDragDeltaDays = clamped);
+    }
+  }
+
+  void _onGroupDragEnd(int deltaDays) {
+    if (!widget.canBatchShiftDates) {
+      setState(() {
+        _activeGroupDragDeltaDays = 0;
+        _pendingGroupDragDeltaDays = null;
+      });
+      return;
+    }
+    final clamped = deltaDays.clamp(-365, 365);
+    setState(() {
+      _activeGroupDragDeltaDays = 0;
+      _pendingGroupDragDeltaDays = clamped != 0 ? clamped : null;
+    });
+  }
+
+  void _cancelGroupDrag() {
+    if (_isSavingGroupDrag) return;
+    setState(() {
+      _activeGroupDragDeltaDays = 0;
+      _pendingGroupDragDeltaDays = null;
+    });
+  }
+
+  String _formatFailureEntry(String taskId, String title, String? detail) {
+    final cleanTitle = title.trim().isNotEmpty ? title.trim() : taskId;
+    final base = '$cleanTitle ($taskId)';
+    return (detail != null && detail.isNotEmpty) ? '$base: $detail' : base;
+  }
+
+  Future<void> _confirmGroupDrag() async {
+    final rawDelta = _pendingGroupDragDeltaDays;
+    final service = widget.taskService;
+    if (rawDelta == null ||
+        rawDelta == 0 ||
+        service == null ||
+        _isSavingGroupDrag) {
+      return;
+    }
+    if (!widget.canEdit || !widget.canBatchShiftDates) {
+      _cancelGroupDrag();
+      return;
+    }
+
+    final deltaDays = rawDelta.clamp(-365, 365);
+
+    setState(() {
+      _isSavingGroupDrag = true;
+      _groupPartialFailureBanner = null;
+    });
+
+    final keysByTask = <String, List<GanttSegmentSelectionKey>>{};
+    for (final key in _selectedSegmentKeys) {
+      keysByTask
+          .putIfAbsent(key.taskId, () => <GanttSegmentSelectionKey>[])
+          .add(key);
+    }
+
+    final visualTasksById = <String, Task>{
+      for (final t in widget.tasks) t.id: t,
+    };
+
+    final savedTaskIds = <String>[];
+    final savedKeysShifted = <GanttSegmentSelectionKey>{};
+    final retriableFailedKeys = <GanttSegmentSelectionKey>{};
+    final failedReasonsById = <String, String>{};
+    var reloadFailed = false;
+
+    try {
+      for (final entry in keysByTask.entries) {
+        final taskId = entry.key;
+        final selectedKeys = entry.value;
+        final fallbackTitle = visualTasksById[taskId]?.tarefa ?? taskId;
+
+        Task? currentTask;
+        try {
+          // (1) Busca sempre a versão mais recente da tarefa no serviço
+          currentTask = await service.getTaskById(taskId);
+        } catch (e) {
+          debugPrint('⚠️ Erro ao buscar versão atual da tarefa $taskId: $e');
+          failedReasonsById[taskId] = _formatFailureEntry(
+            taskId,
+            fallbackTitle,
+            'erro ao consultar versão atual',
+          );
+          continue;
+        }
+
+        if (currentTask == null) {
+          failedReasonsById[taskId] = _formatFailureEntry(
+            taskId,
+            fallbackTitle,
+            'tarefa não encontrada na versão atual',
+          );
+          continue;
+        }
+
+        // (1) Resolve e valida TODOS os segmentos selecionados antes de editar
+        final resolvedIndices = <int>{};
+        var missingOrAmbiguous = false;
+        for (final k in selectedKeys) {
+          final idx = k.resolveSegmentIndex(currentTask);
+          if (idx == null || !resolvedIndices.add(idx)) {
+            missingOrAmbiguous = true;
+            break;
+          }
+        }
+        if (missingOrAmbiguous || resolvedIndices.length != selectedKeys.length) {
+          failedReasonsById[taskId] = _formatFailureEntry(
+            taskId,
+            currentTask.tarefa,
+            'período alterado externamente antes da gravação',
+          );
+          continue;
+        }
+
+        final updatedSegments =
+            List<GanttSegment>.from(currentTask.ganttSegments);
+        for (final idx in resolvedIndices) {
+          final seg = updatedSegments[idx];
+          updatedSegments[idx] = seg.copyWith(
+            dataInicio: TaskDateShiftPlanner.deslocarDataCivil(
+              seg.dataInicio,
+              deltaDays,
+            ),
+            dataFim: TaskDateShiftPlanner.deslocarDataCivil(
+              seg.dataFim,
+              deltaDays,
+            ),
+          );
+        }
+
+        final newTaskStart = updatedSegments
+            .map((s) => s.dataInicio)
+            .reduce((a, b) => a.isBefore(b) ? a : b);
+        final newTaskEnd = updatedSegments
+            .map((s) => s.dataFim)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+
+        final updatedTask = currentTask.copyWith(
+          ganttSegments: updatedSegments,
+          dataInicio: newTaskStart,
+          dataFim: newTaskEnd,
+          dataAtualizacao: DateTime.now(),
+        );
+
+        try {
+          final persisted = await service.updateTask(taskId, updatedTask);
+          if (persisted != null) {
+            savedTaskIds.add(taskId);
+            for (final k in selectedKeys) {
+              savedKeysShifted.add(k.shiftedByDays(deltaDays));
+            }
+          } else {
+            retriableFailedKeys.addAll(selectedKeys);
+            failedReasonsById[taskId] = _formatFailureEntry(
+              taskId,
+              currentTask.tarefa,
+              'gravação recusada',
+            );
+          }
+        } catch (e) {
+          debugPrint('⚠️ Erro ao mover períodos em conjunto na tarefa $taskId: $e');
+          retriableFailedKeys.addAll(selectedKeys);
+          failedReasonsById[taskId] = _formatFailureEntry(
+            taskId,
+            currentTask.tarefa,
+            'erro ao salvar',
+          );
+        }
+      }
+
+      if (savedTaskIds.isNotEmpty) {
+        try {
+          if (widget.onBatchDatesShifted != null) {
+            await widget.onBatchDatesShifted!();
+          } else {
+            widget.onTasksUpdated?.call();
+          }
+        } catch (e) {
+          debugPrint('⚠️ Erro ao recarregar grade após arraste conjunto: $e');
+          reloadFailed = true;
+        }
+        if (widget.conflictService != null) {
+          unawaited(_loadBackendConflicts());
+        }
+        widget.onConflictsLoaded?.call();
+      }
+    } finally {
+      // (3) Garante saída do estado de gravação mesmo em falha de busca ou recarga
+      if (mounted) {
+        setState(() {
+          _isSavingGroupDrag = false;
+          _pendingGroupDragDeltaDays = null;
+          _activeGroupDragDeltaDays = 0;
+        });
+      } else {
+        _isSavingGroupDrag = false;
+        _pendingGroupDragDeltaDays = null;
+        _activeGroupDragDeltaDays = 0;
+      }
+    }
+
+    if (!mounted) return;
+
+    if (failedReasonsById.isEmpty && savedTaskIds.isNotEmpty) {
+      final movedCount = savedKeysShifted.length;
+      setState(() {
+        _selectedSegmentKeys
+          ..clear()
+          ..addAll(savedKeysShifted);
+        for (final shifted in savedKeysShifted) {
+          _frontSegmentByTaskId[shifted.taskId] = shifted;
+        }
+        if (reloadFailed) {
+          _groupPartialFailureBanner =
+              '$movedCount período(s) salvo(s) em ${savedTaskIds.length} tarefa(s), mas houve falha ao atualizar a grade. Use Atualizar dados.';
+        }
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              reloadFailed
+                  ? 'Períodos salvos, mas houve falha ao atualizar a grade.'
+                  : '$movedCount período${movedCount == 1 ? '' : 's'} movido${movedCount == 1 ? '' : 's'} com sucesso!',
+            ),
+            backgroundColor: reloadFailed ? Colors.orange.shade800 : Colors.green,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+    } else if (savedTaskIds.isNotEmpty && failedReasonsById.isNotEmpty) {
+      final failedSummary = failedReasonsById.values.join('; ');
+      final validFailedKeys =
+          _filterValidVisibleSegmentKeys(retriableFailedKeys);
+      _pruneStaleFrontSegments();
+      final guidance = validFailedKeys.isNotEmpty
+          ? 'confira a tarefa com falha e retome ou selecione novamente os períodos na grade.'
+          : 'confira a tarefa com falha e selecione novamente os períodos na grade.';
+      final msg =
+          'Falha parcial ao mover períodos: ${savedTaskIds.length} tarefa(s) salva(s) e ${failedReasonsById.length} com falha [$failedSummary]. A API atual não garante transação atômica entre tarefas; $guidance';
+      setState(() {
+        _groupPartialFailureBanner = msg;
+        _selectedSegmentKeys
+          ..clear()
+          ..addAll(validFailedKeys);
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Colors.orange.shade800,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+    } else {
+      final failedSummary = failedReasonsById.values.join('; ');
+      final validRemainingKeys =
+          _filterValidVisibleSegmentKeys(retriableFailedKeys);
+      _pruneStaleFrontSegments();
+      final msg = failedReasonsById.isNotEmpty
+          ? 'Não foi possível mover os períodos selecionados (${failedReasonsById.length} tarefa(s) com falha: $failedSummary). Confira a tarefa com falha e selecione novamente os períodos na grade.'
+          : 'Não foi possível mover os períodos selecionados. Tente novamente.';
+      setState(() {
+        _groupPartialFailureBanner = msg;
+        _selectedSegmentKeys
+          ..clear()
+          ..addAll(validRemainingKeys);
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+    }
+  }
+
+  Widget _buildGroupSegmentSelectionBar() {
+    final tf = context.tfColors;
+    final count = _selectedSegmentKeys.length;
+    final distinctTasks =
+        _selectedSegmentKeys.map((k) => k.taskId).toSet().length;
+    final pendingDelta = _pendingGroupDragDeltaDays;
+    final activeDelta = _activeGroupDragDeltaDays;
+    final deltaToDisplay = pendingDelta ?? activeDelta;
+    final deltaText = deltaToDisplay > 0 ? '+$deltaToDisplay' : '$deltaToDisplay';
+
+    return Container(
+      key: const ValueKey('gantt-group-segment-selection-bar'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: _groupPartialFailureBanner != null
+            ? Colors.orange.withValues(alpha: 0.14)
+            : tf.selected,
+        border: Border(
+          bottom: BorderSide(
+            color: _groupPartialFailureBanner != null
+                ? Colors.orange.shade700
+                : tf.primary.withValues(alpha: 0.45),
+            width: 1,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_groupPartialFailureBanner != null)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: Colors.orange.shade900,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _groupPartialFailureBanner!,
+                    softWrap: true,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: tf.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const ValueKey('group-drag-dismiss-banner-btn'),
+                  onPressed: () =>
+                      setState(() => _groupPartialFailureBanner = null),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  child: const Text('Dispensar'),
+                ),
+              ],
+            ),
+          if (count > 0)
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(Icons.select_all_rounded, size: 16, color: tf.primary),
+                    Text(
+                      count == 1
+                          ? '1 período selecionado'
+                          : '$count períodos selecionados ($distinctTasks ${distinctTasks == 1 ? 'tarefa' : 'tarefas'})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: tf.textPrimary,
+                      ),
+                    ),
+                    if (pendingDelta != null)
+                      Text(
+                        'Deslocamento pendente: $deltaText dia${deltaToDisplay.abs() == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: tf.primary,
+                        ),
+                      )
+                    else if (activeDelta != 0)
+                      Text(
+                        'Movendo juntos: $deltaText dia${deltaToDisplay.abs() == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: tf.primary,
+                        ),
+                      )
+                    else
+                      Text(
+                        count == 1
+                            ? 'Use Shift, Ctrl ou Cmd + clique em outras barras para mover em conjunto · Esc para limpar'
+                            : 'Arraste qualquer barra selecionada pelo centro para mover juntas · Esc para limpar',
+                        style: TextStyle(fontSize: 11, color: tf.textSecondary),
+                      ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (pendingDelta != null) ...[
+                      ElevatedButton(
+                        key: const ValueKey('group-drag-confirm-btn'),
+                        onPressed:
+                            _isSavingGroupDrag ? null : _confirmGroupDrag,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: tf.primary,
+                          foregroundColor: tf.primaryForeground,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                        ),
+                        child: Text(
+                          _isSavingGroupDrag ? 'Salvando...' : 'Salvar',
+                        ),
+                      ),
+                      OutlinedButton(
+                        key: const ValueKey('group-drag-cancel-btn'),
+                        onPressed:
+                            _isSavingGroupDrag ? null : _cancelGroupDrag,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text('Cancelar'),
+                      ),
+                    ],
+                    OutlinedButton(
+                      key: const ValueKey('group-select-clear-btn'),
+                      onPressed:
+                          _isSavingGroupDrag ? null : _clearSegmentSelection,
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      child: const Text('Limpar seleção'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          if (count > 0)
+            Builder(
+              builder: (context) {
+                final overlapGroups = _selectedOverlappingGroups();
+                if (overlapGroups.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(Icons.layers, size: 14, color: tf.primary),
+                      Text(
+                        'Sobreposição (clique para trazer à frente):',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: tf.textSecondary,
+                        ),
+                      ),
+                      for (final group in overlapGroups)
+                        for (final itemKey in group.keys)
+                          Builder(
+                            builder: (context) {
+                              final isFront =
+                                  _frontSegmentByTaskId[group.task.id] == itemKey;
+                              final isSel = _selectedSegmentKeys.contains(itemKey);
+                              final suffix = itemKey.occurrenceIndex == 0
+                                  ? ''
+                                  : '_${itemKey.occurrenceIndex}';
+                              return ActionChip(
+                                key: ValueKey(
+                                  'gantt-overlap-chip-${group.task.id}-${itemKey.label}$suffix',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                avatar: Icon(
+                                  isFront
+                                      ? Icons.visibility
+                                      : (isSel
+                                          ? Icons.check_circle
+                                          : Icons.layers_outlined),
+                                  size: 14,
+                                  color: isFront ? tf.primary : tf.textSecondary,
+                                ),
+                                label: Text(
+                                  '${itemKey.label}${isSel ? ' (selecionado)' : ''}${isFront ? ' · frente' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: isFront
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: tf.textPrimary,
+                                  ),
+                                ),
+                                backgroundColor: isFront
+                                    ? tf.primary.withValues(alpha: 0.16)
+                                    : tf.surfaceElevated,
+                                side: BorderSide(
+                                  color: isFront ? tf.primary : tf.borderDefault,
+                                ),
+                                onPressed: () => _bringSegmentToFront(itemKey),
+                              );
+                            },
+                          ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   // =========================================================================
@@ -607,8 +1417,9 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       ),
       Positioned(
         left: x + 6,
-        top: 3 + (Responsive.kActivitiesHeaderTopHeight - 20) / 2,
+        top: (Responsive.kActivitiesHeaderTopHeight - 20) / 2,
         child: _SplitQuickActions(
+          key: const ValueKey('gantt-split-quick-actions'),
           canShrink: x > minW + 1,
           canGrow: x < maxW - 1,
           isCustom: _splitPreferred != null,
@@ -2146,39 +2957,95 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           child: Row(
             children: [
               Expanded(
-                child: Row(
-                  children: [
-                    Text(
+                child: Builder(
+                  builder: (context) {
+                    final countLabel = visibleCount == null
+                        ? null
+                        : ((totalCount != null && totalCount != visibleCount)
+                            ? '$visibleCount de $totalCount'
+                            : '$visibleCount');
+                    final fullSemanticLabel = countLabel != null
+                        ? 'ATIVIDADES ($countLabel)'
+                        : 'ATIVIDADES';
+                    final titleWidget = Text(
                       'ATIVIDADES',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: isMobile ? 9 : 10.5,
                         fontWeight: FontWeight.w700,
                         color: tf.textSecondary,
                         letterSpacing: 0.8,
                       ),
-                    ),
-                    if (visibleCount != null) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: tf.surface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: tf.borderDefault),
-                        ),
-                        child: Text(
-                          (totalCount != null && totalCount != visibleCount)
-                              ? '$visibleCount de $totalCount'
-                              : '$visibleCount',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: tf.textPrimary,
-                          ),
+                    );
+                    final Widget? badgeWidget = countLabel == null
+                        ? null
+                        : Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tf.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: tf.borderDefault),
+                            ),
+                            child: Text(
+                              countLabel,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: tf.textPrimary,
+                              ),
+                            ),
+                          );
+                    return Tooltip(
+                      message: fullSemanticLabel,
+                      child: Semantics(
+                        label: fullSemanticLabel,
+                        child: LayoutBuilder(
+                          builder: (context, headerBox) {
+                            if (headerBox.maxWidth < 110 && badgeWidget != null) {
+                              return Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: badgeWidget,
+                                ),
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Flexible(child: titleWidget),
+                                if (badgeWidget != null) ...[
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    flex: 0,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: (headerBox.maxWidth * 0.45)
+                                            .clamp(24.0, double.infinity),
+                                      ),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: badgeWidget,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
                         ),
                       ),
-                    ],
-                  ],
+                    );
+                  },
                 ),
               ),
               if (_scopedAcceptedConflicts.isNotEmpty)
@@ -2215,7 +3082,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                     ),
                   ),
                 ),
-              if (widget.canBatchShiftDates)
+              if (widget.canEdit && widget.canBatchShiftDates)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: TaskBatchSelectHeaderButton(
@@ -2224,7 +3091,23 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                     onTap: () {
                       setState(() {
                         _selectionMode = !_selectionMode;
-                        if (!_selectionMode) _selectedTaskIds.clear();
+                        if (!_selectionMode) {
+                          _selectedTaskIds.clear();
+                          _pendingSelectionFromDuplicationId = null;
+                        } else if (_pendingSelectionFromDuplicationId != null &&
+                            _pendingSelectionFromDuplicationId ==
+                                widget.selectedTaskId &&
+                            widget.tasks.any(
+                              (t) =>
+                                  t.id == _pendingSelectionFromDuplicationId &&
+                                  !t.id.contains('_executor_') &&
+                                  !t.id.contains('_frota_'),
+                            )) {
+                          _selectedTaskIds.add(
+                            _pendingSelectionFromDuplicationId!,
+                          );
+                          _pendingSelectionFromDuplicationId = null;
+                        }
                       });
                     },
                   ),
@@ -2849,25 +3732,54 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             valueListenable: _hoveredTaskId,
             builder: (context, hoveredId, child) {
               final isHovered = hoveredId == task.id;
-              final hoverTint = Theme.of(context).brightness == Brightness.dark
+              final isSelectedRow = widget.selectedTaskId != null &&
+                  !isExecutorRow &&
+                  !isFrotaRow &&
+                  task.id == widget.selectedTaskId;
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              final hoverTint = isDark
                   ? Colors.white.withValues(alpha: 0.06)
                   : const Color(0xFF1E3A5F).withValues(alpha: 0.07);
-              return Container(
-                height: 50,
-                decoration: BoxDecoration(
-                  color: isHovered ? Color.alphaBlend(hoverTint, statusBg) : statusBg,
-                  border: Border(
-                    bottom: ActivityTableStyle.taskRowHorizontalBorder(context),
-                    left: isExecutorRow
-                        ? BorderSide(color: Colors.orange[400]!, width: 4)
-                        : isFrotaRow
-                        ? BorderSide(color: Colors.green[500]!, width: 4)
-                        : isSubtask
-                        ? BorderSide(color: Colors.blue[400]!, width: 4)
-                        : (statusAccent ?? BorderSide.none),
+              final selectedTint = isDark
+                  ? const Color(0xFF3B82F6).withValues(alpha: 0.18)
+                  : const Color(0xFF2563EB).withValues(alpha: 0.10);
+              final selectedBorderColor =
+                  isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+              var rowBg = isSelectedRow
+                  ? Color.alphaBlend(selectedTint, statusBg)
+                  : statusBg;
+              if (isHovered) {
+                rowBg = Color.alphaBlend(hoverTint, rowBg);
+              }
+              return Semantics(
+                selected: isSelectedRow,
+                child: Container(
+                  key: isSelectedRow
+                      ? ValueKey('selected_table_row_${task.id}')
+                      : null,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    color: rowBg,
+                    border: Border(
+                      top: isSelectedRow
+                          ? BorderSide(color: selectedBorderColor, width: 1.5)
+                          : BorderSide.none,
+                      bottom: isSelectedRow
+                          ? BorderSide(color: selectedBorderColor, width: 1.5)
+                          : ActivityTableStyle.taskRowHorizontalBorder(context),
+                      left: isSelectedRow
+                          ? BorderSide(color: selectedBorderColor, width: 4)
+                          : isExecutorRow
+                          ? BorderSide(color: Colors.orange[400]!, width: 4)
+                          : isFrotaRow
+                          ? BorderSide(color: Colors.green[500]!, width: 4)
+                          : isSubtask
+                          ? BorderSide(color: Colors.blue[400]!, width: 4)
+                          : (statusAccent ?? BorderSide.none),
+                    ),
                   ),
+                  child: child,
                 ),
-                child: child,
               );
             },
             child: SizedBox(
@@ -3795,7 +4707,10 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
           constraints: const BoxConstraints(),
           onSelected: (val) {
             final baseId = task.id.split('_executor_').first.split('_frota_').first;
-            final originalTask = task.copyWith(id: baseId);
+            final originalTask = widget.tasks
+                    .where((t) => t.id == baseId)
+                    .firstOrNull ??
+                task.copyWith(id: baseId);
             
             // Extract executor ID if it's an executor row
             String? executorId;
@@ -3808,18 +4723,20 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             
             switch (val) {
               case 'view': widget.onTaskSelected?.call(originalTask); break;
-              case 'edit': widget.onEdit?.call(originalTask, executorIdToEdit: executorId); break;
-              case 'delete': widget.onDelete?.call(originalTask); break;
-              case 'duplicate': widget.onDuplicate?.call(originalTask); break;
-              case 'subtask': widget.onCreateSubtask?.call(originalTask); break;
+              case 'edit': if (widget.canEdit) widget.onEdit?.call(originalTask, executorIdToEdit: executorId); break;
+              case 'delete': if (widget.canEdit) widget.onDelete?.call(originalTask); break;
+              case 'duplicate': if (widget.canEdit) widget.onDuplicate?.call(originalTask); break;
+              case 'subtask': if (widget.canEdit) widget.onCreateSubtask?.call(originalTask); break;
             }
           },
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'view', child: Row(children: [Icon(Icons.visibility, size: 18, color: Colors.blue), SizedBox(width: 8), Text('Visualizar')])),
-            const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18, color: Colors.blue), SizedBox(width: 8), Text('Editar')])),
-            const PopupMenuItem(value: 'duplicate', child: Row(children: [Icon(Icons.copy, size: 18, color: Colors.orange), SizedBox(width: 8), Text('Duplicar')])),
-            if (task.isMainTask) const PopupMenuItem(value: 'subtask', child: Row(children: [Icon(Icons.add_task, size: 18, color: Colors.green), SizedBox(width: 8), Text('Inserir Subtarefa')])),
-            const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, size: 18, color: Colors.red), SizedBox(width: 8), Text('Excluir')])),
+            if (widget.canEdit) ...[
+              const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18, color: Colors.blue), SizedBox(width: 8), Text('Editar')])),
+              const PopupMenuItem(value: 'duplicate', child: Row(children: [Icon(Icons.copy, size: 18, color: Colors.orange), SizedBox(width: 8), Text('Duplicar')])),
+              if (task.isMainTask) const PopupMenuItem(value: 'subtask', child: Row(children: [Icon(Icons.add_task, size: 18, color: Colors.green), SizedBox(width: 8), Text('Inserir Subtarefa')])),
+              const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, size: 18, color: Colors.red), SizedBox(width: 8), Text('Excluir')])),
+            ],
           ],
         ),
       ),
@@ -4157,10 +5074,54 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                         );
                       }),
                       ..._buildGroupSeparators(periods, periodWidth),
-                      // Segmentos (barras)
-                      ..._getRenderSegments(task).map((item) {
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _handleEmptyGanttTap,
+                        ),
+                      ),
+                      // Segmentos (barras), ordenados para manter selecionados e frente visíveis acima de sobreposições
+                      ...(() {
+                        final rawItems = _getRenderSegments(task);
+                        if (!_isSegmentSelectableForGroup(task) ||
+                            rawItems.length <= 1) {
+                          return rawItems;
+                        }
+                        final indexed = rawItems.asMap().entries.toList();
+                        int priorityFor(int segIdx, int subIdx) {
+                          final key = GanttSegmentSelectionKey.fromTaskSegment(
+                            task,
+                            segIdx,
+                            subSegmentIndex: subIdx,
+                          );
+                          if (_frontSegmentByTaskId[task.id] == key) return 2;
+                          if (_selectedSegmentKeys.contains(key)) return 1;
+                          return 0;
+                        }
+                        indexed.sort((a, b) {
+                          final pa = priorityFor(
+                            a.value.segmentIndex,
+                            a.value.subIndex,
+                          );
+                          final pb = priorityFor(
+                            b.value.segmentIndex,
+                            b.value.subIndex,
+                          );
+                          if (pa != pb) return pa.compareTo(pb);
+                          return a.key.compareTo(b.key);
+                        });
+                        return indexed.map((e) => e.value).toList();
+                      })().map((item) {
                         final segIdx = item.segmentIndex;
                         final seg = item.segment;
+                        final overlappingKeys = _overlappingKeysFor(task, segIdx);
+                        final currentSegKey = _isSegmentSelectableForGroup(task)
+                            ? GanttSegmentSelectionKey.fromTaskSegment(
+                                task,
+                                segIdx,
+                                subSegmentIndex: item.subIndex,
+                              )
+                            : null;
                         final start = item.start;
                         final end = item.end;
 
@@ -4262,6 +5223,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                             conflictTooltipMessageByDayFrota: conflictTooltipMessageByDayFrota.isEmpty ? null : conflictTooltipMessageByDayFrota,
                             taskService: widget.taskService,
                             onTasksUpdated: widget.onTasksUpdated,
+                            onTaskUpdated: widget.onTaskUpdated,
                             onDragStart: _onSegmentDragStart,
                             onDragEnd: _onSegmentDragEnd,
                             conflictsVersionNotifier: _conflictsVersionNotifier,
@@ -4307,6 +5269,61 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                                   }
                                 : null,
                             isConflictFilterActive: widget.conflictFilterTaskIds != null,
+                            isMultiSelected: _isSegmentSelectableForGroup(task) &&
+                                _selectedSegmentKeys.contains(
+                                  GanttSegmentSelectionKey.fromTaskSegment(
+                                    task,
+                                    segIdx,
+                                    subSegmentIndex: item.subIndex,
+                                  ),
+                                ),
+                            isInMultiDragGroup: _isSegmentSelectableForGroup(task) &&
+                                _selectedSegmentKeys.length >= 2 &&
+                                _selectedSegmentKeys.contains(
+                                  GanttSegmentSelectionKey.fromTaskSegment(
+                                    task,
+                                    segIdx,
+                                    subSegmentIndex: item.subIndex,
+                                  ),
+                                ),
+                            groupDragPreviewDeltaDays:
+                                _pendingGroupDragDeltaDays ?? _activeGroupDragDeltaDays,
+                            multiSelectionKeySuffix: _isSegmentSelectableForGroup(task)
+                                ? () {
+                                    final k = GanttSegmentSelectionKey.fromTaskSegment(
+                                      task,
+                                      segIdx,
+                                      subSegmentIndex: item.subIndex,
+                                    );
+                                    return k.occurrenceIndex == 0
+                                        ? null
+                                        : '${k.occurrenceIndex}';
+                                  }()
+                                : null,
+                            onToggleMultiSelect: widget.canEdit &&
+                                    _isSegmentSelectableForGroup(task)
+                                ? (additive) => _toggleSegmentSelection(
+                                      GanttSegmentSelectionKey.fromTaskSegment(
+                                        task,
+                                        segIdx,
+                                        subSegmentIndex: item.subIndex,
+                                      ),
+                                      additive: additive,
+                                    )
+                                : null,
+                            canEdit: widget.canEdit,
+                            onGroupDragStart: widget.canEdit ? _onGroupDragStart : null,
+                            onGroupDragUpdate: widget.canEdit ? _onGroupDragUpdate : null,
+                            onGroupDragEnd: widget.canEdit ? _onGroupDragEnd : null,
+                            overlapCount: overlappingKeys.length,
+                            onOverlapBadgeTap: (currentSegKey != null &&
+                                    overlappingKeys.length > 1)
+                                ? () => _cycleOverlapFront(
+                                      task,
+                                      currentSegKey,
+                                      overlappingKeys,
+                                    )
+                                : null,
                           ),
                         );
                       }),
@@ -4337,12 +5354,40 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
                           child: ValueListenableBuilder<String?>(
                             valueListenable: _hoveredTaskId,
                             builder: (context, hoveredId, _) {
-                              if (hoveredId != task.id) return const SizedBox.shrink();
+                              final isSelectedRow = widget.selectedTaskId != null &&
+                                  !task.id.contains('_executor_') &&
+                                  !task.id.contains('_frota_') &&
+                                  task.id == widget.selectedTaskId;
+                              final isHovered = hoveredId == task.id;
+                              if (!isHovered && !isSelectedRow) {
+                                return const SizedBox.shrink();
+                              }
                               final isDark = Theme.of(context).brightness == Brightness.dark;
+                              final selectedBorderColor = isDark
+                                  ? const Color(0xFF60A5FA)
+                                  : const Color(0xFF2563EB);
+                              final bg = isSelectedRow
+                                  ? (isDark
+                                      ? const Color(0xFF3B82F6).withValues(alpha: 0.14)
+                                      : const Color(0xFF2563EB).withValues(alpha: 0.08))
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : const Color(0xFF1E3A5F).withValues(alpha: 0.06));
                               return Container(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : const Color(0xFF1E3A5F).withValues(alpha: 0.06),
+                                key: isSelectedRow
+                                    ? ValueKey('selected_gantt_row_${task.id}')
+                                    : null,
+                                decoration: BoxDecoration(
+                                  color: bg,
+                                  border: isSelectedRow
+                                      ? Border.symmetric(
+                                          horizontal: BorderSide(
+                                            color: selectedBorderColor,
+                                            width: 1.5,
+                                          ),
+                                        )
+                                      : null,
+                                ),
                               );
                             },
                           ),
@@ -4753,9 +5798,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         .where((t) => _selectedTaskIds.contains(t.id))
         .length;
 
-    return Stack(
-      children: [
-    Column(
+    return Column(
       children: [
         // ── Barra de progresso de carregamento ──────────────────────────────
         AnimatedSwitcher(
@@ -4774,7 +5817,8 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
               : const SizedBox(key: ValueKey('idle'), height: 3),
         ),
         // ── Barra de seleção e deslocamento em lote ──────────────────────────
-        if (widget.canBatchShiftDates &&
+        if (widget.canEdit &&
+            widget.canBatchShiftDates &&
             (_selectionMode || _lastShiftSnapshots.isNotEmpty))
           TaskBatchSelectionBar(
             selectionMode: _selectionMode,
@@ -4787,6 +5831,7 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
             onExitSelectionMode: () => setState(() {
               _selectionMode = false;
               _selectedTaskIds.clear();
+              _pendingSelectionFromDuplicationId = null;
             }),
             onUndoLastShift: _desfazerUltimoDeslocamento,
             onDismissUndo: () => setState(() => _lastShiftSnapshots = const []),
@@ -4794,99 +5839,111 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
         // ── Banner de filtro de conflito ativo ───────────────────────────────
         if (widget.conflictFilterTaskIds != null)
           _buildConflictFilterBanner(hierarchicalTasks.length),
-        // ── Cabeçalho unificado ──────────────────────────────────────────────
-        Row(
-          children: [
-            // Cabeçalho da tabela
-            SizedBox(
-              width: tableW,
-              child: _buildTableHeader(
-                isMobile,
-                visibleCount: hierarchicalTasks.where((t) => t.parentId == null && !t.id.contains('_executor_') && !t.id.contains('_frota_')).length,
-                totalCount: widget.tasks.where((t) => t.parentId == null).length,
-                selectableTasks: selectableTasks,
-              ),
-            ),
-            Container(width: 1, color: Colors.grey[300]),
-            // Cabeçalho do Gantt
-            Expanded(child: _buildGanttHeader(periods, effectivePeriodWidth, effectiveTotalWidth, effectiveTodayOffset)),
-          ],
-        ),
-        // ── Corpo: único ListView vertical ───────────────────────────────────
+        // ── Barra contextual de seleção conjunta de períodos (Item 5) ────────
+        if (_selectedSegmentKeys.isNotEmpty || _groupPartialFailureBanner != null)
+          _buildGroupSegmentSelectionBar(),
+        // ── Área dividida Tabela | Gantt (overlay do split alinhado abaixo dos banners) ─
         Expanded(
-          child: ListView.builder(
-            controller: _verticalController,
-            itemCount: hierarchicalTasks.length,
-            itemBuilder: (ctx, index) {
-              if (index == 0) {
-                print('🛠️ [DEBUG-GANTT-VIEW] Renderizando primeiro item do ListView (index 0): ${hierarchicalTasks[0].tarefa}');
-              }
-              return RepaintBoundary(
-                child: _buildUnifiedRow(
-                  ctx, hierarchicalTasks[index], index, hierarchicalTasks,
-                  periods, effectivePeriodWidth, effectiveTotalWidth, effectiveTodayOffset, actualGanttW, isMobile,
-                ),
-              );
-            },
-          ),
-        ),
-        // ── Barra de Rolagem Horizontal Inferior (Sincronizada) ──────────────
-        if (hierarchicalTasks.isNotEmpty)
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Colors.grey[300]!, width: 1)),
-            ),
-            child: Row(
-              children: [
-                // ADD-01: rolagem horizontal própria da tabela quando ela está
-                // mais estreita que o conjunto de colunas.
-                tableOverflows
-                    ? SizedBox(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  // ── Cabeçalho unificado ──────────────────────────────────────────────
+                  Row(
+                    children: [
+                      // Cabeçalho da tabela
+                      SizedBox(
                         width: tableW,
-                        height: 18,
-                        child: Container(
-                          color: Colors.grey[50],
-                          child: Scrollbar(
-                            controller: _tableBottomHorizController,
-                            thumbVisibility: true,
-                            thickness: 10,
-                            radius: const Radius.circular(5),
-                            child: SingleChildScrollView(
-                              controller: _tableBottomHorizController,
-                              scrollDirection: Axis.horizontal,
-                              physics: const ClampingScrollPhysics(),
-                              child: SizedBox(width: fullTableWidth, height: 18),
-                            ),
-                          ),
+                        child: _buildTableHeader(
+                          isMobile,
+                          visibleCount: hierarchicalTasks.where((t) => t.parentId == null && !t.id.contains('_executor_') && !t.id.contains('_frota_')).length,
+                          totalCount: widget.tasks.where((t) => t.parentId == null).length,
+                          selectableTasks: selectableTasks,
                         ),
-                      )
-                    : SizedBox(width: tableW),
-                if (_splitEnabled(isMobile))
-                  Container(width: 1, height: 18, color: Colors.grey[300]),
-                Expanded(
-                  child: Container(
-                    height: 18,
-                    color: Colors.grey[50],
-                    child: Scrollbar(
-                      controller: _ganttBottomHorizController,
-                      thickness: 10,
-                      radius: const Radius.circular(5),
-                      child: SingleChildScrollView(
-                        controller: _ganttBottomHorizController,
-                        scrollDirection: Axis.horizontal,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        child: SizedBox(width: effectiveTotalWidth, height: 18),
                       ),
+                      Container(width: 1, color: Colors.grey[300]),
+                      // Cabeçalho do Gantt
+                      Expanded(child: _buildGanttHeader(periods, effectivePeriodWidth, effectiveTotalWidth, effectiveTodayOffset)),
+                    ],
+                  ),
+                  // ── Corpo: único ListView vertical ───────────────────────────────────
+                  Expanded(
+                    child: ListView.builder(
+                      controller: _verticalController,
+                      itemCount: hierarchicalTasks.length,
+                      itemBuilder: (ctx, index) {
+                        if (index == 0) {
+                          print('🛠️ [DEBUG-GANTT-VIEW] Renderizando primeiro item do ListView (index 0): ${hierarchicalTasks[0].tarefa}');
+                        }
+                        return RepaintBoundary(
+                          child: _buildUnifiedRow(
+                            ctx, hierarchicalTasks[index], index, hierarchicalTasks,
+                            periods, effectivePeriodWidth, effectiveTotalWidth, effectiveTodayOffset, actualGanttW, isMobile,
+                          ),
+                        );
+                      },
                     ),
                   ),
-                ),
-              ],
-            ),
+                  // ── Barra de Rolagem Horizontal Inferior (Sincronizada) ──────────────
+                  if (hierarchicalTasks.isNotEmpty)
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border(top: BorderSide(color: Colors.grey[300]!, width: 1)),
+                      ),
+                      child: Row(
+                        children: [
+                          // ADD-01: rolagem horizontal própria da tabela quando ela está
+                          // mais estreita que o conjunto de colunas.
+                          tableOverflows
+                              ? SizedBox(
+                                  width: tableW,
+                                  height: 18,
+                                  child: Container(
+                                    color: Colors.grey[50],
+                                    child: Scrollbar(
+                                      controller: _tableBottomHorizController,
+                                      thumbVisibility: true,
+                                      thickness: 10,
+                                      radius: const Radius.circular(5),
+                                      child: SingleChildScrollView(
+                                        controller: _tableBottomHorizController,
+                                        scrollDirection: Axis.horizontal,
+                                        physics: const ClampingScrollPhysics(),
+                                        child: SizedBox(width: fullTableWidth, height: 18),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : SizedBox(width: tableW),
+                          if (_splitEnabled(isMobile))
+                            Container(width: 1, height: 18, color: Colors.grey[300]),
+                          Expanded(
+                            child: Container(
+                              height: 18,
+                              color: Colors.grey[50],
+                              child: Scrollbar(
+                                controller: _ganttBottomHorizController,
+                                thickness: 10,
+                                radius: const Radius.circular(5),
+                                child: SingleChildScrollView(
+                                  controller: _ganttBottomHorizController,
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const AlwaysScrollableScrollPhysics(),
+                                  child: SizedBox(width: effectiveTotalWidth, height: 18),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              ..._buildSplitOverlay(isMobile),
+            ],
           ),
-      ],
-    ),
-        ..._buildSplitOverlay(isMobile),
+        ),
       ],
     );
     });
@@ -5341,6 +6398,7 @@ class _SplitQuickActions extends StatelessWidget {
   final ValueChanged<String> onFitModeChanged;
 
   const _SplitQuickActions({
+    super.key,
     required this.canShrink,
     required this.canGrow,
     required this.isCustom,

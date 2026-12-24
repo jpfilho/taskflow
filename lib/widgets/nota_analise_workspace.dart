@@ -2357,6 +2357,7 @@ class _NotaAnaliseWorkspacePresentationState
                         : math.max(0.0, outerHeight - viewInsetsBottom);
                     final isClaroAlturaCompacta = isClaroEstreito &&
                         (bodyHeight < 640.0 || viewInsetsBottom > 0);
+                    final notificador = widget.notaAtual.notificacao?.trim();
 
                     final headerContainer = Container(
                       decoration: BoxDecoration(
@@ -2380,6 +2381,20 @@ class _NotaAnaliseWorkspacePresentationState
                             isClaroEstreito: isClaroEstreito,
                             isClaroAlturaCompacta: isClaroAlturaCompacta,
                             localWidth: bodyWidth,
+                          ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              spacing.md, 0, spacing.md, spacing.xs,
+                            ),
+                            child: Text(
+                              notificador == null || notificador.isEmpty
+                                  ? 'Notificador não informado'
+                                  : 'Notificador: $notificador',
+                              style: typography.caption.copyWith(
+                                color: colors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                           _buildTabBar(
                             context,

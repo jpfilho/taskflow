@@ -100,6 +100,7 @@ class TaskViewDialog extends StatefulWidget {
         task.dataFim.month,
         task.dataFim.day,
       ),
+      clearObservacoes: true,
     );
   }
 
@@ -783,6 +784,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                             builder: (_) => TaskViewDialog(
                               task: linked,
                               onEdit: widget.onEdit,
+                              onDuplicate: widget.onDuplicate,
                               onUpdated: widget.onUpdated,
                               apoioController: _apoioController,
                             ),
@@ -805,6 +807,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                                 builder: (_) => TaskViewDialog(
                                   task: linked,
                                   onEdit: widget.onEdit,
+                                  onDuplicate: widget.onDuplicate,
                                   onUpdated: widget.onUpdated,
                                   apoioController: _apoioController,
                                 ),

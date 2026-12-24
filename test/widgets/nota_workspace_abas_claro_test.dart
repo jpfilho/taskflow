@@ -229,6 +229,39 @@ Future<BuildContext> _montarWorkspace(
 }
 
 void main() {
+  for (final width in [390.0, 1440.0]) {
+    testWidgets(
+      'Cabeçalho mostra o notificador da nota atual em ${width.toInt()} px',
+      (tester) async {
+        final notas = _criarNotasFicticias();
+        notas[0] = notas[0].copyWith(notificacao: '  Operadora fictícia  ');
+        notas[1] = notas[1].copyWith(notificacao: '   ');
+
+        await _montarWorkspace(
+          tester,
+          viewportSize: Size(width, 900),
+          notas: notas,
+          textScale: width < 600 ? 1.6 : 1,
+        );
+        final notificador = find.text('Notificador: Operadora fictícia');
+        final abas = find.byType(TabBar);
+        expect(notificador, findsOneWidget);
+        expect(
+          tester.getRect(notificador).bottom,
+          lessThanOrEqualTo(tester.getRect(abas).top),
+        );
+        expect(tester.getRect(notificador).right, lessThanOrEqualTo(width));
+
+        await tester.tap(find.byTooltip('Próxima Nota (Alt+→)'));
+        await tester.pumpAndSettle();
+
+        expect(notificador, findsNothing);
+        expect(find.text('Notificador não informado'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   group('UI-SAP-006#abas Navegação do Workspace de Notas SAP — Modo Claro', () {
     for (final width in [360.0, 390.0]) {
       testWidgets(

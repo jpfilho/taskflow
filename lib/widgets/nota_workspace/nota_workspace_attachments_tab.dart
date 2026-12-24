@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import '../../design_system/theme/taskflow_theme_extension.dart';
 import '../../design_system/foundations/tf_breakpoints.dart';
 import '../../design_system/foundations/tf_radius.dart';
@@ -18,6 +19,11 @@ import '../../services/theme_service.dart';
 import 'nota_anexo_viewer_dialog.dart';
 import 'nota_anexo_annotation_editor.dart';
 import 'nota_workspace_historico_anexos_section.dart';
+import '../../services/nota_historico_tecnico_service.dart';
+import '../../services/nota_historico_visual_service.dart';
+import '../../services/nota_sap_pdf_export_service.dart';
+import '../../utils/file_export_helper.dart';
+import 'nota_workspace_pdf_export_controls.dart';
 
 /// Filtro de tipo de anexo na barra de controle
 enum _FiltroTipoAnexo {
@@ -66,10 +72,21 @@ enum _OrdenacaoAnexo {
 }
 
 /// Aba aprimorada de Anexos e Evidências Técnicas da Nota SAP (Fase 1 + Fase 2: Inspeção e Galeria)
+typedef _AnexosExportBytes = Future<ExportResult> Function({
+  required Uint8List bytes,
+  required String filename,
+  required String mimeType,
+  String? subject,
+});
+
 class NotaWorkspaceAttachmentsTab extends StatefulWidget {
   final String notaSapId;
   final NotaSapAnaliseService service;
   final NotaSAP? nota;
+  final NotaHistoricoTecnicoService? historicoTecnicoService;
+  final NotaHistoricoVisualService? historicoVisualService;
+  final NotaSapPdfExportService? pdfExportService;
+  final _AnexosExportBytes? exportBytesFn;
   final void Function(NotaSAP notaHistorica)? onAbrirNotaHistorica;
 
   const NotaWorkspaceAttachmentsTab({
@@ -77,6 +94,10 @@ class NotaWorkspaceAttachmentsTab extends StatefulWidget {
     required this.notaSapId,
     required this.service,
     this.nota,
+    this.historicoTecnicoService,
+    this.historicoVisualService,
+    this.pdfExportService,
+    this.exportBytesFn,
     this.onAbrirNotaHistorica,
   });
 
@@ -88,6 +109,11 @@ class NotaWorkspaceAttachmentsTab extends StatefulWidget {
 class _NotaWorkspaceAttachmentsTabState
     extends State<NotaWorkspaceAttachmentsTab> {
   List<NotaSapAnexo> _anexos = [];
+  int _carregamentoAtual = 0;
+  int _exportacaoAtual = 0;
+  bool _exportando = false;
+  bool _exportacaoZip = false;
+  String? _erroExportacao;
   List<NotaSapAnexo> get _imagensAtuais =>
       _anexos.where((a) => a.tipoArquivo == NotaAnexoTipo.imagem).toList();
   bool _isLoading = true;
@@ -129,7 +155,21 @@ class _NotaWorkspaceAttachmentsTabState
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(covariant NotaWorkspaceAttachmentsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.notaSapId == widget.notaSapId) return;
+    _exportacaoAtual++;
+    _exportando = false;
+    _erroExportacao = null;
+    _anexos = [];
+    _usosNaAnalise = {};
+    _anexoSelecionado = null;
+    _carregarAnexos();
+  }
+
   Future<void> _carregarAnexos() async {
+    final carregamento = ++_carregamentoAtual;
     setState(() {
       _isLoading = true;
       _erro = null;
@@ -144,7 +184,7 @@ class _NotaWorkspaceAttachmentsTabState
       final list = futures[0] as List<NotaSapAnexo>;
       final usos = futures[1] as Map<String, List<NotaTipoVinculoEvidencia>>;
 
-      if (mounted) {
+      if (mounted && carregamento == _carregamentoAtual) {
         setState(() {
           _anexos = list;
           _usosNaAnalise = usos;
@@ -158,13 +198,116 @@ class _NotaWorkspaceAttachmentsTabState
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && carregamento == _carregamentoAtual) {
         setState(() {
           _erro = 'Não foi possível carregar os anexos: $e';
           _isLoading = false;
         });
       }
     }
+  }
+
+  Future<void> _exportarNota({required bool zip}) async {
+    final nota = widget.nota;
+    if (nota == null || nota.id != widget.notaSapId ||
+        _isLoading || _erro != null || _exportando) return;
+    final pedido = ++_exportacaoAtual;
+    final anexos = _anexos.where((anexo) => anexo.notaSapId == nota.id).toList();
+    bool vigente() => mounted && pedido == _exportacaoAtual;
+    setState(() {
+      _exportando = true;
+      _exportacaoZip = zip;
+      _erroExportacao = null;
+    });
+
+    try {
+      final historico = await (widget.historicoTecnicoService ??
+          NotaHistoricoTecnicoService()).buscarHistoricoDaSalaParaPdf(nota);
+      if (!vigente()) return;
+      final gerador = widget.pdfExportService ??
+          NotaSapPdfExportService(lerAnexo: widget.service.lerBytesAnexo);
+      final agora = DateTime.now();
+      final numero = nota.nota.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final nome = 'nota_sap_${numero}_${DateFormat('yyyyMMdd_HHmm').format(agora)}';
+      final bytes = zip
+          ? await gerador.gerarZipNotaComHistorico(
+              notaAtual: nota, historicoSala: historico, anexosNotaAtual: anexos,
+              geradoEm: agora, nomePdf: '$nome.pdf',
+            )
+          : await gerador.gerarPdfNotaComHistorico(
+              notaAtual: nota, historicoSala: historico, anexosNotaAtual: anexos,
+              geradoEm: agora,
+            );
+      if (!vigente()) return;
+      final resultado = await (widget.exportBytesFn ?? FileExportHelper.exportBytes)(
+        bytes: bytes,
+        filename: '$nome.${zip ? 'zip' : 'pdf'}',
+        mimeType: zip ? 'application/zip' : 'application/pdf',
+        subject: 'Nota SAP ${nota.nota}',
+      );
+      if (!vigente()) return;
+      if (!resultado.success) {
+        setState(() => _erroExportacao =
+            resultado.errorMessage ?? 'Não foi possível exportar o arquivo.');
+        return;
+      }
+      setState(() => _exportando = false);
+      await FileExportHelper.showExportSuccessDialog(context, resultado);
+    } on NotaHistoricoPdfException catch (erro) {
+      if (vigente()) setState(() => _erroExportacao = erro.mensagem);
+    } catch (erro) {
+      if (vigente()) {
+        debugPrint('Exportação da Nota SAP: ${erro.runtimeType}');
+        setState(() => _erroExportacao =
+            'Não foi possível gerar o relatório com os anexos. Tente novamente.');
+      }
+    } finally {
+      if (vigente() && _exportando) setState(() => _exportando = false);
+    }
+  }
+
+  Widget _controlesExportacao() {
+    final dadosInvalidos = widget.nota == null || widget.nota!.id != widget.notaSapId;
+    final podeExportar =
+        !dadosInvalidos && !_isLoading && _erro == null && !_exportando;
+    final tooltip = dadosInvalidos
+        ? 'Dados da nota indisponíveis para gerar o PDF.'
+        : _isLoading
+            ? 'Aguarde o carregamento dos anexos para exportar o PDF.'
+            : _exportando
+                ? 'Aguarde a conclusão da geração do PDF.'
+                : _erro != null
+                    ? 'Recarregue os anexos para exportar.'
+                    : 'Exportar PDF da nota e do histórico';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            NotaWorkspacePdfExportButton(
+              onPressed: podeExportar ? () => _exportarNota(zip: false) : null,
+              tooltip: tooltip,
+              gerando: _exportando && !_exportacaoZip,
+            ),
+            OutlinedButton.icon(
+              onPressed: podeExportar ? () => _exportarNota(zip: true) : null,
+              icon: const Icon(Icons.archive_outlined),
+              label: Text(_exportando && _exportacaoZip
+                  ? 'Gerando ZIP...' : 'Exportar ZIP'),
+            ),
+          ],
+        ),
+        if (_erroExportacao != null)
+          NotaWorkspacePdfExportErrorBanner(
+            mensagem: _erroExportacao!,
+            onClose: () => setState(() => _erroExportacao = null),
+            onRetry: podeExportar ? () => _exportarNota(zip: _exportacaoZip) : null,
+          ),
+      ],
+    );
   }
 
   String _formatDate(DateTime? dt) {
@@ -770,6 +913,8 @@ class _NotaWorkspaceAttachmentsTabState
             children: [
               // 1. Cabeçalho-Resumo de Evidências (Dashboard & Contadores por tipo)
               _buildCabecalhoResumo(colors, typography, spacing, constraints.maxWidth),
+              SizedBox(height: spacing.sm),
+              _controlesExportacao(),
 
               SizedBox(height: spacing.md),
 
@@ -800,6 +945,8 @@ class _NotaWorkspaceAttachmentsTabState
                         flex: 9,
                         child: widget.nota != null
                             ? NotaWorkspaceHistoricoAnexosSection(
+                                historicoTecnicoService: widget.historicoTecnicoService,
+                                historicoVisualService: widget.historicoVisualService,
                                 nota: widget.nota!,
                                 anexosAtuais: _imagensAtuais,
                                 analiseService: widget.service,
@@ -818,6 +965,8 @@ class _NotaWorkspaceAttachmentsTabState
                       _buildBotaoHistoricoMobile(colors, typography, spacing)
                     else
                       NotaWorkspaceHistoricoAnexosSection(
+                        historicoTecnicoService: widget.historicoTecnicoService,
+                        historicoVisualService: widget.historicoVisualService,
                         nota: widget.nota!,
                         anexosAtuais: _imagensAtuais,
                         analiseService: widget.service,
@@ -839,6 +988,8 @@ class _NotaWorkspaceAttachmentsTabState
                         flex: 9,
                         child: widget.nota != null
                             ? NotaWorkspaceHistoricoAnexosSection(
+                                historicoTecnicoService: widget.historicoTecnicoService,
+                                historicoVisualService: widget.historicoVisualService,
                                 nota: widget.nota!,
                                 anexosAtuais: _imagensAtuais,
                                 analiseService: widget.service,
@@ -857,6 +1008,8 @@ class _NotaWorkspaceAttachmentsTabState
                       _buildBotaoHistoricoMobile(colors, typography, spacing)
                     else
                       NotaWorkspaceHistoricoAnexosSection(
+                        historicoTecnicoService: widget.historicoTecnicoService,
+                        historicoVisualService: widget.historicoVisualService,
                         nota: widget.nota!,
                         anexosAtuais: _imagensAtuais,
                         analiseService: widget.service,
@@ -880,6 +1033,8 @@ class _NotaWorkspaceAttachmentsTabState
                       flex: 9,
                       child: widget.nota != null
                           ? NotaWorkspaceHistoricoAnexosSection(
+                              historicoTecnicoService: widget.historicoTecnicoService,
+                              historicoVisualService: widget.historicoVisualService,
                               nota: widget.nota!,
                               anexosAtuais: _imagensAtuais,
                               analiseService: widget.service,
@@ -901,6 +1056,8 @@ class _NotaWorkspaceAttachmentsTabState
                     _buildBotaoHistoricoMobile(colors, typography, spacing)
                   else
                     NotaWorkspaceHistoricoAnexosSection(
+                      historicoTecnicoService: widget.historicoTecnicoService,
+                      historicoVisualService: widget.historicoVisualService,
                       nota: widget.nota!,
                       anexosAtuais: _imagensAtuais,
                       analiseService: widget.service,
@@ -961,6 +1118,8 @@ class _NotaWorkspaceAttachmentsTabState
                       child: SingleChildScrollView(
                         controller: scrollController,
                         child: NotaWorkspaceHistoricoAnexosSection(
+                          historicoTecnicoService: widget.historicoTecnicoService,
+                          historicoVisualService: widget.historicoVisualService,
                           nota: widget.nota!,
                           anexosAtuais: _imagensAtuais,
                           analiseService: widget.service,

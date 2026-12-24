@@ -32,6 +32,7 @@ import 'common/sap_robo_sync_badge.dart';
 import 'common/sap_table_style.dart';
 
 class SIView extends StatefulWidget {
+  final String searchQuery;
   static const Key tableHorizontalScrollKey = Key('si_table_horizontal_scroll');
   static const Key tableVerticalScrollKey = Key('si_table_vertical_scroll');
   static const Key dataTableKey = Key('si_data_table');
@@ -94,6 +95,7 @@ class SIView extends StatefulWidget {
 
   const SIView({
     super.key,
+    this.searchQuery = '',
     this.siService,
     this.statusService,
     this.authService,
@@ -706,8 +708,20 @@ class _SIViewState extends State<SIView> {
     _loadSIs();
   }
 
+  @override
+  void didUpdateWidget(covariant SIView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.searchQuery.trim() == oldWidget.searchQuery.trim()) return;
+    _paginaAtual = 0;
+    _todasSIs = [];
+    _loadSIs();
+    _loadTodasSIsParaEstatisticas();
+  }
+
   Future<void> _loadSIs() async {
     final int requestId = ++_loadSIsRequestId;
+    final termo = widget.searchQuery.trim();
+    if (termo.isNotEmpty) _loadTodasSIsRequestId++;
     final int requestedLimit = _itensPorPagina;
     final int requestedOffset = _paginaAtual * _itensPorPagina;
     final String requestedOrderBy = _getSortColumnName();
@@ -758,6 +772,33 @@ class _SIViewState extends State<SIView> {
       final DateTime? requestedDataInicio = _dataInicio;
       final DateTime? requestedDataFim = _dataFim;
 
+      if (termo.isNotEmpty) {
+        final resultados = await _service.buscarSIs(
+          termo: termo,
+          filtroStatus: backendFiltroStatus,
+          filtroLocal: backendFiltroLocal,
+          filtroStatusUsuario: backendFiltroStatusUsuario,
+          dataInicio: requestedDataInicio,
+          dataFim: requestedDataFim,
+          orderBy: requestedOrderBy,
+          ascending: requestedAscending,
+        );
+        if (!mounted || requestId != _loadSIsRequestId) return;
+        final ultimaPagina = resultados.isEmpty
+            ? 0
+            : (resultados.length - 1) ~/ requestedLimit;
+        final pagina = _paginaAtual.clamp(0, ultimaPagina);
+        setState(() {
+          _paginaAtual = pagina;
+          _todasSIs = resultados;
+          _sis = resultados.skip(pagina * requestedLimit)
+              .take(requestedLimit).toList();
+          _totalSIs = resultados.length;
+          _isLoading = false;
+        });
+        _loadSIsProgramadas();
+        return;
+      }
       final sis = await _service.getAllSIs(
         filtroStatus: backendFiltroStatus,
         filtroLocal: backendFiltroLocal,
@@ -979,6 +1020,7 @@ class _SIViewState extends State<SIView> {
   }
 
   Future<void> _loadTodasSIsParaEstatisticas() async {
+    if (widget.searchQuery.trim().isNotEmpty) return;
     final int requestId = ++_loadTodasSIsRequestId;
     try {
       Set<String> baseStatusSistema = _statusDisponiveis.isNotEmpty
@@ -4987,6 +5029,8 @@ class _SIViewState extends State<SIView> {
   }
 
   Future<void> _exportarSIs() async {
+    if (widget.searchQuery.trim().isNotEmpty &&
+        (_isLoading || _falhaAoCarregarSIs)) return;
     final sisParaExportar = _todasSIs.isNotEmpty ? _todasSIs : _sis;
     const headers = [
       'Solicitação (SI)',

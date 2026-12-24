@@ -998,23 +998,31 @@ class NotaSapAnaliseService {
     'm4a',
   };
 
+  /// Lê o binário original com as permissões de download do anexo.
+  Future<Uint8List> lerBytesAnexo(NotaSapAnexo anexo) async {
+    try {
+      return await _supabase.storage
+          .from(anexo.bucketNome)
+          .download(anexo.caminhoArquivo)
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      final signedUrl = await obterUrlAssinada(anexo);
+      final resp = await http.get(Uri.parse(signedUrl))
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw Exception('Falha ao baixar anexo (HTTP ${resp.statusCode})');
+      }
+      return resp.bodyBytes;
+    }
+  }
+
   /// Faz o download explícito do anexo preservando nome e extensão originais.
   Future<void> baixarAnexo(NotaSapAnexo anexo) async {
     final filename = resolveDownloadFileName(anexo);
     final mime = mimeTypeForFileName(filename);
 
     if (kIsWeb) {
-      Uint8List bytes;
-      try {
-        bytes = await _supabase.storage.from(anexo.bucketNome).download(anexo.caminhoArquivo);
-      } catch (_) {
-        final signedUrl = await obterUrlAssinada(anexo);
-        final resp = await http.get(Uri.parse(signedUrl));
-        if (resp.statusCode < 200 || resp.statusCode >= 300) {
-          throw Exception('Falha ao baixar anexo (HTTP ${resp.statusCode})');
-        }
-        bytes = resp.bodyBytes;
-      }
+      final bytes = await lerBytesAnexo(anexo);
       downloadBytesWeb(bytes, filename, mime);
       return;
     }

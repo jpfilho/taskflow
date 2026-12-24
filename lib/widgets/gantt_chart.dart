@@ -217,6 +217,9 @@ class GanttChart extends StatefulWidget {
   /// Padrão: 19 (exibe até 18:59). Deve ser maior que [hourStart].
   final int hourEnd;
 
+  /// Autorização explícita de edição de períodos no Gantt (padrão true para preservar chamadores).
+  final bool canEdit;
+
   const GanttChart({
     super.key,
     required this.tasks,
@@ -247,6 +250,7 @@ class GanttChart extends StatefulWidget {
     this.onHourlyViewChanged,
     this.hourStart = 7,
     this.hourEnd = 19,
+    this.canEdit = true,
   });
 
   @override
@@ -1430,6 +1434,9 @@ class _GanttChartState extends State<GanttChart> {
   @override
   void didUpdateWidget(GanttChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.canEdit && !widget.canEdit) {
+      _isSegmentBeingDragged = false;
+    }
     if (widget.horizontalController != oldWidget.horizontalController) {
       _horizontalScrollController.removeListener(_syncScroll);
       _horizontalScrollController.removeListener(_onScrollChanged);
@@ -3413,6 +3420,7 @@ class _GanttChartState extends State<GanttChart> {
                                                       : conflictTooltipMessageByDayFrota,
                                                   taskService:
                                                       widget.taskService,
+                                                  canEdit: widget.canEdit,
                                                   onTasksUpdated:
                                                       widget.onTasksUpdated,
                                                   onTaskUpdated:
@@ -4050,6 +4058,7 @@ class _DraggableSegment extends StatefulWidget {
   final VoidCallback? onDragEnd;
   final ValueNotifier<int>? conflictsVersionNotifier;
   final int subSegmentIndex;
+  final bool canEdit;
 
   const _DraggableSegment({
     super.key,
@@ -4076,6 +4085,7 @@ class _DraggableSegment extends StatefulWidget {
     this.onDragStart,
     this.onDragEnd,
     this.conflictsVersionNotifier,
+    this.canEdit = true,
   });
 
   @override
@@ -4157,6 +4167,16 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   @override
   void didUpdateWidget(_DraggableSegment oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.canEdit && !widget.canEdit) {
+      _hideDayTooltipOverlay();
+      _dragStartX = null;
+      _currentStartDate = null;
+      _currentEndDate = null;
+      _originalStartDate = null;
+      _originalEndDate = null;
+      _isDragging = false;
+      _dragMode = null;
+    }
 
     // Verificar se segmento mudou (datas ou cor)
     final segmentChanged =
@@ -4209,6 +4229,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _onPanStart(DragStartDetails details) {
+    if (!widget.canEdit) return;
     _hideDayTooltipOverlay();
     final dragMode = _getDragMode(details.localPosition.dx);
     setState(() {
@@ -4223,7 +4244,10 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
-    if (_dragStartX == null || _dragMode == null || widget.taskService == null) {
+    if (!widget.canEdit ||
+        _dragStartX == null ||
+        _dragMode == null ||
+        widget.taskService == null) {
       return;
     }
 
@@ -4321,6 +4345,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _onPanEnd(DragEndDetails details) async {
+    if (!widget.canEdit) return;
     // Salvar no banco apenas quando o arrasto terminar
     if (_currentStartDate != null &&
         _currentEndDate != null &&
@@ -4525,36 +4550,38 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
         Rect.fromLTWH(0, 0, overlay.size.width, overlay.size.height),
       ),
       items: [
-        PopupMenuItem<void>(
-          child: const Row(
-            children: [
-              Icon(Icons.content_copy, size: 20),
-              SizedBox(width: 8),
-              Flexible(child: Text('Duplicar Período')),
-            ],
+        if (widget.canEdit) ...[
+          PopupMenuItem<void>(
+            child: const Row(
+              children: [
+                Icon(Icons.content_copy, size: 20),
+                SizedBox(width: 8),
+                Flexible(child: Text('Duplicar Período')),
+              ],
+            ),
+            onTap: () {
+              Future.delayed(const Duration(milliseconds: 100), () {
+                if (!mounted) return;
+                _duplicatePeriod();
+              });
+            },
           ),
-          onTap: () {
-            Future.delayed(const Duration(milliseconds: 100), () {
-              if (!mounted) return;
-              _duplicatePeriod();
-            });
-          },
-        ),
-        PopupMenuItem<void>(
-          child: const Row(
-            children: [
-              Icon(Icons.edit, size: 20),
-              SizedBox(width: 8),
-              Flexible(child: Text('Editar Período')),
-            ],
+          PopupMenuItem<void>(
+            child: const Row(
+              children: [
+                Icon(Icons.edit, size: 20),
+                SizedBox(width: 8),
+                Flexible(child: Text('Editar Período')),
+              ],
+            ),
+            onTap: () {
+              Future.delayed(const Duration(milliseconds: 100), () {
+                if (!mounted) return;
+                _showEditPeriodDialog(this.context);
+              });
+            },
           ),
-          onTap: () {
-            Future.delayed(const Duration(milliseconds: 100), () {
-              if (!mounted) return;
-              _showEditPeriodDialog(this.context);
-            });
-          },
-        ),
+        ],
         PopupMenuItem<void>(
           child: const Row(
             children: [
@@ -4570,33 +4597,35 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
             });
           },
         ),
-        const PopupMenuDivider(),
-        PopupMenuItem<void>(
-          child: const Row(
-            children: [
-              Icon(Icons.delete_outline, size: 20, color: Colors.red),
-              SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Excluir Período',
-                  style: TextStyle(color: Colors.red),
+        if (widget.canEdit) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<void>(
+            child: const Row(
+              children: [
+                Icon(Icons.delete_outline, size: 20, color: Colors.red),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Excluir Período',
+                    style: TextStyle(color: Colors.red),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+            onTap: () {
+              Future.delayed(const Duration(milliseconds: 100), () {
+                if (!mounted) return;
+                _deletePeriod(this.context);
+              });
+            },
           ),
-          onTap: () {
-            Future.delayed(const Duration(milliseconds: 100), () {
-              if (!mounted) return;
-              _deletePeriod(this.context);
-            });
-          },
-        ),
+        ],
       ],
     );
   }
 
   void _duplicatePeriod() async {
-    if (widget.taskService == null || _isMutatingPeriod) {
+    if (!widget.canEdit || widget.taskService == null || _isMutatingPeriod) {
       if (widget.taskService == null) {
         debugPrint('⚠️ TaskService é null, não é possível duplicar o segmento');
       }
@@ -4707,6 +4736,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _showEditPeriodDialog(BuildContext context) {
+    if (!widget.canEdit) return;
     DateTime newStart = widget.segment.dataInicio;
     DateTime newEnd = widget.segment.dataFim;
     // Normalizar o tipo para garantir que seja um código válido
@@ -4981,6 +5011,13 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
                 onPressed: isSaving
                     ? null
                     : () async {
+                        if (!mounted || !dialogContext.mounted) return;
+                        if (!widget.canEdit) {
+                          setDialogState(() {
+                            errorMessage = 'Seu acesso atual permite apenas consultar o período.';
+                          });
+                          return;
+                        }
                         if (widget.taskService == null || _isMutatingPeriod) {
                           return;
                         }
@@ -5189,6 +5226,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _deletePeriod(BuildContext context) {
+    if (!widget.canEdit) return;
     // Verificar se há mais de um segmento (não permitir excluir o último)
     if (widget.task.ganttSegments.length <= 1) {
       if (mounted) {
@@ -5234,7 +5272,7 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
   }
 
   void _confirmDeletePeriod() async {
-    if (widget.taskService == null || _isMutatingPeriod) {
+    if (!widget.canEdit || widget.taskService == null || _isMutatingPeriod) {
       if (widget.taskService == null) {
         debugPrint('⚠️ TaskService é null, não é possível excluir o segmento');
       }
@@ -5264,7 +5302,11 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
       );
 
       if (savedTask != null) {
-        widget.onTaskUpdated?.call(savedTask);
+        if (widget.onTaskUpdated != null) {
+          widget.onTaskUpdated!(savedTask);
+        } else {
+          widget.onTasksUpdated?.call();
+        }
         if (mounted) {
           ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
@@ -5663,12 +5705,14 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
     return Transform.translate(
       offset: Offset(currentOffset, 0),
       child: MouseRegion(
-        cursor: _isDragging ? cursorType : SystemMouseCursors.click,
+        cursor: !widget.canEdit
+            ? SystemMouseCursors.basic
+            : (_isDragging ? cursorType : SystemMouseCursors.click),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanStart: _onPanStart,
-          onPanUpdate: _onPanUpdate,
-          onPanEnd: _onPanEnd,
+          onPanStart: widget.canEdit ? _onPanStart : null,
+          onPanUpdate: widget.canEdit ? _onPanUpdate : null,
+          onPanEnd: widget.canEdit ? _onPanEnd : null,
           onLongPress: () {
             final RenderBox? renderBox =
                 context.findRenderObject() as RenderBox?;
@@ -5795,32 +5839,34 @@ class _DraggableSegmentState extends State<_DraggableSegment> {
             ),
           ),
         ),
-        Positioned(
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: _resizeHandleWidth,
-          child: Container(
-            color: Colors.transparent,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              child: Container(),
+        if (widget.canEdit) ...[
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: _resizeHandleWidth,
+            child: Container(
+              color: Colors.transparent,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Container(),
+              ),
             ),
           ),
-        ),
-        Positioned(
-          right: 0,
-          top: 0,
-          bottom: 0,
-          width: _resizeHandleWidth,
-          child: Container(
-            color: Colors.transparent,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              child: Container(),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: _resizeHandleWidth,
+            child: Container(
+              color: Colors.transparent,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Container(),
+              ),
             ),
           ),
-        ),
+        ],
         if (!_isDragging) ...[
           Positioned(
             left: 0,

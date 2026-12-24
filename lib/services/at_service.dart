@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert' show latin1, utf8;
 import '../models/at.dart';
 import 'auth_service_simples.dart';
+import '../utils/sap_text_search.dart';
 import 'centro_trabalho_service.dart';
 
 class ATService {
@@ -522,6 +523,37 @@ class ATService {
     return (
       itens: resposta.data.map(AT.fromMap).toList(),
       total: resposta.count,
+    );
+  }
+
+  Future<List<AT>> buscarATs({
+    required String termo,
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+  }) async {
+    final consulta = await _consultaATs(
+      filtroStatus: filtroStatus,
+      filtroLocal: filtroLocal,
+      filtroStatusUsuario: filtroStatusUsuario,
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+    );
+    if (consulta == null) return [];
+    final filtro = sapOrSearch(termo, 'autorz_trab');
+    final query = _ordenarATs(
+      filtro == null ? consulta.query : consulta.query.or(filtro),
+    );
+    return collectSapSearch(
+      term: termo,
+      fetch: (offset, limit) async => (await query.range(
+        offset, offset + limit - 1,
+      )).map(AT.fromMap).toList(),
+      id: (at) => at.id,
+      number: (at) => at.autorzTrab,
+      description: (at) => at.textoBreve,
     );
   }
 

@@ -495,6 +495,9 @@ class _MainScreenState extends State<MainScreen> {
   bool _isTasksLoading = true; // Flag para indicar carregamento em andamento
   List<Task> _tasksSemFiltros = []; // Tarefas sem filtros (para tela de equipes)
   Task? _selectedTask; // Tarefa selecionada para edição/deleção
+  bool _isDuplicatingTask = false;
+  String? _lastDuplicatedFromTaskId;
+  int _duplicationSelectionNonce = 0;
   Map<String, String?> _currentFilters = {}; // Filtros ativos (tela Atividades)
   bool _isFiltering = false; // Indica se os filtros estão sendo processados (feedback visual)
   Map<String, String?> _fleetFilters = {}; // Filtros da tela Frota (Regional, Divisão, Frota, Local)
@@ -1275,8 +1278,9 @@ class _MainScreenState extends State<MainScreen> {
         _tasksSemFiltros.add(newTask);
       }
 
-      // Reaplicar filtros vigentes de forma canônica
-      if (_currentFilters.isNotEmpty) {
+      // Reaplicar filtros vigentes de forma canônica (inclui busca textual)
+      final temBuscaAtiva = (_buscaPorTela[0]?.trim().isNotEmpty ?? false);
+      if (_currentFilters.isNotEmpty || temBuscaAtiva) {
         await _applyFilters(_currentFilters);
       } else {
         setState(() {
@@ -1305,17 +1309,26 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   // Atualizar apenas uma tarefa específica na lista sem recarregar tudo
-  Future<void> _updateTaskInList(String taskId) async {
+  Future<void> _updateTaskInList(String taskId, {Task? preloadedTask}) async {
+    if (taskId.trim().isEmpty && preloadedTask == null) {
+      await _recarregarAposDeslocamentoEmLote();
+      return;
+    }
     try {
-      // Buscar apenas a tarefa atualizada do banco
-      final updatedTask = await _taskService.getTaskById(taskId);
+      final effectiveId =
+          taskId.trim().isNotEmpty ? taskId : preloadedTask!.id;
+      // Usar tarefa já retornada pela persistência quando disponível ou buscar do serviço
+      final updatedTask =
+          preloadedTask ?? await _taskService.getTaskById(effectiveId);
       if (updatedTask == null) {
-        print('⚠️ Tarefa $taskId não encontrada após atualização');
+        print('⚠️ Tarefa $effectiveId não encontrada após atualização');
         return;
       }
+      if (!mounted) return;
 
       // 1. Atualizar na lista completa sem filtros (_tasksSemFiltros)
-      final semFiltroIndex = _tasksSemFiltros.indexWhere((t) => t.id == taskId);
+      final semFiltroIndex =
+          _tasksSemFiltros.indexWhere((t) => t.id == updatedTask.id);
       if (semFiltroIndex != -1) {
         _tasksSemFiltros[semFiltroIndex] = updatedTask;
       } else {
@@ -1323,17 +1336,19 @@ class _MainScreenState extends State<MainScreen> {
       }
 
       // 2. Reaplicar os filtros atuais usando a filtragem canônica completa
-      // Se houver filtros, _applyFilters garante que tarefas com multiseleção por vírgula,
-      // equipes e executores permaneçam visíveis sem sumir.
-      if (_currentFilters.isNotEmpty) {
+      final temBuscaAtiva = (_buscaPorTela[0]?.trim().isNotEmpty ?? false);
+      if (_currentFilters.isNotEmpty || temBuscaAtiva) {
         await _applyFilters(_currentFilters);
       } else {
         setState(() {
-          final index = _tasks.indexWhere((t) => t.id == taskId);
+          final index = _tasks.indexWhere((t) => t.id == updatedTask.id);
           if (index != -1) {
             _tasks[index] = updatedTask;
           } else {
             _tasks.add(updatedTask);
+          }
+          if (_selectedTask?.id == updatedTask.id) {
+            _selectedTask = updatedTask;
           }
           _tasksVersion++;
         });
@@ -2276,19 +2291,36 @@ class _MainScreenState extends State<MainScreen> {
           isLoading: _isTasksLoading,
           conflictFilterTaskIds: _conflictFilterTaskIds,
           onFilterConflictTasks: (taskIds) => _setConflictFilterTaskIds(taskIds),
-          onTaskSelected: (task) => _showTaskDetails(task),
-          onEdit: (task, {executorIdToEdit}) => _editTaskById(
-            task.id,
-            initialTabIndex: executorIdToEdit != null ? 3 : null,
-            initialExecutorIdToEdit: executorIdToEdit,
-          ),
-          onDelete: (task) => _deleteTaskById(task.id),
-          onDuplicate: (task) => _duplicateTask(task),
-          onCreateSubtask: (task) {
-            if (task.isMainTask) _createSubtask(task.id);
+          selectedTaskId: _selectedTask?.id,
+          lastDuplicatedFromTaskId: _lastDuplicatedFromTaskId,
+          duplicationSelectionNonce: _duplicationSelectionNonce,
+          onTaskSelected: (task) {
+            setState(() => _selectedTask = task);
+            _showTaskDetails(task);
           },
+          canEdit: _canEditTasks && !_isViewingOutraDivisao,
+          onEdit: (_canEditTasks && !_isViewingOutraDivisao)
+              ? (task, {executorIdToEdit}) => _editTaskById(
+                  task.id,
+                  initialTabIndex: executorIdToEdit != null ? 3 : null,
+                  initialExecutorIdToEdit: executorIdToEdit,
+                )
+              : null,
+          onDelete: (_canEditTasks && !_isViewingOutraDivisao)
+              ? (task) => _deleteTaskById(task.id)
+              : null,
+          onDuplicate: (_canEditTasks && !_isViewingOutraDivisao)
+              ? (task) => _duplicateTask(task)
+              : null,
+          onCreateSubtask: (_canEditTasks && !_isViewingOutraDivisao)
+              ? (task) {
+                  if (task.isMainTask) _createSubtask(task.id);
+                }
+              : null,
+          onTaskUpdated: (updatedTask) =>
+              _updateTaskInList(updatedTask.id, preloadedTask: updatedTask),
           onTasksUpdated: () async {
-            await _updateTaskInList('');
+            await _recarregarAposDeslocamentoEmLote();
           },
           onConflictsLoaded: () => _loadWarnings(),
           canBatchShiftDates: _canEditTasks && !_isViewingOutraDivisao,
@@ -2400,14 +2432,25 @@ class _MainScreenState extends State<MainScreen> {
             getSortValue: _getSortValue,
             tasksForConflictDetection: _tasksSemFiltros.isNotEmpty ? _tasksSemFiltros : _tasks,
             conflictService: _conflictService,
-            onEdit: (task) => _editTaskById(task.id),
-            onDelete: (task) => _deleteTaskById(task.id),
-            onDuplicate: (task) => _duplicateTask(task),
-            onCreateSubtask: (task) {
-              if (task.isMainTask) {
-                _createSubtask(task.id);
-              }
-            },
+            canEdit: _canEditTasks && !_isViewingOutraDivisao,
+            onTaskUpdated: (updatedTask) =>
+                _updateTaskInList(updatedTask.id, preloadedTask: updatedTask),
+            onEdit: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) => _editTaskById(task.id)
+                : null,
+            onDelete: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) => _deleteTaskById(task.id)
+                : null,
+            onDuplicate: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) => _duplicateTask(task)
+                : null,
+            onCreateSubtask: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) {
+                    if (task.isMainTask) {
+                      _createSubtask(task.id);
+                    }
+                  }
+                : null,
             showHourlyView: _showHourlyView,
             onHourlyViewChanged: (_) => _toggleHourlyView(),
           ),
@@ -2575,14 +2618,25 @@ class _MainScreenState extends State<MainScreen> {
               getSortValue: _getSortValue,
               tasksForConflictDetection: _tasksSemFiltros.isNotEmpty ? _tasksSemFiltros : _tasks,
               conflictService: _conflictService,
-              onEdit: (task) => _editTaskById(task.id),
-              onDelete: (task) => _deleteTaskById(task.id),
-              onDuplicate: (task) => _duplicateTask(task),
-              onCreateSubtask: (task) {
-                if (task.isMainTask) {
-                  _createSubtask(task.id);
-                }
-              },
+              canEdit: _canEditTasks && !_isViewingOutraDivisao,
+              onTaskUpdated: (updatedTask) =>
+                  _updateTaskInList(updatedTask.id, preloadedTask: updatedTask),
+              onEdit: (_canEditTasks && !_isViewingOutraDivisao)
+                  ? (task) => _editTaskById(task.id)
+                  : null,
+              onDelete: (_canEditTasks && !_isViewingOutraDivisao)
+                  ? (task) => _deleteTaskById(task.id)
+                  : null,
+              onDuplicate: (_canEditTasks && !_isViewingOutraDivisao)
+                  ? (task) => _duplicateTask(task)
+                  : null,
+              onCreateSubtask: (_canEditTasks && !_isViewingOutraDivisao)
+                  ? (task) {
+                      if (task.isMainTask) {
+                        _createSubtask(task.id);
+                      }
+                    }
+                  : null,
               expandedTasks: _expandedTasks,
               onTaskExpanded: _onTaskExpanded,
               showHourlyView: _showHourlyView,
@@ -2647,9 +2701,9 @@ class _MainScreenState extends State<MainScreen> {
           mesReferenciaProgramacao: _startDate,
         );
       case 18: // ATs
-        return const ATView();
+        return ATView(searchQuery: _searchQuery);
       case 19: // SIs
-        return const SIView();
+        return SIView(searchQuery: _searchQuery);
       case 20: // Horas
         return HorasSAPView(
           key: _horasViewKey,
@@ -2772,6 +2826,9 @@ class _MainScreenState extends State<MainScreen> {
                 getSortValue: _getSortValue,
                 tasksForConflictDetection: _tasksSemFiltros.isNotEmpty ? _tasksSemFiltros : _tasks,
                 conflictService: _conflictService,
+                canEdit: _canEditTasks && !_isViewingOutraDivisao,
+                onTaskUpdated: (updatedTask) =>
+                    _updateTaskInList(updatedTask.id, preloadedTask: updatedTask),
                 onTasksUpdated: () async {
                   print('🔄 GanttChart onTasksUpdated: Recarregando tarefas...');
                   await _loadTasks();
@@ -2787,14 +2844,22 @@ class _MainScreenState extends State<MainScreen> {
                   }
                   print('✅ Tarefas recarregadas após atualização do GanttChart');
                 },
-                onEdit: (task) => _editTaskById(task.id),
-                onDelete: (task) => _deleteTaskById(task.id),
-                onDuplicate: (task) => _duplicateTask(task),
-                onCreateSubtask: (task) {
-                  if (task.isMainTask) {
-                    _createSubtask(task.id);
-                  }
-                },
+                onEdit: (_canEditTasks && !_isViewingOutraDivisao)
+                    ? (task) => _editTaskById(task.id)
+                    : null,
+                onDelete: (_canEditTasks && !_isViewingOutraDivisao)
+                    ? (task) => _deleteTaskById(task.id)
+                    : null,
+                onDuplicate: (_canEditTasks && !_isViewingOutraDivisao)
+                    ? (task) => _duplicateTask(task)
+                    : null,
+                onCreateSubtask: (_canEditTasks && !_isViewingOutraDivisao)
+                    ? (task) {
+                        if (task.isMainTask) {
+                          _createSubtask(task.id);
+                        }
+                      }
+                    : null,
                 showHourlyView: _showHourlyView,
                 onHourlyViewChanged: (_) => _toggleHourlyView(),
               ),
@@ -3542,24 +3607,33 @@ class _MainScreenState extends State<MainScreen> {
                       getSortValue: _getSortValue,
                       tasksForConflictDetection: _tasksSemFiltros.isNotEmpty ? _tasksSemFiltros : _tasks,
                       conflictService: _conflictService,
+                      canEdit: _canEditTasks && !_isViewingOutraDivisao,
                 onTasksUpdated: () async {
                   // Não fazer nada aqui - a atualização será feita via onTaskUpdated específico
                   print('🔄 GanttChart onTasksUpdated: Atualização otimizada (sem reload completo)');
                 },
                 onTaskUpdated: (Task updatedTask) async {
-                  // Atualizar apenas a tarefa específica sem recarregar tudo
-                  print('🔄 GanttChart onTaskUpdated: Atualizando tarefa ${updatedTask.id}...');
-                  await _updateTaskInList(updatedTask.id);
-                  print('✅ Tarefa ${updatedTask.id} atualizada sem recarregar tudo');
+                  await _updateTaskInList(
+                    updatedTask.id,
+                    preloadedTask: updatedTask,
+                  );
                 },
-                      onEdit: (task) => _editTaskById(task.id),
-                      onDelete: (task) => _deleteTaskById(task.id),
-                      onDuplicate: (task) => _duplicateTask(task),
-                      onCreateSubtask: (task) {
-                        if (task.isMainTask) {
-                          _createSubtask(task.id);
-                        }
-                      },
+                      onEdit: (_canEditTasks && !_isViewingOutraDivisao)
+                          ? (task) => _editTaskById(task.id)
+                          : null,
+                      onDelete: (_canEditTasks && !_isViewingOutraDivisao)
+                          ? (task) => _deleteTaskById(task.id)
+                          : null,
+                      onDuplicate: (_canEditTasks && !_isViewingOutraDivisao)
+                          ? (task) => _duplicateTask(task)
+                          : null,
+                      onCreateSubtask: (_canEditTasks && !_isViewingOutraDivisao)
+                          ? (task) {
+                              if (task.isMainTask) {
+                                _createSubtask(task.id);
+                              }
+                            }
+                          : null,
                     ),
                   ),
                 ),
@@ -3620,6 +3694,9 @@ class _MainScreenState extends State<MainScreen> {
             getSortValue: _getSortValue,
             tasksForConflictDetection: _tasksSemFiltros.isNotEmpty ? _tasksSemFiltros : _tasks,
             conflictService: _conflictService,
+            canEdit: _canEditTasks && !_isViewingOutraDivisao,
+            onTaskUpdated: (updatedTask) =>
+                _updateTaskInList(updatedTask.id, preloadedTask: updatedTask),
             onTasksUpdated: () async {
               print('🔄 GanttChart onTasksUpdated: Recarregando tarefas...');
               await _loadTasks();
@@ -3635,14 +3712,22 @@ class _MainScreenState extends State<MainScreen> {
               }
               print('✅ Tarefas recarregadas após atualização do GanttChart');
             },
-            onEdit: (task) => _editTaskById(task.id),
-            onDelete: (task) => _deleteTaskById(task.id),
-            onDuplicate: (task) => _duplicateTask(task),
-            onCreateSubtask: (task) {
-              if (task.isMainTask) {
-                _createSubtask(task.id);
-              }
-            },
+            onEdit: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) => _editTaskById(task.id)
+                : null,
+            onDelete: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) => _deleteTaskById(task.id)
+                : null,
+            onDuplicate: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) => _duplicateTask(task)
+                : null,
+            onCreateSubtask: (_canEditTasks && !_isViewingOutraDivisao)
+                ? (task) {
+                    if (task.isMainTask) {
+                      _createSubtask(task.id);
+                    }
+                  }
+                : null,
           ),
         );
       } else if (_selectedTab == 2) {
@@ -3914,60 +3999,56 @@ class _MainScreenState extends State<MainScreen> {
 
   Future<void> _duplicateTask(Task task) async {
     if (!await _ensureCanEditTasks()) return;
-    // Normalizar as datas dos segmentos do Gantt ao duplicar
-    final normalizedSegments = task.ganttSegments.map((segment) {
-      return segment.copyWith(
-        dataInicio: DateTime(
-          segment.dataInicio.year,
-          segment.dataInicio.month,
-          segment.dataInicio.day,
-        ),
-        dataFim: DateTime(
-          segment.dataFim.year,
-          segment.dataFim.month,
-          segment.dataFim.day,
-        ),
-      );
-    }).toList();
-    
-    final duplicatedTask = task.copyWith(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      tarefa: task.tarefa,
-      dataCriacao: DateTime.now(),
-      dataAtualizacao: DateTime.now(),
-      ganttSegments: normalizedSegments,
-      // Normalizar também as datas principais da tarefa
-      dataInicio: DateTime(
-        task.dataInicio.year,
-        task.dataInicio.month,
-        task.dataInicio.day,
-      ),
-      dataFim: DateTime(
-        task.dataFim.year,
-        task.dataFim.month,
-        task.dataFim.day,
-      ),
-    );
-    
-    print('🔄 Duplicando tarefa: ${task.id.substring(0, 8)}...');
-    // debug silenciado
-    if (normalizedSegments.isNotEmpty) {
-      print('   Primeiro segmento: ${normalizedSegments.first.dataInicio.toString().substring(0, 10)} até ${normalizedSegments.first.dataFim.toString().substring(0, 10)}');
-    }
-    
-    final createdTask = await _taskService.createTask(duplicatedTask);
+    final duplicatedTask = TaskViewDialog.prepararTarefaDuplicada(task);
 
-    // Se o filtro de tarefas em conflito estiver ativo e a original estava nele, incluir a duplicada
-    if (_conflictFilterTaskIds != null && _conflictFilterTaskIds!.contains(task.id)) {
+    if (_isDuplicatingTask) return;
+    _isDuplicatingTask = true;
+    try {
+      final createdTask = await _taskService.createTask(duplicatedTask);
+      if (!mounted) return;
+
+      // Se o filtro de tarefas em conflito estiver ativo e a original estava nele, incluir a duplicada
+      if (_conflictFilterTaskIds != null &&
+          _conflictFilterTaskIds!.contains(task.id)) {
+        setState(() {
+          _conflictFilterTaskIds = {..._conflictFilterTaskIds!, createdTask.id};
+        });
+      }
+
+      // Adiciona a tarefa diretamente na base em memória e reaplica os filtros ativos
+      // sem recarregar tudo do zero (evita que a original e a duplicada sumam da visualização)
+      await _addTaskToList(createdTask.id, createdTask);
+      if (!mounted) return;
+
+      final canonicalCreated = _tasks
+              .where((t) => t.id == createdTask.id)
+              .firstOrNull ??
+          _tasksSemFiltros.where((t) => t.id == createdTask.id).firstOrNull ??
+          createdTask;
+
+      final visivelNaProgramacao =
+          _tasksForTable.any((t) => t.id == createdTask.id);
+
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
-        _conflictFilterTaskIds = {..._conflictFilterTaskIds!, createdTask.id};
+        _selectedTask = canonicalCreated;
+        _lastDuplicatedFromTaskId = task.id;
+        _duplicationSelectionNonce++;
       });
-    }
 
-    // Adiciona a tarefa diretamente na base em memória e reaplica os filtros ativos
-    // sem recarregar tudo do zero (evita que a original e a duplicada sumam da visualização)
-    await _addTaskToList(createdTask.id, createdTask);
-    _showSuccessMessage('Tarefa duplicada com sucesso!');
+      _showSuccessMessage(
+        visivelNaProgramacao
+            ? 'Tarefa duplicada com sucesso!'
+            : 'Tarefa duplicada com sucesso! Ela está oculta pelos filtros ativos.',
+      );
+    } catch (e) {
+      debugPrint('❌ Erro ao duplicar tarefa ${task.id}: $e');
+      if (mounted) {
+        _showErrorMessage('Erro ao duplicar tarefa. Tente novamente.');
+      }
+    } finally {
+      _isDuplicatingTask = false;
+    }
   }
 
   Future<void> _deleteTaskById(String taskId) async {
@@ -4190,7 +4271,9 @@ class _MainScreenState extends State<MainScreen> {
       final regionalSet    = _parseFilterSet(filters['regional']);
       final divisaoSet     = _parseFilterSet(filters['divisao']);
       final localSet       = _parseFilterSet(filters['local']);
-      final tipoSet        = _parseFilterSet(filters['tipo']);
+      final tipoSet = _parseFilterSet(filters['tipo'])
+          .map((tipo) => tipo.toLowerCase())
+          .toSet();
       final equipeSet      = _parseFilterSet(filters['equipe']);
       final executorSet    = _parseFilterSet(filters['executor']);
       final coordenadorSet = _parseFilterSet(filters['coordenador']);
@@ -4261,8 +4344,10 @@ class _MainScreenState extends State<MainScreen> {
             if (!task.locais.any((l) => localSet.any((f) => l.toLowerCase().contains(f.toLowerCase())))) return false;
           }
           if (tipoSet.isNotEmpty) {
-            final t = task.tipo.toLowerCase();
-            if (!tipoSet.any((f) => t.contains(f.toLowerCase()))) return false;
+            final tiposDaTarefa = _parseFilterSet(task.tipo);
+            if (!tiposDaTarefa.any((tipo) => tipoSet.contains(tipo.toLowerCase()))) {
+              return false;
+            }
           }
           if (equipeSet.isNotEmpty && !equipeSet.contains('todos')) {
             // 1. Associação direta à equipe (por ID ou nome na tarefa)

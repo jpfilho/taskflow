@@ -27,6 +27,7 @@ import '../services/sap_robo_sync_service.dart';
 import 'common/sap_robo_sync_badge.dart';
 
 class ATView extends StatefulWidget {
+  final String searchQuery;
   static const Key paginationBarKey = Key('at_pagination_bar');
   static const Key situationFilterGroupKey = Key('at_situation_filter_group');
   static const Key programmingFilterGroupKey =
@@ -53,6 +54,7 @@ class ATView extends StatefulWidget {
 
   const ATView({
     super.key,
+    this.searchQuery = '',
     this.atService,
     this.statusService,
     this.authService,
@@ -544,8 +546,20 @@ class _ATViewState extends State<ATView> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant ATView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.searchQuery.trim() == oldWidget.searchQuery.trim()) return;
+    _paginaAtual = 0;
+    _todasATs = [];
+    _loadATs();
+    _loadTodasATsParaEstatisticas();
+  }
+
   Future<void> _loadATs() async {
     final int requestId = ++_loadATsRequestId;
+    final termo = widget.searchQuery.trim();
+    if (termo.isNotEmpty) _loadTodasATsRequestId++;
     final int requestedLimit = _itensPorPagina;
     final int requestedOffset = _paginaAtual * _itensPorPagina;
 
@@ -597,6 +611,28 @@ class _ATViewState extends State<ATView> {
     final DateTime? requestedDataFim = periodo['fim'];
 
     try {
+      if (termo.isNotEmpty) {
+        final resultados = await _service.buscarATs(
+          termo: termo,
+          filtroStatus: backendFiltroStatus,
+          filtroLocal: backendFiltroLocal,
+          filtroStatusUsuario: backendFiltroStatusUsuario,
+          dataInicio: requestedDataInicio,
+          dataFim: requestedDataFim,
+        );
+        if (!mounted || requestId != _loadATsRequestId) return;
+        setState(() {
+          _todasATs = resultados;
+          _ats = [];
+          _totalATs = resultados.length;
+          _paginaAtual = resultados.isEmpty ? 0 : _paginaAtual.clamp(
+            0, (resultados.length - 1) ~/ requestedLimit,
+          );
+          _isLoading = false;
+        });
+        _loadATsProgramadas();
+        return;
+      }
       final resultado = await _service.getPaginaATs(
         filtroStatus: backendFiltroStatus,
         filtroLocal: backendFiltroLocal,
@@ -634,6 +670,7 @@ class _ATViewState extends State<ATView> {
   }
 
   Future<void> _loadTodasATsParaEstatisticas() async {
+    if (widget.searchQuery.trim().isNotEmpty) return;
     final int requestId = ++_loadTodasATsRequestId;
     try {
       final periodo = _calcularPeriodo();
@@ -702,13 +739,14 @@ class _ATViewState extends State<ATView> {
 
     // Listas locais re-filtradas para programadas
     List<AT> allAtsList = _filtrarPorProgramacao(_todasATs);
-    final bool usandoFiltroProgramacao = _filtroProgramacao != 'todas';
+    final usandoPaginacaoLocal = _filtroProgramacao != 'todas' ||
+        widget.searchQuery.trim().isNotEmpty;
     final int effectiveTotal =
-        usandoFiltroProgramacao ? allAtsList.length : _totalATs;
+        usandoPaginacaoLocal ? allAtsList.length : _totalATs;
     final int totalPages =
         (effectiveTotal / _itensPorPagina).ceil().clamp(1, 999999);
     final int safePage = _paginaAtual.clamp(0, totalPages - 1);
-    final List<AT> paginatedList = usandoFiltroProgramacao
+    final List<AT> paginatedList = usandoPaginacaoLocal
         ? allAtsList
             .skip(safePage * _itensPorPagina)
             .take(_itensPorPagina)
@@ -2159,7 +2197,7 @@ class _ATViewState extends State<ATView> {
                             setState(() {
                               _paginaAtual = safePage - 1;
                             });
-                            if (!usandoFiltroProgramacao) _loadATs();
+                            if (!usandoPaginacaoLocal) _loadATs();
                           }
                         : null,
                     onNextPage: canNextPage
@@ -2167,7 +2205,7 @@ class _ATViewState extends State<ATView> {
                             setState(() {
                               _paginaAtual = safePage + 1;
                             });
-                            if (!usandoFiltroProgramacao) _loadATs();
+                            if (!usandoPaginacaoLocal) _loadATs();
                           }
                         : null,
                   )
@@ -2190,7 +2228,7 @@ class _ATViewState extends State<ATView> {
                             setState(() {
                               _paginaAtual = safePage - 1;
                             });
-                            if (!usandoFiltroProgramacao) _loadATs();
+                            if (!usandoPaginacaoLocal) _loadATs();
                           }
                         : null,
                     onNextPage: canNextPage
@@ -2198,7 +2236,7 @@ class _ATViewState extends State<ATView> {
                             setState(() {
                               _paginaAtual = safePage + 1;
                             });
-                            if (!usandoFiltroProgramacao) _loadATs();
+                            if (!usandoPaginacaoLocal) _loadATs();
                           }
                         : null,
                   )
@@ -2353,7 +2391,7 @@ class _ATViewState extends State<ATView> {
                       setState(() {
                         _paginaAtual = safePage - 1;
                       });
-                      if (!usandoFiltroProgramacao) _loadATs();
+                      if (!usandoPaginacaoLocal) _loadATs();
                     }
                   : null,
               onNext: canNextPage
@@ -2361,7 +2399,7 @@ class _ATViewState extends State<ATView> {
                       setState(() {
                         _paginaAtual = safePage + 1;
                       });
-                      if (!usandoFiltroProgramacao) _loadATs();
+                      if (!usandoPaginacaoLocal) _loadATs();
                     }
                   : null,
             ),
@@ -5608,6 +5646,8 @@ class _ATViewState extends State<ATView> {
   }
 
   Future<void> _exportarATs() async {
+    if (widget.searchQuery.trim().isNotEmpty &&
+        (_isLoading || _falhaAoCarregarATs)) return;
     final baseExport = _todasATs.isNotEmpty ? _todasATs : _ats;
     final atsParaExportar = _filtrarPorProgramacao(baseExport);
     const headers = [

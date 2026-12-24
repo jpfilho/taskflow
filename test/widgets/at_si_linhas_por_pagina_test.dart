@@ -154,6 +154,27 @@ class _FakeATService implements ATService {
   }
 
   @override
+  Future<List<AT>> buscarATs({
+    required String termo,
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+  }) async {
+    final needle = termo.toLowerCase();
+    return _applyFilters(
+      filtroStatus: filtroStatus,
+      filtroLocal: filtroLocal,
+      filtroStatusUsuario: filtroStatusUsuario,
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+    ).where((item) =>
+        item.autorzTrab.toLowerCase().contains(needle) ||
+        (item.textoBreve ?? '').toLowerCase().contains(needle)).toList();
+  }
+
+  @override
   Future<List<AT>> getAllATs({
     List<String>? filtroStatus,
     List<String>? filtroLocal,
@@ -387,6 +408,29 @@ class _FakeSIService implements SIService {
       return ascending ? cmp : -cmp;
     });
     return sorted;
+  }
+
+  @override
+  Future<List<SI>> buscarSIs({
+    required String termo,
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    String? orderBy,
+    bool ascending = false,
+  }) async {
+    final needle = termo.toLowerCase();
+    return _applyFilters(
+      filtroStatus: filtroStatus,
+      filtroLocal: filtroLocal,
+      filtroStatusUsuario: filtroStatusUsuario,
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+    ).where((item) =>
+        item.solicitacao.toLowerCase().contains(needle) ||
+        (item.textoBreve ?? '').toLowerCase().contains(needle)).toList();
   }
 
   @override
@@ -818,6 +862,58 @@ Future<void> _selectRowsPerPageByKeyboard(
 }
 
 void main() {
+  testWidgets('Busca de ATs encontra um registro fora da primeira página',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await prepararCapturaR3(tester);
+    final dataset = _buildFakeATs(70);
+    final alvo = dataset.last.autorzTrab;
+    final service = _FakeATService(dataset: dataset);
+    final status = _FakeStatusService();
+    addTearDown(status.dispose);
+    Widget view(String termo) => _wrapApp(ATView(
+      atService: service, statusService: status,
+      initialCanEditTasks: false, initialViewMode: 'tabela',
+      useFilterCache: false, searchQuery: termo,
+    ));
+    await tester.pumpWidget(view(''));
+    await tester.pumpAndSettle();
+    expect(find.text(alvo), findsNothing);
+    await tester.pumpWidget(view(alvo));
+    await tester.pumpAndSettle();
+    expect(find.text(alvo), findsWidgets);
+    await tester.pumpWidget(view('SEM-CORRESPONDENCIA'));
+    await tester.pumpAndSettle();
+    expect(find.text(alvo), findsNothing);
+  });
+
+  testWidgets('Busca de SIs encontra um registro fora da primeira página',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await prepararCapturaR3(tester);
+    final dataset = _buildFakeSIs(70);
+    final alvo = dataset.last.solicitacao;
+    final service = _FakeSIService(dataset: dataset);
+    final status = _FakeStatusService();
+    addTearDown(status.dispose);
+    Widget view(String termo) => _wrapApp(SIView(
+      siService: service, statusService: status,
+      initialModoVisualizacao: 'tabela',
+      canEditTasksOverride: false, enableFilterCache: false,
+      searchQuery: termo,
+    ));
+    await tester.pumpWidget(view('SEM-CORRESPONDENCIA'));
+    await tester.pumpAndSettle();
+    expect(find.text(alvo), findsNothing);
+    await tester.pumpWidget(view(alvo));
+    await tester.pumpAndSettle();
+    expect(find.text(alvo), findsWidgets);
+  });
+
   group('ATView - Linhas por página', () {
     testWidgets('aguarda filtros e distingue falha de consulta de lista vazia', (
       tester,

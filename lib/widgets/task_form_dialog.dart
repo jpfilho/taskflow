@@ -2261,6 +2261,30 @@ class _TaskFormDialogState extends State<TaskFormDialog>
         colors.background != ThemeService.axiaOffWhite;
   }
 
+  Offset _clampDragOffset(
+    Offset raw, {
+    required Size screenSize,
+    required double availableHeight,
+    required double dialogWidth,
+    required double dialogMaxHeight,
+    required EdgeInsets insetPadding,
+  }) {
+    final effectiveWidth = math.min(
+      dialogWidth,
+      math.max(0.0, screenSize.width - insetPadding.horizontal),
+    );
+    final effectiveHeight = math.min(
+      dialogMaxHeight,
+      math.max(0.0, availableHeight - insetPadding.vertical),
+    );
+    final maxDx = math.max(0.0, (screenSize.width - effectiveWidth) / 2.0);
+    final maxDy = math.max(0.0, (availableHeight - effectiveHeight) / 2.0);
+    return Offset(
+      raw.dx.clamp(-maxDx, maxDx).toDouble(),
+      raw.dy.clamp(-maxDy, maxDy).toDouble(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.tfColors;
@@ -2296,25 +2320,36 @@ class _TaskFormDialogState extends State<TaskFormDialog>
       vertical: isCompactHeight ? 12 : 14,
     );
     final basicSectionGap = isCompactHeight ? 10.0 : 12.0;
+    final dialogInsetPadding = isClaro
+        ? EdgeInsets.symmetric(
+            horizontal: isMobile ? spacing.sm : spacing.xxl,
+            vertical: (isMobile || isKeyboardOpen) ? spacing.md : spacing.xxl,
+          )
+        : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0);
+    final dialogMaxHeight = isClaro
+        ? availableHeight * (isKeyboardOpen ? 0.96 : 0.92)
+        : screenSize.height * 0.92;
+    Offset clampDrag(Offset offset) => _clampDragOffset(
+          offset,
+          screenSize: screenSize,
+          availableHeight: availableHeight,
+          dialogWidth: dialogWidth,
+          dialogMaxHeight: dialogMaxHeight,
+          insetPadding: dialogInsetPadding,
+        );
+    final effectiveDragOffset = isMobile ? Offset.zero : clampDrag(_dragOffset);
 
     return Dialog(
-      insetPadding: isClaro
-          ? EdgeInsets.symmetric(
-              horizontal: isMobile ? spacing.sm : spacing.xxl,
-              vertical: (isMobile || isKeyboardOpen) ? spacing.md : spacing.xxl,
-            )
-          : const EdgeInsets.symmetric(horizontal: 40.0, vertical: 24.0),
+      insetPadding: dialogInsetPadding,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       elevation: 0,
       backgroundColor: Colors.transparent,
       child: Transform.translate(
-        offset: isMobile ? Offset.zero : _dragOffset,
+        offset: effectiveDragOffset,
         child: Container(
           width: dialogWidth,
           constraints: BoxConstraints(
-            maxHeight: isClaro
-                ? availableHeight * (isKeyboardOpen ? 0.96 : 0.92)
-                : screenSize.height * 0.92,
+            maxHeight: dialogMaxHeight,
             maxWidth: (isClaro && isMobile)
                 ? screenSize.width
                 : screenSize.width * 0.95,
@@ -2385,7 +2420,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     ? null
                     : (details) {
                         setState(() {
-                          _dragOffset += details.delta;
+                          _dragOffset = clampDrag(clampDrag(_dragOffset) + details.delta);
                         });
                       },
                 child: MouseRegion(
@@ -4394,11 +4429,12 @@ class _TaskFormDialogState extends State<TaskFormDialog>
     final colors = context.tfColors;
     return InkWell(
       onTap: () async {
-        final date = await showDatePicker(
+        final date = await showTFDataUnicaPicker(
           context: context,
           initialDate: value,
           firstDate: DateTime(2020),
           lastDate: DateTime(2030),
+          helpText: 'Selecione $label',
         );
         if (date != null) onChanged(date);
       },
@@ -5998,6 +6034,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                           d.day,
                           segment.dataInicio.hour,
                           segment.dataInicio.minute,
+                          segment.dataInicio.second,
+                          segment.dataInicio.millisecond,
+                          segment.dataInicio.microsecond,
                         );
                     DateTime withEndTime(DateTime d) => DateTime(
                           d.year,
@@ -6005,6 +6044,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                           d.day,
                           segment.dataFim.hour,
                           segment.dataFim.minute,
+                          segment.dataFim.second,
+                          segment.dataFim.millisecond,
+                          segment.dataFim.microsecond,
                         );
                     periods[periodIndex] = segment.copyWith(
                       dataInicio: withStartTime(ranges.first.start),
@@ -6667,6 +6709,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                           d.day,
                           segment.dataInicio.hour,
                           segment.dataInicio.minute,
+                          segment.dataInicio.second,
+                          segment.dataInicio.millisecond,
+                          segment.dataInicio.microsecond,
                         );
                     DateTime withEndTime(DateTime d) => DateTime(
                           d.year,
@@ -6674,6 +6719,9 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                           d.day,
                           segment.dataFim.hour,
                           segment.dataFim.minute,
+                          segment.dataFim.second,
+                          segment.dataFim.millisecond,
+                          segment.dataFim.microsecond,
                         );
                     periods[periodIndex] = segment.copyWith(
                       dataInicio: withStartTime(ranges.first.start),
@@ -6847,13 +6895,24 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                     isClaro &&
                     constraints.maxWidth <
                         (effectiveTextScale >= 1.3 ? 440.0 : 340.0);
+                DateTime preserveTime(DateTime picked, DateTime previous) =>
+                    DateTime(
+                      picked.year,
+                      picked.month,
+                      picked.day,
+                      previous.hour,
+                      previous.minute,
+                      previous.second,
+                      previous.millisecond,
+                      previous.microsecond,
+                    );
                 final dataIdaField = _buildDateField(
                   'Data de Ida',
                   segment.dataInicio,
                   (date) {
                     setState(() {
                       _ganttSegments[index] = segment.copyWith(
-                        dataInicio: date,
+                        dataInicio: preserveTime(date, segment.dataInicio),
                       );
                       // Atualizar dataInicio da tarefa
                       if (_ganttSegments.isNotEmpty) {
@@ -6872,7 +6931,7 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                   (date) {
                     setState(() {
                       _ganttSegments[index] = segment.copyWith(
-                        dataFim: date,
+                        dataFim: preserveTime(date, segment.dataFim),
                       );
                       // Atualizar dataFim da tarefa
                       if (_ganttSegments.isNotEmpty) {
@@ -6896,14 +6955,26 @@ class _TaskFormDialogState extends State<TaskFormDialog>
                             onMultiChanged: (ranges) {
                               setState(() {
                                 _ganttSegments[index] = segment.copyWith(
-                                  dataInicio: ranges.first.start,
-                                  dataFim: ranges.first.end,
+                                  dataInicio: preserveTime(
+                                    ranges.first.start,
+                                    segment.dataInicio,
+                                  ),
+                                  dataFim: preserveTime(
+                                    ranges.first.end,
+                                    segment.dataFim,
+                                  ),
                                 );
                                 for (final extra in ranges.skip(1)) {
                                   _ganttSegments.add(
                                     GanttSegment(
-                                      dataInicio: extra.start,
-                                      dataFim: extra.end,
+                                      dataInicio: preserveTime(
+                                        extra.start,
+                                        segment.dataInicio,
+                                      ),
+                                      dataFim: preserveTime(
+                                        extra.end,
+                                        segment.dataFim,
+                                      ),
                                       label: segment.label,
                                       tipo: segment.tipo,
                                       tipoPeriodo: segment.tipoPeriodo,

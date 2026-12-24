@@ -7,13 +7,137 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/task.dart';
 import '../services/task_service.dart';
 import '../utils/conflict_detection.dart';
 import 'common/taskflow_tooltip.dart';
 import 'gantt_chart.dart' show GanttPeriod;
-import '../design_system/components/inputs/tf_date_range_picker.dart';
+import '../design_system/taskflow_design_system.dart';
+
+/// Chave estável de identificação de um período no Gantt.
+/// Evita acoplar seleção múltipla a índices voláteis da lista de segmentos.
+class GanttSegmentSelectionKey {
+  final String taskId;
+  final String label;
+  final String tipo;
+  final String tipoPeriodo;
+  final DateTime dataInicio;
+  final DateTime dataFim;
+  final int occurrenceIndex;
+  final int subSegmentIndex;
+
+  GanttSegmentSelectionKey({
+    required this.taskId,
+    required this.label,
+    required this.tipo,
+    required this.tipoPeriodo,
+    required DateTime dataInicio,
+    required DateTime dataFim,
+    this.occurrenceIndex = 0,
+    this.subSegmentIndex = 0,
+  }) : dataInicio = DateTime(dataInicio.year, dataInicio.month, dataInicio.day),
+       dataFim = DateTime(dataFim.year, dataFim.month, dataFim.day);
+
+  static bool _matchesSignature(GanttSegment a, GanttSegment b) {
+    return a.label == b.label &&
+        a.tipo == b.tipo &&
+        a.tipoPeriodo == b.tipoPeriodo &&
+        a.dataInicio.year == b.dataInicio.year &&
+        a.dataInicio.month == b.dataInicio.month &&
+        a.dataInicio.day == b.dataInicio.day &&
+        a.dataFim.year == b.dataFim.year &&
+        a.dataFim.month == b.dataFim.month &&
+        a.dataFim.day == b.dataFim.day;
+  }
+
+  factory GanttSegmentSelectionKey.fromTaskSegment(
+    Task task,
+    int segmentIndex, {
+    int subSegmentIndex = 0,
+  }) {
+    final seg = task.ganttSegments[segmentIndex];
+    var occurrence = 0;
+    for (var i = 0; i < segmentIndex; i++) {
+      if (_matchesSignature(task.ganttSegments[i], seg)) {
+        occurrence++;
+      }
+    }
+    return GanttSegmentSelectionKey(
+      taskId: task.id,
+      label: seg.label,
+      tipo: seg.tipo,
+      tipoPeriodo: seg.tipoPeriodo,
+      dataInicio: seg.dataInicio,
+      dataFim: seg.dataFim,
+      occurrenceIndex: occurrence,
+      subSegmentIndex: subSegmentIndex,
+    );
+  }
+
+  int? resolveSegmentIndex(Task task) {
+    if (task.id != taskId) return null;
+    var occurrence = 0;
+    for (var i = 0; i < task.ganttSegments.length; i++) {
+      final seg = task.ganttSegments[i];
+      final same =
+          seg.label == label &&
+          seg.tipo == tipo &&
+          seg.tipoPeriodo == tipoPeriodo &&
+          seg.dataInicio.year == dataInicio.year &&
+          seg.dataInicio.month == dataInicio.month &&
+          seg.dataInicio.day == dataInicio.day &&
+          seg.dataFim.year == dataFim.year &&
+          seg.dataFim.month == dataFim.month &&
+          seg.dataFim.day == dataFim.day;
+      if (same) {
+        if (occurrence == occurrenceIndex) return i;
+        occurrence++;
+      }
+    }
+    return null;
+  }
+
+  GanttSegmentSelectionKey shiftedByDays(int deltaDays) {
+    return GanttSegmentSelectionKey(
+      taskId: taskId,
+      label: label,
+      tipo: tipo,
+      tipoPeriodo: tipoPeriodo,
+      dataInicio: DateTime(dataInicio.year, dataInicio.month, dataInicio.day + deltaDays),
+      dataFim: DateTime(dataFim.year, dataFim.month, dataFim.day + deltaDays),
+      occurrenceIndex: occurrenceIndex,
+      subSegmentIndex: subSegmentIndex,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is GanttSegmentSelectionKey &&
+        other.taskId == taskId &&
+        other.label == label &&
+        other.tipo == tipo &&
+        other.tipoPeriodo == tipoPeriodo &&
+        other.dataInicio == dataInicio &&
+        other.dataFim == dataFim &&
+        other.occurrenceIndex == occurrenceIndex &&
+        other.subSegmentIndex == subSegmentIndex;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        taskId,
+        label,
+        tipo,
+        tipoPeriodo,
+        dataInicio,
+        dataFim,
+        occurrenceIndex,
+        subSegmentIndex,
+      );
+}
 
 /// Detalhes estruturados de conflito de agenda em um dia específico.
 class DayConflictDetails {
@@ -83,6 +207,17 @@ class GanttSegmentWidget extends StatefulWidget {
   })? onAcceptConflict;
   final bool isConflictFilterActive;
   final int subSegmentIndex;
+  final bool isMultiSelected;
+  final bool isInMultiDragGroup;
+  final int groupDragPreviewDeltaDays;
+  final String? multiSelectionKeySuffix;
+  final void Function(bool additive)? onToggleMultiSelect;
+  final VoidCallback? onGroupDragStart;
+  final void Function(int deltaDays)? onGroupDragUpdate;
+  final void Function(int deltaDays)? onGroupDragEnd;
+  final int overlapCount;
+  final VoidCallback? onOverlapBadgeTap;
+  final bool canEdit;
 
   const GanttSegmentWidget({
     super.key,
@@ -116,6 +251,17 @@ class GanttSegmentWidget extends StatefulWidget {
     this.onFilterConflictWithContext,
     this.onAcceptConflict,
     this.isConflictFilterActive = false,
+    this.isMultiSelected = false,
+    this.isInMultiDragGroup = false,
+    this.groupDragPreviewDeltaDays = 0,
+    this.multiSelectionKeySuffix,
+    this.onToggleMultiSelect,
+    this.onGroupDragStart,
+    this.onGroupDragUpdate,
+    this.onGroupDragEnd,
+    this.overlapCount = 1,
+    this.onOverlapBadgeTap,
+    this.canEdit = true,
   });
 
   @override
@@ -126,12 +272,16 @@ enum _DragMode { move, resizeStart, resizeEnd }
 
 class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   double? _dragStartX;
+  double? _pointerDownLocalX;
   DateTime? _originalStartDate;
   DateTime? _originalEndDate;
   DateTime? _currentStartDate;
   DateTime? _currentEndDate;
   bool _isDragging = false;
+  bool _isGroupDragging = false;
+  int _lastGroupDragDelta = 0;
   bool _pendingConfirmation = false; // bloqueia drag enquanto aguarda confirmação
+  bool _isMutatingPeriod = false;
   _DragMode? _dragMode;
   static const double _resizeHandleWidth = 8.0;
   OverlayEntry? _dayTooltipOverlay;
@@ -309,6 +459,21 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   @override
   void didUpdateWidget(GanttSegmentWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.canEdit && !widget.canEdit) {
+      _hideDayTooltipOverlay();
+      _hideConfirmationOverlay();
+      _dragStartX = null;
+      _pointerDownLocalX = null;
+      _currentStartDate = null;
+      _currentEndDate = null;
+      _originalStartDate = null;
+      _originalEndDate = null;
+      _isDragging = false;
+      _isGroupDragging = false;
+      _lastGroupDragDelta = 0;
+      _pendingConfirmation = false;
+      _dragMode = null;
+    }
     final segmentChanged =
         oldWidget.segment.dataInicio != widget.segment.dataInicio ||
         oldWidget.segment.dataFim != widget.segment.dataFim ||
@@ -343,30 +508,92 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
     if (widget.segment.tipoPeriodo?.toUpperCase() == 'DESLOCAMENTO') {
       return _DragMode.move;
     }
-    if (x < _resizeHandleWidth) return _DragMode.resizeStart;
-    if (x > widget.barWidth - _resizeHandleWidth) return _DragMode.resizeEnd;
+    final effectiveHandle = math.min(_resizeHandleWidth, widget.barWidth * 0.22);
+    if (x < effectiveHandle) return _DragMode.resizeStart;
+    if (x > widget.barWidth - effectiveHandle) return _DragMode.resizeEnd;
     return _DragMode.move;
   }
 
+  void _onPanDown(DragDownDetails details) {
+    _pointerDownLocalX = details.localPosition.dx;
+  }
+
+  void _onPanCancel() {
+    _pointerDownLocalX = null;
+  }
+
   void _onPanStart(DragStartDetails details) {
+    if (!widget.canEdit) return;
     _hideDayTooltipOverlay();
-    final dragMode = _getDragMode(details.localPosition.dx);
+    final initialX = _pointerDownLocalX ?? details.localPosition.dx;
+    final dragMode = _getDragMode(initialX);
+    final useGroupDrag =
+        dragMode == _DragMode.move &&
+        widget.isInMultiDragGroup &&
+        widget.onGroupDragUpdate != null &&
+        widget.onGroupDragEnd != null;
     setState(() {
-      _dragStartX = details.localPosition.dx;
+      _dragStartX = initialX;
       _originalStartDate = widget.segment.dataInicio;
       _originalEndDate = widget.segment.dataFim;
       _isDragging = true;
+      _isGroupDragging = useGroupDrag;
+      _lastGroupDragDelta = 0;
       _dragMode = dragMode;
     });
+    if (useGroupDrag) {
+      widget.onGroupDragStart?.call();
+    }
     widget.onDragStart?.call();
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
-    if (_dragStartX == null || _dragMode == null || widget.taskService == null)
+    if (!widget.canEdit ||
+        _dragStartX == null ||
+        _dragMode == null ||
+        widget.taskService == null)
       return;
 
     final deltaX = details.localPosition.dx - _dragStartX!;
     final daysDelta = deltaX / widget.dayWidth;
+
+    if (_isGroupDragging) {
+      if (!daysDelta.isFinite) return;
+      final candidate = daysDelta.abs() < 0.5 ? 0 : daysDelta.round();
+      if (candidate != 0 &&
+          _originalStartDate != null &&
+          _originalEndDate != null &&
+          widget.periods.isNotEmpty) {
+        final shiftedStart = DateTime(
+          _originalStartDate!.year,
+          _originalStartDate!.month,
+          _originalStartDate!.day + candidate,
+        );
+        final shiftedEnd = DateTime(
+          _originalEndDate!.year,
+          _originalEndDate!.month,
+          _originalEndDate!.day + candidate,
+        );
+        final minStart = DateTime(
+          widget.periods.first.start.year,
+          widget.periods.first.start.month,
+          widget.periods.first.start.day,
+        );
+        final maxEnd = DateTime(
+          widget.periods.last.end.year,
+          widget.periods.last.end.month,
+          widget.periods.last.end.day,
+        );
+        if (shiftedStart.isBefore(minStart) || shiftedEnd.isAfter(maxEnd)) {
+          return;
+        }
+      }
+      if (candidate != _lastGroupDragDelta) {
+        _lastGroupDragDelta = candidate;
+        widget.onGroupDragUpdate?.call(candidate);
+      }
+      return;
+    }
 
     if (_dragMode == _DragMode.move && daysDelta.abs() < 0.5) return;
 
@@ -436,6 +663,24 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   }
 
   void _onPanEnd(DragEndDetails details) {
+    _pointerDownLocalX = null;
+    if (!widget.canEdit) return;
+    if (_isGroupDragging) {
+      final finalDelta = _lastGroupDragDelta;
+      setState(() {
+        _isDragging = false;
+        _isGroupDragging = false;
+        _lastGroupDragDelta = 0;
+        _dragStartX = null;
+        _dragMode = null;
+        _originalStartDate = null;
+        _originalEndDate = null;
+      });
+      widget.onGroupDragEnd?.call(finalDelta);
+      widget.onDragEnd?.call();
+      return;
+    }
+
     final capturedStart = _currentStartDate;
     final capturedEnd = _currentEndDate;
     final hasMoved = capturedStart != null &&
@@ -468,7 +713,9 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   }
 
   Future<void> _saveChanges() async {
-    if (_currentStartDate == null || _currentEndDate == null ||
+    if (!widget.canEdit ||
+        _currentStartDate == null ||
+        _currentEndDate == null ||
         widget.taskService == null) return;
     try {
       final normalizedStart = DateTime(
@@ -544,11 +791,21 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
           dataAtualizacao: DateTime.now(),
         );
         final savedTask = await widget.taskService!.updateTask(widget.task.id, updatedTask);
-        if (savedTask != null) {
-          widget.onTaskUpdated?.call(savedTask);
-        } else {
-          widget.onTasksUpdated?.call();
+        if (savedTask == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('Não foi possível salvar o período. Tente novamente.'),
+                  backgroundColor: Colors.red,
+                  duration: Duration(seconds: 3),
+                ),
+              );
+          }
+          return;
         }
+        widget.onTaskUpdated?.call(savedTask);
       }
 
       _hideConfirmationOverlay();
@@ -566,7 +823,9 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
           ),
         );
       }
-      widget.onTasksUpdated?.call();
+      if (isExecutorRow) {
+        widget.onTasksUpdated?.call();
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -599,32 +858,40 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
         Rect.fromLTWH(0, 0, overlay.size.width, overlay.size.height),
       ),
       items: [
-        PopupMenuItem<void>(
-          child: const Row(
-            children: [
-              Icon(Icons.content_copy, size: 20),
-              SizedBox(width: 8),
-              Text('Duplicar Período'),
-            ],
+        if (widget.canEdit) ...[
+          PopupMenuItem<void>(
+            child: const Row(
+              children: [
+                Icon(Icons.content_copy, size: 20),
+                SizedBox(width: 8),
+                Text('Duplicar Período'),
+              ],
+            ),
+            onTap: () => Future.delayed(
+              const Duration(milliseconds: 100),
+              () {
+                if (!mounted) return;
+                _duplicatePeriod();
+              },
+            ),
           ),
-          onTap: () => Future.delayed(
-            const Duration(milliseconds: 100),
-            () => _duplicatePeriod(),
+          PopupMenuItem<void>(
+            child: const Row(
+              children: [
+                Icon(Icons.edit, size: 20),
+                SizedBox(width: 8),
+                Text('Editar Período'),
+              ],
+            ),
+            onTap: () => Future.delayed(
+              const Duration(milliseconds: 100),
+              () {
+                if (!mounted) return;
+                _showEditPeriodDialog(this.context);
+              },
+            ),
           ),
-        ),
-        PopupMenuItem<void>(
-          child: const Row(
-            children: [
-              Icon(Icons.edit, size: 20),
-              SizedBox(width: 8),
-              Text('Editar Período'),
-            ],
-          ),
-          onTap: () => Future.delayed(
-            const Duration(milliseconds: 100),
-            () => _showEditPeriodDialog(context),
-          ),
-        ),
+        ],
         PopupMenuItem<void>(
           child: const Row(
             children: [
@@ -635,29 +902,37 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
           ),
           onTap: () => Future.delayed(
             const Duration(milliseconds: 100),
-            () => _showSegmentDetails(context),
+            () {
+              if (!mounted) return;
+              _showSegmentDetails(this.context);
+            },
           ),
         ),
-        const PopupMenuDivider(),
-        PopupMenuItem<void>(
-          child: const Row(
-            children: [
-              Icon(Icons.delete_outline, size: 20, color: Colors.red),
-              SizedBox(width: 8),
-              Text('Excluir Período', style: TextStyle(color: Colors.red)),
-            ],
+        if (widget.canEdit) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<void>(
+            child: const Row(
+              children: [
+                Icon(Icons.delete_outline, size: 20, color: Colors.red),
+                SizedBox(width: 8),
+                Text('Excluir Período', style: TextStyle(color: Colors.red)),
+              ],
+            ),
+            onTap: () => Future.delayed(
+              const Duration(milliseconds: 100),
+              () {
+                if (!mounted) return;
+                _deletePeriod(this.context);
+              },
+            ),
           ),
-          onTap: () => Future.delayed(
-            const Duration(milliseconds: 100),
-            () => _deletePeriod(context),
-          ),
-        ),
+        ],
       ],
     );
   }
 
   Future<void> _duplicatePeriod() async {
-    if (widget.taskService == null) return;
+    if (!widget.canEdit || widget.taskService == null) return;
     final duration =
         widget.segment.dataFim.difference(widget.segment.dataInicio).inDays + 1;
     final normalizedEnd = DateTime(
@@ -712,6 +987,7 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   }
 
   void _showEditPeriodDialog(BuildContext context) {
+    if (!widget.canEdit) return;
     DateTime newStart = widget.segment.dataInicio;
     DateTime newEnd = widget.segment.dataFim;
     String selectedTipo = widget.segment.tipo.toUpperCase().trim();
@@ -749,203 +1025,336 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
       {'codigo': 'DESLOCAMENTO', 'descricao': 'Deslocamento'},
     ];
 
+    bool isSaving = false;
+    String? errorMessage;
+
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Editar Período'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Segmento: ${widget.segment.label}'),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedTipo,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo do Segmento',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                  items: tiposSegmento
-                      .map(
-                        (t) => DropdownMenuItem<String>(
-                          value: t['codigo'] as String,
-                          child: Text('${t['codigo']} - ${t['descricao']}'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final tfColors = dialogContext.tfColors;
+          return AlertDialog(
+            title: const Text('Editar Período'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Segmento: ${widget.segment.label}'),
+                  if (errorMessage != null) ...[
+                    const SizedBox(height: 12),
+                    Semantics(
+                      liveRegion: true,
+                      child: Container(
+                        key: const ValueKey('edit-period-error-banner'),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tfColors.dangerBackground,
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                          border: Border.all(color: tfColors.danger),
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => selectedTipo = v);
-                  },
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedTipoPeriodo,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo de Período',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                  items: tiposPeriodo
-                      .map(
-                        (t) => DropdownMenuItem<String>(
-                          value: t['codigo'] as String,
-                          child: Text('${t['codigo']} - ${t['descricao']}'),
+                        child: Text(
+                          errorMessage!,
+                          style: dialogContext.tfTypography.bodySmall.copyWith(
+                            color: tfColors.danger,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null)
-                      setDialogState(() {
-                        selectedTipoPeriodo = v;
-                        if (v == 'DESLOCAMENTO' && newEnd.isBefore(newStart)) newEnd = newStart;
-                      });
-                  },
-                ),
-                const SizedBox(height: 16),
-                if (selectedTipoPeriodo == 'EXECUCAO' ||
-                    selectedTipoPeriodo == 'PLANEJAMENTO')
-                  ListTile(
-                    title: const Text('Período'),
-                    subtitle: Text(
-                      '${newStart.day}/${newStart.month}/${newStart.year} - ${newEnd.day}/${newEnd.month}/${newEnd.year}',
-                    ),
-                    trailing: const Icon(Icons.date_range),
-                    onTap: () async {
-                      final dr = await showTFDateRangePicker(
-                        context: context,
-                        initialDateRange: DateTimeRange(
-                          start: newStart,
-                          end: newEnd,
-                        ),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2030),
-                      );
-                      if (dr != null)
-                        setDialogState(() {
-                          newStart = dr.start;
-                          newEnd = dr.end;
-                        });
-                    },
-                  )
-                else
-                  Column(
-                    children: [
-                      ListTile(
-                        title: const Text('Data de Ida'),
-                        subtitle: Text(
-                          '${newStart.day}/${newStart.month}/${newStart.year}',
-                        ),
-                        trailing: const Icon(Icons.calendar_today),
-                        onTap: () async {
-                          final d = await showDatePicker(
-                            context: context,
-                            initialDate: newStart,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime(2030),
-                          );
-                          if (d != null) setDialogState(() => newStart = d);
-                        },
                       ),
-                      ListTile(
-                        title: const Text('Data de Volta'),
-                        subtitle: Text(
-                          '${newEnd.day}/${newEnd.month}/${newEnd.year}',
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedTipo,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo do Segmento',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    items: tiposSegmento
+                        .map(
+                          (t) => DropdownMenuItem<String>(
+                            value: t['codigo'] as String,
+                            child: Text(
+                              '${t['codigo']} - ${t['descricao']}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: isSaving
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setDialogState(() {
+                                selectedTipo = v;
+                                errorMessage = null;
+                              });
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedTipoPeriodo,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo de Período',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    items: tiposPeriodo
+                        .map(
+                          (t) => DropdownMenuItem<String>(
+                            value: t['codigo'] as String,
+                            child: Text(
+                              '${t['codigo']} - ${t['descricao']}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: isSaving
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setDialogState(() {
+                                selectedTipoPeriodo = v;
+                                errorMessage = null;
+                                if (v == 'DESLOCAMENTO' &&
+                                    newEnd.isBefore(newStart)) {
+                                  newEnd = newStart;
+                                }
+                              });
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 16),
+                  if (selectedTipoPeriodo == 'EXECUCAO' ||
+                      selectedTipoPeriodo == 'PLANEJAMENTO')
+                    ListTile(
+                      title: const Text('Período'),
+                      subtitle: Text(
+                        '${newStart.day}/${newStart.month}/${newStart.year} - ${newEnd.day}/${newEnd.month}/${newEnd.year}',
+                      ),
+                      trailing: const Icon(Icons.date_range),
+                      onTap: isSaving
+                          ? null
+                          : () async {
+                              final dr = await showTFDateRangePicker(
+                                context: dialogContext,
+                                initialDateRange: DateTimeRange(
+                                  start: newStart,
+                                  end: newEnd,
+                                ),
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2030),
+                              );
+                              if (!dialogContext.mounted) return;
+                              if (dr != null) {
+                                setDialogState(() {
+                                  newStart = dr.start;
+                                  newEnd = dr.end;
+                                  errorMessage = null;
+                                });
+                              }
+                            },
+                    )
+                  else
+                    Column(
+                      children: [
+                        ListTile(
+                          title: const Text('Data de Ida'),
+                          subtitle: Text(
+                            '${newStart.day}/${newStart.month}/${newStart.year}',
+                          ),
+                          trailing: const Icon(Icons.calendar_today),
+                          onTap: isSaving
+                              ? null
+                              : () async {
+                                  final d = await showDatePicker(
+                                    context: dialogContext,
+                                    initialDate: newStart,
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2030),
+                                  );
+                                  if (!dialogContext.mounted) return;
+                                  if (d != null) {
+                                    setDialogState(() {
+                                      newStart = d;
+                                      if (newEnd.isBefore(newStart)) {
+                                        newEnd = newStart;
+                                      }
+                                      errorMessage = null;
+                                    });
+                                  }
+                                },
                         ),
-                        trailing: const Icon(Icons.calendar_today),
-                        onTap: () async {
-                          final d = await showDatePicker(
-                            context: context,
-                            initialDate: newEnd,
-                            firstDate: newStart,
-                            lastDate: DateTime(2030),
-                          );
-                          if (d != null)
+                        ListTile(
+                          title: const Text('Data de Volta'),
+                          subtitle: Text(
+                            '${newEnd.day}/${newEnd.month}/${newEnd.year}',
+                          ),
+                          trailing: const Icon(Icons.calendar_today),
+                          onTap: isSaving
+                              ? null
+                              : () async {
+                                  final d = await showDatePicker(
+                                    context: dialogContext,
+                                    initialDate: newEnd,
+                                    firstDate: newStart,
+                                    lastDate: DateTime(2030),
+                                  );
+                                  if (!dialogContext.mounted) return;
+                                  if (d != null) {
+                                    setDialogState(() {
+                                      newEnd = d;
+                                      if (newEnd.isBefore(newStart)) {
+                                        newStart = newEnd.subtract(
+                                          const Duration(days: 1),
+                                        );
+                                      }
+                                      errorMessage = null;
+                                    });
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        if (!mounted || !dialogContext.mounted) return;
+                        if (!widget.canEdit) {
+                          setDialogState(() {
+                            errorMessage = 'Seu acesso atual permite apenas consultar o período.';
+                          });
+                          return;
+                        }
+                        if (widget.taskService == null || _isMutatingPeriod) {
+                          return;
+                        }
+                        final tipoFinal =
+                            validSegmentTypes.contains(
+                              selectedTipo.toUpperCase().trim(),
+                            )
+                            ? selectedTipo.toUpperCase().trim()
+                            : 'OUT';
+                        final tipoPeriodoFinal =
+                            validPeriodTypes.contains(
+                              selectedTipoPeriodo.toUpperCase().trim(),
+                            )
+                            ? selectedTipoPeriodo.toUpperCase().trim()
+                            : 'EXECUCAO';
+                        final finalDataFim =
+                            (tipoPeriodoFinal == 'DESLOCAMENTO' &&
+                                newEnd.isBefore(newStart))
+                            ? newStart
+                            : newEnd;
+                        final updatedSegments = List<GanttSegment>.from(
+                          widget.task.ganttSegments,
+                        );
+                        if (widget.segmentIndex < 0 ||
+                            widget.segmentIndex >= updatedSegments.length) {
+                          if (dialogContext.mounted) {
                             setDialogState(() {
-                              newEnd = d;
-                              if (newEnd.isBefore(newStart))
-                                newStart = newEnd.subtract(
-                                  const Duration(days: 1),
-                                );
+                              errorMessage =
+                                  'Não foi possível salvar o período. Tente novamente.';
                             });
-                        },
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (widget.taskService == null) return;
-                final tipoFinal =
-                    validSegmentTypes.contains(
-                      selectedTipo.toUpperCase().trim(),
-                    )
-                    ? selectedTipo.toUpperCase().trim()
-                    : 'OUT';
-                final tipoPeriodoFinal =
-                    validPeriodTypes.contains(
-                      selectedTipoPeriodo.toUpperCase().trim(),
-                    )
-                    ? selectedTipoPeriodo.toUpperCase().trim()
-                    : 'EXECUCAO';
-                final finalDataFim = (tipoPeriodoFinal == 'DESLOCAMENTO' && newEnd.isBefore(newStart))
-                    ? newStart
-                    : newEnd;
-                final updatedSegments = List<GanttSegment>.from(
-                  widget.task.ganttSegments,
-                );
-                updatedSegments[widget.segmentIndex] = GanttSegment(
-                  label: widget.segment.label,
-                  tipo: tipoFinal,
-                  tipoPeriodo: tipoPeriodoFinal,
-                  dataInicio: newStart,
-                  dataFim: finalDataFim,
-                );
-                final updatedTask = widget.task.copyWith(
-                  ganttSegments: updatedSegments,
-                  dataInicio: updatedSegments
-                      .map((s) => s.dataInicio)
-                      .reduce((a, b) => a.isBefore(b) ? a : b),
-                  dataFim: updatedSegments
-                      .map((s) => s.dataFim)
-                      .reduce((a, b) => a.isAfter(b) ? a : b),
-                  dataAtualizacao: DateTime.now(),
-                );
-                final savedTask = await widget.taskService!.updateTask(
-                  widget.task.id,
-                  updatedTask,
-                );
-                if (savedTask != null) {
-                  widget.onTaskUpdated?.call(savedTask);
-                } else {
-                  widget.onTasksUpdated?.call();
-                }
-                Navigator.pop(context);
-                if (mounted)
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Período atualizado com sucesso!'),
-                    ),
-                  );
-              },
-              child: const Text('Salvar'),
-            ),
-          ],
-        ),
+                          }
+                          return;
+                        }
+                        updatedSegments[widget.segmentIndex] = GanttSegment(
+                          label: widget.segment.label,
+                          tipo: tipoFinal,
+                          tipoPeriodo: tipoPeriodoFinal,
+                          dataInicio: newStart,
+                          dataFim: finalDataFim,
+                        );
+                        final updatedTask = widget.task.copyWith(
+                          ganttSegments: updatedSegments,
+                          dataInicio: updatedSegments
+                              .map((s) => s.dataInicio)
+                              .reduce((a, b) => a.isBefore(b) ? a : b),
+                          dataFim: updatedSegments
+                              .map((s) => s.dataFim)
+                              .reduce((a, b) => a.isAfter(b) ? a : b),
+                          dataAtualizacao: DateTime.now(),
+                        );
+
+                        _isMutatingPeriod = true;
+                        setDialogState(() {
+                          isSaving = true;
+                          errorMessage = null;
+                        });
+                        try {
+                          final savedTask = await widget.taskService!
+                              .updateTask(
+                                widget.task.id,
+                                updatedTask,
+                              );
+                          if (savedTask != null) {
+                            if (widget.onTaskUpdated != null) {
+                              widget.onTaskUpdated!(savedTask);
+                            } else {
+                              widget.onTasksUpdated?.call();
+                            }
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(this.context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Período atualizado com sucesso!',
+                                    ),
+                                  ),
+                                );
+                            }
+                          } else if (dialogContext.mounted) {
+                            setDialogState(() {
+                              isSaving = false;
+                              errorMessage =
+                                  'Não foi possível salvar o período. Tente novamente.';
+                            });
+                          }
+                        } catch (e) {
+                          debugPrint('⚠️ Erro ao salvar período no modal: $e');
+                          if (dialogContext.mounted) {
+                            setDialogState(() {
+                              isSaving = false;
+                              errorMessage =
+                                  'Não foi possível salvar o período. Tente novamente.';
+                            });
+                          }
+                        } finally {
+                          _isMutatingPeriod = false;
+                        }
+                      },
+                child: Text(isSaving ? 'Salvando...' : 'Salvar'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1005,6 +1414,7 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   }
 
   void _deletePeriod(BuildContext context) {
+    if (!widget.canEdit) return;
     if (widget.task.ganttSegments.length <= 1) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1044,33 +1454,90 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
   }
 
   void _confirmDeletePeriod() async {
-    if (widget.taskService == null) return;
-    final updatedSegments = List<GanttSegment>.from(widget.task.ganttSegments)
-      ..removeAt(widget.segmentIndex);
-    if (updatedSegments.isEmpty) return;
-    final updatedTask = widget.task.copyWith(
-      ganttSegments: updatedSegments,
-      dataAtualizacao: DateTime.now(),
-    );
-    final savedTask = await widget.taskService!.updateTask(
-      widget.task.id,
-      updatedTask,
-    );
-    if (savedTask != null) {
-      widget.onTaskUpdated?.call(savedTask);
-    } else {
-      widget.onTasksUpdated?.call();
+    if (!widget.canEdit || widget.taskService == null || _isMutatingPeriod) return;
+    if (widget.task.ganttSegments.length <= 1) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Não é possível excluir o último período da tarefa!'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+      }
+      return;
     }
-    if (mounted)
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Período "${widget.segment.label}" excluído com sucesso!',
-          ),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 2),
-        ),
+    if (widget.segmentIndex < 0 ||
+        widget.segmentIndex >= widget.task.ganttSegments.length) {
+      return;
+    }
+
+    _isMutatingPeriod = true;
+    try {
+      final updatedSegments = List<GanttSegment>.from(widget.task.ganttSegments)
+        ..removeAt(widget.segmentIndex);
+      if (updatedSegments.isEmpty) return;
+
+      // Atualiza apenas a lista de segmentos, preservando datas e horários da tarefa
+      final updatedTask = widget.task.copyWith(
+        ganttSegments: updatedSegments,
+        dataAtualizacao: DateTime.now(),
       );
+      final savedTask = await widget.taskService!.updateTask(
+        widget.task.id,
+        updatedTask,
+      );
+      if (savedTask != null) {
+        if (widget.onTaskUpdated != null) {
+          widget.onTaskUpdated!(savedTask);
+        } else {
+          widget.onTasksUpdated?.call();
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Período "${widget.segment.label}" excluído com sucesso!',
+                ),
+                backgroundColor: Colors.green,
+                duration: const Duration(seconds: 2),
+              ),
+            );
+        }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Não foi possível excluir o período. Tente novamente.',
+              ),
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 3),
+            ),
+          );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Erro ao excluir período: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Não foi possível excluir o período. Tente novamente.',
+              ),
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 3),
+            ),
+          );
+      }
+    } finally {
+      _isMutatingPeriod = false;
+    }
   }
 
   int _getPeriodIndexForDate(DateTime date) {
@@ -1120,6 +1587,9 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
     if (_currentStartDate != null)
       return _getOffsetForDate(_currentStartDate!) -
           _getOffsetForDate(widget.segment.dataInicio);
+    if (widget.isMultiSelected && widget.groupDragPreviewDeltaDays != 0) {
+      return widget.groupDragPreviewDeltaDays * widget.dayWidth;
+    }
     return 0.0;
   }
 
@@ -1243,16 +1713,33 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
     return Transform.translate(
       offset: Offset(currentOffset, 0),
       child: MouseRegion(
-        cursor: _isDragging
-            ? cursorType
-            : (_pendingConfirmation
-                ? SystemMouseCursors.basic
-                : SystemMouseCursors.click),
+        cursor: !widget.canEdit
+            ? SystemMouseCursors.basic
+            : (_isDragging
+                ? cursorType
+                : (_pendingConfirmation
+                    ? SystemMouseCursors.basic
+                    : SystemMouseCursors.click)),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanStart: _pendingConfirmation ? null : _onPanStart,
-          onPanUpdate: _pendingConfirmation ? null : _onPanUpdate,
-          onPanEnd: _pendingConfirmation ? null : _onPanEnd,
+          dragStartBehavior: DragStartBehavior.down,
+          onPanDown: (!widget.canEdit || _pendingConfirmation) ? null : _onPanDown,
+          onPanCancel: widget.canEdit ? _onPanCancel : null,
+          onTap: (!widget.canEdit ||
+                  _pendingConfirmation ||
+                  widget.onToggleMultiSelect == null)
+              ? null
+              : () {
+                  final keyboard = HardwareKeyboard.instance;
+                  final additive =
+                      keyboard.isShiftPressed ||
+                      keyboard.isControlPressed ||
+                      keyboard.isMetaPressed;
+                  widget.onToggleMultiSelect!(additive);
+                },
+          onPanStart: (!widget.canEdit || _pendingConfirmation) ? null : _onPanStart,
+          onPanUpdate: (!widget.canEdit || _pendingConfirmation) ? null : _onPanUpdate,
+          onPanEnd: (!widget.canEdit || _pendingConfirmation) ? null : _onPanEnd,
           onLongPress: _pendingConfirmation
               ? null
               : () {
@@ -1455,11 +1942,25 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(2),
-                border: _isDragging
+                border: (_isDragging || (widget.groupDragPreviewDeltaDays != 0 && widget.isMultiSelected))
                     ? Border.all(
-                        color: isResizing ? Colors.orange : Colors.blue,
-                        width: 2,
+                        color: isResizing ? Colors.orange : const Color(0xFF1D4ED8),
+                        width: 2.5,
                       )
+                    : widget.isMultiSelected
+                        ? Border.all(
+                            color: const Color(0xFF2563EB),
+                            width: 2.5,
+                          )
+                        : null,
+                boxShadow: widget.isMultiSelected
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF2563EB).withValues(alpha: 0.35),
+                          blurRadius: 6,
+                          spreadRadius: 0.5,
+                        ),
+                      ]
                     : null,
               ),
               child: Center(
@@ -1481,32 +1982,34 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
             ),
           ),
         ),
-        Positioned(
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: _resizeHandleWidth,
-          child: Container(
-            color: Colors.transparent,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              child: Container(),
+        if (widget.canEdit) ...[
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: _resizeHandleWidth,
+            child: Container(
+              color: Colors.transparent,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Container(),
+              ),
             ),
           ),
-        ),
-        Positioned(
-          right: 0,
-          top: 0,
-          bottom: 0,
-          width: _resizeHandleWidth,
-          child: Container(
-            color: Colors.transparent,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              child: Container(),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: _resizeHandleWidth,
+            child: Container(
+              color: Colors.transparent,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Container(),
+              ),
             ),
           ),
-        ),
+        ],
         if (!_isDragging) ...[
           Positioned(
             left: 0,
@@ -1548,6 +2051,104 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
       ],
     );
 
-    return stack;
+    final hasOverlap = widget.overlapCount > 1;
+    final decorated = (widget.isMultiSelected || hasOverlap)
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              stack,
+              if (widget.isMultiSelected && currentBarWidth >= 26)
+                Positioned(
+                  top: 2,
+                  right: 3,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF1D4ED8),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.check,
+                        size: 10,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasOverlap && currentBarWidth >= 26)
+                Positioned(
+                  top: 2,
+                  left: 3,
+                  child: Tooltip(
+                    message:
+                        '${widget.overlapCount} períodos sobrepostos — clique para alternar a barra visível',
+                    child: Semantics(
+                      button: true,
+                      label:
+                          '${widget.overlapCount} períodos sobrepostos em ${widget.segment.label}',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onOverlapBadgeTap,
+                        child: Container(
+                          key: ValueKey(
+                            'gantt_overlap_badge_${widget.task.id}_${widget.segment.label}',
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F172A).withValues(alpha: 0.90),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.layers,
+                                size: 9,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                '+${widget.overlapCount - 1}',
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          )
+        : stack;
+
+    final keySuffix = widget.multiSelectionKeySuffix;
+    final selectedKey = keySuffix == null || keySuffix.isEmpty
+        ? 'selected_gantt_segment_${widget.task.id}_${widget.segment.label}'
+        : 'selected_gantt_segment_${widget.task.id}_${widget.segment.label}_$keySuffix';
+
+    return Semantics(
+      selected: widget.isMultiSelected,
+      label:
+          'Período ${widget.segment.label} da tarefa ${widget.task.tarefa}${widget.isMultiSelected ? ', selecionado' : ''}',
+      child: KeyedSubtree(
+        key: widget.isMultiSelected ? ValueKey(selectedKey) : null,
+        child: decorated,
+      ),
+    );
   }
 }

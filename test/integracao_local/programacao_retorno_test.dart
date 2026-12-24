@@ -12,7 +12,9 @@ import 'package:task2026/main.dart' show MainScreen;
 import 'package:task2026/models/task.dart';
 import 'package:task2026/services/task_service.dart';
 import 'package:task2026/widgets/activity_gantt_view.dart';
+import 'package:task2026/widgets/filter_bar.dart';
 import 'package:task2026/widgets/header_bar.dart';
+import 'package:task2026/widgets/multi_select_filter_dialog.dart';
 import 'package:task2026/widgets/maintenance_calendar_view.dart';
 import 'package:task2026/widgets/sidebar.dart';
 
@@ -172,6 +174,69 @@ void main() {
         expect(idsVisiveis(tester), antes, reason: 'Volta da tela $rota');
       }
       expect(service.consultas.where((consulta) => consulta.inicio == inicioJunho), hasLength(1));
+    } finally {
+      await desmontar(tester);
+    }
+  });
+
+  testWidgets('Filtro Tipo da Programação compara códigos completos', (
+    tester,
+  ) async {
+    final base = tarefas(inicioJunho, 5);
+    final junho = [
+      base[0].copyWith(tipo: 'MP'),
+      base[1].copyWith(tipo: 'COMPENSACAO'),
+      base[2].copyWith(tipo: 'PMP'),
+      base[3].copyWith(tipo: ' mP, INSPECAO '),
+      base[4].copyWith(tipo: 'INSPECAO'),
+    ];
+    final service = _TaskServiceDeNavegacao((inicio, _, _) async {
+      return inicio == inicioJunho ? junho : [];
+    });
+
+    final campoTipo = find.descendant(
+      of: find.byType(FilterBar),
+      matching: find.text('TIPO'),
+    );
+    final dialogo = find.byType(MultiSelectFilterDialog);
+    Finder botao(String texto) => find.descendant(
+      of: dialogo,
+      matching: find.text(texto),
+    );
+    Future<void> abrirFiltro() async {
+      await tester.ensureVisible(campoTipo);
+      await tester.tap(campoTipo);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> aplicar() async {
+      await tester.tap(botao('Aplicar'));
+      await tester.pumpAndSettle();
+    }
+
+    await montar(tester, service);
+    try {
+      cabecalho(tester).onDateRangeChanged(inicioJunho, fimJunho);
+      await tester.pumpAndSettle();
+      expect(idsVisiveis(tester), unorderedEquals(junho.map((t) => t.id)));
+
+      await abrirFiltro();
+      await tester.tap(botao('MP'));
+      await aplicar();
+      expect(idsVisiveis(tester), unorderedEquals([base[0].id, base[3].id]));
+
+      await abrirFiltro();
+      await tester.tap(botao('COMPENSACAO'));
+      await aplicar();
+      expect(
+        idsVisiveis(tester),
+        unorderedEquals([base[0].id, base[1].id, base[3].id]),
+      );
+
+      await abrirFiltro();
+      await tester.tap(botao('Desmarcar Todos'));
+      await aplicar();
+      expect(idsVisiveis(tester), unorderedEquals(junho.map((t) => t.id)));
     } finally {
       await desmontar(tester);
     }

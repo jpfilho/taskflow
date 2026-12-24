@@ -8,6 +8,28 @@ import '../models/nota_historico_tecnico.dart';
 import '../utils/instalacao_sap_helper.dart';
 import 'nota_sap_similaridade_service.dart';
 
+enum StatusHistoricoSalaPdf { carregado, semSalaOuInstalacao }
+
+class ResultadoHistoricoSalaPdf {
+  const ResultadoHistoricoSalaPdf({
+    required this.status,
+    this.chaveInstalacao,
+    this.salaNormalizada,
+    this.notas = const [],
+  });
+
+  final StatusHistoricoSalaPdf status;
+  final String? chaveInstalacao;
+  final String? salaNormalizada;
+  final List<NotaSAP> notas;
+}
+
+class NotaHistoricoPdfException implements Exception {
+  const NotaHistoricoPdfException(this.mensagem);
+
+  final String mensagem;
+}
+
 /// Serviço do Histórico Técnico de Notas SAP Anteriores (Read-Only).
 ///
 /// Responsável por:
@@ -33,6 +55,74 @@ class NotaHistoricoTecnicoService {
   })  : _supabaseClient = supabaseClient,
         _similaridadeService =
             similaridadeService ?? NotaSapSimilaridadeService(supabaseClient: supabaseClient);
+
+  Future<ResultadoHistoricoSalaPdf> buscarHistoricoDaSalaParaPdf(
+    NotaSAP referencia,
+  ) async {
+    final chave = InstalacaoSapHelper.extrairChaveInstalacao(
+      referencia.localInstalacao,
+    );
+    final sala = InstalacaoSapHelper.normalizarSala(referencia.sala);
+    if (chave == null || !InstalacaoSapHelper.ehSalaValidaParaCriterioB(sala)) {
+      return ResultadoHistoricoSalaPdf(
+        status: StatusHistoricoSalaPdf.semSalaOuInstalacao,
+        chaveInstalacao: chave,
+        salaNormalizada: sala,
+      );
+    }
+
+    try {
+      // O prefixo reduz a consulta. A identidade canônica é conferida abaixo
+      // para excluir instalações que apenas começam com a mesma sequência.
+      String escaparPadrao(String valor) => valor
+          .replaceAll('\\', '\\\\')
+          .replaceAll('%', r'\%')
+          .replaceAll('_', r'\_');
+      final prefixo = escaparPadrao(chave);
+      final trechoSala = escaparPadrao(sala.split(' ').first);
+      const tamanhoPagina = 250;
+      final notas = <NotaSAP>[];
+      final ids = <String>{};
+      var offset = 0;
+      while (true) {
+        final pagina = await _supabase
+            .from('notas_sap')
+            .select()
+            .neq('id', referencia.id)
+            .ilike('local_instalacao', '$prefixo%')
+            .ilike('sala', '%$trechoSala%')
+            .order('criado_em', ascending: false, nullsFirst: false)
+            .order('id', ascending: true)
+            .range(offset, offset + tamanhoPagina - 1);
+        if (pagina.isEmpty) break;
+        final lidos = ids.length;
+        for (final row in pagina) {
+          final nota = NotaSAP.fromMap(row);
+          if (ids.add(nota.id) &&
+              nota.id != referencia.id &&
+              nota.nota != referencia.nota &&
+              InstalacaoSapHelper.saoMesmaInstalacao(
+                nota.localInstalacao, referencia.localInstalacao,
+              ) &&
+              InstalacaoSapHelper.normalizarSala(nota.sala) == sala) {
+            notas.add(nota);
+          }
+        }
+        if (lidos == ids.length) throw StateError('Página de histórico repetida.');
+        offset += pagina.length;
+      }
+      return ResultadoHistoricoSalaPdf(
+        status: StatusHistoricoSalaPdf.carregado,
+        chaveInstalacao: chave,
+        salaNormalizada: sala,
+        notas: List.unmodifiable(notas),
+      );
+    } catch (_) {
+      throw const NotaHistoricoPdfException(
+        'Não foi possível consultar o histórico da sala para o PDF.',
+      );
+    }
+  }
 
   /// Busca o histórico técnico completo (metadados e inventários) da Nota de referência.
   Future<NotaHistoricoTecnicoResultado> buscarHistoricoTecnico({
