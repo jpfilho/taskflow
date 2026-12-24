@@ -1041,7 +1041,7 @@ class NotaSapSimilaridadeService {
           final resRadLocal = await _supabase
               .from('notas_sap')
               .select()
-              .eq('local', subSigla)
+              .ilike('local_instalacao', '%$subSigla%')
               .or('sala.ilike.%$radRef%,descricao.ilike.%$radRef%,campo_ordenacao.ilike.%$radRef%')
               .order('criado_em', ascending: false)
               .limit(limiteRestante);
@@ -1062,7 +1062,7 @@ class NotaSapSimilaridadeService {
           if (prefixo8 != null && prefixo8.isNotEmpty) {
             qSalaDireta = qSalaDireta.ilike('local_instalacao', '$prefixo8%');
           } else if (subSigla != null && subSigla.isNotEmpty) {
-            qSalaDireta = qSalaDireta.eq('local', subSigla);
+            qSalaDireta = qSalaDireta.ilike('local_instalacao', '%$subSigla%');
           }
           final resSalaDireta = await qSalaDireta.order('criado_em', ascending: false).limit(limiteRestante);
           for (final map in resSalaDireta) {

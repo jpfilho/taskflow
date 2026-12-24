@@ -582,6 +582,11 @@ class NotaHistoricoTecnicoService {
   // MÉTODOS DE CONSULTA NO BANCO DE DADOS
   // ===========================================================================
 
+  String _escaparPadraoIlike(String valor) => valor
+      .replaceAll('\\', '\\\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
   Future<List<NotaSAP>> _buscarPorEquipamento({
     required String equipamento,
     required String? chaveInstalacao,
@@ -600,10 +605,16 @@ class NotaHistoricoTecnicoService {
         query = query.ilike('sala', sala);
       }
 
-      if (localNome != null && localNome.trim().isNotEmpty) {
-        query = query.ilike('local', localNome.trim());
-      } else if (chaveInstalacao != null && chaveInstalacao.isNotEmpty) {
-        query = query.ilike('local_instalacao', '$chaveInstalacao%');
+      if (chaveInstalacao != null && chaveInstalacao.isNotEmpty) {
+        query = query.ilike(
+          'local_instalacao',
+          '${_escaparPadraoIlike(chaveInstalacao)}%',
+        );
+      } else if (localNome != null && localNome.trim().isNotEmpty) {
+        query = query.ilike(
+          'local_instalacao',
+          '%${_escaparPadraoIlike(localNome.trim())}%',
+        );
       }
 
       final res = await query.order('criado_em', ascending: false).limit(10);
@@ -627,10 +638,16 @@ class NotaHistoricoTecnicoService {
           .ilike('sala', sala)
           .neq('id', notaIdRef);
 
-      if (localNome != null && localNome.trim().isNotEmpty) {
-        query = query.ilike('local', localNome.trim());
-      } else if (chaveInstalacao != null && chaveInstalacao.isNotEmpty) {
-        query = query.ilike('local_instalacao', '$chaveInstalacao%');
+      if (chaveInstalacao != null && chaveInstalacao.isNotEmpty) {
+        query = query.ilike(
+          'local_instalacao',
+          '${_escaparPadraoIlike(chaveInstalacao)}%',
+        );
+      } else if (localNome != null && localNome.trim().isNotEmpty) {
+        query = query.ilike(
+          'local_instalacao',
+          '%${_escaparPadraoIlike(localNome.trim())}%',
+        );
       }
 
       final res = await query.order('criado_em', ascending: false).limit(10);
@@ -653,10 +670,16 @@ class NotaHistoricoTecnicoService {
           .select()
           .neq('id', notaIdRef);
 
-      if (localNome != null && localNome.trim().isNotEmpty) {
-        query = query.ilike('local', localNome.trim());
-      } else if (chaveInstalacao.isNotEmpty) {
-        query = query.ilike('local_instalacao', '$chaveInstalacao%');
+      if (chaveInstalacao.isNotEmpty) {
+        query = query.ilike(
+          'local_instalacao',
+          '${_escaparPadraoIlike(chaveInstalacao)}%',
+        );
+      } else if (localNome != null && localNome.trim().isNotEmpty) {
+        query = query.ilike(
+          'local_instalacao',
+          '%${_escaparPadraoIlike(localNome.trim())}%',
+        );
       }
 
       final res = await query
