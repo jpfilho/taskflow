@@ -198,7 +198,9 @@
       color: corAcento,
     });
 
-    page.drawText(sanitizeWinAnsiText('TaskFlow - Anexo PDF da Nota SAP'), {
+    page.drawText(sanitizeWinAnsiText(info.referenciaTarefa
+      ? 'TaskFlow - Anexo PDF da tarefa'
+      : 'TaskFlow - Anexo PDF da Nota SAP'), {
       x: MARGIN_X + 14,
       y: A4_HEIGHT - 59,
       size: 13,
@@ -210,7 +212,9 @@
       sanitizeWinAnsiText(
         info.numeroNota
           ? 'Nota SAP: ' + info.numeroNota + ' | Anexo PDF ' + info.indicePdf
-          : 'Anexo PDF ' + info.indicePdf
+          : info.referenciaTarefa
+            ? 'Tarefa: ' + info.referenciaTarefa + ' | Anexo PDF ' + info.indicePdf
+            : 'Anexo PDF ' + info.indicePdf
       ),
       {
         x: MARGIN_X + 14,
@@ -331,6 +335,7 @@
         ? payload.attachments
         : [];
       var numeroNota = payload.numeroNota ? String(payload.numeroNota) : '';
+      var referenciaTarefa = payload.referenciaTarefa ? String(payload.referenciaTarefa) : '';
 
       var cachedFonts = null;
       async function getFonts() {
@@ -399,6 +404,7 @@
             var fontsInvalid = await getFonts();
             addPdfSeparatorPage(pdfLib, finalDoc, fontsInvalid, {
               numeroNota: numeroNota,
+              referenciaTarefa: referenciaTarefa,
               indicePdf: pdfCounter,
               nomeExibicao: nomeExibicao,
               nomeArquivo: nomeArquivo,
@@ -429,6 +435,7 @@
               var fontsEnc = await getFonts();
               addPdfSeparatorPage(pdfLib, finalDoc, fontsEnc, {
                 numeroNota: numeroNota,
+              referenciaTarefa: referenciaTarefa,
                 indicePdf: pdfCounter,
                 nomeExibicao: nomeExibicao,
                 nomeArquivo: nomeArquivo,
@@ -454,6 +461,7 @@
               var fontsEmpty = await getFonts();
               addPdfSeparatorPage(pdfLib, finalDoc, fontsEmpty, {
                 numeroNota: numeroNota,
+              referenciaTarefa: referenciaTarefa,
                 indicePdf: pdfCounter,
                 nomeExibicao: nomeExibicao,
                 nomeArquivo: nomeArquivo,
@@ -479,6 +487,7 @@
             var fontsOk = await getFonts();
             addPdfSeparatorPage(pdfLib, finalDoc, fontsOk, {
               numeroNota: numeroNota,
+              referenciaTarefa: referenciaTarefa,
               indicePdf: pdfCounter,
               nomeExibicao: nomeExibicao,
               nomeArquivo: nomeArquivo,
@@ -513,6 +522,7 @@
             var fontsErr = await getFonts();
             addPdfSeparatorPage(pdfLib, finalDoc, fontsErr, {
               numeroNota: numeroNota,
+              referenciaTarefa: referenciaTarefa,
               indicePdf: pdfCounter,
               nomeExibicao: nomeExibicao,
               nomeArquivo: nomeArquivo,

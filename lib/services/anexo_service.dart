@@ -158,7 +158,10 @@ class AnexoService {
   }
 
   // Listar anexos de uma tarefa
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) async {
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) async {
     try {
       final response = await _supabase
           .from('anexos')
@@ -170,6 +173,7 @@ class AnexoService {
           .map((map) => Anexo.fromMap(map as Map<String, dynamic>))
           .toList();
     } catch (e) {
+      if (propagarFalha) rethrow;
       debugPrint('Erro ao buscar anexos: $e');
       return [];
     }
@@ -319,6 +323,16 @@ class AnexoService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Resolve somente referências de mídia no armazenamento da própria tarefa.
+  String? caminhoMidiaChat(String taskId, String url) {
+    final path = _extractPathFromUrl(url);
+    if (path == null || !path.startsWith('$taskId/') ||
+        path.split('/').any((segmento) => segmento == '.' || segmento == '..')) {
+      return null;
+    }
+    return path;
   }
 
   // Download de arquivo

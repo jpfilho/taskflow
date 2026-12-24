@@ -14,12 +14,24 @@ import 'package:pdf/src/pdf/obj/names.dart';
 import 'package:pdf/src/pdf/obj/object.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../models/anexo.dart';
+import '../models/at.dart';
+import '../models/mensagem.dart';
 import '../models/nota_sap.dart';
+import '../models/ordem.dart';
+import '../models/si.dart';
+import '../models/task.dart';
 import '../models/nota_sap_analise.dart';
+import 'anexo_service.dart';
+import 'chat_service.dart';
 import 'nota_historico_tecnico_service.dart';
 import 'nota_sap_analise_service.dart';
 import 'nota_sap_pdf_composer_stub.dart'
     if (dart.library.js_interop) 'nota_sap_pdf_composer_web.dart';
+
+part 'nota_sap_pdf_layout.dart';
+part 'task_pdf_export_service.dart';
+part 'task_pdf_layout.dart';
 
 class NotaSapPdfExportService {
   const NotaSapPdfExportService({this.lerAnexo});
@@ -136,132 +148,27 @@ class NotaSapPdfExportService {
       ),
     );
     if (!kIsWeb) _incorporarOriginais(doc.document, arquivos);
-    final datas = DateFormat('dd/MM/yyyy');
-    String data(DateTime? valor) => valor == null ? '-' : datas.format(valor);
-    final incorporados = arquivos.where((arquivo) => arquivo.bytes != null);
-    final abertas = historico.notas.where((item) => item.estaAberta).length;
     doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(32),
-        maxPages: 500,
-        header: (ctx) => pw.Container(
-          padding: const pw.EdgeInsets.fromLTRB(12, 9, 12, 9),
-          margin: const pw.EdgeInsets.only(bottom: 12),
-          color: PdfColors.blueGrey900,
-          child: pw.Text(
-            'TaskFlow | Nota SAP ${_texto(nota.nota)}',
-            style: pw.TextStyle(
-              color: PdfColors.white,
-              fontSize: 16,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-        ),
-        footer: (ctx) => pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Text(
-            'Gerado em ${datas.format(geradoEm)}  |  Página ${ctx.pageNumber} de ${ctx.pagesCount}',
-            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
-          ),
-        ),
-        build: (_) => [
-          _titulo('1. Resumo da nota'),
-          _paragrafo(nota.descricao),
-          _campo('Instalação SAP', nota.localInstalacao),
-          _campo(
-            'Local e sala',
-            [nota.local, nota.sala].whereType<String>().join(' / '),
-          ),
-          _campo(
-            'Status sistema / usuário',
-            [
-              nota.statusSistema,
-              nota.statusUsuario,
-            ].whereType<String>().join(' / '),
-          ),
-          _campo(
-            'Tipo / prioridade',
-            [nota.tipo, nota.textPrioridade].whereType<String>().join(' / '),
-          ),
-          _campo('Notificador', nota.notificacao),
-          _campo(
-            'Equipamento / ordem',
-            [nota.equipamento, nota.ordem].whereType<String>().join(' / '),
-          ),
-          _campo('Criação', data(nota.criadoEm)),
-          _campo('Data desejada de conclusão', data(nota.conclusaoDesejada)),
-          _titulo('2. Descrição detalhada'),
-          ..._blocos(nota.detalhes),
-          _titulo('3. Evidências e arquivos anexos desta nota'),
-          if (arquivos.isEmpty) _paragrafo('Nenhum arquivo anexado.'),
-          for (final arquivo in arquivos) ...[
-            pw.SizedBox(height: 8),
-            _campo('Arquivo', arquivo.nome),
-            if (arquivo.anexo.legenda?.trim().isNotEmpty == true)
-              _campo('Legenda', arquivo.anexo.legenda),
-            if (arquivo.foto != null)
-              pw.Center(
-                child: pw.Image(
-                  arquivo.foto!,
-                  fit: pw.BoxFit.contain,
-                  width: 400,
-                  height: 250,
-                ),
-              )
-            else if (arquivo.bytes == null)
-              _paragrafo('Conteúdo indisponível no momento da geração.')
-            else
-              _paragrafo(
-                'O arquivo original integra os anexos deste relatório.',
-              ),
-          ],
-          if (arquivos.isNotEmpty)
-            _paragrafo(
-              '${incorporados.length} de ${arquivos.length} arquivos disponíveis para incorporação.',
-            ),
-          _titulo('4. Histórico da mesma instalação SAP e sala'),
-          _campo(
-            'Instalação e sala',
-            [
-              historico.chaveInstalacao,
-              historico.salaNormalizada,
-            ].whereType<String>().join(' / '),
-          ),
-          if (historico.status == StatusHistoricoSalaPdf.semSalaOuInstalacao)
-            _paragrafo(
-              'Instalação ou sala sem identificação suficiente para consulta.',
-            )
-          else if (historico.notas.isEmpty)
-            _paragrafo(
-              'Nenhuma outra nota encontrada para esta instalação e sala.',
-            )
-          else ...[
-            _paragrafo(
-              '${historico.notas.length} notas | $abertas abertas | ${historico.notas.length - abertas} concluídas',
-            ),
-            for (final anterior in historico.notas) ...[
-              _campo(
-                '${anterior.nota} · ${data(anterior.criadoEm)}',
-                [
-                  anterior.statusSistema,
-                  anterior.statusUsuario,
-                ].whereType<String>().join(' / '),
-              ),
-              ..._blocos(anterior.descricao),
-            ],
-          ],
-        ],
-      ),
+      _NotaSapPdfLayout(nota, historico, arquivos, geradoEm).pagina(),
     );
-    final base = await doc.save();
+    return _comporWeb(await doc.save(), arquivos, numeroNota: nota.nota);
+  }
+
+  static Future<Uint8List> _comporWeb(
+    Uint8List base,
+    List<_ArquivoRelatorio> arquivos, {
+    String? numeroNota,
+    String? referenciaTarefa,
+  }) async {
+    final incorporados = arquivos.where((arquivo) => arquivo.bytes != null);
     if (!kIsWeb || incorporados.isEmpty) return base;
     final resposta =
         jsonDecode(
               await composeNotaSapPdf(
                 jsonEncode({
                   'basePdfBase64': base64Encode(base),
-                  'numeroNota': nota.nota,
+                  if (numeroNota != null) 'numeroNota': numeroNota,
+                  if (referenciaTarefa != null) 'referenciaTarefa': referenciaTarefa,
                   'attachments': [
                     for (final arquivo in incorporados)
                       {
@@ -272,9 +179,9 @@ class NotaSapPdfExportService {
                             arquivo.anexo.mimeType ??
                             'application/octet-stream',
                         'legenda': arquivo.anexo.legenda,
-                        'ehPdf':
-                            _tipo(arquivo.anexo, arquivo.nome) ==
-                            NotaAnexoTipo.pdf,
+                        'ehPdf': arquivo.pdfVerificado ??
+                            (_tipo(arquivo.anexo, arquivo.nome) ==
+                                NotaAnexoTipo.pdf),
                         'ehImagem': arquivo.foto != null,
                         'bytesBase64': base64Encode(arquivo.bytes!),
                       },
@@ -324,47 +231,6 @@ class NotaSapPdfExportService {
         .join();
   }
 
-  static pw.Widget _titulo(String texto) => pw.Container(
-    margin: const pw.EdgeInsets.only(top: 14, bottom: 5),
-    padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 7),
-    color: PdfColors.blueGrey100,
-    child: pw.Text(
-      texto,
-      style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-    ),
-  );
-
-  static pw.Widget _campo(String rotulo, String? valor) => pw.Padding(
-    padding: const pw.EdgeInsets.only(top: 4, bottom: 3),
-    child: pw.RichText(
-      text: pw.TextSpan(
-        children: [
-          pw.TextSpan(
-            text: '${_texto(rotulo)}: ',
-            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-          ),
-          pw.TextSpan(text: _texto(valor)),
-        ],
-      ),
-    ),
-  );
-
-  static pw.Widget _paragrafo(String? texto) => pw.Paragraph(
-    text: _texto(texto),
-    margin: const pw.EdgeInsets.only(bottom: 4),
-  );
-
-  static Iterable<pw.Widget> _blocos(String? texto) sync* {
-    final linhas = _texto(texto).split('\n');
-    for (final linha in linhas) {
-      for (var inicio = 0; inicio < linha.length; inicio += 1200) {
-        yield _paragrafo(
-          linha.substring(inicio, (inicio + 1200).clamp(0, linha.length)),
-        );
-      }
-    }
-  }
-
   // O helper PDF/A da biblioteca só aceita Strings. Os streams binários
   // preservam os originais byte a byte também nas plataformas nativas.
   static void _incorporarOriginais(
@@ -404,10 +270,13 @@ class NotaSapPdfExportService {
 }
 
 class _ArquivoRelatorio {
-  const _ArquivoRelatorio(this.anexo, this.nome, this.bytes, this.foto);
+  const _ArquivoRelatorio(this.anexo, this.nome, this.bytes, this.foto, {
+    this.pdfVerificado,
+  });
 
   final NotaSapAnexo anexo;
   final String nome;
   final Uint8List? bytes;
   final pw.MemoryImage? foto;
+  final bool? pdfVerificado;
 }

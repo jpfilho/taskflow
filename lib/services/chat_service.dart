@@ -923,6 +923,29 @@ class ChatService {
     }
   }
 
+  /// Consulta o chat da tarefa sem criá-lo ou alterar recibos de leitura.
+  Future<List<Mensagem>> listarMensagensDaTarefaParaRelatorio(
+    String tarefaId,
+  ) async {
+    final grupo = await obterGrupoPorTarefaId(tarefaId);
+    final grupoId = grupo?.id;
+    if (grupoId == null) return const [];
+    final mensagens = <Mensagem>[];
+    const tamanhoPagina = 200;
+    for (var inicio = 0; ; inicio += tamanhoPagina) {
+      final pagina = await _supabase
+          .from('mensagens')
+          .select()
+          .eq('grupo_id', grupoId)
+          .isFilter('deleted_at', null)
+          .order('created_at', ascending: true)
+          .order('id', ascending: true)
+          .range(inicio, inicio + tamanhoPagina - 1);
+      mensagens.addAll(pagina.map(Mensagem.fromMap));
+      if (pagina.length < tamanhoPagina) return mensagens;
+    }
+  }
+
   // Buscar última mensagem enviada de múltiplos grupos em uma única requisição customizada em view ou fallback manual
   Future<Map<String, Mensagem>> obterUltimaMensagemPorGrupos(List<String> gruposIds) async {
     if (gruposIds.isEmpty) return {};
