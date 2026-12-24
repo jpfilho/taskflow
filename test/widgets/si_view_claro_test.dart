@@ -376,7 +376,37 @@ class _FakeSIService implements SIService {
       {};
 
   @override
-  Future<List<SI>> getSIsPorTarefa(String taskId) async => [];
+  Future<List<SI>> buscarSIs({
+    required String termo,
+    List<String>? filtroStatus,
+    List<String>? filtroLocal,
+    List<String>? filtroStatusUsuario,
+    DateTime? dataInicio,
+    DateTime? dataFim,
+    String? orderBy,
+    bool ascending = false,
+  }) async {
+    final needle = termo.toLowerCase();
+    return _applyFilters(
+      filtroStatus: filtroStatus,
+      filtroLocal: filtroLocal,
+      filtroStatusUsuario: filtroStatusUsuario,
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+    ).where((item) {
+      return item.solicitacao.toLowerCase().contains(needle) ||
+          (item.textoBreve ?? '').toLowerCase().contains(needle) ||
+          (item.local ?? '').toLowerCase().contains(needle) ||
+          (item.localInstalacao ?? '').toLowerCase().contains(needle);
+    }).toList();
+  }
+
+  @override
+  Future<List<SI>> getSIsPorTarefa(
+    String taskId, {
+    bool propagarErro = false,
+  }) async =>
+      [];
 
   @override
   Future<List<String>> getTarefasPorSI(String siId) async => [];

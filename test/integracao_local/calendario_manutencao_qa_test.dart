@@ -19,7 +19,11 @@ class _CalendarioTaskService implements TaskService {
 
 class _AnexosVazios implements AnexoService {
   @override
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) async => const [];
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) async =>
+      const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
