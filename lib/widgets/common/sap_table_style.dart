@@ -422,6 +422,7 @@ class SapTableStyle {
     Key? rowsPerPageKey,
     VoidCallback? onPreviousPage,
     VoidCallback? onNextPage,
+    bool showPaginationControls = true,
     List<Widget> extraLeading = const [],
   }) {
     final colors = context.tfColors;
@@ -573,21 +574,23 @@ class SapTableStyle {
                   ...extraLeading,
                 ],
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (rowsPerPage != null && onRowsPerPageChanged != null)
-                    rowsPerPageSelector(
-                      context,
-                      value: rowsPerPage,
-                      onChanged: onRowsPerPageChanged,
-                      dropdownKey: rowsPerPageKey,
-                    ),
-                  paginationControls,
-                ],
-              ),
+              if ((rowsPerPage != null && onRowsPerPageChanged != null) ||
+                  showPaginationControls)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (rowsPerPage != null && onRowsPerPageChanged != null)
+                      rowsPerPageSelector(
+                        context,
+                        value: rowsPerPage,
+                        onChanged: onRowsPerPageChanged,
+                        dropdownKey: rowsPerPageKey,
+                      ),
+                    if (showPaginationControls) paginationControls,
+                  ],
+                ),
             ],
           ),
         );

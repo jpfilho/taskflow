@@ -14,6 +14,8 @@ import 'package:task2026/services/status_service.dart';
 import 'package:task2026/services/task_service.dart';
 import 'package:task2026/widgets/at_view.dart';
 
+import '../integracao_local/captura_r3.dart';
+
 class _ViewportPreset {
   final String label;
   final Size size;
@@ -414,6 +416,7 @@ Future<void> _pumpATView(
   Future<void> Function(BuildContext, Task)? onOpenLinkedTask,
   TaskService? taskService,
 }) async {
+  await prepararCapturaR3(tester, mesmoSemCaptura: true);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -626,6 +629,9 @@ void main() {
           }
 
           expect(tester.takeException(), isNull);
+          if (preset.size.width <= 390) {
+            expect(find.text('Página 1 de 1'), findsOneWidget);
+          }
           final tableFinder = find.byType(DataTable);
           expect(tableFinder, findsOneWidget);
 
@@ -776,6 +782,10 @@ void main() {
           final firstTile = find.byType(ExpansionTile).first;
           expect(firstTile, findsOneWidget);
           expect(find.text('AT AT-FICT-001'), findsOneWidget);
+          if (preset.size.width <= 390) {
+            expect(find.text('Página 1 de 1'), findsOneWidget);
+          }
+
 
           // Leitura garantida de início e fim (inclusive em 320px a 200%)
           final listRect = tester.getRect(find.byType(ListView).first);

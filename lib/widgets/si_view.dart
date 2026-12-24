@@ -2054,6 +2054,7 @@ class _SIViewState extends State<SIView> {
                 context,
                 currentPage: safePage + 1,
                 totalPages: totalPages,
+                showNavigation: !isMobile,
               )
             else
               SapTableStyle.contextBar(
@@ -2214,6 +2215,7 @@ class _SIViewState extends State<SIView> {
     BuildContext context, {
     required int currentPage,
     required int totalPages,
+    bool showNavigation = true,
   }) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
@@ -2290,14 +2292,15 @@ class _SIViewState extends State<SIView> {
               ),
             ],
           ),
-          Text(
-            'Página $currentPage de $totalPages',
-            style: typography.labelMedium.copyWith(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: colors.textPrimary,
+          if (showNavigation)
+            Text(
+              'Página $currentPage de $totalPages',
+              style: typography.labelMedium.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.textPrimary,
+              ),
             ),
-          ),
         ],
       ),
     );

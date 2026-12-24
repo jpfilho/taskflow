@@ -1019,7 +1019,7 @@ void main() {
               expectedExpanded: false,
               requireTapHint: true,
             );
-            expect(find.text('1 SIs'), findsOneWidget);
+            expect(find.text('1 SI'), findsOneWidget);
             expect(find.text('SI-FICT-001'), findsOneWidget);
             expect(find.text('SI-FICT-002'), findsNothing);
 
@@ -1042,7 +1042,7 @@ void main() {
               expectedExpanded: false,
               requireTapHint: true,
             );
-            expect(find.text('1 SIs'), findsOneWidget);
+            expect(find.text('1 SI'), findsOneWidget);
 
             // Abrir painel por toque e confirmar mudança de anúncio e expansão
             await tester.tap(find.byKey(SIView.filtersButtonKey));

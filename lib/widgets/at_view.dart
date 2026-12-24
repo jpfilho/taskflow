@@ -2192,6 +2192,7 @@ class _ATViewState extends State<ATView> {
                     pageCount: paginatedList.length,
                     currentPage: safePage + 1,
                     totalPages: totalPages,
+                    showNavigation: !isMobile,
                     onPreviousPage: canPrevPage
                         ? () {
                             setState(() {
@@ -2528,6 +2529,7 @@ class _ATViewState extends State<ATView> {
     required int pageCount,
     required int currentPage,
     required int totalPages,
+    bool showNavigation = true,
     required VoidCallback? onPreviousPage,
     required VoidCallback? onNextPage,
   }) {
@@ -2598,51 +2600,52 @@ class _ATViewState extends State<ATView> {
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (onPreviousPage != null || onNextPage != null)
-                IconButton(
-                  tooltip: 'Página anterior',
-                  onPressed: onPreviousPage,
-                  icon: Icon(
-                    Icons.chevron_left,
-                    size: 18,
-                    color: onPreviousPage != null
-                        ? colors.textPrimary
-                        : colors.textDisabled,
+          if (showNavigation)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onPreviousPage != null || onNextPage != null)
+                  IconButton(
+                    tooltip: 'Página anterior',
+                    onPressed: onPreviousPage,
+                    icon: Icon(
+                      Icons.chevron_left,
+                      size: 18,
+                      color: onPreviousPage != null
+                          ? colors.textPrimary
+                          : colors.textDisabled,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   ),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                ),
-              Flexible(
-                child: Text(
-                  'Página $currentPage de $totalPages',
-                  style: typography.labelMedium.copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colors.textPrimary,
+                Flexible(
+                  child: Text(
+                    'Página $currentPage de $totalPages',
+                    style: typography.labelMedium.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              if (onPreviousPage != null || onNextPage != null)
-                IconButton(
-                  tooltip: 'Próxima página',
-                  onPressed: onNextPage,
-                  icon: Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: onNextPage != null
-                        ? colors.textPrimary
-                        : colors.textDisabled,
+                if (onPreviousPage != null || onNextPage != null)
+                  IconButton(
+                    tooltip: 'Próxima página',
+                    onPressed: onNextPage,
+                    icon: Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: onNextPage != null
+                          ? colors.textPrimary
+                          : colors.textDisabled,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   ),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     );

@@ -1737,6 +1737,10 @@ class _OrdemViewState extends State<OrdemView> {
     final isMobile = Responsive.isMobile(context);
     final isTablet = Responsive.isTablet(context);
     final isCompact = isMobile || isTablet;
+    final isClaro = _isOrdemTemaClaroAtivo(context);
+    final temRodapePaginacao =
+        (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+            _totalOrdens > _itensPorPagina;
     final tipoOrdemSegments = isCompact
         ? const [
             ButtonSegment(value: null, icon: Icon(Icons.all_inclusive), tooltip: 'Todas'),
@@ -2332,6 +2336,8 @@ class _OrdemViewState extends State<OrdemView> {
                       (_paginaAtual + 1) * _itensPorPagina < _totalOrdens
                   ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
+              showPaginationControls:
+                  !(isClaro && isMobile && temRodapePaginacao),
               extraLeading: [
                 SapRoboSyncBadge(
                   tabela: SapRoboTabela.ordens,
@@ -2534,8 +2540,7 @@ class _OrdemViewState extends State<OrdemView> {
           ),
 
           // Paginação inferior compacta (mín. 36px)
-          if ((_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
-              _totalOrdens > _itensPorPagina)
+          if (temRodapePaginacao)
             SapTableStyle.compactPaginationBar(
               context,
               currentPage: _paginaAtual + 1,

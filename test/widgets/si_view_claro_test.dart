@@ -469,6 +469,7 @@ Future<void> _pumpSIView(
   TaskService? taskService,
   String? initialModoVisualizacao,
 }) async {
+  await prepararCapturaR3(tester, mesmoSemCaptura: true);
   _configureViewport(tester, size);
   await tester.pumpWidget(
     MaterialApp(
@@ -863,6 +864,10 @@ void main() {
 
           await _switchToTableViaToolbar(tester, vp);
 
+          if (vp.size.width <= 390) {
+            expect(find.text('Página 1 de 1'), findsOneWidget);
+          }
+
           // 1. Todas as 12 colunas preservadas
           final tableFinder = find.byKey(SIView.dataTableKey);
           final table = tester.widget<DataTable>(tableFinder);
@@ -1023,6 +1028,10 @@ void main() {
           );
 
           await _switchToCardsViaToolbar(tester, vp);
+
+          if (vp.size.width <= 390) {
+            expect(find.text('Página 1 de 1'), findsOneWidget);
+          }
 
           // 1. Leitura de Início e Fim garantida inclusive em 320px/200%
           final periodBox = find.byKey(SIView.cardPeriodKey('si-1'));

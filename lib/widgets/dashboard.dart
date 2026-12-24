@@ -36,6 +36,7 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> {
   Map<String, Color> _statusColors = const {};
   Map<String, String> _tipoDescricoes = const {};
+  int _metadadosRequestId = 0;
 
   StatusService get _statusService => widget.statusService ?? StatusService();
   TipoAtividadeService get _tipoAtividadeService =>
@@ -57,12 +58,13 @@ class _DashboardState extends State<Dashboard> {
   }
 
   Future<void> _carregarMetadados() async {
+    final requestId = ++_metadadosRequestId;
     final statusFuture = _statusService.getAllStatus().catchError((_) => <Status>[]);
     final tiposFuture =
         _tipoAtividadeService.getTiposAtividadeAtivos().catchError((_) => <TipoAtividade>[]);
 
     final results = await Future.wait([statusFuture, tiposFuture]);
-    if (!mounted) return;
+    if (!mounted || requestId != _metadadosRequestId) return;
 
     final statusList = results[0] as List<Status>;
     final tiposList = results[1] as List<TipoAtividade>;

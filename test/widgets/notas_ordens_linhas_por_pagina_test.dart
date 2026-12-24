@@ -1,3 +1,4 @@
+import '../integracao_local/captura_r3.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -711,6 +712,117 @@ void main() {
       },
     );
   });
+
+  for (final kind in ['notas', 'ordens']) {
+    for (final mode in ['tabela', 'cards']) {
+      for (final (size, scale) in [
+        (const Size(320, 640), 2.0),
+        (const Size(390, 844), 1.6),
+        (const Size(1440, 900), 1.0),
+      ]) {
+        testWidgets('Paginação Claro de $kind $mode ${size.width.toInt()}', (tester) async {
+          await prepararCapturaR3(tester, mesmoSemCaptura: true);
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final theme = TaskFlowTheme.light();
+          final extension = theme.extension<TaskFlowThemeExtension>()!;
+          final typography = extension.typography;
+          await tester.pumpWidget(MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: theme.copyWith(extensions: [
+              extension.copyWith(
+                typography: typography.copyWith(
+                  labelMedium: typography.labelMedium.copyWith(fontFamily: 'Roboto'),
+                ),
+              ),
+            ]),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: kind == 'notas'
+                ? NotasSAPView(modoVisualizacao: mode, notasIniciais: _gerarNotasFicticias(51))
+                : OrdemView(modoVisualizacao: mode, ordensIniciais: _gerarOrdensFicticias(51)),
+          ));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text('51 $kind'), findsOneWidget);
+          expect(find.text('• Exibindo 1–50 de 51'), findsOneWidget);
+          expect(find.byTooltip('Linhas por página'), findsOneWidget);
+          await capturarR3(tester, '$kind-$mode-51', pasta: 'notas-ordens-claro');
+          final isMobile = size.width < 500;
+          final navigationCount = isMobile ? 1 : 2;
+          expect(find.text('Página 1 de 2'), findsNWidgets(navigationCount));
+          expect(find.byTooltip('Próxima página'), findsNWidgets(navigationCount));
+          final nextPage = find.byTooltip('Próxima página').last;
+          if (mode == 'cards' && size.width == 390) {
+            final nextPageElement = tester.element(nextPage);
+            final focus = FocusManager.instance.rootScope.traversalDescendants
+                .firstWhere((node) {
+              var isInside = false;
+              node.context?.visitAncestorElements((ancestor) {
+                if (ancestor != nextPageElement) return true;
+                isInside = true;
+                return false;
+              });
+              return node.canRequestFocus && isInside;
+            });
+            focus.requestFocus();
+            await tester.pump();
+            expect(focus.hasFocus, isTrue);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          } else {
+            await tester.tap(nextPage);
+          }
+          await tester.pumpAndSettle();
+          expect(find.text('Página 2 de 2'), findsNWidgets(navigationCount));
+          expect(find.text('• Exibindo 51–51 de 51'), findsOneWidget);
+          await tester.tap(find.byTooltip('Página anterior').last);
+          await tester.pumpAndSettle();
+          expect(find.text('Página 1 de 2'), findsNWidgets(navigationCount));
+          await _selecionarLinhasPorPagina(tester, '100');
+          expect(find.text('Página 1 de 1'), findsOneWidget);
+          expect(find.text('• Exibindo 1–51 de 51'), findsOneWidget);
+          expect(find.byTooltip('Próxima página'), findsNothing);
+          await _selecionarLinhasPorPagina(tester, '50');
+          expect(find.text('Página 1 de 2'), findsNWidgets(navigationCount));
+          expect(find.text('• Exibindo 1–50 de 51'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  }
+
+
+  for (final kind in ['notas', 'ordens']) {
+    testWidgets('Paginação Claro de $kind preserva vazio e página única', (tester) async {
+      await prepararCapturaR3(tester, mesmoSemCaptura: true);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      for (final total in [0, 1, 50]) {
+        final key = ValueKey(total);
+        final view = kind == 'notas'
+            ? NotasSAPView(key: key, modoVisualizacao: 'cards',
+                notasIniciais: _gerarNotasFicticias(total))
+            : OrdemView(key: key, modoVisualizacao: 'cards',
+                ordensIniciais: _gerarOrdensFicticias(total));
+        await tester.pumpWidget(_wrapWithTheme(view));
+        await tester.pumpAndSettle();
+        if (total == 0) {
+          final entity = kind == 'notas' ? 'nota' : 'ordem';
+          expect(find.text('Nenhuma $entity encontrada'), findsOneWidget);
+        } else {
+          expect(find.text('Página 1 de 1'), findsOneWidget);
+          expect(find.text('• Exibindo 1–$total de $total'), findsOneWidget);
+        }
+        expect(find.byTooltip('Próxima página'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 
   group('Responsividade em 320 px sem overflow', () {
     testWidgets('NotasSAPView em 320 px exibe seletor e alterna para 1.000 sem overflow', (tester) async {

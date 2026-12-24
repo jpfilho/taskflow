@@ -2855,6 +2855,9 @@ class _NotasSAPViewState extends State<NotasSAPView> {
     final spacing = context.tfSpacing;
     final isClaro = _isTemaClaroAtivo(context);
     final exibirMetricas = !_isLoading && !_falhaConsultaNotas;
+    final temRodapePaginacao = exibirMetricas &&
+        (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
+        _totalNotas > _itensPorPagina;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -3673,6 +3676,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
                       (_paginaAtual + 1) * _itensPorPagina < _totalNotas
                   ? () => _irParaPagina(_paginaAtual + 1)
                   : null,
+              showPaginationControls:
+                  !(isClaro && isMobile && temRodapePaginacao),
               extraLeading: [
                 SapRoboSyncBadge(
                   tabela: SapRoboTabela.notasSap,
@@ -4040,8 +4045,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
           ),
 
           // Paginação inferior compacta (mín. 36px)
-          if (exibirMetricas && (_modoVisualizacao == 'tabela' || _modoVisualizacao == 'cards') &&
-              _totalNotas > _itensPorPagina)
+          if (temRodapePaginacao)
             SapTableStyle.compactPaginationBar(
               context,
               currentPage: _paginaAtual + 1,

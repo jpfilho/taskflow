@@ -89,6 +89,11 @@ class MaintenanceCalendarView extends StatefulWidget {
 }
 
 class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
+  static const List<String> _monthNames = [
+    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+  ];
+
   late DateTime _currentMonth = _mesInicial;
 
   DateTime get _mesInicial => DateUtils.addMonthsToMonthDate(
@@ -224,10 +229,7 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
   Widget _buildMonthNavigator(bool isMobile) {
     final colors = context.tfColors;
     final typography = context.tfTypography;
-    const monthNames = [
-      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
-    ];
+    const monthNames = _monthNames;
 
     if (_isClaroCompactLayout(context)) {
       return Container(
@@ -527,6 +529,43 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     );
   }
 
+  String _buildDayCellSemanticsLabel(
+    int day,
+    List<Task> tasks, {
+    required bool isToday,
+  }) {
+    final monthName = _monthNames[_currentMonth.month - 1];
+    final dateLabel = '$day de $monthName de ${_currentMonth.year}';
+    final prefix = isToday ? 'Hoje, $dateLabel' : dateLabel;
+
+    if (tasks.isEmpty) {
+      return '$prefix, sem atividades';
+    }
+
+    final totalLabel = tasks.length == 1
+        ? '1 atividade'
+        : '${tasks.length} atividades';
+    final visibleNames = tasks
+        .take(3)
+        .map((t) => t.tarefa.trim())
+        .where((name) => name.isNotEmpty)
+        .toList();
+    final hiddenCount = tasks.length - 3;
+
+    if (visibleNames.isEmpty) {
+      return '$prefix, $totalLabel';
+    }
+
+    final namesText = visibleNames.join(', ');
+    if (hiddenCount > 0) {
+      final moreLabel = hiddenCount == 1
+          ? 'mais 1 atividade'
+          : 'mais $hiddenCount atividades';
+      return '$prefix, $totalLabel: $namesText e $moreLabel';
+    }
+    return '$prefix, $totalLabel: $namesText';
+  }
+
   Widget _buildDayCell(
     int day,
     List<Task> tasks,
@@ -547,6 +586,11 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
     final textScale = _effectiveTextScale(context);
     final useCompactDayBars = isClaroCompact &&
         (cellWidth / textScale < 46 || cellHeight / textScale < 75);
+    final cellSemanticLabel = _buildDayCellSemanticsLabel(
+      day,
+      tasks,
+      isToday: isToday,
+    );
 
     return Material(
       color: cellBg,
@@ -560,41 +604,71 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                     DateTime(_currentMonth.year, _currentMonth.month, day);
                 _showDayTasks(day, tasks, selectedDate: selectedDate);
               },
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: borderColor,
-              width: isToday ? 1.8 : 1.0,
+        child: Semantics(
+          button: tasks.isNotEmpty,
+          label: cellSemanticLabel,
+          excludeSemantics: true,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: borderColor,
+                width: isToday ? 1.8 : 1.0,
+              ),
+              borderRadius: BorderRadius.circular(8),
             ),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          padding: useCompactDayBars
-              ? const EdgeInsets.symmetric(horizontal: 2, vertical: 2)
-              : const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              if (useCompactDayBars)
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Container(
+            padding: useCompactDayBars
+                ? const EdgeInsets.symmetric(horizontal: 2, vertical: 2)
+                : const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                if (useCompactDayBars)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isToday ? 4 : 0,
+                        vertical: isToday ? 1 : 0,
+                      ),
+                      decoration: isToday
+                          ? BoxDecoration(
+                              color: colors.primary,
+                              borderRadius: BorderRadius.circular(999),
+                            )
+                          : null,
+                      child: Text(
+                        day.toString(),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.05,
+                          fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
+                          color: isToday
+                              ? colors.primaryForeground
+                              : colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
                     padding: EdgeInsets.symmetric(
-                      horizontal: isToday ? 4 : 0,
+                      horizontal: isToday ? 6 : 0,
                       vertical: isToday ? 1 : 0,
                     ),
                     decoration: isToday
                         ? BoxDecoration(
-                            color: colors.primary,
+                            color: isDark
+                                ? TFPrimitiveColors.blue600
+                                : colors.primary,
                             borderRadius: BorderRadius.circular(999),
                           )
                         : null,
                     child: Text(
                       day.toString(),
-                      maxLines: 1,
-                      softWrap: false,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.05,
+                        fontSize: isMobile ? 11.5 : 13,
                         fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
                         color: isToday
                             ? colors.primaryForeground
@@ -602,143 +676,118 @@ class _MaintenanceCalendarViewState extends State<MaintenanceCalendarView> {
                       ),
                     ),
                   ),
-                )
-              else
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isToday ? 6 : 0,
-                    vertical: isToday ? 1 : 0,
-                  ),
-                  decoration: isToday
-                      ? BoxDecoration(
-                          color: isDark
-                              ? TFPrimitiveColors.blue600
-                              : colors.primary,
-                          borderRadius: BorderRadius.circular(999),
-                        )
-                      : null,
-                  child: Text(
-                    day.toString(),
-                    style: TextStyle(
-                      fontSize: isMobile ? 11.5 : 13,
-                      fontWeight: isToday ? FontWeight.w700 : FontWeight.w600,
-                      color: isToday
-                          ? colors.primaryForeground
-                          : colors.textPrimary,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 2),
-              if (tasks.isNotEmpty)
-                useCompactDayBars
-                    ? Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: tasks.take(3).map((task) {
-                            final statusCol = _getStatusColor(task.status);
-                            return Flexible(
-                              child: Semantics(
-                                label: task.tarefa,
-                                child: Container(
-                                  height: 5,
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 1,
-                                    vertical: 1,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: statusCol.withValues(alpha: 0.8),
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      )
-                    : Expanded(
-                        child: SingleChildScrollView(
+                const SizedBox(height: 2),
+                if (tasks.isNotEmpty)
+                  useCompactDayBars
+                      ? Expanded(
                           child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: tasks.take(3).map((task) {
                               final statusCol = _getStatusColor(task.status);
-                              return Container(
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 1,
-                                  vertical: 1.5,
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: statusCol.withValues(
-                                    alpha: isDark ? 0.22 : 0.14,
-                                  ),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: statusCol.withValues(
-                                      alpha: isDark ? 0.6 : 0.45,
+                              return Flexible(
+                                child: Semantics(
+                                  label: task.tarefa,
+                                  child: Container(
+                                    height: 5,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 1,
+                                      vertical: 1,
                                     ),
-                                    width: 0.8,
+                                    decoration: BoxDecoration(
+                                      color: statusCol.withValues(alpha: 0.8),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
                                   ),
-                                ),
-                                child: Text(
-                                  task.tarefa,
-                                  style: TextStyle(
-                                    fontSize: isMobile ? 8 : 9.5,
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               );
                             }).toList(),
                           ),
+                        )
+                      : Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: tasks.take(3).map((task) {
+                                final statusCol = _getStatusColor(task.status);
+                                return Container(
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 1,
+                                    vertical: 1.5,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusCol.withValues(
+                                      alpha: isDark ? 0.22 : 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                      color: statusCol.withValues(
+                                        alpha: isDark ? 0.6 : 0.45,
+                                      ),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    task.tarefa,
+                                    style: TextStyle(
+                                      fontSize: isMobile ? 8 : 9.5,
+                                      color: colors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
                         ),
-                      ),
-              if (tasks.length > 3)
-                useCompactDayBars
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 0.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: todayAccent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '+${tasks.length - 3}',
-                              maxLines: 1,
-                              softWrap: false,
-                              style: TextStyle(
-                                fontSize: 8.5,
-                                height: 1.05,
-                                color: todayAccent,
-                                fontWeight: FontWeight.w700,
+                if (tasks.length > 3)
+                  useCompactDayBars
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 0.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: todayAccent.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '+${tasks.length - 3}',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  height: 1.05,
+                                  color: todayAccent,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Text(
-                          '+${tasks.length - 3}',
-                          style: TextStyle(
-                            fontSize: isMobile ? 8.5 : 9.5,
-                            color: todayAccent,
-                            fontWeight: FontWeight.w700,
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Text(
+                            '+${tasks.length - 3}',
+                            style: TextStyle(
+                              fontSize: isMobile ? 8.5 : 9.5,
+                              color: todayAccent,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
