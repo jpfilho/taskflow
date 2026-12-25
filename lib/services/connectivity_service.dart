@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 
 class ConnectivityService {
   static final ConnectivityService _instance = ConnectivityService._internal();
@@ -35,6 +36,14 @@ class ConnectivityService {
   }
 
   void _updateConnectionStatusFromResults(List<ConnectivityResult> results) {
+    // Em Flutter Web, window.navigator.onLine pode retornar false em redes
+    // corporativas/intranet/VPN no macOS mesmo com o servidor acessível.
+    // Mantemos conectado no Web e deixamos cada chamada HTTP/Supabase tratar
+    // falhas reais de rede com timeout.
+    if (kIsWeb) {
+      _setConnectionStatus(true);
+      return;
+    }
     final conectado = results.any((r) => r != ConnectivityResult.none);
     _setConnectionStatus(conectado);
   }

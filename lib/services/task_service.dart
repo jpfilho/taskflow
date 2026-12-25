@@ -38,8 +38,11 @@ class TaskService {
   final LocalDatabaseService _localDb = LocalDatabaseService();
   final ConnectivityService _connectivity = ConnectivityService();
   final SyncService _syncService = SyncService();
-  bool _useSupabase = true; // Flag para alternar entre Supabase e mock/offline
   bool _isMockData = false;
+
+  /// Flag reativa: nunca fica presa em false após reconexão nem cai em modo
+  /// mock no Flutter Web quando navigator.onLine dá falso negativo.
+  bool get _useSupabase => !_isMockData && (kIsWeb || _connectivity.isConnected);
 
   // TTL de cache local para tasks (ajustável conforme necessidade)
   static const Duration _tasksCacheTtl = Duration(minutes: 30);
@@ -658,7 +661,6 @@ class TaskService {
       return task;
     }).toList();
     _nextId = _tasks.length + 1;
-    _useSupabase = false; // Usar mock quando inicializado com dados mock
     _isMockData = true;
   }
 
@@ -3672,11 +3674,7 @@ class TaskService {
     bool forceRefresh = false,
   }) async {
     PerformanceMonitor.start('TaskService.filterTasks');
-    // Alternar automaticamente para modo offline quando não for mock
-    final isConnected = _connectivity.isConnected;
-    if (!_isMockData) {
-      _useSupabase = isConnected;
-    }
+    final isConnected = kIsWeb || _connectivity.isConnected;
 
     // Se cache está fresco ou estamos offline/mode mock, usar local
     final cacheFresh = await _localDb.isCacheFresh(
