@@ -898,12 +898,15 @@ class ExecutorService {
       if (login.isEmpty) return false;
       final loginLower = login.toLowerCase().trim();
 
-      // Se offline, negar acesso por segurança
-      if (!_connectivity.isConnected) {
+      // Em Web, window.navigator.onLine pode dar falso negativo em redes
+      // corporativas/VPN/macOS; consultar o Supabase diretamente com timeout
+      // curto preserva a segurança (se offline, falha/expira e retorna false).
+      if (!kIsWeb && !_connectivity.isConnected) {
         print('⚠️ Sem conexão para validar função do executor. Acesso negado.');
         return false;
       }
 
+      var timedOut = false;
       final response = await _supabase
           .from('executores')
           .select('login, funcoes!left(funcao)')
@@ -913,9 +916,14 @@ class ExecutorService {
           .timeout(
             const Duration(seconds: 5),
             onTimeout: () {
+              timedOut = true;
               return <Map<String, dynamic>>[];
             },
           );
+
+      if (!timedOut && !_connectivity.isConnected) {
+        _connectivity.marcarConectado();
+      }
 
       if (response.isEmpty) {
         print('⚠️ Executor não encontrado para login: $loginLower');

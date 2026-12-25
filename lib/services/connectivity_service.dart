@@ -25,21 +25,30 @@ class ConnectivityService {
 
     // Escutar mudanças de conectividade
     _connectivity.onConnectivityChanged.listen((List<ConnectivityResult> results) {
-      final result = results.isNotEmpty ? results.first : ConnectivityResult.none;
-      _updateConnectionStatus(result);
+      _updateConnectionStatusFromResults(results);
     });
   }
 
   Future<void> checkConnectivity() async {
     final results = await _connectivity.checkConnectivity();
-    final result = results.isNotEmpty ? results.first : ConnectivityResult.none;
-    _updateConnectionStatus(result);
+    _updateConnectionStatusFromResults(results);
   }
 
-  void _updateConnectionStatus(ConnectivityResult result) {
+  void _updateConnectionStatusFromResults(List<ConnectivityResult> results) {
+    final conectado = results.any((r) => r != ConnectivityResult.none);
+    _setConnectionStatus(conectado);
+  }
+
+  /// Atualiza o estado para conectado quando uma chamada real ao backend
+  /// confirma rede ativa (ex.: falso negativo de navigator.onLine no Web).
+  void marcarConectado() {
+    _setConnectionStatus(true);
+  }
+
+  void _setConnectionStatus(bool conectado) {
     final wasConnected = _isConnected;
-    _isConnected = result != ConnectivityResult.none;
-    
+    _isConnected = conectado;
+
     if (wasConnected != _isConnected) {
       _connectionController?.add(_isConnected);
       print('📡 Status de conexão: ${_isConnected ? "Conectado" : "Desconectado"}');
