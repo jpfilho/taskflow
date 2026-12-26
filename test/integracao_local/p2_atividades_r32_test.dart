@@ -24,7 +24,10 @@ class _RaceAnexoServiceR32 extends Fake implements AnexoService {
   final Map<String, Future<List<Anexo>> Function()> handlers = {};
 
   @override
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) {
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) {
     final handler = handlers[taskId];
     if (handler != null) {
       return handler();

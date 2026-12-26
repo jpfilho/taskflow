@@ -22,7 +22,10 @@ class _FakeAnexoService implements AnexoService {
   final List<Anexo> signedUrlRequests = [];
 
   @override
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) async {
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) async {
     getAnexosCalls++;
     await Future<void>.value();
     if (loadError != null) {

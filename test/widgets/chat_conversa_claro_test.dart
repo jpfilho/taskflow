@@ -84,7 +84,11 @@ class _FakeChatService extends ChatService {
   String? get currentUserId => userId;
 
   @override
-  Future<List<Mensagem>> listarMensagens(String grupoId, {int? limit}) async {
+  Future<List<Mensagem>> listarMensagens(
+    String grupoId, {
+    bool apenasAtivas = true,
+    int? limit,
+  }) async {
     final ordered = List<Mensagem>.from(_messages)
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     if (limit != null && ordered.length > limit) {

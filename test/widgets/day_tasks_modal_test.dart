@@ -32,7 +32,10 @@ class _FakeAnexoService implements AnexoService {
   _FakeAnexoService({this.byTask = const {}});
 
   @override
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) async {
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) async {
     return byTask[taskId] ?? const [];
   }
 

@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'local/gtd_local_storage.dart';
 import 'models/gtd_models.dart';
 import 'remote/gtd_remote_repository.dart';
-import '../../../../services/connectivity_service.dart';
+import '../../../services/connectivity_service.dart';
 
 /// Sincronização GTD: push da sync_queue + pull incremental.
 /// Backoff exponencial; last-write-wins por updated_at.

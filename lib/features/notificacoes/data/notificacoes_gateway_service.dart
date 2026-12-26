@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-import '../../../../config/supabase_config.dart';
+import '../../../config/supabase_config.dart';
 import '../../apoios_operacionais/data/services/apoios_auth_session_service.dart';
 import '../../apoios_operacionais/domain/repositories/task_apoio_repository.dart';
 import '../domain/models/notificacao_interna.dart';

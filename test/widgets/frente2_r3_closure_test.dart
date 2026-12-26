@@ -32,7 +32,10 @@ class _FakeAnexoService implements AnexoService {
   final Object? error;
 
   @override
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) async {
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) async {
     if (error != null) throw error!;
     return anexos;
   }
