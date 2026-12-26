@@ -8,8 +8,9 @@ class _TaskPdfLayout {
     this.arquivos,
     this.arquivoPorMensagem,
     this.fontes,
-    this.geradoEm,
-  );
+    this.geradoEm, {
+    this.modoCompartilhamentoLeve = false,
+  });
 
   final Task tarefa;
   final TaskPdfVinculos vinculos;
@@ -18,6 +19,7 @@ class _TaskPdfLayout {
   final Map<int, int> arquivoPorMensagem;
   final List<String> fontes;
   final DateTime geradoEm;
+  final bool modoCompartilhamentoLeve;
 
   static const _navy = PdfColor.fromInt(0xff183354);
   static const _blue = PdfColor.fromInt(0xff395586);
@@ -139,9 +141,23 @@ class _TaskPdfLayout {
   }
 
   String _estado(_ArquivoRelatorio a) {
+    if (a.omitidoCompartilhamentoLeve) {
+      final mb = a.anexo.tamanhoBytes > 0
+          ? ' (${(a.anexo.tamanhoBytes / (1024 * 1024)).toStringAsFixed(1)} MB)'
+          : '';
+      return 'Listado no inventário$mb; original completo em Exportar PDF / ZIP';
+    }
     if (a.bytes == null) return 'Arquivo indisponível nesta exportação';
-    if (a.foto != null) return 'Foto no relatório e original incorporado';
-    if (a.pdfVerificado == true && kIsWeb) return 'Original incorporado; reprodução nas páginas complementares';
+    if (a.foto != null) {
+      return modoCompartilhamentoLeve
+          ? 'Foto incluída no relatório'
+          : 'Foto no relatório e original incorporado';
+    }
+    if (a.pdfVerificado == true && kIsWeb) {
+      return modoCompartilhamentoLeve
+          ? 'Páginas reproduzidas neste relatório'
+          : 'Original incorporado; reprodução nas páginas complementares';
+    }
     return 'Original incorporado';
   }
 

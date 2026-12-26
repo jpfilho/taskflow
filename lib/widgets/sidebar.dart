@@ -14,6 +14,7 @@ class Sidebar extends StatefulWidget {
   final bool isRoot; // Indica se o usuário é root
   final bool showGtd; // Módulo GTD (root ou jpfilho@axia.com.br)
   final bool showGtdAndSupressao; // GTD e Supressão de Vegetação (root ou jpfilho@axia.com.br)
+  final bool showAiAssistants; // Assistentes IA (exclusivo jpfilho@axia.com.br)
   final double? customWidth; // Largura customizada opcional (ex: preencher Drawer)
   /// Contagem opcional do badge "Melhorias e Bugs" injetada na fronteira do widget.
   /// Quando `null`, preserva o carregamento padrão via [MelhoriasBugsService].
@@ -32,6 +33,7 @@ class Sidebar extends StatefulWidget {
     this.isRoot = false,
     this.showGtd = false,
     this.showGtdAndSupressao = false,
+    this.showAiAssistants = false,
     this.customWidth,
     this.melhoriasBugsCountOverride,
     this.claroDrawerScrollSlots,
@@ -565,6 +567,12 @@ class _SidebarState extends State<Sidebar> {
         'Melhorias e Bugs',
         badgeCount: _effectiveMelhoriasBugsCount,
       ),
+      if (widget.showAiAssistants)
+        item(
+          Icons.smart_toy,
+          28,
+          'Assistentes IA',
+        ),
     ];
   }
 
@@ -761,7 +769,17 @@ class _SidebarState extends State<Sidebar> {
                     selectedColor,
                     badgeCount: _effectiveMelhoriasBugsCount,
                   ),
-                  // _buildSidebarIcon(Icons.smart_toy, 28, 'Assistentes IA', isMobile, iconSize, iconContainerSize, iconColor, selectedColor),
+                  if (widget.showAiAssistants)
+                    _buildSidebarIcon(
+                      Icons.smart_toy,
+                      28,
+                      'Assistentes IA',
+                      isMobile,
+                      iconSize,
+                      iconContainerSize,
+                      iconColor,
+                      selectedColor,
+                    ),
                 ],
               ),
             ),

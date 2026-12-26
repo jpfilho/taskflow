@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../../../../design_system/taskflow_design_system.dart';
 
 class AiChartWidget extends StatelessWidget {
   final String jsonContent;
@@ -13,20 +14,65 @@ class AiChartWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = context.tfColors;
     final isDark = theme.brightness == Brightness.dark;
 
     try {
-      final parsed = jsonDecode(jsonContent.trim());
-      if (parsed is! Map<String, dynamic>) {
-        return _buildErrorWidget('Formato de dados de gráfico inválido.');
+      final trimmedContent = jsonContent.trim();
+      Map<String, dynamic> parsed;
+      if (trimmedContent.startsWith('{')) {
+        final decoded = jsonDecode(trimmedContent);
+        if (decoded is! Map<String, dynamic>) {
+          return _buildErrorWidget(colors, 'Formato de dados de gráfico inválido.');
+        }
+        parsed = decoded;
+      } else {
+        final fallbackParsed = _tryParseMarkdownTableChart(trimmedContent);
+        if (fallbackParsed == null) {
+          return _buildErrorWidget(colors, 'Formato de dados de gráfico inválido.');
+        }
+        parsed = fallbackParsed;
       }
 
       final type = (parsed['type'] as String? ?? 'bar').toLowerCase();
-      final title = parsed['title'] as String? ?? 'Gráfico Gerado';
-      final rawData = parsed['data'] as List<dynamic>? ?? [];
+      if (type == 'none' || type == 'placeholder' || type == 'media' || type == 'gallery') {
+        return const SizedBox.shrink();
+      }
+      final title = (parsed['title'] ??
+              (parsed['options'] is Map
+                  ? ((parsed['options'] as Map)['plugins'] is Map
+                      ? (((parsed['options'] as Map)['plugins'] as Map)['title'] is Map
+                          ? ((((parsed['options'] as Map)['plugins'] as Map)['title']
+                              as Map)['text'])
+                          : null)
+                      : null)
+                  : null) ??
+              'Gráfico Gerado')
+          .toString();
+
+      List<dynamic> rawData = const [];
+      final dynamic dataField = parsed['data'];
+      if (dataField is List<dynamic>) {
+        rawData = dataField;
+      } else if (dataField is Map<String, dynamic>) {
+        // Suporte automatico ao formato Chart.js {"labels": [...], "datasets": [{"data": [...]}]}
+        final labels = dataField['labels'] as List<dynamic>? ?? const [];
+        final datasets = dataField['datasets'] as List<dynamic>? ?? const [];
+        final firstDataset = datasets.isNotEmpty && datasets.first is Map
+            ? (datasets.first as Map)['data'] as List<dynamic>? ?? const []
+            : const [];
+        final converted = <Map<String, dynamic>>[];
+        for (int i = 0; i < labels.length && i < firstDataset.length; i++) {
+          converted.add({
+            'label': labels[i]?.toString() ?? '',
+            'value': firstDataset[i],
+          });
+        }
+        rawData = converted;
+      }
 
       if (rawData.isEmpty) {
-        return _buildErrorWidget('Nenhum dado fornecido para o gráfico.');
+        return const SizedBox.shrink();
       }
 
       final List<ChartDataItem> items = rawData.map((e) {
@@ -41,7 +87,7 @@ class AiChartWidget extends StatelessWidget {
       }).where((item) => item.label.isNotEmpty).toList();
 
       if (items.isEmpty) {
-        return _buildErrorWidget('Dados do gráfico estão vazios ou corrompidos.');
+        return _buildErrorWidget(colors, 'Dados do gráfico estão vazios ou corrompidos.');
       }
 
       Widget chart;
@@ -54,22 +100,15 @@ class AiChartWidget extends StatelessWidget {
       }
 
       return Container(
-        margin: const EdgeInsets.symmetric(vertical: 12.0),
-        padding: const EdgeInsets.all(16.0),
+        margin: const EdgeInsets.symmetric(vertical: 10.0),
+        padding: const EdgeInsets.all(14.0),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF181818) : Colors.white,
-          borderRadius: BorderRadius.circular(16.0),
+          color: colors.surfaceSecondary,
+          borderRadius: BorderRadius.circular(TFRadius.r12),
           border: Border.all(
-            color: isDark ? Colors.white12 : Colors.black12,
+            color: colors.borderDefault,
             width: 1.0,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            )
-          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,27 +152,56 @@ class AiChartWidget extends StatelessWidget {
         ),
       );
     } catch (e) {
-      return _buildErrorWidget('Erro ao renderizar gráfico: $e');
+      return _buildErrorWidget(colors, 'Erro ao renderizar gráfico: $e');
     }
   }
 
-  Widget _buildErrorWidget(String error) {
+  Map<String, dynamic>? _tryParseMarkdownTableChart(String raw) {
+    final lines = raw
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.contains('|'))
+        .toList();
+    if (lines.length < 2) return null;
+
+    final data = <Map<String, dynamic>>[];
+    for (final line in lines) {
+      if (RegExp(r'^[\|\-\s:]+$').hasMatch(line)) continue;
+      final parts = line
+          .split('|')
+          .map((p) => p.trim())
+          .where((p) => p.isNotEmpty)
+          .toList();
+      if (parts.length < 2) continue;
+      final numVal = double.tryParse(parts[1].replaceAll(',', '.'));
+      if (numVal == null) continue;
+      data.add({'label': parts[0], 'value': numVal});
+    }
+    if (data.isEmpty) return null;
+    return {
+      'type': 'bar',
+      'title': 'Indicadores Consultados',
+      'data': data,
+    };
+  }
+
+  Widget _buildErrorWidget(TFSemanticColors colors, String error) {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8.0),
       padding: const EdgeInsets.all(12.0),
       decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.red.withOpacity(0.3)),
+        color: colors.dangerBackground,
+        borderRadius: BorderRadius.circular(TFRadius.r8),
+        border: Border.all(color: colors.danger),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: Colors.red),
+          Icon(Icons.error_outline, color: colors.danger),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               error,
-              style: const TextStyle(color: Colors.red, fontSize: 13),
+              style: TextStyle(color: colors.danger, fontSize: 13),
             ),
           ),
         ],
@@ -355,7 +423,7 @@ class AiChartWidget extends StatelessWidget {
             dotData: const FlDotData(show: true),
             belowBarData: BarAreaData(
               show: true,
-              color: theme.colorScheme.primary.withOpacity(0.15),
+              color: theme.colorScheme.primary.withValues(alpha: 0.15),
             ),
           ),
         ],

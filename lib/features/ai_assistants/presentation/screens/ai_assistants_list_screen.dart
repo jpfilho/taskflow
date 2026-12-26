@@ -1,34 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
-import '../../domain/models/ai_assistant_config.dart';
+import '../../../../design_system/taskflow_design_system.dart';
 import '../../data/repositories/local_ai_assistant_repository.dart';
-import '../../data/services/nvidia_api_key_service.dart';
+import '../../data/services/taskflow_ai_gateway_service.dart';
+import '../../domain/models/ai_assistant_config.dart';
+import '../../domain/repositories/ai_assistant_repository.dart';
 import '../widgets/ai_assistant_card.dart';
+import '../widgets/user_memory_dialog.dart';
 import 'ai_assistant_editor_screen.dart';
 import 'ai_assistant_test_screen.dart';
 
 class AiAssistantsListScreen extends StatefulWidget {
   static const bool emConstrucao = false;
 
-  const AiAssistantsListScreen({super.key});
+  final AiAssistantRepository? repository;
+  final TaskflowAiGatewayService? gatewayService;
+
+  const AiAssistantsListScreen({
+    super.key,
+    this.repository,
+    this.gatewayService,
+  });
 
   @override
   State<AiAssistantsListScreen> createState() => _AiAssistantsListScreenState();
 }
 
 class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
-  final _repository = LocalAiAssistantRepository();
-  final _apiKeyService = NvidiaApiKeyService();
+  late final AiAssistantRepository _repository;
+  late final TaskflowAiGatewayService _gatewayService;
   final _searchController = TextEditingController();
 
   List<AiAssistantConfig> _assistants = [];
   List<AiAssistantConfig> _filteredAssistants = [];
-  String _maskedApiKey = '';
+  AiGatewayStatus? _gatewayStatus;
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository ?? LocalAiAssistantRepository();
+    _gatewayService = widget.gatewayService ?? TaskflowAiGatewayService();
     _loadData();
     _searchController.addListener(_filterList);
   }
@@ -40,114 +52,353 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
   }
 
   Future<void> _loadData() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
-    final list = await _repository.getAll();
-    final masked = await _apiKeyService.getMaskedApiKey();
+    final results = await Future.wait([
+      _repository.getAll(),
+      _gatewayService.getStatus(),
+    ]);
+    if (!mounted) return;
+    final list = results[0] as List<AiAssistantConfig>;
+    final status = results[1] as AiGatewayStatus;
     setState(() {
       _assistants = list;
-      _filteredAssistants = list;
-      _maskedApiKey = masked;
+      _filteredAssistants = _applySearch(list, _searchController.text);
+      _gatewayStatus = status;
       _isLoading = false;
     });
   }
 
+  List<AiAssistantConfig> _applySearch(
+    List<AiAssistantConfig> source,
+    String rawQuery,
+  ) {
+    final query = rawQuery.toLowerCase().trim();
+    if (query.isEmpty) return source;
+    return source.where((a) {
+      return a.name.toLowerCase().contains(query) ||
+          a.description.toLowerCase().contains(query);
+    }).toList();
+  }
+
   void _filterList() {
-    final query = _searchController.text.toLowerCase().trim();
     setState(() {
-      if (query.isEmpty) {
-        _filteredAssistants = _assistants;
-      } else {
-        _filteredAssistants = _assistants.where((a) {
-          return a.name.toLowerCase().contains(query) ||
-              a.description.toLowerCase().contains(query);
-        }).toList();
-      }
+      _filteredAssistants = _applySearch(_assistants, _searchController.text);
     });
   }
 
-  Future<void> _openApiKeyDialog() async {
-    final controller = TextEditingController();
-    final hasKey = await _apiKeyService.hasApiKey();
-    final isEnv = _apiKeyService.isEnvApiKey();
-
-    if (hasKey && !isEnv) {
-      // Pré-popular com a chave atual se houver e não for de ambiente
-      controller.text = await _apiKeyService.getApiKey();
-    }
-
+  Future<void> _openProviderConfigDialog() async {
+    final status = _gatewayStatus ?? await _gatewayService.getStatus();
     if (!mounted) return;
 
-    showDialog(
+    String selectedProvider =
+        (status.provider == 'gemini' ||
+                status.provider == 'openai_compatible' ||
+                status.provider == 'copilot')
+            ? status.provider
+            : 'gemini';
+    final apiKeyController = TextEditingController();
+    final baseUrlController = TextEditingController();
+    final defaultModelController = TextEditingController(
+      text: status.defaultModel,
+    );
+    final copilotEndpointController = TextEditingController();
+    bool isSaving = false;
+    String? errorMsg;
+
+    await showDialog<void>(
       context: context,
-      builder: (context) {
-        final dark = Theme.of(context).brightness == Brightness.dark;
-        return AlertDialog(
-          title: const Text('Configurar NVIDIA API Key', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (isEnv) ...[
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.green.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.green.withOpacity(0.3)),
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final colors = ctx.tfColors;
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+            final accent = isDark ? colors.info : colors.primary;
+
+            InputDecoration buildDeco(String label, String hint) {
+              return InputDecoration(
+                labelText: label,
+                hintText: hint,
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                filled: true,
+                fillColor: colors.surface,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderDefault),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: colors.borderDefault),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                  borderSide: BorderSide(color: accent, width: 1.5),
+                ),
+              );
+            }
+
+            return AlertDialog(
+              backgroundColor: colors.surfaceElevated,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TFRadius.r12),
+                side: BorderSide(color: colors.borderDefault),
+              ),
+              title: Row(
+                children: [
+                  Icon(Icons.hub_outlined, color: accent, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Provedor de IA (Gateway Servidor)',
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colors.textPrimary,
+                          ),
+                    ),
                   ),
-                  child: const Text(
-                    'Chave de API configurada via variável de ambiente (NVIDIA_API_KEY).',
-                    style: TextStyle(fontSize: 11, color: Colors.green),
+                ],
+              ),
+              content: SizedBox(
+                width: 540,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: status.online
+                              ? colors.infoBackground
+                              : colors.warningBackground,
+                          borderRadius: BorderRadius.circular(TFRadius.r8),
+                          border: Border.all(
+                            color: status.online ? colors.info : colors.warning,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              status.online
+                                  ? 'Ativo no servidor: ${status.providerLabel} (${status.configured ? "Configurado: ${status.maskedKey}" : "Aguardando chave"})'
+                                  : (status.errorMessage ??
+                                      'Gateway IA offline.'),
+                              style: Theme.of(ctx)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'As credenciais ficam protegidas exclusivamente no servidor backend (.env 0600) e nunca são expostas ao navegador. Em Produção, basta definir AI_PROVIDER=copilot.',
+                              style:
+                                  Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                        fontSize: 11.5,
+                                        color: colors.textSecondary,
+                                      ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Selecionar Provedor',
+                        style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                            ),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedProvider,
+                        isExpanded: true,
+                        dropdownColor: colors.surfaceElevated,
+                        decoration: buildDeco(
+                          'Motor de IA',
+                          'Selecione o provedor',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'gemini',
+                            child: Text('Google Gemini API v1beta (DEV)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'openai_compatible',
+                            child: Text(
+                              'Gateway OpenAI-Compatível / Proxy LLM (DEV)',
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'copilot',
+                            child: Text(
+                              'Microsoft Copilot Studio + MCP (Produção)',
+                            ),
+                          ),
+                        ],
+                        onChanged: status.allowDevConfig
+                            ? (val) {
+                                if (val == null) return;
+                                setDialogState(() {
+                                  selectedProvider = val;
+                                  if (val == 'gemini') {
+                                    defaultModelController.text =
+                                        'gemini-3-flash-preview';
+                                  } else if (val == 'copilot') {
+                                    defaultModelController.text =
+                                        'copilot-studio-agent';
+                                  } else if (defaultModelController.text
+                                      .startsWith('gemini-')) {
+                                    defaultModelController.text =
+                                        'nvidia/nemotron-3.5-lightning-30b-a3b';
+                                  }
+                                });
+                              }
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      if (selectedProvider == 'gemini') ...[
+                        TextField(
+                          controller: apiKeyController,
+                          obscureText: true,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'Chave Google AI Studio (opcional se já salva)',
+                            'Cole a chave AIza... para atualizar no servidor DEV',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: defaultModelController,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'Modelo Padrão Gemini',
+                            'Ex.: gemini-3-flash-preview ou gemini-2.5-flash',
+                          ),
+                        ),
+                      ] else if (selectedProvider == 'openai_compatible') ...[
+                        TextField(
+                          controller: apiKeyController,
+                          obscureText: true,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'API Key do Proxy / OpenAI / NVIDIA (opcional se já salva)',
+                            'Cole gsk-..., nvapi-... ou sk-... para atualizar',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: baseUrlController,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'Base URL (opcional)',
+                            'Ex.: https://integrate.api.nvidia.com/v1',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: defaultModelController,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'Modelo Padrão',
+                            'Ex.: nvidia/nemotron-3.5-lightning-30b-a3b ou gpt-5-mini',
+                          ),
+                        ),
+                      ] else ...[
+                        TextField(
+                          controller: copilotEndpointController,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'Copilot Token Endpoint (Direct Line v3.0)',
+                            'URL do Token Endpoint do Agente no Copilot Studio',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: apiKeyController,
+                          obscureText: true,
+                          enabled: status.allowDevConfig,
+                          decoration: buildDeco(
+                            'Direct Line Secret (alternativa ao Token Endpoint)',
+                            'Segredo Direct Line do canal Web/Custom',
+                          ),
+                        ),
+                      ],
+                      if (errorMsg != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          errorMsg!,
+                          style:
+                              Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                    color: colors.danger,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
+              ),
+              actions: [
+                TextButton(
+                  onPressed:
+                      isSaving ? null : () => Navigator.pop(dialogContext),
+                  child: Text(
+                    'Fechar',
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                ),
+                if (status.allowDevConfig)
+                  FilledButton.icon(
+                    onPressed: isSaving
+                        ? null
+                        : () async {
+                            setDialogState(() {
+                              isSaving = true;
+                              errorMsg = null;
+                            });
+                            try {
+                              final next =
+                                  await _gatewayService.updateDevConfig(
+                                provider: selectedProvider,
+                                apiKey: apiKeyController.text,
+                                baseUrl: baseUrlController.text,
+                                defaultModel: defaultModelController.text,
+                                copilotTokenEndpoint:
+                                    copilotEndpointController.text,
+                              );
+                              if (!mounted) return;
+                              setState(() => _gatewayStatus = next);
+                              if (dialogContext.mounted) {
+                                Navigator.pop(dialogContext);
+                              }
+                            } catch (e) {
+                              setDialogState(() {
+                                isSaving = false;
+                                errorMsg = e
+                                    .toString()
+                                    .replaceFirst('Exception: ', '');
+                              });
+                            }
+                          },
+                    icon: isSaving
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check, size: 16),
+                    label: const Text('Aplicar no Servidor DEV'),
+                  ),
               ],
-              const Text(
-                'Insira sua chave NVIDIA API para habilitar a simulação e melhoria de prompts via IA:',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                obscureText: true,
-                enabled: !isEnv,
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'Chave API NVIDIA',
-                  labelStyle: const TextStyle(fontSize: 12),
-                  filled: true,
-                  fillColor: dark ? Colors.grey[900] : Colors.grey[100],
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              child: const Text('Cancelar', style: TextStyle(fontSize: 12)),
-              onPressed: () => Navigator.pop(context),
-            ),
-            if (hasKey && !isEnv)
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                child: const Text('Remover Chave', style: TextStyle(fontSize: 12)),
-                onPressed: () async {
-                  await _apiKeyService.deleteApiKey();
-                  await _loadData();
-                  if (mounted) Navigator.pop(context);
-                },
-              ),
-            if (!isEnv)
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
-                child: const Text('Salvar', style: TextStyle(fontSize: 12, color: Colors.white)),
-                onPressed: () async {
-                  await _apiKeyService.saveApiKey(controller.text);
-                  await _loadData();
-                  if (mounted) Navigator.pop(context);
-                },
-              ),
-          ],
+            );
+          },
         );
       },
     );
@@ -155,7 +406,7 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
 
   void _duplicateAssistant(AiAssistantConfig assistant) {
     final now = DateTime.now();
-    final uuid = Uuid();
+    const uuid = Uuid();
     final duplicate = assistant.copyWith(
       id: uuid.v4(),
       name: 'Cópia de ${assistant.name}',
@@ -167,26 +418,42 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
   }
 
   void _confirmDelete(AiAssistantConfig assistant) {
-    showDialog(
+    final colors = context.tfColors;
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Excluir Assistente', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: colors.surfaceElevated,
+        title: Text(
+          'Excluir Assistente',
+          style: Theme.of(dialogContext).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+        ),
         content: Text(
-          'Tem certeza que deseja excluir o assistente "${assistant.name}"? Esta ação não pode ser desfeita.',
-          style: const TextStyle(fontSize: 13),
+          'Deseja excluir o assistente "${assistant.name}"? Esta ação não pode ser desfeita.',
+          style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
+                color: colors.textSecondary,
+              ),
         ),
         actions: [
           TextButton(
-            child: const Text('Cancelar', style: TextStyle(fontSize: 12)),
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(
+              'Cancelar',
+              style: TextStyle(color: colors.textSecondary),
+            ),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-            child: const Text('Excluir', style: TextStyle(fontSize: 12, color: Colors.white)),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.danger,
+              foregroundColor: colors.dangerForeground,
+            ),
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
               _repository.delete(assistant.id).then((_) => _loadData());
             },
+            child: const Text('Excluir'),
           ),
         ],
       ),
@@ -195,186 +462,98 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (AiAssistantsListScreen.emConstrucao) {
-      final theme = Theme.of(context);
-      final isDark = theme.brightness == Brightness.dark;
-      final primaryColor = theme.primaryColor;
-      const accentColor = Color(0xFF8B5CF6); // Violeta IA
-      
-      final backgroundColor = isDark ? const Color(0xFF0B0F19) : const Color(0xFFF8FAFC);
-      final cardColor = isDark ? const Color(0xFF151D30).withOpacity(0.8) : Colors.white.withOpacity(0.9);
-      final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
-      final subtextColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+    final colors = context.tfColors;
+    final status = _gatewayStatus;
+    final isReady = status != null && status.online && status.configured;
 
-      return Scaffold(
-        backgroundColor: backgroundColor,
-        appBar: AppBar(
-          title: const Text('Central de Assistentes IA'),
-          elevation: 0,
-          backgroundColor: Colors.transparent,
+    return Scaffold(
+      backgroundColor: colors.background,
+      appBar: AppBar(
+        backgroundColor: colors.surface,
+        foregroundColor: colors.textPrimary,
+        elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: colors.borderDefault),
         ),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0.0, end: 1.0),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (context, value, child) {
-                return Transform.scale(
-                  scale: 0.9 + (value * 0.1),
-                  child: Opacity(
-                    opacity: value,
-                    child: child,
+        title: Row(
+          children: [
+            Icon(Icons.smart_toy_outlined, size: 20, color: colors.primary),
+            const SizedBox(width: 8),
+            Text(
+              'Central de Assistentes IA',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.textPrimary,
+                  ),
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => UserMemoryDialog(
+                    gatewayService: _gatewayService,
+                    onFactsCountChanged: (_) => _loadData(),
                   ),
                 );
               },
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 480),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
-                    width: 1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: isDark ? Colors.black.withOpacity(0.4) : Colors.black.withOpacity(0.04),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
+              icon: Icon(
+                Icons.psychology_alt_outlined,
+                size: 16,
+                color: colors.primary,
+              ),
+              label: Text(
+                'Memória (${status?.memoryFactsCount ?? 0})',
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: colors.surfaceSecondary,
+                foregroundColor: colors.textPrimary,
+                side: BorderSide(color: colors.borderStrong),
+                textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Badge "EM CONSTRUÇÃO"
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [accentColor, Color(0xFF3B82F6)],
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'EM CONSTRUÇÃO',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    // Icone com Glow
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E1A33) : const Color(0xFFEEF2F6),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: accentColor.withOpacity(0.3), width: 1.5),
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.smart_toy_rounded,
-                          size: 36,
-                          color: accentColor,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      'Central de Assistentes IA',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: textColor,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Nossa nova central de inteligência artificial está sendo aprimorada. Em breve, você poderá simular prompts e gerenciar assistentes inteligentes baseados em NVIDIA LLM para auxiliar nas tomadas de decisão e distribuição de suas demandas operacionais.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: subtextColor,
-                        height: 1.6,
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-                    // Progresso
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Aprimorando LLMs & Prompts',
-                              style: TextStyle(fontSize: 10.5, color: subtextColor, fontWeight: FontWeight.w500),
-                            ),
-                            const Text(
-                              'Em breve',
-                              style: TextStyle(fontSize: 10.5, color: accentColor, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: LinearProgressIndicator(
-                            value: 0.7,
-                            backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
-                            valueColor: const AlwaysStoppedAnimation<Color>(accentColor),
-                            minHeight: 4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
                 ),
               ),
             ),
           ),
-        ),
-      );
-    }
-
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Central de Assistentes IA'),
-        actions: [
-          // Exibição da chave mascarada e botão de chave API
-          InkWell(
-            onTap: _openApiKeyDialog,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0),
-              child: Row(
-                children: [
-                  Icon(
-                    _maskedApiKey.isNotEmpty ? Icons.vpn_key : Icons.vpn_key_outlined,
-                    size: 18,
-                    color: _maskedApiKey.isNotEmpty ? Colors.green : Colors.grey,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _maskedApiKey.isNotEmpty ? _maskedApiKey : 'Sem Chave',
-                    style: TextStyle(
-                      fontSize: 11,
+          const SizedBox(width: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: OutlinedButton.icon(
+              onPressed: _openProviderConfigDialog,
+              icon: Icon(
+                isReady ? Icons.verified_outlined : Icons.settings_ethernet,
+                size: 16,
+                color: isReady ? colors.success : colors.warning,
+              ),
+              label: Text(
+                status == null
+                    ? 'Verificando Gateway...'
+                    : status.online
+                        ? '${status.providerLabel} · ${status.toolsAvailable.length} tools'
+                        : 'Gateway IA Offline (Configurar)',
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: colors.surfaceSecondary,
+                foregroundColor: colors.textPrimary,
+                side: BorderSide(
+                  color: isReady ? colors.success : colors.borderStrong,
+                ),
+                textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: _maskedApiKey.isNotEmpty ? Colors.green : Colors.grey,
                     ),
-                  ),
-                ],
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(TFRadius.r8),
+                ),
               ),
             ),
           ),
@@ -384,45 +563,114 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                // Barra de Busca
+                if (status != null)
+                  Container(
+                    width: double.infinity,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: status.online
+                          ? colors.surface
+                          : colors.warningBackground,
+                      border: Border(
+                        bottom: BorderSide(color: colors.borderDefault),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          status.online
+                              ? Icons.bolt_outlined
+                              : Icons.warning_amber_rounded,
+                          size: 15,
+                          color: status.online ? colors.success : colors.warning,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            status.online
+                                ? 'Escopo do usuário: ${status.userScope?.displayLabel ?? _gatewayService.fallbackLocalScopeLabel} · Modelo: ${status.defaultModel}'
+                                : (status.errorMessage ??
+                                    'Gateway IA indisponível.'),
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontSize: 12,
+                                      color: colors.textSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Padding(
-                  padding: const EdgeInsets.all(12.0),
+                  padding: const EdgeInsets.all(12),
                   child: Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: _searchController,
-                          style: TextStyle(fontSize: 13, color: dark ? Colors.white : Colors.black87),
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    fontSize: 13,
+                                    color: colors.textPrimary,
+                                  ),
                           decoration: InputDecoration(
-                            hintText: 'Pesquisar assistentes...',
-                            prefixIcon: const Icon(Icons.search, size: 18),
-                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                            hintText:
+                                'Pesquisar assistentes por nome ou função...',
+                            hintStyle:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: colors.textMuted,
+                                    ),
+                            prefixIcon: Icon(
+                              Icons.search,
+                              size: 18,
+                              color: colors.textSecondary,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
                             filled: true,
-                            fillColor: dark ? Colors.grey[900] : Colors.grey[100],
+                            fillColor: colors.surface,
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide.none,
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                              borderSide:
+                                  BorderSide(color: colors.borderDefault),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(TFRadius.r8),
+                              borderSide:
+                                  BorderSide(color: colors.borderDefault),
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 12),
-                      ElevatedButton.icon(
+                      FilledButton.icon(
                         icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Novo Assistente', style: TextStyle(fontSize: 12)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: theme.primaryColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        label: const Text('Novo Assistente'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(TFRadius.r8),
                           ),
                         ),
                         onPressed: () async {
-                          final result = await Navigator.push(
+                          final result = await Navigator.push<bool>(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => const AiAssistantEditorScreen(),
+                              builder: (context) => AiAssistantEditorScreen(
+                                repository: _repository,
+                                gatewayService: _gatewayService,
+                                availableModels: _gatewayStatus?.models,
+                                providerLabel: _gatewayStatus?.providerLabel,
+                              ),
                             ),
                           );
                           if (result == true) {
@@ -433,8 +681,6 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
                     ],
                   ),
                 ),
-
-                // Lista de Cards
                 Expanded(
                   child: _filteredAssistants.isEmpty
                       ? Center(
@@ -443,27 +689,31 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
                             children: [
                               Icon(
                                 Icons.smart_toy_outlined,
-                                size: 48,
-                                color: dark ? Colors.grey[700] : Colors.grey[400],
+                                size: 44,
+                                color: colors.textMuted,
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 10),
                               Text(
                                 _searchController.text.trim().isEmpty
                                     ? 'Nenhum assistente cadastrado.'
                                     : 'Nenhum assistente correspondente à busca.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: dark ? Colors.grey[500] : Colors.grey[600],
-                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: colors.textSecondary),
                               ),
                             ],
                           ),
                         )
                       : GridView.builder(
-                          padding: const EdgeInsets.all(12),
-                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 450,
-                            mainAxisExtent: 220,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          gridDelegate:
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 460,
+                            mainAxisExtent: 226,
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                           ),
@@ -473,11 +723,17 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
                             return AiAssistantCard(
                               assistant: assistant,
                               onEdit: () async {
-                                final result = await Navigator.push(
+                                final result = await Navigator.push<bool>(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (context) => AiAssistantEditorScreen(
+                                    builder: (context) =>
+                                        AiAssistantEditorScreen(
                                       assistant: assistant,
+                                      repository: _repository,
+                                      gatewayService: _gatewayService,
+                                      availableModels: _gatewayStatus?.models,
+                                      providerLabel:
+                                          _gatewayStatus?.providerLabel,
                                     ),
                                   ),
                                 );
@@ -486,11 +742,13 @@ class _AiAssistantsListScreenState extends State<AiAssistantsListScreen> {
                                 }
                               },
                               onTest: () {
-                                Navigator.push(
+                                Navigator.push<void>(
                                   context,
                                   MaterialPageRoute(
                                     builder: (context) => AiAssistantTestScreen(
                                       assistant: assistant,
+                                      gatewayService: _gatewayService,
+                                      gatewayStatus: _gatewayStatus,
                                     ),
                                   ),
                                 );

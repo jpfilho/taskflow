@@ -32,6 +32,12 @@
     return getPdfLib() !== null;
   }
 
+  function yieldToUiThread() {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, 0);
+    });
+  }
+
   function base64ToUint8Array(base64) {
     var binary = atob(base64);
     var len = binary.length;
@@ -310,6 +316,263 @@
     );
   }
 
+  async function composePdfCore(pdfLib, baseBytes, payload, rawBytesOverrideList) {
+    var finalDoc = await pdfLib.PDFDocument.load(baseBytes);
+    var attachments = Array.isArray(payload.attachments)
+      ? payload.attachments
+      : [];
+    var numeroNota = payload.numeroNota ? String(payload.numeroNota) : '';
+    var referenciaTarefa = payload.referenciaTarefa ? String(payload.referenciaTarefa) : '';
+
+    var cachedFonts = null;
+    async function getFonts() {
+      if (!cachedFonts) {
+        cachedFonts = {
+          regular: await finalDoc.embedFont(pdfLib.StandardFonts.Helvetica),
+          bold: await finalDoc.embedFont(pdfLib.StandardFonts.HelveticaBold),
+        };
+      }
+      return cachedFonts;
+    }
+
+    var results = [];
+    var pdfCounter = 0;
+
+    for (var i = 0; i < attachments.length; i++) {
+      await yieldToUiThread();
+      var att = attachments[i];
+      var chave = String(att.chaveCorrelacao || '');
+      var nomeArquivo = String(att.nomeArquivo || 'anexo_' + (i + 1) + '.bin');
+      var nomeExibicao = String(att.nomeExibicao || nomeArquivo);
+      var mimeType = String(att.mimeType || 'application/octet-stream');
+      var legendaSegura = sanitizeSafeDescription(att.legenda, '');
+      var ehPdf = Boolean(att.ehPdf);
+      var ehImagem = Boolean(att.ehImagem);
+      var deveIncorporarBinario = att.incorporarOriginal !== false;
+      var notaRefAnexo = att.numeroNota ? String(att.numeroNota) : numeroNota;
+
+      var overrideBytes =
+        Array.isArray(rawBytesOverrideList) && i < rawBytesOverrideList.length
+          ? rawBytesOverrideList[i]
+          : null;
+      var rawBytes = null;
+      if (overrideBytes && overrideBytes.byteLength > 0) {
+        rawBytes =
+          overrideBytes instanceof Uint8Array
+            ? overrideBytes
+            : new Uint8Array(overrideBytes);
+      } else if (att.bytesBase64) {
+        rawBytes = base64ToUint8Array(att.bytesBase64);
+      }
+
+      if (!rawBytes) {
+        results.push({
+          chaveCorrelacao: chave,
+          nomeArquivoIncorporado: nomeArquivo,
+          status: 'naoLido',
+          paginasCopiadas: 0,
+          originalIncorporado: false,
+          detalhe: 'Arquivo indisponível para leitura.',
+        });
+        continue;
+      }
+
+      var originalIncorporado = false;
+
+      // 1) Incorporação do binário original byte a byte (Embedded File / Associated File)
+      if (!deveIncorporarBinario) {
+        originalIncorporado = false;
+      } else if (typeof finalDoc.attach === 'function') {
+        try {
+          var attachOptions = {
+            mimeType: mimeType,
+            description: sanitizeSafeDescription(
+              legendaSegura,
+              'Arquivo original anexado: ' + nomeArquivo
+            ),
+          };
+          if (pdfLib.AFRelationship && pdfLib.AFRelationship.Supplement) {
+            attachOptions.afRelationship = pdfLib.AFRelationship.Supplement;
+          }
+          await finalDoc.attach(rawBytes, nomeArquivo, attachOptions);
+          originalIncorporado = true;
+        } catch (_) {
+          originalIncorporado = false;
+        }
+      }
+
+      // 2) Se for PDF de origem, copiar páginas sem contornar criptografia
+      if (ehPdf) {
+        pdfCounter += 1;
+
+        if (!hasPdfHeader(rawBytes)) {
+          var fontsInvalid = await getFonts();
+          addPdfSeparatorPage(pdfLib, finalDoc, fontsInvalid, {
+            numeroNota: notaRefAnexo,
+            referenciaTarefa: referenciaTarefa,
+            indicePdf: pdfCounter,
+            nomeExibicao: nomeExibicao,
+            nomeArquivo: nomeArquivo,
+            legenda: legendaSegura,
+            ehAlerta: true,
+            mensagemStatus:
+              'Não foi possível copiar páginas deste anexo porque o arquivo não possui cabeçalho %PDF- válido. O arquivo original foi incorporado ao PDF.',
+          });
+          results.push({
+            chaveCorrelacao: chave,
+            nomeArquivoIncorporado: nomeArquivo,
+            status: 'semVisualizacaoOriginalIncorporado',
+            paginasCopiadas: 0,
+            originalIncorporado: originalIncorporado,
+            detalhe:
+              'Arquivo PDF sem cabeçalho %PDF- válido; arquivo original incorporado.',
+          });
+          continue;
+        }
+
+        try {
+          // Nunca usar ignoreEncryption: true — proteção por senha deve ser preservada.
+          var srcDoc = await pdfLib.PDFDocument.load(rawBytes, {
+            ignoreEncryption: false,
+          });
+
+          if (srcDoc.isEncrypted) {
+            var fontsEnc = await getFonts();
+            addPdfSeparatorPage(pdfLib, finalDoc, fontsEnc, {
+              numeroNota: notaRefAnexo,
+              referenciaTarefa: referenciaTarefa,
+              indicePdf: pdfCounter,
+              nomeExibicao: nomeExibicao,
+              nomeArquivo: nomeArquivo,
+              legenda: legendaSegura,
+              ehAlerta: true,
+              mensagemStatus:
+                'PDF protegido por senha/criptografia. A proteção original foi preservada e não foi contornada; o arquivo original foi incorporado integralmente a este relatório.',
+            });
+            results.push({
+              chaveCorrelacao: chave,
+              nomeArquivoIncorporado: nomeArquivo,
+              status: 'pdfProtegidoIncorporado',
+              paginasCopiadas: 0,
+              originalIncorporado: originalIncorporado,
+              detalhe:
+                'PDF protegido por senha/criptografia; proteção preservada e original incorporado.',
+            });
+            continue;
+          }
+
+          var indices = srcDoc.getPageIndices();
+          if (!indices || indices.length === 0) {
+            var fontsEmpty = await getFonts();
+            addPdfSeparatorPage(pdfLib, finalDoc, fontsEmpty, {
+              numeroNota: notaRefAnexo,
+              referenciaTarefa: referenciaTarefa,
+              indicePdf: pdfCounter,
+              nomeExibicao: nomeExibicao,
+              nomeArquivo: nomeArquivo,
+              legenda: legendaSegura,
+              ehAlerta: true,
+              mensagemStatus:
+                'O PDF de origem não contém páginas renderizáveis. O arquivo original foi incorporado integralmente a este relatório.',
+            });
+            results.push({
+              chaveCorrelacao: chave,
+              nomeArquivoIncorporado: nomeArquivo,
+              status: 'semVisualizacaoOriginalIncorporado',
+              paginasCopiadas: 0,
+              originalIncorporado: originalIncorporado,
+              detalhe:
+                'PDF de origem sem páginas renderizáveis; arquivo original incorporado.',
+            });
+            continue;
+          }
+
+          var copiedPages = await finalDoc.copyPages(srcDoc, indices);
+          var totalPaginas = copiedPages.length;
+          var fontsOk = await getFonts();
+          addPdfSeparatorPage(pdfLib, finalDoc, fontsOk, {
+            numeroNota: notaRefAnexo,
+            referenciaTarefa: referenciaTarefa,
+            indicePdf: pdfCounter,
+            nomeExibicao: nomeExibicao,
+            nomeArquivo: nomeArquivo,
+            legenda: legendaSegura,
+            ehAlerta: false,
+            mensagemStatus:
+              totalPaginas === 1
+                ? 'A página seguinte foi copiada integralmente do PDF de origem. O arquivo original também está incorporado neste relatório.'
+                : 'As ' +
+                  totalPaginas +
+                  ' páginas seguintes foram copiadas integralmente do PDF de origem. O arquivo original também está incorporado neste relatório.',
+          });
+
+          for (var p = 0; p < copiedPages.length; p++) {
+            finalDoc.addPage(copiedPages[p]);
+          }
+
+          results.push({
+            chaveCorrelacao: chave,
+            nomeArquivoIncorporado: nomeArquivo,
+            status: 'paginasPdfCopiadas',
+            paginasCopiadas: totalPaginas,
+            originalIncorporado: originalIncorporado,
+            detalhe:
+              totalPaginas === 1
+                ? '1 página copiada do PDF de origem; arquivo original incorporado.'
+                : totalPaginas +
+                  ' páginas copiadas do PDF de origem; arquivo original incorporado.',
+          });
+        } catch (pdfErr) {
+          var protegido = isEncryptionError(pdfErr);
+          var fontsErr = await getFonts();
+          addPdfSeparatorPage(pdfLib, finalDoc, fontsErr, {
+            numeroNota: notaRefAnexo,
+            referenciaTarefa: referenciaTarefa,
+            indicePdf: pdfCounter,
+            nomeExibicao: nomeExibicao,
+            nomeArquivo: nomeArquivo,
+            legenda: legendaSegura,
+            ehAlerta: true,
+            mensagemStatus: protegido
+              ? 'PDF protegido por senha/criptografia. A proteção original foi preservada e não foi contornada; o arquivo original foi incorporado integralmente a este relatório.'
+              : 'Não foi possível renderizar as páginas deste PDF de origem. O arquivo original foi incorporado integralmente a este relatório.',
+          });
+          results.push({
+            chaveCorrelacao: chave,
+            nomeArquivoIncorporado: nomeArquivo,
+            status: protegido
+              ? 'pdfProtegidoIncorporado'
+              : 'semVisualizacaoOriginalIncorporado',
+            paginasCopiadas: 0,
+            originalIncorporado: originalIncorporado,
+            detalhe: protegido
+              ? 'PDF protegido por senha/criptografia; proteção preservada e original incorporado.'
+              : 'Não foi possível copiar páginas do PDF de origem; arquivo original incorporado.',
+          });
+        }
+        continue;
+      }
+
+      // 3) Imagens e demais formatos (original já incorporado acima)
+      results.push({
+        chaveCorrelacao: chave,
+        nomeArquivoIncorporado: nomeArquivo,
+        status: ehImagem
+          ? 'imagemRenderizada'
+          : 'semVisualizacaoOriginalIncorporado',
+        paginasCopiadas: 0,
+        originalIncorporado: originalIncorporado,
+        detalhe: ehImagem
+          ? 'Imagem incluída no relatório; arquivo original incorporado.'
+          : 'Formato sem visualização direta em página; arquivo original incorporado.',
+      });
+    }
+
+    await yieldToUiThread();
+    var finalBytes = await finalDoc.save({ useObjectStreams: false });
+    return { finalBytes: finalBytes, results: results };
+  }
+
   async function composePdf(payloadJson) {
     try {
       var pdfLib = getPdfLib();
@@ -330,245 +593,11 @@
       }
 
       var baseBytes = base64ToUint8Array(payload.basePdfBase64);
-      var finalDoc = await pdfLib.PDFDocument.load(baseBytes);
-      var attachments = Array.isArray(payload.attachments)
-        ? payload.attachments
-        : [];
-      var numeroNota = payload.numeroNota ? String(payload.numeroNota) : '';
-      var referenciaTarefa = payload.referenciaTarefa ? String(payload.referenciaTarefa) : '';
-
-      var cachedFonts = null;
-      async function getFonts() {
-        if (!cachedFonts) {
-          cachedFonts = {
-            regular: await finalDoc.embedFont(pdfLib.StandardFonts.Helvetica),
-            bold: await finalDoc.embedFont(pdfLib.StandardFonts.HelveticaBold),
-          };
-        }
-        return cachedFonts;
-      }
-
-      var results = [];
-      var pdfCounter = 0;
-
-      for (var i = 0; i < attachments.length; i++) {
-        var att = attachments[i];
-        var chave = String(att.chaveCorrelacao || '');
-        var nomeArquivo = String(att.nomeArquivo || 'anexo_' + (i + 1) + '.bin');
-        var nomeExibicao = String(att.nomeExibicao || nomeArquivo);
-        var mimeType = String(att.mimeType || 'application/octet-stream');
-        var legendaSegura = sanitizeSafeDescription(att.legenda, '');
-        var ehPdf = Boolean(att.ehPdf);
-        var ehImagem = Boolean(att.ehImagem);
-        var notaRefAnexo = att.numeroNota ? String(att.numeroNota) : numeroNota;
-
-        if (!att.bytesBase64) {
-          results.push({
-            chaveCorrelacao: chave,
-            nomeArquivoIncorporado: nomeArquivo,
-            status: 'naoLido',
-            paginasCopiadas: 0,
-            originalIncorporado: false,
-            detalhe: 'Arquivo indisponível para leitura.',
-          });
-          continue;
-        }
-
-        var rawBytes = base64ToUint8Array(att.bytesBase64);
-        var originalIncorporado = false;
-
-        // 1) Incorporação do binário original byte a byte (Embedded File / Associated File)
-        if (typeof finalDoc.attach === 'function') {
-          try {
-            var attachOptions = {
-              mimeType: mimeType,
-              description: sanitizeSafeDescription(
-                legendaSegura,
-                'Arquivo original anexado: ' + nomeArquivo
-              ),
-            };
-            if (pdfLib.AFRelationship && pdfLib.AFRelationship.Supplement) {
-              attachOptions.afRelationship = pdfLib.AFRelationship.Supplement;
-            }
-            await finalDoc.attach(rawBytes, nomeArquivo, attachOptions);
-            originalIncorporado = true;
-          } catch (_) {
-            originalIncorporado = false;
-          }
-        }
-
-        // 2) Se for PDF de origem, copiar páginas sem contornar criptografia
-        if (ehPdf) {
-          pdfCounter += 1;
-
-          if (!hasPdfHeader(rawBytes)) {
-            var fontsInvalid = await getFonts();
-            addPdfSeparatorPage(pdfLib, finalDoc, fontsInvalid, {
-              numeroNota: notaRefAnexo,
-              referenciaTarefa: referenciaTarefa,
-              indicePdf: pdfCounter,
-              nomeExibicao: nomeExibicao,
-              nomeArquivo: nomeArquivo,
-              legenda: legendaSegura,
-              ehAlerta: true,
-              mensagemStatus:
-                'Não foi possível copiar páginas deste anexo porque o arquivo não possui cabeçalho %PDF- válido. O arquivo original foi incorporado ao PDF.',
-            });
-            results.push({
-              chaveCorrelacao: chave,
-              nomeArquivoIncorporado: nomeArquivo,
-              status: 'semVisualizacaoOriginalIncorporado',
-              paginasCopiadas: 0,
-              originalIncorporado: originalIncorporado,
-              detalhe:
-                'Arquivo PDF sem cabeçalho %PDF- válido; arquivo original incorporado.',
-            });
-            continue;
-          }
-
-          try {
-            // Nunca usar ignoreEncryption: true — proteção por senha deve ser preservada.
-            var srcDoc = await pdfLib.PDFDocument.load(rawBytes, {
-              ignoreEncryption: false,
-            });
-
-            if (srcDoc.isEncrypted) {
-              var fontsEnc = await getFonts();
-              addPdfSeparatorPage(pdfLib, finalDoc, fontsEnc, {
-                numeroNota: notaRefAnexo,
-              referenciaTarefa: referenciaTarefa,
-                indicePdf: pdfCounter,
-                nomeExibicao: nomeExibicao,
-                nomeArquivo: nomeArquivo,
-                legenda: legendaSegura,
-                ehAlerta: true,
-                mensagemStatus:
-                  'PDF protegido por senha/criptografia. A proteção original foi preservada e não foi contornada; o arquivo original foi incorporado integralmente a este relatório.',
-              });
-              results.push({
-                chaveCorrelacao: chave,
-                nomeArquivoIncorporado: nomeArquivo,
-                status: 'pdfProtegidoIncorporado',
-                paginasCopiadas: 0,
-                originalIncorporado: originalIncorporado,
-                detalhe:
-                  'PDF protegido por senha/criptografia; proteção preservada e original incorporado.',
-              });
-              continue;
-            }
-
-            var indices = srcDoc.getPageIndices();
-            if (!indices || indices.length === 0) {
-              var fontsEmpty = await getFonts();
-              addPdfSeparatorPage(pdfLib, finalDoc, fontsEmpty, {
-                numeroNota: notaRefAnexo,
-              referenciaTarefa: referenciaTarefa,
-                indicePdf: pdfCounter,
-                nomeExibicao: nomeExibicao,
-                nomeArquivo: nomeArquivo,
-                legenda: legendaSegura,
-                ehAlerta: true,
-                mensagemStatus:
-                  'O PDF de origem não contém páginas renderizáveis. O arquivo original foi incorporado integralmente a este relatório.',
-              });
-              results.push({
-                chaveCorrelacao: chave,
-                nomeArquivoIncorporado: nomeArquivo,
-                status: 'semVisualizacaoOriginalIncorporado',
-                paginasCopiadas: 0,
-                originalIncorporado: originalIncorporado,
-                detalhe:
-                  'PDF de origem sem páginas renderizáveis; arquivo original incorporado.',
-              });
-              continue;
-            }
-
-            var copiedPages = await finalDoc.copyPages(srcDoc, indices);
-            var totalPaginas = copiedPages.length;
-            var fontsOk = await getFonts();
-            addPdfSeparatorPage(pdfLib, finalDoc, fontsOk, {
-              numeroNota: notaRefAnexo,
-              referenciaTarefa: referenciaTarefa,
-              indicePdf: pdfCounter,
-              nomeExibicao: nomeExibicao,
-              nomeArquivo: nomeArquivo,
-              legenda: legendaSegura,
-              ehAlerta: false,
-              mensagemStatus:
-                totalPaginas === 1
-                  ? 'A página seguinte foi copiada integralmente do PDF de origem. O arquivo original também está incorporado neste relatório.'
-                  : 'As ' +
-                    totalPaginas +
-                    ' páginas seguintes foram copiadas integralmente do PDF de origem. O arquivo original também está incorporado neste relatório.',
-            });
-
-            for (var p = 0; p < copiedPages.length; p++) {
-              finalDoc.addPage(copiedPages[p]);
-            }
-
-            results.push({
-              chaveCorrelacao: chave,
-              nomeArquivoIncorporado: nomeArquivo,
-              status: 'paginasPdfCopiadas',
-              paginasCopiadas: totalPaginas,
-              originalIncorporado: originalIncorporado,
-              detalhe:
-                totalPaginas === 1
-                  ? '1 página copiada do PDF de origem; arquivo original incorporado.'
-                  : totalPaginas +
-                    ' páginas copiadas do PDF de origem; arquivo original incorporado.',
-            });
-          } catch (pdfErr) {
-            var protegido = isEncryptionError(pdfErr);
-            var fontsErr = await getFonts();
-            addPdfSeparatorPage(pdfLib, finalDoc, fontsErr, {
-              numeroNota: notaRefAnexo,
-              referenciaTarefa: referenciaTarefa,
-              indicePdf: pdfCounter,
-              nomeExibicao: nomeExibicao,
-              nomeArquivo: nomeArquivo,
-              legenda: legendaSegura,
-              ehAlerta: true,
-              mensagemStatus: protegido
-                ? 'PDF protegido por senha/criptografia. A proteção original foi preservada e não foi contornada; o arquivo original foi incorporado integralmente a este relatório.'
-                : 'Não foi possível renderizar as páginas deste PDF de origem. O arquivo original foi incorporado integralmente a este relatório.',
-            });
-            results.push({
-              chaveCorrelacao: chave,
-              nomeArquivoIncorporado: nomeArquivo,
-              status: protegido
-                ? 'pdfProtegidoIncorporado'
-                : 'semVisualizacaoOriginalIncorporado',
-              paginasCopiadas: 0,
-              originalIncorporado: originalIncorporado,
-              detalhe: protegido
-                ? 'PDF protegido por senha/criptografia; proteção preservada e original incorporado.'
-                : 'Não foi possível copiar páginas do PDF de origem; arquivo original incorporado.',
-            });
-          }
-          continue;
-        }
-
-        // 3) Imagens e demais formatos (original já incorporado acima)
-        results.push({
-          chaveCorrelacao: chave,
-          nomeArquivoIncorporado: nomeArquivo,
-          status: ehImagem
-            ? 'imagemRenderizada'
-            : 'semVisualizacaoOriginalIncorporado',
-          paginasCopiadas: 0,
-          originalIncorporado: originalIncorporado,
-          detalhe: ehImagem
-            ? 'Imagem incluída no relatório; arquivo original incorporado.'
-            : 'Formato sem visualização direta em página; arquivo original incorporado.',
-        });
-      }
-
-      var finalBytes = await finalDoc.save({ useObjectStreams: false });
+      var composed = await composePdfCore(pdfLib, baseBytes, payload, null);
       return JSON.stringify({
         ok: true,
-        pdfBase64: uint8ArrayToBase64(finalBytes),
-        results: results,
+        pdfBase64: uint8ArrayToBase64(composed.finalBytes),
+        results: composed.results,
       });
     } catch (err) {
       return JSON.stringify({
@@ -578,6 +607,42 @@
             ? String(err.message)
             : 'Falha ao compor PDF no navegador.',
       });
+    }
+  }
+
+  /**
+   * Ponte binaria zero-copy (Uint8Array direto Dart <-> JS sem Base64/JSON gigante de 200+ MB).
+   */
+  async function composePdfBinary(basePdfBytes, metadataJson, rawBytesArray) {
+    try {
+      var pdfLib = getPdfLib();
+      if (!pdfLib) {
+        return {
+          ok: false,
+          error: 'Biblioteca local pdf-lib indisponível no navegador.',
+        };
+      }
+      var payload =
+        typeof metadataJson === 'string' ? JSON.parse(metadataJson) : metadataJson;
+      var baseBytes =
+        basePdfBytes instanceof Uint8Array
+          ? basePdfBytes
+          : new Uint8Array(basePdfBytes);
+      var list = Array.isArray(rawBytesArray) ? rawBytesArray : [];
+      var composed = await composePdfCore(pdfLib, baseBytes, payload || {}, list);
+      return {
+        ok: true,
+        pdfBytes: composed.finalBytes,
+        resultsJson: JSON.stringify(composed.results),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err && err.message
+            ? String(err.message)
+            : 'Falha ao compor PDF binário no navegador.',
+      };
     }
   }
 
@@ -739,6 +804,7 @@
   globalScope.taskflowPdfComposer = {
     isAvailable: isAvailable,
     composePdf: composePdf,
+    composePdfBinary: composePdfBinary,
     extractVideoFrame: extractVideoFrame,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

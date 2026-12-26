@@ -1,0 +1,29 @@
+{
+  "name": "taskflow-mcp-server",
+  "version": "0.1.0",
+  "description": "Servidor MCP independente e modular (Streamable HTTP) para integracao do TaskFlow AI com Microsoft Copilot Studio - Fase 1 PoC (dados sinteticos).",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "node --watch --experimental-strip-types src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.2.1",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

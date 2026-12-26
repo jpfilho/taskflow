@@ -973,6 +973,28 @@ void main() {
           commonSidebarIndices,
           equals(<int>[0, 1, 2, 20, 27, 16, 17, 18, 19, 23, 26]),
         );
+        // Assistentes IA (28) visível exclusivamente para jpfilho@axia.com.br (nem mesmo outro root).
+        expect(MenuVisibility.isAuthorizedAiEmail('jpfilho@axia.com.br'), isTrue);
+        expect(MenuVisibility.isAuthorizedAiEmail('  JPFILHO@AXIA.COM.BR '), isTrue);
+        expect(MenuVisibility.isAuthorizedAiEmail('admin@axia.com.br'), isFalse);
+        expect(
+          AppMenuConfig.getVisibleItems(
+            isRoot: true,
+            showGtd: true,
+            showGtdAndSupressao: true,
+            showAiAssistants: false,
+          ).any((item) => item.index == 28),
+          isFalse,
+        );
+        expect(
+          AppMenuConfig.getVisibleItems(
+            isRoot: false,
+            showGtd: true,
+            showGtdAndSupressao: true,
+            showAiAssistants: true,
+          ).any((item) => item.index == 28),
+          isTrue,
+        );
 
         // Atalho Início visível e acionável ao abrir.
         final atalhoInicio = find.text('Início (Painel de Atalhos)').hitTestable();

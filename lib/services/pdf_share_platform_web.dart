@@ -78,8 +78,12 @@ bool _browserCanShare(JSObject nav, JSObject data) {
   }
 }
 
+/// Limite seguro da Web Share API no Chromium (`kMaxSharedFileBytes` = 50 MB).
+const int _kBrowserMaxShareBytes = 48 * 1024 * 1024;
+
 Future<bool> canShareNativePdfPlatform(PdfSharePayload payload) async {
   try {
+    if (payload.bytes.length > _kBrowserMaxShareBytes) return false;
     final nav = _navigator;
     if (nav == null || !nav.has('share') || !nav.has('canShare')) return false;
 
@@ -100,6 +104,15 @@ Future<PdfShareResult> shareNativePdfPlatform(
   PdfSharePayload payload, {
   Rect? sharePositionOrigin,
 }) async {
+  if (payload.bytes.length > _kBrowserMaxShareBytes) {
+    final sizeMb = (payload.bytes.length / (1024 * 1024)).toStringAsFixed(1);
+    return PdfShareResult(
+      status: PdfShareStatus.unsupported,
+      message:
+          'Este arquivo ($sizeMb MB) excede o limite de 50 MB do compartilhamento direto do navegador. Use "Baixar PDF" abaixo.',
+    );
+  }
+
   try {
     final nav = _navigator;
     if (nav == null || !nav.has('share')) {
@@ -111,13 +124,13 @@ Future<PdfShareResult> shareNativePdfPlatform(
 
     final pdfOnly = <_JSFile>[_buildJsPdfFile(payload)];
     final allFiles = _buildAllJsFiles(payload);
-    JSObject? shareData;
+    final validCandidates = <JSObject>[];
 
     if (nav.has('canShare')) {
-      // Prioriza enviar PDF + mídias complementares (ex.: vídeo .mov da nota);
-      // se o navegador não aceitar múltiplos tipos, faz fallback seguro para o PDF.
+      final totalAllBytes = payload.bytes.length +
+          payload.companionFiles.fold<int>(0, (s, f) => s + f.bytes.length);
       final candidates = <JSObject>[
-        if (allFiles.length > 1) ...[
+        if (allFiles.length > 1 && totalAllBytes <= _kBrowserMaxShareBytes) ...[
           _buildShareData(
             payload,
             files: allFiles,
@@ -152,11 +165,10 @@ Future<PdfShareResult> shareNativePdfPlatform(
       ];
       for (final candidate in candidates) {
         if (_browserCanShare(nav, candidate)) {
-          shareData = candidate;
-          break;
+          validCandidates.add(candidate);
         }
       }
-      if (shareData == null) {
+      if (validCandidates.isEmpty) {
         return const PdfShareResult(
           status: PdfShareStatus.unsupported,
           message:
@@ -164,20 +176,39 @@ Future<PdfShareResult> shareNativePdfPlatform(
         );
       }
     } else {
-      shareData = _buildShareData(
-        payload,
-        files: allFiles,
-        includeTitle: true,
-        includeText: true,
+      validCandidates.add(
+        _buildShareData(
+          payload,
+          files: pdfOnly,
+          includeTitle: false,
+          includeText: false,
+        ),
       );
     }
 
-    final promise = nav.callMethod<JSPromise<JSAny?>>('share'.toJS, shareData);
-    await promise.toDart;
-    return const PdfShareResult(
-      status: PdfShareStatus.success,
-      message: 'Relatório PDF enviado para o menu de compartilhamento do sistema.',
-    );
+    Object? lastError;
+    for (final candidate in validCandidates) {
+      try {
+        final promise =
+            nav.callMethod<JSPromise<JSAny?>>('share'.toJS, candidate);
+        await promise.toDart;
+        return const PdfShareResult(
+          status: PdfShareStatus.success,
+          message:
+              'Relatório PDF enviado para o menu de compartilhamento do sistema.',
+        );
+      } catch (err) {
+        final lowerErr = err.toString().toLowerCase();
+        if (lowerErr.contains('aborterror') || lowerErr.contains('abort')) {
+          return const PdfShareResult(
+            status: PdfShareStatus.cancelled,
+            message: 'Compartilhamento cancelado.',
+          );
+        }
+        lastError = err;
+      }
+    }
+    throw lastError ?? StateError('navigator.share recusado');
   } catch (e) {
     final lower = e.toString().toLowerCase();
     if (lower.contains('aborterror') || lower.contains('abort')) {
@@ -188,7 +219,8 @@ Future<PdfShareResult> shareNativePdfPlatform(
     }
     return const PdfShareResult(
       status: PdfShareStatus.error,
-      message: 'Não foi possível abrir o compartilhamento nativo do navegador.',
+      message:
+          'O menu nativo deste navegador (Chrome Desktop) não aceitou anexar o PDF diretamente. Use "Abrir E-mail com PDF anexado (.eml)", "Enviar por WhatsApp" ou "Baixar PDF".',
     );
   }
 }

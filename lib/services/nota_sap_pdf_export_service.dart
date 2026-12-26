@@ -354,7 +354,10 @@ class NotaSapPdfExportService {
 
       pw.MemoryImage? foto;
       var quadroVideo = false;
-      if (bytes != null && formato.tipo == NotaAnexoTipo.imagem) {
+      final ehHeic = formato.extensaoCanonica == 'heic' ||
+          formato.mimeType.contains('heic') ||
+          formato.mimeType.contains('heif');
+      if (bytes != null && formato.tipo == NotaAnexoTipo.imagem && !ehHeic) {
         try {
           foto = pw.MemoryImage(bytes);
         } catch (_) {
@@ -654,45 +657,60 @@ class NotaSapPdfExportService {
     List<_ArquivoRelatorio> arquivos, {
     String? numeroNota,
     String? referenciaTarefa,
+    bool incorporarOriginais = true,
   }) async {
-    final incorporados = arquivos.where((arquivo) => arquivo.bytes != null);
+    final incorporados = arquivos
+        .where(
+          (arquivo) =>
+              arquivo.bytes != null &&
+              (incorporarOriginais ||
+                  (arquivo.pdfVerificado ??
+                      (arquivo.tipoEfetivo == NotaAnexoTipo.pdf))),
+        )
+        .toList();
     if (!kIsWeb || incorporados.isEmpty) return base;
-    final resposta =
-        jsonDecode(
-              await composeNotaSapPdf(
-                jsonEncode({
-                  'basePdfBase64': base64Encode(base),
-                  if (numeroNota != null) 'numeroNota': numeroNota,
-                  if (referenciaTarefa != null) 'referenciaTarefa': referenciaTarefa,
-                  'attachments': [
-                    for (final arquivo in incorporados)
-                      {
-                        'chaveCorrelacao': arquivo.anexo.id,
-                        'nomeArquivo': arquivo.nomeIncorporacao ?? arquivo.nome,
-                        'nomeExibicao': arquivo.nome,
-                        'mimeType': arquivo.mimeEfetivo,
-                        'legenda': arquivo.anexo.legenda,
-                        if (arquivo.numeroNotaContexto != null)
-                          'numeroNota': arquivo.numeroNotaContexto,
-                        'ehPdf': arquivo.pdfVerificado ??
-                            (arquivo.tipoEfetivo == NotaAnexoTipo.pdf),
-                        'ehImagem': arquivo.foto != null,
-                        'bytesBase64': base64Encode(arquivo.bytes!),
-                      },
-                  ],
-                }),
-              ),
-            )
-            as Map<String, dynamic>;
-    final resultados = resposta['results'] as List<dynamic>?;
-    if (resposta['ok'] != true ||
+
+    final metadataJson = jsonEncode({
+      if (numeroNota != null) 'numeroNota': numeroNota,
+      if (referenciaTarefa != null) 'referenciaTarefa': referenciaTarefa,
+      'attachments': [
+        for (final arquivo in incorporados)
+          {
+            'chaveCorrelacao': arquivo.anexo.id,
+            'nomeArquivo': arquivo.nomeIncorporacao ?? arquivo.nome,
+            'nomeExibicao': arquivo.nome,
+            'mimeType': arquivo.mimeEfetivo,
+            'legenda': arquivo.anexo.legenda,
+            if (arquivo.numeroNotaContexto != null)
+              'numeroNota': arquivo.numeroNotaContexto,
+            'ehPdf': arquivo.pdfVerificado ??
+                (arquivo.tipoEfetivo == NotaAnexoTipo.pdf),
+            'ehImagem': arquivo.foto != null,
+            'incorporarOriginal': incorporarOriginais,
+          },
+      ],
+    });
+
+    final binaryRes = await composeNotaSapPdfBinary(
+      basePdf: base,
+      metadataJson: metadataJson,
+      attachmentBytes: [for (final a in incorporados) a.bytes!],
+    );
+
+    final resultados = binaryRes.resultsJson != null
+        ? (jsonDecode(binaryRes.resultsJson!) as List<dynamic>?)
+        : null;
+    if (!binaryRes.ok ||
+        binaryRes.pdfBytes == null ||
         resultados?.length != incorporados.length ||
-        resultados!.any((item) => item['originalIncorporado'] != true)) {
+        (incorporarOriginais &&
+            resultados!.any((item) => item['originalIncorporado'] != true))) {
       throw StateError(
-        'Não foi possível incorporar todos os arquivos acessíveis ao PDF.',
+        binaryRes.error ??
+            'Não foi possível incorporar todos os arquivos acessíveis ao PDF.',
       );
     }
-    return base64Decode(resposta['pdfBase64'] as String);
+    return binaryRes.pdfBytes!;
   }
 
   static NotaAnexoTipo _tipo(NotaSapAnexo anexo, String nome) {
@@ -780,6 +798,7 @@ class _ArquivoRelatorio {
     this.nomeIncorporacao,
     this.numeroNotaContexto,
     this.quadroVideoCapturado = false,
+    this.omitidoCompartilhamentoLeve = false,
   });
 
   final NotaSapAnexo anexo;
@@ -793,6 +812,7 @@ class _ArquivoRelatorio {
   final String? nomeIncorporacao;
   final String? numeroNotaContexto;
   final bool quadroVideoCapturado;
+  final bool omitidoCompartilhamentoLeve;
 
   NotaAnexoTipo get tipoEfetivo =>
       tipoDetectado ?? NotaSapPdfExportService._tipo(anexo, nome);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../../../design_system/taskflow_design_system.dart';
 import '../../domain/models/prompt_version.dart';
 
 class PromptVersionHistoryScreen extends StatelessWidget {
@@ -16,151 +17,156 @@ class PromptVersionHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
+    final colors = context.tfColors;
     final DateFormat formatter = DateFormat('dd/MM/yyyy HH:mm');
 
-    // Ordenar as versões (mais recente primeiro)
     final sortedVersions = List<PromptVersion>.from(versions)
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     return Scaffold(
+      backgroundColor: colors.background,
       appBar: AppBar(
-        title: const Text('Histórico de Versões'),
+        backgroundColor: colors.surface,
+        foregroundColor: colors.textPrimary,
+        elevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: colors.borderDefault),
+        ),
+        title: Text(
+          'Histórico de Versões',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+        ),
       ),
       body: sortedVersions.isEmpty
           ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.history,
-                    size: 48,
-                    color: dark ? Colors.grey[700] : Colors.grey[400],
-                  ),
-                  const SizedBox(height: 12),
+                  Icon(Icons.history, size: 44, color: colors.textMuted),
+                  const SizedBox(height: 10),
                   Text(
                     'Nenhuma versão salva encontrada.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: dark ? Colors.grey[500] : Colors.grey[600],
-                    ),
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(color: colors.textSecondary),
                   ),
                 ],
               ),
             )
           : ListView.builder(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.all(16),
               itemCount: sortedVersions.length,
               itemBuilder: (context, index) {
                 final ver = sortedVersions[index];
-                final isCurrent = currentVersion != null && ver.prompt == currentVersion!.prompt;
+                final isCurrent =
+                    currentVersion != null && ver.prompt == currentVersion!.prompt;
 
-                return Card(
-                  elevation: 1,
+                return Container(
                   margin: const EdgeInsets.symmetric(vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(
-                      color: isCurrent
-                          ? theme.primaryColor
-                          : (dark ? Colors.grey[800]! : Colors.grey[200]!),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(TFRadius.r8),
+                    border: Border.all(
+                      color: isCurrent ? colors.primary : colors.borderDefault,
                       width: isCurrent ? 1.5 : 1,
                     ),
                   ),
-                  color: dark ? Colors.grey[900] : Colors.white,
                   child: ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    tilePadding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                     title: Row(
                       children: [
                         Text(
                           'Versão em ${formatter.format(ver.createdAt)}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: dark ? Colors.white : Colors.black87,
-                          ),
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textPrimary,
+                                  ),
                         ),
                         if (isCurrent) ...[
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
-                              color: theme.primaryColor.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: theme.primaryColor.withOpacity(0.3)),
+                              color: colors.infoBackground,
+                              borderRadius: BorderRadius.circular(TFRadius.r4),
+                              border: Border.all(color: colors.info),
                             ),
                             child: Text(
                               'Ativa',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                                color: theme.primaryColor,
-                              ),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.primary,
+                                  ),
                             ),
                           ),
                         ],
                       ],
                     ),
                     subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 4.0),
+                      padding: const EdgeInsets.only(top: 4),
                       child: Text(
-                        ver.changeNote.isNotEmpty ? ver.changeNote : 'Sem observações.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: dark ? Colors.grey[400] : Colors.grey[600],
-                        ),
+                        ver.changeNote.isNotEmpty
+                            ? ver.changeNote
+                            : 'Sem observações.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              fontSize: 11.5,
+                              color: colors.textSecondary,
+                            ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     children: [
                       Padding(
-                        padding: const EdgeInsets.all(14.0),
+                        padding: const EdgeInsets.all(14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.all(10.0),
+                              padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: dark ? Colors.grey[950] : Colors.grey[50],
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: dark ? Colors.grey[800]! : Colors.grey[300]!,
-                                  width: 0.5,
-                                ),
+                                color: colors.background,
+                                borderRadius: BorderRadius.circular(TFRadius.r4),
+                                border: Border.all(color: colors.borderDefault),
                               ),
-                              child: Text(
+                              child: SelectableText(
                                 ver.prompt,
                                 style: TextStyle(
                                   fontFamily: 'monospace',
-                                  fontSize: 11,
-                                  color: dark ? Colors.grey[300] : Colors.black87,
+                                  fontSize: 11.5,
+                                  color: colors.textPrimary,
                                 ),
                               ),
                             ),
                             if (!isCurrent) ...[
                               const SizedBox(height: 12),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  ElevatedButton.icon(
-                                    icon: const Icon(Icons.settings_backup_restore, size: 16),
-                                    label: const Text('Restaurar esta versão', style: TextStyle(fontSize: 12)),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: theme.primaryColor,
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                    ),
-                                    onPressed: () {
-                                      _confirmRestore(context, ver);
-                                    },
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: FilledButton.icon(
+                                  icon: const Icon(
+                                    Icons.settings_backup_restore,
+                                    size: 16,
                                   ),
-                                ],
+                                  label: const Text('Restaurar esta versão'),
+                                  onPressed: () =>
+                                      _confirmRestore(context, ver),
+                                ),
                               ),
                             ],
                           ],
@@ -175,27 +181,40 @@ class PromptVersionHistoryScreen extends StatelessWidget {
   }
 
   void _confirmRestore(BuildContext context, PromptVersion version) {
-    showDialog(
+    final colors = context.tfColors;
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restaurar Versão', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        content: const Text(
-          'Deseja realmente restaurar este prompt? Ele substituirá as definições atuais do assistente.',
-          style: TextStyle(fontSize: 13),
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: colors.surfaceElevated,
+        title: Text(
+          'Restaurar Versão',
+          style: Theme.of(dialogContext).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+        ),
+        content: Text(
+          'Deseja restaurar este prompt? Ele substituirá o prompt final atual na tela de edição.',
+          style: Theme.of(dialogContext)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
-            child: const Text('Cancelar', style: TextStyle(fontSize: 12)),
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(
+              'Cancelar',
+              style: TextStyle(color: colors.textSecondary),
+            ),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
-            child: const Text('Restaurar', style: TextStyle(fontSize: 12, color: Colors.white)),
+          FilledButton(
             onPressed: () {
-              Navigator.pop(context); // fecha modal
+              Navigator.pop(dialogContext);
               onRestoreVersion(version);
-              Navigator.pop(context); // volta para editor
+              Navigator.pop(context);
             },
+            child: const Text('Restaurar'),
           ),
         ],
       ),

@@ -121,6 +121,55 @@ void main() {
     final names = archive.files.map((f) => f.name).toSet();
     expect(names, contains('tarefa_teste.pdf'));
     expect(names, contains('anexos_originais/planilha.csv'));
+
+    // Modo compartilhamento leve (> 18 MB): pula download de manuais pesados e HEICs brutos, gerando PDF compacto (< 5 MB)
+    var heavyDownloads = 0;
+    var lightDownloads = 0;
+    const shareService = TaskPdfExportService(modoCompartilhamento: true);
+    final compactPdf = await shareService.gerar(
+      tarefa: task,
+      vinculos: vinculos,
+      nomePdf: 'tarefa_share.pdf',
+      zip: false,
+      arquivos: [
+        (
+          nome: 'Manual_3AS2.pdf',
+          mime: 'application/pdf',
+          legenda: 'Manual 30MB',
+          ler: () async {
+            heavyDownloads++;
+            return Uint8List(10);
+          },
+        ),
+        (
+          nome: 'foto_campo.heic',
+          mime: 'image/heic',
+          legenda: 'Foto HEIC 12MB',
+          ler: () async {
+            heavyDownloads++;
+            return Uint8List(10);
+          },
+        ),
+        (
+          nome: 'resumo.csv',
+          mime: 'text/csv',
+          legenda: 'Arquivo leve',
+          ler: () async {
+            lightDownloads++;
+            return anexoBytes;
+          },
+        ),
+      ],
+      tamanhosEstimadosPorIndice: const {
+        0: 30 * 1024 * 1024,
+        1: 12 * 1024 * 1024,
+        2: 1024,
+      },
+      geradoEm: DateTime(2026, 12, 24, 17, 50),
+    );
+    expect(ascii.decode(compactPdf.take(5).toList()), '%PDF-');
+    expect(heavyDownloads, 0);
+    expect(lightDownloads, 1);
   });
 
   testWidgets(

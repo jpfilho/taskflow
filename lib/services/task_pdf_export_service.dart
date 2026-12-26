@@ -32,7 +32,19 @@ class TaskPdfVinculos {
 }
 
 class TaskPdfExportService {
-  const TaskPdfExportService();
+  const TaskPdfExportService({
+    this.onProgresso,
+    this.modoCompartilhamento = false,
+  });
+
+  final void Function(String etapa)? onProgresso;
+  /// Quando `true` (fluxo "Compartilhar PDF"), evita embutir binários pesados (> 5 MB ou HEIC brutos)
+  /// caso o volume total de anexos ultrapasse 18 MB, mantendo o PDF leve (< 15 MB) e compatível com
+  /// Web Share API do navegador (limite 50 MB), Outlook/E-mail (.eml <= 25 MB) e WhatsApp.
+  final bool modoCompartilhamento;
+
+  static const int _limiteTotalCompartilhamentoCompletoBytes = 18 * 1024 * 1024;
+  static const int _limiteIndividualAnexoCompartilhamentoBytes = 5 * 1024 * 1024;
 
   Future<Uint8List> exportar({
     required Task tarefa,
@@ -76,6 +88,7 @@ class TaskPdfExportService {
             nome: anexo.nomeArquivo,
             mime: anexo.mimeType,
             legenda: 'Anexo da tarefa',
+            tamanhoEstimadoBytes: anexo.tamanhoBytes,
             ler: () => anexosService.downloadAnexo(anexo),
           ));
         }
@@ -98,6 +111,7 @@ class TaskPdfExportService {
                 'Nota SAP ${nota.nota}',
                 if ((anexo.legenda ?? '').trim().isNotEmpty) anexo.legenda!,
               ].join(' | '),
+              tamanhoEstimadoBytes: anexo.tamanhoBytes,
               ler: () => notasService.lerBytesAnexo(anexo),
             ));
           }
@@ -170,6 +184,10 @@ class TaskPdfExportService {
             ler: a.ler,
           ),
       ],
+      tamanhosEstimadosPorIndice: {
+        for (final (idx, a) in arquivos.indexed)
+          if (a.tamanhoEstimadoBytes != null) idx: a.tamanhoEstimadoBytes!,
+      },
       arquivoPorMensagem: {
         for (final entrada in midiaPorMensagem.entries)
           entrada.key: arquivos.indexOf(entrada.value),
@@ -184,25 +202,104 @@ class TaskPdfExportService {
     required bool zip,
     List<Mensagem> mensagens = const [],
     List<String> fontesIndisponiveis = const [],
-    List<({String nome, String? mime, String legenda,
-        Future<Uint8List> Function()? ler})> arquivos = const [],
+    List<
+        ({
+          String nome,
+          String? mime,
+          String legenda,
+          Future<Uint8List> Function()? ler,
+        })> arquivos = const [],
+    Map<int, int> tamanhosEstimadosPorIndice = const {},
     Map<int, int> arquivoPorMensagem = const {},
     DateTime? geradoEm,
   }) async {
     final lidos = <_ArquivoRelatorio>[];
     final nomes = <String>{};
+    var somaEstimadaBytes = 0;
+    for (var i = 0; i < arquivos.length; i++) {
+      somaEstimadaBytes += tamanhosEstimadosPorIndice[i] ?? 0;
+    }
+    final usarEdicaoLeveCompartilhamento = !zip &&
+        modoCompartilhamento &&
+        somaEstimadaBytes > _limiteTotalCompartilhamentoCompletoBytes;
+
+    bool devePularDownloadNoCompartilhamentoLeve(int idx) {
+      if (!usarEdicaoLeveCompartilhamento) return false;
+      final arq = arquivos[idx];
+      final nomeLower = arq.nome.toLowerCase();
+      final mimeLower = (arq.mime ?? '').toLowerCase();
+      final ehHeic = nomeLower.endsWith('.heic') ||
+          nomeLower.endsWith('.heif') ||
+          mimeLower.contains('heic') ||
+          mimeLower.contains('heif');
+      if (ehHeic) return true;
+      final tam = tamanhosEstimadosPorIndice[idx] ?? 0;
+      if (tam > _limiteIndividualAnexoCompartilhamentoBytes) return true;
+      return false;
+    }
+
+    final omitidosLeve = List<bool>.generate(
+      arquivos.length,
+      devePularDownloadNoCompartilhamentoLeve,
+    );
+    final indicesParaBaixar = <int>[
+      for (var i = 0; i < arquivos.length; i++)
+        if (!omitidosLeve[i]) i,
+    ];
+
+    final bytesPorIndice = List<Uint8List?>.filled(arquivos.length, null);
+    if (indicesParaBaixar.isNotEmpty) {
+      var concluidos = 0;
+      if (indicesParaBaixar.length > 1) {
+        onProgresso?.call('0/${indicesParaBaixar.length}');
+      }
+      const concorrencia = 5;
+      for (var inicio = 0;
+          inicio < indicesParaBaixar.length;
+          inicio += concorrencia) {
+        final fim = (inicio + concorrencia < indicesParaBaixar.length)
+            ? inicio + concorrencia
+            : indicesParaBaixar.length;
+        await Future.wait([
+          for (var pos = inicio; pos < fim; pos++)
+            () async {
+              final idx = indicesParaBaixar[pos];
+              try {
+                final dados = await arquivos[idx]
+                    .ler
+                    ?.call()
+                    .timeout(const Duration(seconds: 60));
+                if (dados != null && dados.isNotEmpty) {
+                  bytesPorIndice[idx] = dados;
+                  if (usarEdicaoLeveCompartilhamento &&
+                      dados.length >
+                          _limiteIndividualAnexoCompartilhamentoBytes) {
+                    bytesPorIndice[idx] = null;
+                    omitidosLeve[idx] = true;
+                  }
+                }
+              } catch (_) {
+                // O inventário continua identificando o arquivo indisponível.
+              } finally {
+                concluidos++;
+                if (indicesParaBaixar.length > 1) {
+                  onProgresso?.call('$concluidos/${indicesParaBaixar.length}');
+                }
+              }
+            }(),
+        ]);
+      }
+    }
+
     for (final (indice, arquivo) in arquivos.indexed) {
+      if (kIsWeb) {
+        await Future<void>.delayed(Duration.zero);
+      }
       final seguro = arquivo.nome
           .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
           .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
       final baseBruta = seguro.isEmpty ? 'anexo-${indice + 1}' : seguro;
-      Uint8List? bytes;
-      try {
-        final dados = await arquivo.ler?.call().timeout(const Duration(seconds: 25));
-        if (dados != null && dados.isNotEmpty) bytes = dados;
-      } catch (_) {
-        // O inventário continua identificando o arquivo indisponível.
-      }
+      final bytes = bytesPorIndice[indice];
       final anexoStub = NotaSapAnexo(
         id: 'arquivo-${indice + 1}',
         notaSapId: tarefa.id,
@@ -231,9 +328,12 @@ class TaskPdfExportService {
             : '${base}_$n';
       }
       final pdf = formato.tipo == NotaAnexoTipo.pdf && formato.containerConfirmado;
+      final ehHeic = formato.extensaoCanonica == 'heic' ||
+          formato.mimeType.contains('heic') ||
+          formato.mimeType.contains('heif');
       pw.MemoryImage? foto;
       if (bytes != null && !pdf) {
-        if (formato.tipo == NotaAnexoTipo.imagem) {
+        if (formato.tipo == NotaAnexoTipo.imagem && !ehHeic) {
           try {
             foto = pw.MemoryImage(bytes);
           } catch (_) {
@@ -259,7 +359,8 @@ class TaskPdfExportService {
           nomeOriginal: arquivo.nome,
           tipoArquivo: pdf ? NotaAnexoTipo.pdf : formato.tipo,
           caminhoArquivo: '',
-          tamanhoBytes: bytes?.length ?? 0,
+          tamanhoBytes:
+              bytes?.length ?? tamanhosEstimadosPorIndice[indice] ?? 0,
           mimeType: pdf ? 'application/pdf' : formato.mimeType,
           legenda: arquivo.legenda,
         ),
@@ -269,6 +370,7 @@ class TaskPdfExportService {
         pdfVerificado: pdf,
         tipoDetectado: formato.tipo,
         mimeDetectado: formato.mimeType,
+        omitidoCompartilhamentoLeve: omitidosLeve[indice],
       ));
     }
 
@@ -281,11 +383,21 @@ class TaskPdfExportService {
       arquivoPorMensagem,
       fontesIndisponiveis,
       geradoEm ?? DateTime.now(),
+      modoCompartilhamentoLeve: usarEdicaoLeveCompartilhamento,
     );
-    if (!kIsWeb) NotaSapPdfExportService._incorporarOriginais(doc.document, lidos);
+    if (!kIsWeb && !usarEdicaoLeveCompartilhamento) {
+      NotaSapPdfExportService._incorporarOriginais(doc.document, lidos);
+    }
     doc.addPage(layout.pagina());
+    if (indicesParaBaixar.length > 1) {
+      onProgresso?.call('compondo');
+      if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    }
     final pdf = await NotaSapPdfExportService._comporWeb(
-      await doc.save(), lidos, referenciaTarefa: tarefa.id,
+      await doc.save(),
+      lidos,
+      referenciaTarefa: tarefa.id,
+      incorporarOriginais: !usarEdicaoLeveCompartilhamento,
     );
     if (!zip) return pdf;
     final pacote = Archive()..addFile(ArchiveFile(nomePdf, pdf.length, pdf));
@@ -307,6 +419,7 @@ class _TaskPdfArquivo {
     required this.nome,
     required this.legenda,
     this.mime,
+    this.tamanhoEstimadoBytes,
     this.ler,
   });
 
@@ -314,5 +427,6 @@ class _TaskPdfArquivo {
   final String nome;
   final String legenda;
   final String? mime;
+  final int? tamanhoEstimadoBytes;
   final Future<Uint8List> Function()? ler;
 }

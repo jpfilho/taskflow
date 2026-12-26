@@ -1,18 +1,44 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import '../../../../services/auth_service_simples.dart';
 import '../../domain/repositories/ai_assistant_repository.dart';
 import '../../domain/models/ai_assistant_config.dart';
 import '../../domain/models/prompt_version.dart';
 
 class LocalAiAssistantRepository implements AiAssistantRepository {
-  static const String _storageKey = 'ai_assistants_list';
+  static const String _legacyStorageKey = 'ai_assistants_list';
+  final String? Function()? _userIdProvider;
   final _uuid = const Uuid();
+
+  LocalAiAssistantRepository({String? Function()? userIdProvider})
+      : _userIdProvider = userIdProvider;
+
+  String get _storageKey {
+    String? uid;
+    if (_userIdProvider != null) {
+      uid = _userIdProvider();
+    } else {
+      try {
+        uid = AuthServiceSimples().currentUser?.id;
+      } catch (_) {
+        uid = null;
+      }
+    }
+    final clean = uid?.trim() ?? '';
+    return clean.isNotEmpty ? 'ai_assistants_list_$clean' : _legacyStorageKey;
+  }
 
   @override
   Future<List<AiAssistantConfig>> getAll() async {
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_storageKey);
+    final activeKey = _storageKey;
+    String? jsonStr = prefs.getString(activeKey);
+    if ((jsonStr == null || jsonStr.trim().isEmpty) &&
+        activeKey != _legacyStorageKey) {
+      // Migra copia inicial caso o usuario ja tivesse assistentes na chave antiga
+      jsonStr = prefs.getString(_legacyStorageKey);
+    }
 
     if (jsonStr == null || jsonStr.trim().isEmpty) {
       // Primeira inicialização: Popular templates padrão e salvar
@@ -27,19 +53,48 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
           .map((item) => AiAssistantConfig.fromJson(item as Map<String, dynamic>))
           .toList();
 
-      // Rotina de migração em tempo de execução para corrigir modelos legados e aumentar tokens de resposta
+      // Rotina de migração em tempo de execução para modelos multi-provedor e template SAP
+      const legacyModels = {
+        'qwen/qwen3-coder',
+        'qwen/qwen3-coder-480b-a35b-instruct',
+        'qwen/qwen2.5-coder-32b-instruct',
+        'qwen/qwen3.5-122b-a10b',
+        'qwen/qwen3-next-80b-a3b-instruct',
+        'nvidia/llama-3.1-nemotron-51b-instruct',
+        'deepseek-ai/deepseek-coder-6.7b-instruct',
+      };
       bool migrou = false;
       for (int i = 0; i < list.length; i++) {
-        if (list[i].modelName == 'qwen/qwen3-coder' ||
-            list[i].modelName == 'qwen/qwen3-coder-480b-a35b-instruct' ||
-            list[i].modelName == 'qwen/qwen2.5-coder-32b-instruct') {
-          list[i] = list[i].copyWith(modelName: 'qwen/qwen3.5-122b-a10b');
+        if (legacyModels.contains(list[i].modelName)) {
+          list[i] = list[i].copyWith(
+            modelProvider: 'gateway',
+            modelName: 'gemini-3-flash-preview',
+          );
           migrou = true;
         }
         if (list[i].maxTokens <= 2048) {
           list[i] = list[i].copyWith(maxTokens: 4096);
           migrou = true;
         }
+      }
+
+      final sapIdx = list.indexWhere(
+        (a) => a.name.toLowerCase().contains('especialista sap'),
+      );
+      if (sapIdx == -1) {
+        list.insert(0, _buildSapSpecialistTemplate(DateTime.now()));
+        migrou = true;
+      } else if (list[sapIdx].versions.length <= 1 &&
+          !list[sapIdx]
+              .systemPrompt
+              .contains('consultar_imagens_anexos_defeitos')) {
+        final refreshed = _buildSapSpecialistTemplate(DateTime.now());
+        list[sapIdx] = list[sapIdx].copyWith(
+          systemPrompt: refreshed.systemPrompt,
+          context: refreshed.context,
+          businessRules: refreshed.businessRules,
+        );
+        migrou = true;
       }
 
       if (migrou) {
@@ -131,8 +186,8 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
       avoidRules: '1. Não inventar prazos.\n2. Não inventar responsáveis.\n3. Não sugerir automação sem validação humana.\n4. Não expor dados sensíveis.\n5. Não gerar respostas longas sem necessidade.',
       toneOfVoice: 'Profissional, direto, colaborativo e orientado à ação.',
       systemPrompt: promptPriorizacao,
-      modelProvider: 'nvidia',
-      modelName: 'qwen/qwen3.5-122b-a10b',
+      modelProvider: 'gateway',
+      modelName: 'gemini-3-flash-preview',
       temperature: 0.3,
       maxTokens: 4096,
       createdAt: now,
@@ -170,8 +225,8 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
       avoidRules: '1. Não criar dados inexistentes.\n2. Não fazer acusações individuais.\n3. Não mascarar risco relevante.\n4. Não gerar relatório genérico.',
       toneOfVoice: 'Executivo, objetivo, claro e sem alarmismo.',
       systemPrompt: promptRelatorio,
-      modelProvider: 'nvidia',
-      modelName: 'qwen/qwen3.5-122b-a10b',
+      modelProvider: 'gateway',
+      modelName: 'gemini-3-flash-preview',
       temperature: 0.3,
       maxTokens: 4096,
       createdAt: now,
@@ -191,8 +246,10 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
     final promptMelhoria = _buildConsolidatedPrompt(
       role: 'Você é um especialista em engenharia de prompts para o TaskFlow.',
       objective: 'Melhorar prompts usados em assistentes de IA, tornando-os mais claros, robustos, seguros e fáceis de manter.',
-      context: 'O usuário precisa aprimorar a especificação de papéis, regras de negócio e tom de voz de seus assistentes personalizados.',
-      businessRules: '1. Preserve a intenção original.\n2. Preserve regras de negócio importantes.\n3. Melhore estrutura, clareza e objetividade.\n4. Remova ambiguidades.\n5. Adicione restrições úteis quando necessário.\n6. Não invente requisitos que mudem o objetivo do assistente.\n7. Retorne uma versão pronta para uso.',
+      context:
+          'O usuário trabalha no TaskFlow (gestão de manutenção eletromecânica de sistemas de transmissão de energia elétrica: Subestações - SE, Linhas de Transmissão - LT, Notas/Ordens SAP PM, SI = Solicitação de Impedimento elétrico na rede e AT = Autorização de Trabalho). Ele precisa aprimorar papéis, regras de negócio e tom de voz de seus assistentes.',
+      businessRules:
+          '1. Preserve a intenção original e a terminologia do setor elétrico (SI sempre significa Solicitação de Impedimento/desligamento elétrico de equipamento ou linha, nunca RH; AT significa Autorização de Trabalho; Notas e Ordens referem-se ao SAP PM).\n2. Preserve regras de negócio e o escopo organizacional (Regional, Divisão e Segmentos).\n3. Melhore estrutura, clareza e objetividade.\n4. Oriente o uso das ferramentas deterministas quando aplicável.\n5. Retorne uma versão pronta para uso.',
       avoidRules: '1. Não altere a lógica de negócio principal do prompt original.',
       toneOfVoice: 'Técnico, claro e pragmático.',
       formatRules: 'Retorne:\n1. Prompt melhorado\n2. Principais melhorias realizadas\n3. Pontos de atenção',
@@ -204,13 +261,15 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
       description: 'Ajuda o usuário a revisar e otimizar a estrutura de prompts usados no TaskFlow.',
       role: 'Você é um especialista em engenharia de prompts para o TaskFlow.',
       objective: 'Melhorar prompts usados em assistentes de IA, tornando-os mais claros, robustos, seguros e fáceis de manter.',
-      context: 'O usuário precisa aprimorar a especificação de papéis, regras de negócio e tom de voz de seus assistentes personalizados.',
-      businessRules: '1. Preserve a intenção original.\n2. Preserve regras de negócio importantes.\n3. Melhore estrutura, clareza e objetividade.\n4. Remova ambiguidades.\n5. Adicione restrições úteis quando necessário.\n6. Não invente requisitos que mudem o objetivo do assistente.\n7. Retorne uma versão pronta para uso.',
+      context:
+          'O usuário trabalha no TaskFlow (gestão de manutenção eletromecânica de sistemas de transmissão de energia elétrica: Subestações - SE, Linhas de Transmissão - LT, Notas/Ordens SAP PM, SI = Solicitação de Impedimento elétrico na rede e AT = Autorização de Trabalho). Ele precisa aprimorar papéis, regras de negócio e tom de voz de seus assistentes.',
+      businessRules:
+          '1. Preserve a intenção original e a terminologia do setor elétrico (SI sempre significa Solicitação de Impedimento/desligamento elétrico de equipamento ou linha, nunca RH; AT significa Autorização de Trabalho; Notas e Ordens referem-se ao SAP PM).\n2. Preserve regras de negócio e o escopo organizacional (Regional, Divisão e Segmentos).\n3. Melhore estrutura, clareza e objetividade.\n4. Oriente o uso das ferramentas deterministas quando aplicável.\n5. Retorne uma versão pronta para uso.',
       avoidRules: '1. Não altere a lógica de negócio principal do prompt original.',
       toneOfVoice: 'Técnico, claro e pragmático.',
       systemPrompt: promptMelhoria,
-      modelProvider: 'nvidia',
-      modelName: 'qwen/qwen3.5-122b-a10b',
+      modelProvider: 'gateway',
+      modelName: 'gemini-3-flash-preview',
       temperature: 0.3,
       maxTokens: 4096,
       createdAt: now,
@@ -248,8 +307,8 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
       avoidRules: '1. Não culpar indivíduos.\n2. Não inventar dados ausentes.',
       toneOfVoice: 'Preventivo, objective e orientado à segurança operacional.',
       systemPrompt: promptRisco,
-      modelProvider: 'nvidia',
-      modelName: 'qwen/qwen3.5-122b-a10b',
+      modelProvider: 'gateway',
+      modelName: 'gemini-3-flash-preview',
       temperature: 0.3,
       maxTokens: 4096,
       createdAt: now,
@@ -264,7 +323,59 @@ class LocalAiAssistantRepository implements AiAssistantRepository {
       ],
     );
 
-    return [priorizacao, relatorio, melhoria, risco];
+    final sapEspecialista = _buildSapSpecialistTemplate(now);
+    return [sapEspecialista, priorizacao, relatorio, melhoria, risco];
+  }
+
+  AiAssistantConfig _buildSapSpecialistTemplate(DateTime now) {
+    final sapId = _uuid.v4();
+    final promptSap = _buildConsolidatedPrompt(
+      role:
+          'Você é o Especialista de Manutenção Eletromecânica e Integração SAP (PM) do TaskFlow para sistemas de transmissão de energia elétrica.',
+      objective:
+          'Consultar, correlacionar e analisar Notas SAP, histórico de equipamentos, análises técnicas, anexos, Ordens de Manutenção, Autorizações de Trabalho (ATs), Solicitações de Impedimento (SIs) e Tarefas operacionais.',
+      context:
+          'Você opera conectado às ferramentas deterministas Read-Only do TaskFlow. Sempre acione as ferramentas (resumo_operacional, analisar_agrupamento_operacional, consultar_notas_sap, detalhar_nota_sap, consultar_imagens_anexos_defeitos, consultar_ordens_sap, consultar_ats, consultar_sis e consultar_tarefas) antes de responder números, detalhes de notas, evidências fotográficas/vídeos ou montar gráficos.',
+      businessRules:
+          '1. Sempre utilize detalhar_nota_sap quando o usuário informar o número de uma Nota SAP (ex.: 11506705) para apresentar descrição, sala/equipamento, análise técnica, anexos e recorrência no histórico do equipamento.\n2. Sempre utilize consultar_imagens_anexos_defeitos quando o usuário pedir fotos, imagens, vídeos ou evidências visuais de defeitos (por sala, equipamento, subestação ou palavra-chave).\n3. Sempre utilize analisar_agrupamento_operacional ou resumo_operacional sobre 100% da base antes de apresentar rankings, totais gerais ou gráficos.\n4. Destaque riscos operacionais, necessidade de desligamento/SI/AT e recorrência de defeitos no mesmo equipamento.\n5. Nunca invente números de notas, ordens, anexos ou quantidades.',
+      avoidRules:
+          '1. Não inventar dados não retornados pelas ferramentas.\n2. Não sugerir alterações diretas no SAP sem validação da engenharia/programação.',
+      toneOfVoice: 'Técnico, preciso, objetivo e orientado à engenharia de manutenção.',
+      formatRules:
+          'Estruture em:\n1. Diagnóstico / Dados Consultados\n2. Histórico e Evidências (Anexos / Análise Técnica)\n3. Riscos e Impedimentos (SI / AT / Ordem)\n4. Recomendação Operacional',
+    );
+
+    return AiAssistantConfig(
+      id: sapId,
+      name: 'Especialista SAP & Manutenção (Notas, Ordens, ATs e SIs)',
+      description:
+          'Consulta Notas SAP (incluindo análise técnica, anexos e histórico do equipamento), Ordens, ATs, SIs e Tarefas em tempo real.',
+      role:
+          'Você é o Especialista de Manutenção Eletromecânica e Integração SAP (PM) do TaskFlow para sistemas de transmissão de energia elétrica.',
+      objective:
+          'Consultar, correlacionar e analisar Notas SAP, histórico de equipamentos, análises técnicas, anexos, Ordens de Manutenção, ATs, SIs e Tarefas.',
+      context:
+          'Conectado às ferramentas deterministas Read-Only do TaskFlow AI Gateway / MCP.',
+      businessRules:
+          '1. Sempre acione detalhar_nota_sap ao receber um número de Nota SAP.\n2. Sempre acione resumo_operacional para indicadores e gráficos.\n3. Sinalize recorrência no mesmo equipamento e dependências de SI/AT.',
+      avoidRules: '1. Não inventar dados ausentes nas ferramentas.',
+      toneOfVoice: 'Técnico, preciso, objetivo e orientado à engenharia de manutenção.',
+      systemPrompt: promptSap,
+      modelProvider: 'gateway',
+      modelName: 'gemini-3-flash-preview',
+      temperature: 0.2,
+      maxTokens: 4096,
+      createdAt: now,
+      updatedAt: now,
+      versions: [
+        PromptVersion(
+          id: _uuid.v4(),
+          prompt: promptSap,
+          changeNote: 'Template oficial com ferramentas SAP, AT, SI e Tarefas.',
+          createdAt: now,
+        ),
+      ],
+    );
   }
 
   String _buildConsolidatedPrompt({

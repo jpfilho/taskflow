@@ -318,12 +318,22 @@ class PdfShareService {
     return buffer.toString();
   }
 
+  static const int _maxEmlAttachmentBytes = 35 * 1024 * 1024;
+
   /// Gera e salva um rascunho `.eml` (`X-Unsent: 1`) com assunto, resumo e PDF anexado
   /// pronto para abrir no Outlook ou Apple Mail — 100% local, sem webhook e sem link.
   Future<PdfShareResult> downloadEmailDraftWithAttachment(
     PdfSharePayload payload,
   ) async {
     final sanitized = _sanitizePayload(payload);
+    if (sanitized.bytes.length > _maxEmlAttachmentBytes) {
+      final sizeMb = (sanitized.bytes.length / (1024 * 1024)).toStringAsFixed(1);
+      return PdfShareResult(
+        status: PdfShareStatus.error,
+        message:
+            'Este PDF ($sizeMb MB) excede o limite de 35 MB para anexo de e-mail (.eml). Use o botão "Compartilhar PDF" da tarefa (que gera a edição compacta para envio) ou "Baixar PDF".',
+      );
+    }
     final emlBytes = buildEmailDraftEmlBytes(sanitized);
     final emlFilename = sanitized.filename.replaceAll(
       RegExp(r'\.pdf$', caseSensitive: false),

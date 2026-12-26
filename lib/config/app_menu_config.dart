@@ -6,23 +6,35 @@ import '../modules/gtd/domain/gtd_session.dart';
 /// Usado pelo Sidebar e pela tela de atalhos (Home Shortcuts) para exibir
 /// apenas os itens permitidos ao usuário atual.
 class MenuVisibility {
+  static const String authorizedAiEmail = 'jpfilho@axia.com.br';
+
   final bool isRoot;
   final bool showGtd;
   final bool showGtdAndSupressao;
+  final bool showAiAssistants;
 
   const MenuVisibility({
     required this.isRoot,
     required this.showGtd,
     required this.showGtdAndSupressao,
+    this.showAiAssistants = false,
   });
 
-  /// Fonte única: mesmo critério do Sidebar (root, GTD/Supressão para usuários autorizados).
+  /// Assistentes IA no Sidebar/Atalhos restrito exclusivamente a jpfilho@axia.com.br.
+  static bool isAuthorizedAiEmail(String? email) =>
+      (email ?? '').trim().toLowerCase() == authorizedAiEmail;
+
+  static bool get canAccessAiAssistants =>
+      isAuthorizedAiEmail(AuthServiceSimples().currentUser?.email);
+
+  /// Fonte única: mesmo critério do Sidebar (root, GTD/Supressão e Assistentes IA).
   static MenuVisibility getForCurrentUser() {
     final user = AuthServiceSimples().currentUser;
     return MenuVisibility(
       isRoot: user?.isRoot ?? false,
       showGtd: GtdSession.canAccessGtd,
       showGtdAndSupressao: GtdSession.canAccessGtd,
+      showAiAssistants: isAuthorizedAiEmail(user?.email),
     );
   }
 }
@@ -39,6 +51,8 @@ class AppMenuItem {
   final bool forGtdOnly;
   /// Visível quando showGtdAndSupressao é true (ex: Supressão de Vegetação).
   final bool forGtdAndSupressaoOnly;
+  /// Visível exclusivamente quando showAiAssistants é true (jpfilho@axia.com.br).
+  final bool forAiAuthorizedOnly;
 
   const AppMenuItem({
     required this.index,
@@ -47,12 +61,19 @@ class AppMenuItem {
     this.forRootOnly = false,
     this.forGtdOnly = false,
     this.forGtdAndSupressaoOnly = false,
+    this.forAiAuthorizedOnly = false,
   });
 
-  bool isVisible({required bool isRoot, required bool showGtd, required bool showGtdAndSupressao}) {
+  bool isVisible({
+    required bool isRoot,
+    required bool showGtd,
+    required bool showGtdAndSupressao,
+    bool showAiAssistants = false,
+  }) {
     if (forRootOnly && !isRoot) return false;
     if (forGtdOnly && !showGtd) return false;
     if (forGtdAndSupressaoOnly && !showGtdAndSupressao) return false;
+    if (forAiAuthorizedOnly && !showAiAssistants) return false;
     return true;
   }
 }
@@ -87,6 +108,7 @@ class AppMenuConfig {
     AppMenuItem(index: 25, label: 'GTD', icon: Icons.check_circle_outline, forGtdOnly: true),
     // AppMenuItem(index: 29, label: 'Projetos', icon: Icons.account_tree),
     AppMenuItem(index: 26, label: 'Melhorias e Bugs', icon: Icons.bug_report),
+    AppMenuItem(index: 28, label: 'Assistentes IA', icon: Icons.smart_toy, forAiAuthorizedOnly: true),
     // Chat e Configuração (índices 14 e 15 no Sidebar são acionados pelo HeaderBar)
     AppMenuItem(index: 15, label: 'Chat', icon: Icons.chat),
     AppMenuItem(index: 14, label: 'Configurações', icon: Icons.settings),
@@ -97,11 +119,13 @@ class AppMenuConfig {
     required bool isRoot,
     required bool showGtd,
     required bool showGtdAndSupressao,
+    bool showAiAssistants = false,
   }) {
     return allItems.where((e) => e.isVisible(
       isRoot: isRoot,
       showGtd: showGtd,
       showGtdAndSupressao: showGtdAndSupressao,
+      showAiAssistants: showAiAssistants,
     )).toList();
   }
 
@@ -113,6 +137,7 @@ class AppMenuConfig {
       isRoot: v.isRoot,
       showGtd: v.showGtd,
       showGtdAndSupressao: v.showGtdAndSupressao,
+      showAiAssistants: v.showAiAssistants,
     );
   }
 }

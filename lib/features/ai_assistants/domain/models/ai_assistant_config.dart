@@ -98,10 +98,10 @@ class AiAssistantConfig {
       avoidRules: json['avoidRules'] as String? ?? '',
       context: json['context'] as String? ?? '',
       systemPrompt: json['systemPrompt'] as String? ?? '',
-      modelProvider: json['modelProvider'] as String? ?? 'nvidia',
-      modelName: json['modelName'] as String? ?? 'qwen/qwen3.5-122b-a10b',
+      modelProvider: json['modelProvider'] as String? ?? 'gateway',
+      modelName: json['modelName'] as String? ?? 'gemini-3-flash-preview',
       temperature: (json['temperature'] as num?)?.toDouble() ?? 0.3,
-      maxTokens: json['maxTokens'] as int? ?? 2048,
+      maxTokens: json['maxTokens'] as int? ?? 4096,
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
           : DateTime.now(),

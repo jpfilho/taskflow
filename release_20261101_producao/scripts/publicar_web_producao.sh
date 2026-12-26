@@ -117,6 +117,44 @@ chmod -R 755 "$WEB_TARGET"
 echo "  ✅ Conteúdo publicado em $WEB_TARGET com permissões 755."
 
 # ------------------------------------------------------------------------------
+# 4.1. PUBLICAR APK ANDROID ATUALIZADO (RECONSTRUÇÃO DAS PARTES DO RELEASE)
+# ------------------------------------------------------------------------------
+MOBILE_PARTS_GLOB="$BASE_DIR/mobile/taskflow_apk.part_"
+if ls "${MOBILE_PARTS_GLOB}"* >/dev/null 2>&1; then
+    echo ""
+    echo "[4.1/6] Montando e publicando APK Android de Produção (taskflow.apk)..."
+    mkdir -p "$WEB_TARGET/downloads"
+    cat "${MOBILE_PARTS_GLOB}"* > "$WEB_TARGET/downloads/taskflow.apk.tmp"
+    mv -f "$WEB_TARGET/downloads/taskflow.apk.tmp" "$WEB_TARGET/downloads/taskflow.apk"
+    chmod 644 "$WEB_TARGET/downloads/taskflow.apk"
+    APK_PUB_SIZE=$(ls -lh "$WEB_TARGET/downloads/taskflow.apk" | awk '{print $5}')
+    APK_PUB_HASH=$(shasum -a 256 "$WEB_TARGET/downloads/taskflow.apk" | awk '{print $1}')
+    echo "  ✅ APK publicado em $WEB_TARGET/downloads/taskflow.apk ($APK_PUB_SIZE | SHA256: $APK_PUB_HASH)"
+
+    # Espelhar best-effort no Supabase Storage local (porta 8000) caso SUPABASE_SERVICE_KEY exista
+    for ENV_CANDIDATE in "/home/jpfilho/taskflow/backend/.env" "/home/jpfilho/supabase/docker/.env"; do
+        if [ -f "$ENV_CANDIDATE" ]; then
+            SVC_KEY=$(grep -E '^(SUPABASE_SERVICE_KEY|SERVICE_ROLE_KEY)=' "$ENV_CANDIDATE" 2>/dev/null | head -n1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" || true)
+            if [ -n "$SVC_KEY" ]; then
+                SUPA_APK_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+                    "http://127.0.0.1:8000/storage/v1/object/anexos-tarefas/downloads/taskflow.apk" \
+                    -H "Authorization: Bearer $SVC_KEY" \
+                    -H "apikey: $SVC_KEY" \
+                    -H "Content-Type: application/vnd.android.package-archive" \
+                    -H "x-upsert: true" \
+                    --data-binary @"$WEB_TARGET/downloads/taskflow.apk" || echo "000")
+                echo "  ℹ️  Espelhamento Supabase Storage (anexos-tarefas/downloads/taskflow.apk): HTTP $SUPA_APK_CODE"
+                unset SVC_KEY
+                break
+            fi
+        fi
+    done
+elif [ -d "$BACKUP_DIR/downloads" ]; then
+    mkdir -p "$WEB_TARGET/downloads"
+    cp -a "$BACKUP_DIR/downloads/." "$WEB_TARGET/downloads/" 2>/dev/null || true
+fi
+
+# ------------------------------------------------------------------------------
 # 5. RECARREGAR O CONTÊINER taskflow-web-teste
 # ------------------------------------------------------------------------------
 echo ""
@@ -188,6 +226,16 @@ if [ "$CODE_BOOT" = "200" ]; then
 else
     echo "  ❌ ERRO: flutter_bootstrap.js respondeu status HTTP '$CODE_BOOT' (esperado 200)"
     rollback_if_needed
+fi
+
+# 6.3b. Validar HTTP 200 (HEAD) para downloads/taskflow.apk quando publicado
+if [ -f "$WEB_TARGET/downloads/taskflow.apk" ]; then
+    CODE_APK=$(curl -s -I -o /dev/null -w "%{http_code}" "http://127.0.0.1:${PORT}/downloads/taskflow.apk" || echo "000")
+    if [ "$CODE_APK" = "200" ]; then
+        echo "  ✅ HTTP status 200 OK para APK Android: http://127.0.0.1:${PORT}/downloads/taskflow.apk"
+    else
+        echo "  ⚠️  AVISO: Rota /downloads/taskflow.apk respondeu HTTP '$CODE_APK' (verifique location do Nginx se SPA fallback interceptar .apk)."
+    fi
 fi
 
 # 6.4. Confirmar hashes dos arquivos servidos

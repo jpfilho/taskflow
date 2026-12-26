@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../design_system/taskflow_design_system.dart';
 
 class PromptEditorField extends StatelessWidget {
   final String label;
@@ -18,8 +19,9 @@ class PromptEditorField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? colors.info : colors.primary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -27,19 +29,17 @@ class PromptEditorField extends StatelessWidget {
         Row(
           children: [
             if (icon != null) ...[
-              Icon(
-                icon,
-                size: 16,
-                color: theme.primaryColor,
-              ),
+              Icon(icon, size: 16, color: accent),
               const SizedBox(width: 6),
             ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: dark ? Colors.grey[300] : Colors.grey[800],
+            Expanded(
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
+                    ),
               ),
             ),
           ],
@@ -48,39 +48,30 @@ class PromptEditorField extends StatelessWidget {
         TextFormField(
           controller: controller,
           maxLines: maxLines,
-          style: TextStyle(
-            fontSize: 13,
-            color: dark ? Colors.white : Colors.black87,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontSize: 13,
+                color: colors.textPrimary,
+              ),
           decoration: InputDecoration(
             hintText: hintText,
-            hintStyle: TextStyle(
-              fontSize: 12,
-              color: dark ? Colors.grey[600] : Colors.grey[400],
-            ),
+            hintStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 12,
+                  color: colors.textMuted,
+                ),
             filled: true,
-            fillColor: dark ? Colors.grey[900] : Colors.grey[50],
+            fillColor: colors.surface,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(
-                color: dark ? Colors.grey[800]! : Colors.grey[300]!,
-                width: 1,
-              ),
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              borderSide: BorderSide(color: colors.borderDefault, width: 1),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(
-                color: dark ? Colors.grey[800]! : Colors.grey[300]!,
-                width: 1,
-              ),
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              borderSide: BorderSide(color: colors.borderDefault, width: 1),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(
-                color: theme.primaryColor,
-                width: 1.5,
-              ),
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+              borderSide: BorderSide(color: accent, width: 1.5),
             ),
           ),
         ),

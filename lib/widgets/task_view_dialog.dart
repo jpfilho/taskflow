@@ -153,6 +153,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   bool _exportandoPdf = false;
   bool _exportacaoZip = false;
   bool _exportacaoCompartilhar = false;
+  String? _progressoExportacaoPdf;
   String? _erroExportacaoPdf;
   int _exportSeq = 0;
 
@@ -179,6 +180,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       _exportSeq++;
       _exportandoPdf = false;
       _exportacaoZip = false;
+      _progressoExportacaoPdf = null;
       _erroExportacaoPdf = null;
       _loadSAPData();
       _loadChatGrupo();
@@ -335,6 +337,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       _exportandoPdf = true;
       _exportacaoZip = zip;
       _exportacaoCompartilhar = compartilhar;
+      _progressoExportacaoPdf = null;
       _erroExportacaoPdf = null;
     });
 
@@ -389,7 +392,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           : (slug.length > 40 ? slug.substring(0, 40) : slug);
       final baseNome =
           'tarefa_${prefixo}_${DateFormat('yyyyMMdd_HHmm').format(agora)}';
-      final gerador = widget.pdfExportService ?? const TaskPdfExportService();
+      final gerador = widget.pdfExportService ??
+          TaskPdfExportService(
+            modoCompartilhamento: compartilhar && !zip,
+            onProgresso: (etapa) {
+              if (vigente()) {
+                setState(() => _progressoExportacaoPdf = etapa);
+              }
+            },
+          );
       final bytes = await gerador.exportar(
         tarefa: tarefa,
         vinculos: vinculos,
@@ -460,8 +471,11 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         });
       }
     } finally {
-      if (vigente() && _exportandoPdf) {
-        setState(() => _exportandoPdf = false);
+      if (vigente() && (_exportandoPdf || _progressoExportacaoPdf != null)) {
+        setState(() {
+          _exportandoPdf = false;
+          _progressoExportacaoPdf = null;
+        });
       }
     }
   }
@@ -3100,10 +3114,18 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
       ),
     );
 
+    String? rotuloProgresso(String prefixoBase) {
+      final p = _progressoExportacaoPdf;
+      if (p == null || p.isEmpty) return null;
+      if (p == 'compondo') return 'Montando PDF final...';
+      return '$prefixoBase ($p)...';
+    }
+
     final Widget exportPdfButton = NotaWorkspacePdfExportButton(
       onPressed: podeExportar ? () => _exportarRelatorio(zip: false) : null,
       tooltip: tooltipExportar,
       gerando: _exportandoPdf && !_exportacaoZip && !_exportacaoCompartilhar,
+      rotuloGerando: rotuloProgresso('Baixando anexos'),
     );
 
     final Widget sharePdfButton = NotaWorkspacePdfShareButton(
@@ -3112,6 +3134,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
           : null,
       tooltip: tooltipCompartilhar,
       gerando: _exportandoPdf && _exportacaoCompartilhar,
+      rotuloGerando: rotuloProgresso('Baixando anexos'),
     );
 
     final Widget exportZipButton = Tooltip(
@@ -3131,7 +3154,9 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               )
             : const Icon(Icons.archive_outlined),
         label: Text(
-          _exportandoPdf && _exportacaoZip ? 'Gerando ZIP...' : 'Exportar ZIP',
+          _exportandoPdf && _exportacaoZip
+              ? (rotuloProgresso('Baixando anexos') ?? 'Gerando ZIP...')
+              : 'Exportar ZIP',
         ),
       ),
     );

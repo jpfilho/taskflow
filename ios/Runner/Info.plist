@@ -43,6 +43,15 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Este app precisa acessar a rede local corporativa para sincronizar tarefas, notas SAP, equipes, anexos e mensagens com o servidor de produção do Task Flow.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Este app pode usar Bluetooth para conectar a dispositivos externos e melhorar a experiência do usuário.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

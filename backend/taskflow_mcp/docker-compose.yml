@@ -1,0 +1,27 @@
+services:
+  taskflow-mcp-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: taskflow-mcp-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      # Bind restrito ao loopback do host (acesso externo somente via Nginx HTTPS)
+      - "127.0.0.1:3005:3005"
+    mem_limit: 256m
+    cpus: 0.50
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - taskflow_mcp_net
+
+networks:
+  taskflow_mcp_net:
+    driver: bridge

@@ -1891,6 +1891,7 @@ class _MainScreenState extends State<MainScreen> {
                   isRoot: menuVisibility.isRoot,
                   showGtd: menuVisibility.showGtd,
                   showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
+                  showAiAssistants: menuVisibility.showAiAssistants,
                 ),
                 // Conteúdo principal (Header, Filter, Main Content)
                 Expanded(
@@ -2740,7 +2741,10 @@ class _MainScreenState extends State<MainScreen> {
         return const MelhoriasBugsHomeScreen();
       case 27: // Confirmação de Ordens
         return const ConfirmacaoOrdensView();
-      case 28: // Assistentes IA
+      case 28: // Assistentes IA (exclusivo jpfilho@axia.com.br)
+        if (!MenuVisibility.canAccessAiAssistants) {
+          return _rootOnlyPlaceholder('Assistentes IA');
+        }
         return const AiAssistantsListScreen();
       case 29: // Projetos
         return const ProjetosHomeScreen();
@@ -3043,6 +3047,7 @@ class _MainScreenState extends State<MainScreen> {
                   isRoot: menuVisibility.isRoot,
                   showGtd: menuVisibility.showGtd,
                   showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
+                  showAiAssistants: menuVisibility.showAiAssistants,
                 ),
               ),
 
@@ -3438,6 +3443,7 @@ class _MainScreenState extends State<MainScreen> {
                       isRoot: menuVisibility.isRoot,
                       showGtd: menuVisibility.showGtd,
                       showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
+                      showAiAssistants: menuVisibility.showAiAssistants,
                       claroDrawerScrollSlots: (
                         header: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -3482,6 +3488,7 @@ class _MainScreenState extends State<MainScreen> {
                     isRoot: menuVisibility.isRoot,
                     showGtd: menuVisibility.showGtd,
                     showGtdAndSupressao: menuVisibility.showGtdAndSupressao,
+                    showAiAssistants: menuVisibility.showAiAssistants,
                   ),
                 ),
                 buildFooter(compact: false),

@@ -8,11 +8,13 @@ class NotaWorkspacePdfExportButton extends StatelessWidget {
     required this.onPressed,
     required this.tooltip,
     required this.gerando,
+    this.rotuloGerando,
   });
 
   final VoidCallback? onPressed;
   final String tooltip;
   final bool gerando;
+  final String? rotuloGerando;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -29,7 +31,7 @@ class NotaWorkspacePdfExportButton extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.picture_as_pdf_outlined),
-      label: Text(gerando ? 'Gerando PDF...' : 'Exportar PDF'),
+      label: Text(gerando ? (rotuloGerando ?? 'Gerando PDF...') : 'Exportar PDF'),
     ),
   );
 }
@@ -40,11 +42,13 @@ class NotaWorkspacePdfShareButton extends StatelessWidget {
     required this.onPressed,
     required this.tooltip,
     required this.gerando,
+    this.rotuloGerando,
   });
 
   final VoidCallback? onPressed;
   final String tooltip;
   final bool gerando;
+  final String? rotuloGerando;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -61,7 +65,7 @@ class NotaWorkspacePdfShareButton extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : const Icon(Icons.share_outlined),
-      label: Text(gerando ? 'Preparando PDF...' : 'Compartilhar PDF'),
+      label: Text(gerando ? (rotuloGerando ?? 'Preparando PDF...') : 'Compartilhar PDF'),
     ),
   );
 }
