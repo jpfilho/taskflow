@@ -57,7 +57,74 @@ class _ApoiosGerencialDashboardViewState
   TaskApoioGerencialPerspectiva _perspectiva =
       TaskApoioGerencialPerspectiva.consolidada;
   final Map<String, List<TaskApoioHistorico>> _historicos = {};
+  final Set<String> _historicosCarregadosIds = {};
+  int _historicoLoadSeq = 0;
   bool _exportandoExcel = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarHistoricosSla();
+  }
+
+  @override
+  void didUpdateWidget(covariant ApoiosGerencialDashboardView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.solicitacoes, widget.solicitacoes) ||
+        oldWidget.controller != widget.controller) {
+      if (oldWidget.controller != widget.controller) {
+        _historicos.clear();
+        _historicosCarregadosIds.clear();
+      }
+      _carregarHistoricosSla();
+    }
+  }
+
+  Future<void> _carregarHistoricosSla() async {
+    if (widget.controller.isBackendProtegido) return;
+    final pendentes = widget.solicitacoes
+        .map((s) => s.id)
+        .where((id) => id.isNotEmpty && !_historicosCarregadosIds.contains(id))
+        .toSet()
+        .toList();
+    if (pendentes.isEmpty) return;
+
+    final seq = ++_historicoLoadSeq;
+    const chunkSize = 6;
+    var houveAtualizacao = false;
+
+    for (var i = 0; i < pendentes.length; i += chunkSize) {
+      if (!mounted || seq != _historicoLoadSeq) return;
+      final end = (i + chunkSize < pendentes.length)
+          ? i + chunkSize
+          : pendentes.length;
+      final lote = pendentes.sublist(i, end);
+      final resultados = await Future.wait(
+        lote.map((solId) async {
+          try {
+            final lista = await widget.controller
+                .buscarHistoricoSolicitacao(solId)
+                .timeout(const Duration(seconds: 10));
+            return MapEntry<String, List<TaskApoioHistorico>?>(solId, lista);
+          } catch (_) {
+            return MapEntry<String, List<TaskApoioHistorico>?>(solId, null);
+          }
+        }),
+      );
+      if (!mounted || seq != _historicoLoadSeq) return;
+      for (final entry in resultados) {
+        _historicosCarregadosIds.add(entry.key);
+        if (entry.value != null) {
+          _historicos[entry.key] = entry.value!;
+          houveAtualizacao = true;
+        }
+      }
+    }
+
+    if (houveAtualizacao && mounted && seq == _historicoLoadSeq) {
+      setState(() {});
+    }
+  }
 
   Future<void> _exportarExcel(TaskApoioGerencialIndicadores ind) async {
     if (_exportandoExcel) return;
