@@ -14,24 +14,39 @@ Future<PdfShareResult> shareNativePdfPlatform(
   Rect? sharePositionOrigin,
 }) async {
   try {
+    final tempDir = await getTemporaryDirectory();
     String? filePath = payload.localFilePath;
     if (filePath == null || !await io.File(filePath).exists()) {
-      final tempDir = await getTemporaryDirectory();
       final safeName = payload.filename.replaceAll(RegExp(r'[/\\]'), '_');
       final file = io.File('${tempDir.path}/$safeName');
       await file.writeAsBytes(payload.bytes, flush: true);
       filePath = file.path;
     }
 
-    final xFile = XFile(
-      filePath,
-      name: payload.filename,
-      mimeType: 'application/pdf',
-    );
+    final xFiles = <XFile>[
+      XFile(
+        filePath,
+        name: payload.filename,
+        mimeType: 'application/pdf',
+      ),
+    ];
+    for (final extra in payload.companionFiles) {
+      if (extra.bytes.isEmpty) continue;
+      final safeExtra = extra.filename.replaceAll(RegExp(r'[/\\]'), '_');
+      final extraFile = io.File('${tempDir.path}/$safeExtra');
+      await extraFile.writeAsBytes(extra.bytes, flush: true);
+      xFiles.add(
+        XFile(
+          extraFile.path,
+          name: safeExtra,
+          mimeType: extra.mimeType,
+        ),
+      );
+    }
 
     final origin = sharePositionOrigin ?? const Rect.fromLTWH(0, 0, 1, 1);
     final result = await Share.shareXFiles(
-      [xFile],
+      xFiles,
       subject: payload.subject,
       text: payload.summary,
       sharePositionOrigin: origin,

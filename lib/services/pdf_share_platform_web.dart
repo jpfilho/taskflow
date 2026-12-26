@@ -1,5 +1,6 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'pdf_share_types.dart';
@@ -16,21 +17,48 @@ extension type _JSFile._(JSObject _) implements JSObject {
   );
 }
 
-_JSFile _buildJsPdfFile(PdfSharePayload payload) {
+_JSFile _buildJsFile({
+  required Uint8List bytes,
+  required String filename,
+  required String mimeType,
+}) {
   final options = JSObject();
-  options.setProperty('type'.toJS, 'application/pdf'.toJS);
-  final parts = <JSAny>[payload.bytes.toJS].toJS;
-  return _JSFile(parts, payload.filename.toJS, options);
+  options.setProperty('type'.toJS, mimeType.toJS);
+  final parts = <JSAny>[bytes.toJS].toJS;
+  return _JSFile(parts, filename.toJS, options);
+}
+
+_JSFile _buildJsPdfFile(PdfSharePayload payload) => _buildJsFile(
+      bytes: payload.bytes,
+      filename: payload.filename,
+      mimeType: 'application/pdf',
+    );
+
+List<_JSFile> _buildAllJsFiles(PdfSharePayload payload) {
+  final files = <_JSFile>[_buildJsPdfFile(payload)];
+  for (final extra in payload.companionFiles) {
+    if (extra.bytes.isEmpty) continue;
+    files.add(
+      _buildJsFile(
+        bytes: extra.bytes,
+        filename: extra.filename,
+        mimeType: extra.mimeType.trim().isEmpty
+            ? 'application/octet-stream'
+            : extra.mimeType.trim(),
+      ),
+    );
+  }
+  return files;
 }
 
 JSObject _buildShareData(
   PdfSharePayload payload, {
-  required _JSFile file,
+  required List<_JSFile> files,
   required bool includeTitle,
   required bool includeText,
 }) {
   final data = JSObject();
-  data.setProperty('files'.toJS, <JSAny>[file].toJS);
+  data.setProperty('files'.toJS, <JSAny>[...files].toJS);
   if (includeTitle && payload.title.trim().isNotEmpty) {
     data.setProperty('title'.toJS, payload.title.toJS);
   }
@@ -58,7 +86,7 @@ Future<bool> canShareNativePdfPlatform(PdfSharePayload payload) async {
     final file = _buildJsPdfFile(payload);
     final checkData = _buildShareData(
       payload,
-      file: file,
+      files: [file],
       includeTitle: false,
       includeText: false,
     );
@@ -81,28 +109,43 @@ Future<PdfShareResult> shareNativePdfPlatform(
       );
     }
 
-    final file = _buildJsPdfFile(payload);
+    final pdfOnly = <_JSFile>[_buildJsPdfFile(payload)];
+    final allFiles = _buildAllJsFiles(payload);
     JSObject? shareData;
 
     if (nav.has('canShare')) {
-      // Testa combinações progressivas para máxima compatibilidade no Edge Windows,
-      // Safari (macOS/iOS) e Chrome Android.
+      // Prioriza enviar PDF + mídias complementares (ex.: vídeo .mov da nota);
+      // se o navegador não aceitar múltiplos tipos, faz fallback seguro para o PDF.
       final candidates = <JSObject>[
+        if (allFiles.length > 1) ...[
+          _buildShareData(
+            payload,
+            files: allFiles,
+            includeTitle: true,
+            includeText: true,
+          ),
+          _buildShareData(
+            payload,
+            files: allFiles,
+            includeTitle: false,
+            includeText: false,
+          ),
+        ],
         _buildShareData(
           payload,
-          file: file,
+          files: pdfOnly,
           includeTitle: true,
           includeText: true,
         ),
         _buildShareData(
           payload,
-          file: file,
+          files: pdfOnly,
           includeTitle: true,
           includeText: false,
         ),
         _buildShareData(
           payload,
-          file: file,
+          files: pdfOnly,
           includeTitle: false,
           includeText: false,
         ),
@@ -123,7 +166,7 @@ Future<PdfShareResult> shareNativePdfPlatform(
     } else {
       shareData = _buildShareData(
         payload,
-        file: file,
+        files: allFiles,
         includeTitle: true,
         includeText: true,
       );

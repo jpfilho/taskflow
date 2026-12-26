@@ -199,6 +199,29 @@ class _PdfShareDialogState extends State<PdfShareDialog> {
     });
   }
 
+  Future<void> _handleDownloadCompanionFiles() async {
+    if (_busyAction != null || _payload.companionFiles.isEmpty) return;
+    setState(() {
+      _busyAction = 'companion';
+      _feedbackMessage = null;
+    });
+    final count = await widget.service.downloadCompanionFiles(_payload);
+    if (!mounted) return;
+    setState(() {
+      _busyAction = null;
+      if (count > 0) {
+        _payload = _payload.copyWith(companionFilesDownloaded: true);
+        _feedbackMessage =
+            '$count arquivo(s) de mídia original baixado(s) para reprodução ou envio direto.';
+        _feedbackTone = _FeedbackTone.success;
+      } else {
+        _feedbackMessage =
+            'Não foi possível baixar os arquivos de mídia complementares.';
+        _feedbackTone = _FeedbackTone.danger;
+      }
+    });
+  }
+
   Future<void> _handleDownloadPdf() async {
     if (_busyAction != null) return;
     setState(() {
@@ -343,6 +366,87 @@ class _PdfShareDialogState extends State<PdfShareDialog> {
                   ],
                 ),
               ),
+              if (_payload.companionFiles.isNotEmpty) ...[
+                SizedBox(height: spacing.sm),
+                Container(
+                  key: const ValueKey('pdf-share-companion-card'),
+                  padding: EdgeInsets.all(spacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.infoBackground,
+                    borderRadius: TFRadius.borderRadiusMd,
+                    border: Border.all(color: colors.info),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.videocam_outlined,
+                            color: colors.primary,
+                            size: 20,
+                          ),
+                          SizedBox(width: spacing.xs),
+                          Expanded(
+                            child: Text(
+                              'Mídia original anexada (${_payload.companionFiles.length})',
+                              style: typography.labelMedium.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _payload.companionFiles
+                            .map(
+                              (f) =>
+                                  '${f.filename} (${PdfShareService.formatFileSize(f.bytes.length)})',
+                            )
+                            .join(', '),
+                        style: typography.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'O quadro visual já consta no PDF, e o vídeo/mídia original será anexado automaticamente no E-mail (.eml), compartilhamento nativo ou baixado junto no WhatsApp/E-mail.',
+                        style: typography.caption.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      SizedBox(height: spacing.sm),
+                      OutlinedButton.icon(
+                        key: const ValueKey('pdf-share-download-companion-btn'),
+                        onPressed: _busyAction == null
+                            ? _handleDownloadCompanionFiles
+                            : null,
+                        icon: _busyAction == 'companion'
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.primary,
+                                ),
+                              )
+                            : const Icon(Icons.movie_outlined, size: 18),
+                        label: Text(
+                          _payload.companionFiles.length == 1
+                              ? 'Baixar mídia original (${_payload.companionFiles.first.filename})'
+                              : 'Baixar mídias originais (${_payload.companionFiles.length})',
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 40),
+                          foregroundColor: colors.textPrimary,
+                          side: BorderSide(color: colors.borderDefault),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               SizedBox(height: spacing.md),
 
               // Canais de compartilhamento

@@ -1,5 +1,21 @@
 import 'dart:typed_data';
 
+/// Arquivo complementar (ex.: vídeo `.mov`/`.mp4` ou áudio original da nota)
+/// que acompanha o relatório PDF para reprodução direta fora de leitores de PDF.
+class PdfShareCompanionFile {
+  const PdfShareCompanionFile({
+    required this.bytes,
+    required this.filename,
+    required this.mimeType,
+    this.label,
+  });
+
+  final Uint8List bytes;
+  final String filename;
+  final String mimeType;
+  final String? label;
+}
+
 /// Dados necessários para compartilhar ou baixar um relatório PDF.
 class PdfSharePayload {
   const PdfSharePayload({
@@ -9,7 +25,9 @@ class PdfSharePayload {
     required this.subject,
     required this.summary,
     this.alreadyDownloaded = false,
+    this.companionFilesDownloaded = false,
     this.localFilePath,
+    this.companionFiles = const [],
   });
 
   final Uint8List bytes;
@@ -18,7 +36,9 @@ class PdfSharePayload {
   final String subject;
   final String summary;
   final bool alreadyDownloaded;
+  final bool companionFilesDownloaded;
   final String? localFilePath;
+  final List<PdfShareCompanionFile> companionFiles;
 
   PdfSharePayload copyWith({
     Uint8List? bytes,
@@ -27,7 +47,9 @@ class PdfSharePayload {
     String? subject,
     String? summary,
     bool? alreadyDownloaded,
+    bool? companionFilesDownloaded,
     String? localFilePath,
+    List<PdfShareCompanionFile>? companionFiles,
   }) {
     return PdfSharePayload(
       bytes: bytes ?? this.bytes,
@@ -36,7 +58,10 @@ class PdfSharePayload {
       subject: subject ?? this.subject,
       summary: summary ?? this.summary,
       alreadyDownloaded: alreadyDownloaded ?? this.alreadyDownloaded,
+      companionFilesDownloaded:
+          companionFilesDownloaded ?? this.companionFilesDownloaded,
       localFilePath: localFilePath ?? this.localFilePath,
+      companionFiles: companionFiles ?? this.companionFiles,
     );
   }
 }

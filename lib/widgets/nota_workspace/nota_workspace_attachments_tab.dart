@@ -235,8 +235,13 @@ class _NotaWorkspaceAttachmentsTabState
       final historico = await (widget.historicoTecnicoService ??
           NotaHistoricoTecnicoService()).buscarHistoricoDaSalaParaPdf(nota);
       if (!vigente()) return;
+      NotaSapPdfComposicaoResumo? resumoPdf;
       final gerador = widget.pdfExportService ??
-          NotaSapPdfExportService(lerAnexo: widget.service.lerBytesAnexo);
+          NotaSapPdfExportService(
+            lerAnexo: widget.service.lerBytesAnexo,
+            listarAnexosPorNotas: widget.service.listarAnexosPorNotas,
+            onResumoComposicao: (r) => resumoPdf = r,
+          );
       final agora = DateTime.now();
       final numero = nota.nota.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
       final nome = 'nota_sap_${numero}_${DateFormat('yyyyMMdd_HHmm').format(agora)}';
@@ -253,6 +258,16 @@ class _NotaWorkspaceAttachmentsTabState
 
       final shareService = widget.pdfShareService ??
           PdfShareService(exportBytesFn: widget.exportBytesFn);
+      final companionFiles = [
+        for (final m in resumoPdf?.midiasComplementares ??
+            const <NotaSapMidiaComplementar>[])
+          PdfShareCompanionFile(
+            bytes: m.bytes,
+            filename: m.filename,
+            mimeType: m.mimeType,
+            label: m.label,
+          ),
+      ];
       final sharePayload = !zip
           ? PdfSharePayload(
               bytes: bytes,
@@ -262,9 +277,12 @@ class _NotaWorkspaceAttachmentsTabState
               summary: PdfShareService.buildNotaSapSummary(
                 nota: nota,
                 filename: '$nome.pdf',
-                anexosCount: anexos.length,
+                anexosCount: resumoPdf?.anexosNotaAtualTotal ?? anexos.length,
                 historicoCount: historico.notas.length,
+                anexosHistoricoCount: resumoPdf?.anexosHistoricoTotal ?? 0,
+                videosCount: resumoPdf?.videosTotal ?? 0,
               ),
+              companionFiles: companionFiles,
             )
           : null;
 

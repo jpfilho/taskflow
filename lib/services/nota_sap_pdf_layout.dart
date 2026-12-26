@@ -1,11 +1,18 @@
 part of 'nota_sap_pdf_export_service.dart';
 
 class _NotaSapPdfLayout {
-  _NotaSapPdfLayout(this.nota, this.historico, this.arquivos, this.geradoEm);
+  _NotaSapPdfLayout(
+    this.nota,
+    this.historico,
+    this.arquivos,
+    this.arquivosHistorico,
+    this.geradoEm,
+  );
 
   final NotaSAP nota;
   final ResultadoHistoricoSalaPdf historico;
   final List<_ArquivoRelatorio> arquivos;
+  final Map<String, List<_ArquivoRelatorio>> arquivosHistorico;
   final DateTime geradoEm;
 
   static const _navy = PdfColor.fromInt(0xff183354);
@@ -226,104 +233,157 @@ class _NotaSapPdfLayout {
     fill: _summary,
   );
 
-  pw.Widget _inventario() => pw.TableHelper.fromTextArray(
-    headers: const ['Arquivo', 'Tipo', 'Legenda', 'Situação no PDF'],
-    data: [
-      for (final a in arquivos)
-        [
-          _t(a.nome),
-          _t(a.anexo.tipoArquivo.label),
-          _t(a.anexo.legenda),
-          a.bytes == null
-              ? 'Conteúdo indisponível'
-              : a.foto != null
-              ? 'Foto visível e arquivo original'
-              : NotaSapPdfExportService._tipo(a.anexo, a.nome) ==
-                        NotaAnexoTipo.pdf &&
-                    kIsWeb
-              ? 'Original embutido; páginas quando legíveis'
-              : 'Arquivo original embutido',
-        ],
-    ],
-    columnWidths: const {
-      0: pw.FlexColumnWidth(2.2),
-      1: pw.FlexColumnWidth(.9),
-      2: pw.FlexColumnWidth(2.4),
-      3: pw.FlexColumnWidth(2.2),
-    },
-    headerStyle: pw.TextStyle(
-      fontSize: 8,
-      fontWeight: pw.FontWeight.bold,
-      color: _navy,
-    ),
-    headerDecoration: const pw.BoxDecoration(color: _summary),
-    cellStyle: const pw.TextStyle(fontSize: 8, color: _ink),
-    cellPadding: const pw.EdgeInsets.all(5),
-    border: pw.TableBorder.all(color: _line, width: .5),
-    cellAlignments: const {
-      0: pw.Alignment.centerLeft,
-      1: pw.Alignment.centerLeft,
-      2: pw.Alignment.centerLeft,
-      3: pw.Alignment.centerLeft,
-    },
-  );
+  String _tamanhoBytes(int? bytes) {
+    if (bytes == null || bytes <= 0) return '';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 
-  pw.Widget _foto(
+  String _situacaoNoPdf(_ArquivoRelatorio a) {
+    if (a.bytes == null) return 'Conteúdo indisponível';
+    if (a.ehVideo) {
+      return a.foto != null
+          ? 'Quadro visível e vídeo original embutido'
+          : 'Vídeo original embutido no PDF';
+    }
+    if (a.foto != null) return 'Foto visível e arquivo original';
+    if (a.tipoEfetivo == NotaAnexoTipo.pdf && kIsWeb) {
+      return 'Original embutido; páginas quando legíveis';
+    }
+    return 'Arquivo original embutido';
+  }
+
+  String _nomeInventario(_ArquivoRelatorio a) {
+    if (a.nomeRegistradoOriginal != null &&
+        a.nomeRegistradoOriginal!.isNotEmpty) {
+      return '${a.nome} (no SAP: ${a.nomeRegistradoOriginal})';
+    }
+    return a.nome;
+  }
+
+  pw.Widget _inventarioLista(List<_ArquivoRelatorio> lista) =>
+      pw.TableHelper.fromTextArray(
+        headers: const ['Arquivo', 'Tipo', 'Legenda', 'Situação no PDF'],
+        data: [
+          for (final a in lista)
+            [
+              _t(_nomeInventario(a)),
+              _t(a.tipoEfetivo.label),
+              _t(a.anexo.legenda),
+              _t(_situacaoNoPdf(a)),
+            ],
+        ],
+        columnWidths: const {
+          0: pw.FlexColumnWidth(2.2),
+          1: pw.FlexColumnWidth(.9),
+          2: pw.FlexColumnWidth(2.4),
+          3: pw.FlexColumnWidth(2.2),
+        },
+        headerStyle: pw.TextStyle(
+          fontSize: 8,
+          fontWeight: pw.FontWeight.bold,
+          color: _navy,
+        ),
+        headerDecoration: const pw.BoxDecoration(color: _summary),
+        cellStyle: const pw.TextStyle(fontSize: 8, color: _ink),
+        cellPadding: const pw.EdgeInsets.all(5),
+        border: pw.TableBorder.all(color: _line, width: .5),
+        cellAlignments: const {
+          0: pw.Alignment.centerLeft,
+          1: pw.Alignment.centerLeft,
+          2: pw.Alignment.centerLeft,
+          3: pw.Alignment.centerLeft,
+        },
+      );
+
+  pw.Widget _inventario() => _inventarioLista(arquivos);
+
+  pw.Widget _midiaCard(
     _ArquivoRelatorio arquivo,
     int indice, {
     required int total,
-  }) => pw.Inseparable(
-    child: pw.Padding(
-      padding: const pw.EdgeInsets.only(bottom: 6),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          if (indice == 1)
-            _section('4.1. Evidências fotográficas da nota ($total)'),
-          _box(
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: [
-                _text(
-                  'Foto $indice: ${arquivo.nome}',
-                  size: 9,
-                  bold: true,
-                  maxLines: 3,
-                ),
-                if (arquivo.anexo.legenda?.trim().isNotEmpty == true)
-                  // A legenda integral também consta do inventário.
+    String? secaoTitulo,
+    String? prefixoRotulo,
+  }) {
+    final tamanho = _tamanhoBytes(arquivo.bytes?.length);
+    final rotuloBase = arquivo.ehVideo
+        ? (arquivo.foto != null ? 'Vídeo (quadro capturado)' : 'Vídeo anexado')
+        : 'Foto';
+    final prefixo = prefixoRotulo != null ? '$prefixoRotulo - ' : '';
+    final nomeIncorporado = arquivo.nomeIncorporacao ?? arquivo.nome;
+    return pw.Inseparable(
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 6),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            if (indice == 1 && secaoTitulo != null) _section(secaoTitulo),
+            _box(
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                children: [
                   _text(
-                    'Legenda: ${arquivo.anexo.legenda}',
-                    size: 8.5,
-                    maxLines: 4,
+                    '$prefixo$rotuloBase $indice/$total: ${arquivo.nome}${tamanho.isNotEmpty ? ' ($tamanho)' : ''}',
+                    size: 9,
+                    bold: true,
+                    maxLines: 3,
                   ),
-                pw.SizedBox(height: 6),
-                _box(
-                  pw.Center(
-                    child: pw.Image(
-                      arquivo.foto!,
-                      fit: pw.BoxFit.contain,
-                      width: 460,
-                      height: 238,
+                  if (arquivo.nomeRegistradoOriginal != null)
+                    _text(
+                      'Nome registrado originalmente no SAP GOS: ${arquivo.nomeRegistradoOriginal} (convertido para extensão real de vídeo)',
+                      size: 7.5,
+                      color: _amber,
+                      maxLines: 2,
                     ),
+                  if (arquivo.anexo.legenda?.trim().isNotEmpty == true)
+                    _text(
+                      'Legenda: ${arquivo.anexo.legenda}',
+                      size: 8.5,
+                      maxLines: 4,
+                    ),
+                  pw.SizedBox(height: 6),
+                  if (arquivo.foto != null)
+                    _box(
+                      pw.Center(
+                        child: pw.Image(
+                          arquivo.foto!,
+                          fit: pw.BoxFit.contain,
+                          width: 460,
+                          height: 238,
+                        ),
+                      ),
+                      padding: 3,
+                    )
+                  else
+                    _box(
+                      _text(
+                        arquivo.bytes != null
+                            ? 'Arquivo de mídia sem pré-visualização estática nesta plataforma. O arquivo original completo ($nomeIncorporado) está embutido neste PDF e disponível para download/envio direto.'
+                            : 'Conteúdo binário indisponível no servidor de armazenamento.',
+                        size: 8,
+                        color: _navy,
+                        maxLines: 3,
+                      ),
+                      fill: _summary,
+                      padding: 6,
+                    ),
+                  pw.SizedBox(height: 4),
+                  _text(
+                    'Arquivo original embutido no PDF: $nomeIncorporado',
+                    size: 7.5,
+                    color: _muted,
+                    maxLines: 2,
                   ),
-                  padding: 3,
-                ),
-                pw.SizedBox(height: 4),
-                _text(
-                  'Arquivo original embutido no PDF: ${arquivo.nome}',
-                  size: 7.5,
-                  color: _muted,
-                  maxLines: 2,
-                ),
-              ],
+                ],
+              ),
+              fill: PdfColors.white,
             ),
-            fill: PdfColors.white,
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   pw.Widget _metric(String label, int total, PdfColor fill, PdfColor ink) =>
       pw.Expanded(
@@ -345,6 +405,12 @@ class _NotaSapPdfLayout {
     final abertas = historico.notas.where((n) => n.estaAberta).length;
     final semLocal =
         historico.status == StatusHistoricoSalaPdf.semSalaOuInstalacao;
+    final notasComAnexos =
+        arquivosHistorico.values.where((l) => l.isNotEmpty).length;
+    final totalAnexosHist = arquivosHistorico.values.fold<int>(
+      0,
+      (acc, l) => acc + l.length,
+    );
     return pw.Inseparable(
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -377,8 +443,29 @@ class _NotaSapPdfLayout {
                   _greenFill,
                   _green,
                 ),
+                if (totalAnexosHist > 0) ...[
+                  pw.SizedBox(width: 5),
+                  _metric(
+                    'Anexos do histórico',
+                    totalAnexosHist,
+                    _summary,
+                    _blue,
+                  ),
+                ],
               ],
             ),
+            if (totalAnexosHist > 0) ...[
+              pw.SizedBox(height: 5),
+              _box(
+                _text(
+                  '$totalAnexosHist anexo(s) encontrado(s) em $notasComAnexos nota(s) do histórico — fotos/quadros exibidos nas respectivas notas abaixo e arquivos originais incorporados ao PDF.',
+                  size: 8,
+                  color: _navy,
+                ),
+                fill: _summary,
+                padding: 5,
+              ),
+            ],
             pw.SizedBox(height: 5),
             _text(
               'Escopo: notas da instalação e sala indicadas, sem limite por ano '
@@ -395,50 +482,95 @@ class _NotaSapPdfLayout {
     );
   }
 
-  pw.Widget _historicoItem(NotaSAP n, int indice) => pw.Inseparable(
-    child: pw.Padding(
-      padding: const pw.EdgeInsets.only(top: 6),
-      child: _box(
-        pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+  List<pw.Widget> _historicoItemWidgets(NotaSAP n, int indice) {
+    final anexosHist = arquivosHistorico[n.id] ?? const <_ArquivoRelatorio>[];
+    final midiasHist = anexosHist
+        .where((a) => a.foto != null || a.ehVideo)
+        .toList();
+    return [
+      pw.Inseparable(
+        child: pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 6),
+          child: _box(
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
               children: [
-                pw.Expanded(
-                  child: _text(
-                    '$indice. Nota SAP ${n.nota}',
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Expanded(
+                      child: _text(
+                        '$indice. Nota SAP ${n.nota}',
+                        bold: true,
+                        size: 9,
+                      ),
+                    ),
+                    pw.Wrap(
+                      spacing: 4,
+                      children: [
+                        if (anexosHist.isNotEmpty)
+                          _badge(
+                            '${anexosHist.length} anexo(s)',
+                            _blue,
+                            _summary,
+                          ),
+                        ..._badges(n),
+                      ],
+                    ),
+                  ],
+                ),
+                _columns(
+                  [
+                    (
+                      'Criação / Encerramento',
+                      '${_data(n.criadoEm)} / ${_data(n.encerramento)}',
+                    ),
+                    ('Equipamento', n.equipamento),
+                  ],
+                  [
+                    (
+                      'Status SAP',
+                      _combinar([n.statusSistema, n.statusUsuario]),
+                    ),
+                    ('Ordem', n.ordem),
+                  ],
+                ),
+                pw.SizedBox(height: 3),
+                _box(_text(n.descricao, maxLines: 5), padding: 4),
+                if (anexosHist.isNotEmpty) ...[
+                  pw.SizedBox(height: 5),
+                  _text(
+                    'Evidências anexadas à Nota SAP ${n.nota} (${anexosHist.length}):',
+                    size: 8,
                     bold: true,
-                    size: 9,
+                    color: _navy,
                   ),
-                ),
-                pw.Wrap(spacing: 4, children: _badges(n)),
+                  pw.SizedBox(height: 3),
+                  _inventarioLista(anexosHist),
+                ],
               ],
             ),
-            _columns(
-              [
-                (
-                  'Criação / Encerramento',
-                  '${_data(n.criadoEm)} / ${_data(n.encerramento)}',
-                ),
-                ('Equipamento', n.equipamento),
-              ],
-              [
-                ('Status SAP', _combinar([n.statusSistema, n.statusUsuario])),
-                ('Ordem', n.ordem),
-              ],
-            ),
-            pw.SizedBox(height: 3),
-            _box(_text(n.descricao, maxLines: 5), padding: 4),
-          ],
+            fill: PdfColors.white,
+          ),
         ),
-        fill: PdfColors.white,
       ),
-    ),
-  );
+      for (var j = 0; j < midiasHist.length; j++)
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 4),
+          child: _midiaCard(
+            midiasHist[j],
+            j + 1,
+            total: midiasHist.length,
+            prefixoRotulo: 'Histórico Nota ${n.nota}',
+          ),
+        ),
+    ];
+  }
 
   pw.MultiPage pagina() {
-    final fotos = arquivos.where((a) => a.foto != null).toList();
+    final midiasVisuais = arquivos
+        .where((a) => a.foto != null || a.ehVideo)
+        .toList();
     final disponiveis = arquivos.where((a) => a.bytes != null).length;
     return pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -509,11 +641,17 @@ class _NotaSapPdfLayout {
             padding: 5,
           ),
         ],
-        for (var i = 0; i < fotos.length; i++)
-          _foto(fotos[i], i + 1, total: fotos.length),
+        for (var i = 0; i < midiasVisuais.length; i++)
+          _midiaCard(
+            midiasVisuais[i],
+            i + 1,
+            total: midiasVisuais.length,
+            secaoTitulo:
+                '4.1. Evidências visuais da nota (${midiasVisuais.length})',
+          ),
         _historicoCabecalho(),
         for (var i = 0; i < historico.notas.length; i++)
-          _historicoItem(historico.notas[i], i + 1),
+          ..._historicoItemWidgets(historico.notas[i], i + 1),
       ],
     );
   }

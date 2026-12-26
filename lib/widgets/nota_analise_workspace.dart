@@ -731,8 +731,13 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
           .buscarHistoricoDaSalaParaPdf(nota);
       if (!vigente()) return;
 
+      NotaSapPdfComposicaoResumo? resumoPdf;
       final gerador = widget.pdfExportService ??
-          NotaSapPdfExportService(lerAnexo: _service.lerBytesAnexo);
+          NotaSapPdfExportService(
+            lerAnexo: _service.lerBytesAnexo,
+            listarAnexosPorNotas: _service.listarAnexosPorNotas,
+            onResumoComposicao: (r) => resumoPdf = r,
+          );
       final agora = DateTime.now();
       final numero = nota.nota.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
       final nome =
@@ -747,6 +752,16 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
 
       final shareService = widget.pdfShareService ??
           PdfShareService(exportBytesFn: widget.exportBytesFn);
+      final companionFiles = [
+        for (final m in resumoPdf?.midiasComplementares ??
+            const <NotaSapMidiaComplementar>[])
+          PdfShareCompanionFile(
+            bytes: m.bytes,
+            filename: m.filename,
+            mimeType: m.mimeType,
+            label: m.label,
+          ),
+      ];
       final sharePayload = PdfSharePayload(
         bytes: bytes,
         filename: '$nome.pdf',
@@ -755,9 +770,12 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
         summary: PdfShareService.buildNotaSapSummary(
           nota: nota,
           filename: '$nome.pdf',
-          anexosCount: anexos.length,
+          anexosCount: resumoPdf?.anexosNotaAtualTotal ?? anexos.length,
           historicoCount: historico.notas.length,
+          anexosHistoricoCount: resumoPdf?.anexosHistoricoTotal ?? 0,
+          videosCount: resumoPdf?.videosTotal ?? 0,
         ),
+        companionFiles: companionFiles,
       );
 
       setState(() => _exportandoPdfNota = false);

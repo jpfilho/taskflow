@@ -793,5 +793,95 @@ void main() {
             startsWith('%PDF-'));
       },
     );
+
+    testWidgets(
+      'PdfShareDialog exibe mídia complementar (.mov) da nota, anexa no rascunho .eml e permite download direto',
+      (tester) async {
+        final pdfBytes = Uint8List.fromList('%PDF-1.4\nTEST\n%%EOF'.codeUnits);
+        final movBytes = Uint8List.fromList([0, 0, 0, 20, 102, 116, 121, 112]);
+        final downloads = <(String filename, String mime)>[];
+
+        final payload = PdfSharePayload(
+          bytes: pdfBytes,
+          filename: 'nota_sap_11506705.pdf',
+          title: 'Nota SAP 11506705',
+          subject: 'Relatório PDF - Nota SAP 11506705',
+          summary: PdfShareService.buildNotaSapSummary(
+            nota: NotaSAP(
+              id: 'id-11506705',
+              nota: '11506705',
+              tipo: 'NM',
+              sala: '15V9',
+            ),
+            filename: 'nota_sap_11506705.pdf',
+            anexosCount: 1,
+            historicoCount: 21,
+            anexosHistoricoCount: 6,
+            videosCount: 1,
+          ),
+          companionFiles: [
+            PdfShareCompanionFile(
+              bytes: movBytes,
+              filename: '11506705_Imagem1.mov',
+              mimeType: 'video/quicktime',
+              label: 'Nota SAP 11506705 — 11506705_Imagem1.mov',
+            ),
+          ],
+        );
+
+        expect(payload.summary, contains('inclui 1 vídeo(s)'));
+        expect(payload.summary, contains('6 anexo(s) histórico(s) incluído(s)'));
+
+        final emlText = utf8.decode(
+          PdfShareService.buildEmailDraftEmlBytes(payload),
+        );
+        expect(emlText, contains('filename="nota_sap_11506705.pdf"'));
+        expect(emlText, contains('Content-Type: video/quicktime; name="11506705_Imagem1.mov"'));
+        expect(emlText, contains('filename="11506705_Imagem1.mov"'));
+
+        final service = PdfShareService(
+          canShareNativeFn: (_) async => false,
+          exportBytesFn: ({
+            required bytes,
+            required filename,
+            required mimeType,
+            subject,
+          }) async {
+            downloads.add((filename, mimeType));
+            return ExportResult(
+              success: true,
+              filename: filename,
+              pathOrLocation: '/tmp/$filename',
+            );
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TaskFlowTheme.light(),
+            home: Scaffold(
+              body: PdfShareDialog(
+                payload: payload,
+                service: service,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('pdf-share-companion-card')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('11506705_Imagem1.mov'), findsWidgets);
+
+        await tester.tap(
+          find.byKey(const ValueKey('pdf-share-download-companion-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(downloads, [('11506705_Imagem1.mov', 'video/quicktime')]);
+      },
+    );
   });
 }

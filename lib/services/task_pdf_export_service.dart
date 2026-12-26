@@ -195,14 +195,7 @@ class TaskPdfExportService {
       final seguro = arquivo.nome
           .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
           .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
-      final base = seguro.isEmpty ? 'anexo-${indice + 1}' : seguro;
-      final ext = base.lastIndexOf('.');
-      var nome = base;
-      for (var n = 2; !nomes.add(nome.toLowerCase()); n++) {
-        nome = ext > 0
-            ? '${base.substring(0, ext)}_$n${base.substring(ext)}'
-            : '${base}_$n';
-      }
+      final baseBruta = seguro.isEmpty ? 'anexo-${indice + 1}' : seguro;
       Uint8List? bytes;
       try {
         final dados = await arquivo.ler?.call().timeout(const Duration(seconds: 25));
@@ -210,16 +203,51 @@ class TaskPdfExportService {
       } catch (_) {
         // O inventário continua identificando o arquivo indisponível.
       }
-      final pdf = bytes != null &&
-          ascii.decode(bytes.take(1024).toList(), allowInvalid: true).contains('%PDF-');
+      final anexoStub = NotaSapAnexo(
+        id: 'arquivo-${indice + 1}',
+        notaSapId: tarefa.id,
+        nomeArquivo: baseBruta,
+        nomeOriginal: arquivo.nome,
+        tipoArquivo: NotaAnexoTipo.deduzir(arquivo.mime, baseBruta),
+        caminhoArquivo: '',
+        tamanhoBytes: bytes?.length ?? 0,
+        mimeType: arquivo.mime,
+        legenda: arquivo.legenda,
+      );
+      final formato = NotaSapPdfExportService._detectarFormatoBinario(
+        bytes,
+        anexoStub,
+        baseBruta,
+      );
+      final base = NotaSapPdfExportService._normalizarExtensaoPorContainer(
+        baseBruta,
+        formato,
+      );
+      final ext = base.lastIndexOf('.');
+      var nome = base;
+      for (var n = 2; !nomes.add(nome.toLowerCase()); n++) {
+        nome = ext > 0
+            ? '${base.substring(0, ext)}_$n${base.substring(ext)}'
+            : '${base}_$n';
+      }
+      final pdf = formato.tipo == NotaAnexoTipo.pdf && formato.containerConfirmado;
       pw.MemoryImage? foto;
       if (bytes != null && !pdf) {
-        final tipo = NotaAnexoTipo.deduzir(arquivo.mime, nome);
-        if (tipo == NotaAnexoTipo.imagem) {
+        if (formato.tipo == NotaAnexoTipo.imagem) {
           try {
             foto = pw.MemoryImage(bytes);
           } catch (_) {
             // O arquivo completo continua no pacote, mesmo sem prévia.
+          }
+        } else if (formato.tipo == NotaAnexoTipo.video) {
+          final frame = await NotaSapPdfExportService._extrairFrameVideoWeb(
+            bytes,
+            formato.mimeType,
+          );
+          if (frame != null && frame.isNotEmpty) {
+            try {
+              foto = pw.MemoryImage(frame);
+            } catch (_) {}
           }
         }
       }
@@ -229,16 +257,18 @@ class TaskPdfExportService {
           notaSapId: tarefa.id,
           nomeArquivo: nome,
           nomeOriginal: arquivo.nome,
-          tipoArquivo: pdf ? NotaAnexoTipo.pdf : NotaAnexoTipo.outro,
+          tipoArquivo: pdf ? NotaAnexoTipo.pdf : formato.tipo,
           caminhoArquivo: '',
           tamanhoBytes: bytes?.length ?? 0,
-          mimeType: pdf ? 'application/pdf' : arquivo.mime,
+          mimeType: pdf ? 'application/pdf' : formato.mimeType,
           legenda: arquivo.legenda,
         ),
         nome,
         bytes,
         foto,
         pdfVerificado: pdf,
+        tipoDetectado: formato.tipo,
+        mimeDetectado: formato.mimeType,
       ));
     }
 

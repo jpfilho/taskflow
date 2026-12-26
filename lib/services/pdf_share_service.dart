@@ -145,7 +145,15 @@ class PdfShareService {
     required String filename,
     int anexosCount = 0,
     int historicoCount = 0,
+    int anexosHistoricoCount = 0,
+    int videosCount = 0,
   }) {
+    final partesConteudo = <String>[
+      if (anexosCount > 0 || historicoCount > 0)
+        '$anexosCount anexo(s)${videosCount > 0 ? ' (inclui $videosCount vídeo(s))' : ''}',
+      if (anexosCount > 0 || historicoCount > 0)
+        '$historicoCount nota(s) no histórico da sala${anexosHistoricoCount > 0 ? ' ($anexosHistoricoCount anexo(s) histórico(s) incluído(s))' : ''}',
+    ];
     final lines = <String>[
       'Relatório PDF da Nota SAP - TaskFlow',
       'Nota SAP: ${nota.nota}${nota.tipo != null && nota.tipo!.trim().isNotEmpty ? ' (${nota.tipo!.trim()})' : ''}',
@@ -160,8 +168,7 @@ class PdfShareService {
         'Status: ${nota.statusSistema!.trim()}',
       if (nota.textPrioridade != null && nota.textPrioridade!.trim().isNotEmpty)
         'Prioridade: ${nota.textPrioridade!.trim()}',
-      if (anexosCount > 0 || historicoCount > 0)
-        'Conteúdo: $anexosCount anexo(s), $historicoCount nota(s) no histórico da sala',
+      if (partesConteudo.isNotEmpty) 'Conteúdo: ${partesConteudo.join(', ')}',
       'Arquivo: ${sanitizePdfFilename(filename)}',
     ];
     return lines.join('\n');
@@ -266,13 +273,32 @@ class PdfShareService {
       ..write('--$boundary\r\n')
       ..write('Content-Type: application/pdf; name="$safeHeaderFilename"\r\n')
       ..write('Content-Transfer-Encoding: base64\r\n')
-      ..write(
-        'Content-Disposition: attachment; filename="$safeHeaderFilename"\r\n',
-      )
+      ..write('Content-Disposition: attachment; filename="$safeHeaderFilename"\r\n')
       ..write('\r\n')
       ..write(pdfBase64)
-      ..write('\r\n')
-      ..write('--$boundary--\r\n');
+      ..write('\r\n');
+
+    for (final extra in payload.companionFiles) {
+      if (extra.bytes.isEmpty) continue;
+      final extraName = extra.filename
+          .trim()
+          .replaceAll(RegExp(r'[/\\:*?"<>|]+'), '_');
+      final safeExtra = extraName.isEmpty ? 'midia_anexa.bin' : extraName;
+      final safeMime = extra.mimeType.trim().isEmpty
+          ? 'application/octet-stream'
+          : extra.mimeType.trim();
+      final extraBase64 = _wrapBase64(base64Encode(extra.bytes));
+      eml
+        ..write('--$boundary\r\n')
+        ..write('Content-Type: $safeMime; name="$safeExtra"\r\n')
+        ..write('Content-Transfer-Encoding: base64\r\n')
+        ..write('Content-Disposition: attachment; filename="$safeExtra"\r\n')
+        ..write('\r\n')
+        ..write(extraBase64)
+        ..write('\r\n');
+    }
+
+    eml.write('--$boundary--\r\n');
 
     return Uint8List.fromList(utf8.encode(eml.toString()));
   }
@@ -318,13 +344,41 @@ class PdfShareService {
       );
     }
 
+    final temMidias = sanitized.companionFiles.isNotEmpty;
+    final sufixoMidia = temMidias
+        ? ' (incluindo ${sanitized.companionFiles.length} mídia(s) original(is) anexada(s))'
+        : '';
     return PdfShareResult(
       status: PdfShareStatus.success,
       message: res.browserDownloadRequested
-          ? 'Rascunho "$emlFilename" baixado com o PDF já anexado. Clique no arquivo baixado para abrir pronto no Outlook ou Mail.'
-          : 'Rascunho "$emlFilename" salvo com o PDF já anexado em ${res.pathOrLocation}. Abra-o no Outlook ou Mail para enviar.',
+          ? 'Rascunho "$emlFilename" baixado com o PDF$sufixoMidia já anexado. Clique no arquivo baixado para abrir pronto no Outlook ou Mail.'
+          : 'Rascunho "$emlFilename" salvo com o PDF$sufixoMidia já anexado em ${res.pathOrLocation}. Abra-o no Outlook ou Mail para enviar.',
       localFilePath: res.localFilePath,
     );
+  }
+
+  /// Baixa os arquivos de mídia complementares (ex.: vídeo `.mov`/`.mp4` original)
+  /// separadamente para reprodução direta ou envio em conversas.
+  Future<int> downloadCompanionFiles(PdfSharePayload payload) async {
+    if (payload.companionFiles.isEmpty) return 0;
+    final fn = _exportBytesFn ?? FileExportHelper.exportBytes;
+    var okCount = 0;
+    for (final item in payload.companionFiles) {
+      if (item.bytes.isEmpty) continue;
+      final cleanName = item.filename
+          .trim()
+          .replaceAll(RegExp(r'[/\\:*?"<>|]+'), '_');
+      final res = await fn(
+        bytes: item.bytes,
+        filename: cleanName.isEmpty ? 'midia_nota_sap.bin' : cleanName,
+        mimeType: item.mimeType.trim().isEmpty
+            ? 'application/octet-stream'
+            : item.mimeType.trim(),
+        subject: payload.subject,
+      );
+      if (res.success) okCount++;
+    }
+    return okCount;
   }
 
   /// Baixa/salva o arquivo PDF localmente (ou solicita download ao navegador na Web).
@@ -356,6 +410,12 @@ class PdfShareService {
         savedPath = exportRes.localFilePath ?? savedPath;
       }
     }
+    var midiasBaixadas = 0;
+    if (ensurePdfSaved &&
+        !sanitized.companionFilesDownloaded &&
+        sanitized.companionFiles.isNotEmpty) {
+      midiasBaixadas = await downloadCompanionFiles(sanitized);
+    }
 
     final uri = buildWhatsAppUri(text: sanitized.summary);
     final opened = await _launchExternal(uri);
@@ -369,9 +429,12 @@ class PdfShareService {
       );
     }
 
+    final extraMidiaTxt = midiasBaixadas > 0
+        ? ' + $midiasBaixadas vídeo(s)/mídia(s) original(is)'
+        : '';
     final attachHint = downloadedNow
-        ? 'PDF baixado (${sanitized.filename}) e WhatsApp aberto. Anexe o arquivo baixado na conversa.'
-        : 'WhatsApp aberto com o resumo. Anexe o PDF (${sanitized.filename}) na conversa.';
+        ? 'PDF baixado (${sanitized.filename}$extraMidiaTxt) e WhatsApp aberto. Anexe na conversa.'
+        : 'WhatsApp aberto com o resumo. Anexe o PDF (${sanitized.filename}$extraMidiaTxt) na conversa.';
 
     return PdfShareResult(
       status: PdfShareStatus.success,
@@ -398,6 +461,12 @@ class PdfShareService {
         savedPath = exportRes.localFilePath ?? savedPath;
       }
     }
+    var midiasBaixadas = 0;
+    if (ensurePdfSaved &&
+        !sanitized.companionFilesDownloaded &&
+        sanitized.companionFiles.isNotEmpty) {
+      midiasBaixadas = await downloadCompanionFiles(sanitized);
+    }
 
     final uri = buildEmailUri(
       subject: sanitized.subject,
@@ -414,9 +483,12 @@ class PdfShareService {
       );
     }
 
+    final extraMidiaTxt = midiasBaixadas > 0
+        ? ' + $midiasBaixadas vídeo(s)/mídia(s) original(is)'
+        : '';
     final attachHint = downloadedNow
-        ? 'PDF baixado (${sanitized.filename}) e e-mail aberto. Anexe o arquivo baixado antes de enviar.'
-        : 'E-mail aberto com assunto e resumo preenchidos. Anexe o PDF (${sanitized.filename}).';
+        ? 'PDF baixado (${sanitized.filename}$extraMidiaTxt) e e-mail aberto. Anexe os arquivos baixados antes de enviar.'
+        : 'E-mail aberto com assunto e resumo preenchidos. Anexe o PDF (${sanitized.filename}$extraMidiaTxt).';
 
     return PdfShareResult(
       status: PdfShareStatus.success,

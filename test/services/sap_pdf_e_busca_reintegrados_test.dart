@@ -198,4 +198,174 @@ void main() {
     expect(pdf, matches(RegExp(r'/Subtype\s*/Image')));
     expect(arquivos.findFile('anexos_originais/foto.png')!.content, foto);
   });
+
+  test(
+    'Caso real 11506705: detecta vídeo QuickTime (.mov) salvo como .jpg no SAP GOS, renderiza quadro capturado e inclui fotos das notas do histórico no PDF e ZIP',
+    () async {
+      final pngFrame = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC',
+      );
+      // Cabeçalho real QuickTime (.mov) encontrado na nota 11506705: 00 00 00 14 ftypqt  ...
+      final movDisfarcadoDeJpg = Uint8List.fromList([
+        0x00, 0x00, 0x00, 0x14,
+        0x66, 0x74, 0x79, 0x70, // ftyp
+        0x71, 0x74, 0x20, 0x20, // qt__
+        0x00, 0x00, 0x00, 0x00,
+        0x71, 0x74, 0x20, 0x20,
+        0x6D, 0x6F, 0x6F, 0x76, // moov
+      ]);
+
+      final notaAtual = NotaSAP(
+        id: 'id-11506705',
+        nota: '11506705',
+        localInstalacao: 'H-S-STSD-RB5V09-5EL1-DJ01',
+        sala: '15V9',
+        equipamento: '11341883',
+        descricao: 'TSD:15V9 - RELE FALTA DE FASE AC',
+        detalhes: 'esta com mal funcionamento, vide video anexo.',
+      );
+      final notaHistA = NotaSAP(
+        id: 'id-11445854',
+        nota: '11445854',
+        localInstalacao: 'H-S-STSD-RB5V09-5EL1-DJ01',
+        sala: '15V9',
+        equipamento: '11341883',
+        descricao: 'TSD:15V9 - PINTURA INDICADOR DE POSICAO',
+      );
+      final notaHistB = NotaSAP(
+        id: 'id-11481945',
+        nota: '11481945',
+        localInstalacao: 'H-S-STSD-RB5V09-5EL1-DJ01',
+        sala: '15V9',
+        equipamento: '11341883',
+        descricao: 'TSD:15V9.B - GOTEJAMENTO OLEO',
+      );
+
+      const anexoVideoNotaAtual = NotaSapAnexo(
+        id: 'anx-atual-mov',
+        notaSapId: 'id-11506705',
+        nomeArquivo: 'sap_1793458942_1_11506705_Imagem1.jpg',
+        nomeOriginal: '11506705_Imagem1.jpg',
+        tipoArquivo: NotaAnexoTipo.imagem,
+        mimeType: 'image/jpeg',
+        extensao: 'jpg',
+        caminhoArquivo: 'id-11506705/sap_1793458942_1_11506705_Imagem1.jpg',
+        tamanhoBytes: 24,
+        origem: 'SAP',
+      );
+
+      final anexosHistA = List.generate(
+        4,
+        (i) => NotaSapAnexo(
+          id: 'anx-hist-a-${i + 1}',
+          notaSapId: 'id-11445854',
+          nomeArquivo: '11445854_Imagem${i + 1}.png',
+          nomeOriginal: '11445854_Imagem${i + 1}.png',
+          tipoArquivo: NotaAnexoTipo.imagem,
+          mimeType: 'image/png',
+          caminhoArquivo: 'id-11445854/img_${i + 1}.png',
+          tamanhoBytes: pngFrame.length,
+          origem: 'SAP',
+        ),
+      );
+      final anexoHistB = NotaSapAnexo(
+        id: 'anx-hist-b-1',
+        notaSapId: 'id-11481945',
+        nomeArquivo: '11481945_Imagem2.png',
+        nomeOriginal: '11481945_Imagem2.png',
+        tipoArquivo: NotaAnexoTipo.imagem,
+        mimeType: 'image/png',
+        caminhoArquivo: 'id-11481945/img_2.png',
+        tamanhoBytes: pngFrame.length,
+        origem: 'SAP',
+      );
+
+      NotaSapPdfComposicaoResumo? resumoCapturado;
+      String? mimeCapturadoNoFrame;
+
+      final exportador = NotaSapPdfExportService(
+        lerAnexo: (anexo) async {
+          if (anexo.id == 'anx-atual-mov') return movDisfarcadoDeJpg;
+          return pngFrame;
+        },
+        listarAnexosPorNotas: (ids) async {
+          expect(ids, containsAll(['id-11445854', 'id-11481945']));
+          return {
+            'id-11445854': anexosHistA,
+            'id-11481945': [anexoHistB],
+          };
+        },
+        capturarFrameVideo: (videoBytes, mimeType) async {
+          mimeCapturadoNoFrame = mimeType;
+          expect(videoBytes, movDisfarcadoDeJpg);
+          return pngFrame;
+        },
+        onResumoComposicao: (resumo) {
+          resumoCapturado = resumo;
+        },
+      );
+
+      final zipBytes = await exportador.gerarZipNotaComHistorico(
+        notaAtual: notaAtual,
+        historicoSala: ResultadoHistoricoSalaPdf(
+          status: StatusHistoricoSalaPdf.carregado,
+          chaveInstalacao: 'H-S-STSD',
+          salaNormalizada: '15V9',
+          notas: [notaHistA, notaHistB],
+        ),
+        anexosNotaAtual: const [anexoVideoNotaAtual],
+        nomePdf: 'nota_11506705.pdf',
+      );
+
+      expect(mimeCapturadoNoFrame, 'video/quicktime');
+      expect(resumoCapturado, isNotNull);
+      expect(resumoCapturado!.anexosNotaAtualTotal, 1);
+      expect(resumoCapturado!.anexosHistoricoTotal, 5);
+      expect(resumoCapturado!.notasHistoricoComAnexos, 2);
+      expect(resumoCapturado!.videosTotal, 1);
+      expect(resumoCapturado!.midiasComplementares.length, 1);
+      expect(
+        resumoCapturado!.midiasComplementares.single.filename,
+        '11506705_Imagem1.mov',
+      );
+      expect(
+        resumoCapturado!.midiasComplementares.single.mimeType,
+        'video/quicktime',
+      );
+
+      final pacote = ZipDecoder().decodeBytes(zipBytes, verify: true);
+      // 1 PDF + 1 vídeo original renomeado .mov + 5 fotos das notas do histórico
+      expect(
+        pacote.findFile('anexos_originais/11506705_Imagem1.mov')!.content,
+        movDisfarcadoDeJpg,
+      );
+      expect(
+        pacote
+            .findFile('anexos_historico/nota_11445854/11445854_Imagem1.png')!
+            .content,
+        pngFrame,
+      );
+      expect(
+        pacote
+            .findFile('anexos_historico/nota_11445854/11445854_Imagem4.png')!
+            .content,
+        pngFrame,
+      );
+      expect(
+        pacote
+            .findFile('anexos_historico/nota_11481945/11481945_Imagem2.png')!
+            .content,
+        pngFrame,
+      );
+
+      final pdfRaw = latin1.decode(
+        pacote.findFile('nota_11506705.pdf')!.content as List<int>,
+      );
+      // Verifica imagens desenhadas (quadro do vídeo + fotos históricas) e arquivos originais embutidos
+      expect(pdfRaw, matches(RegExp(r'/Subtype\s*/Image')));
+      expect(pdfRaw, contains('11506705_Imagem1.mov'));
+      expect(pdfRaw, contains('hist_11445854_11445854_Imagem1.png'));
+      expect(pdfRaw, contains('hist_11481945_11481945_Imagem2.png'));
+    },
+  );
 }

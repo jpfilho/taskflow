@@ -360,6 +360,7 @@
         var legendaSegura = sanitizeSafeDescription(att.legenda, '');
         var ehPdf = Boolean(att.ehPdf);
         var ehImagem = Boolean(att.ehImagem);
+        var notaRefAnexo = att.numeroNota ? String(att.numeroNota) : numeroNota;
 
         if (!att.bytesBase64) {
           results.push({
@@ -403,7 +404,7 @@
           if (!hasPdfHeader(rawBytes)) {
             var fontsInvalid = await getFonts();
             addPdfSeparatorPage(pdfLib, finalDoc, fontsInvalid, {
-              numeroNota: numeroNota,
+              numeroNota: notaRefAnexo,
               referenciaTarefa: referenciaTarefa,
               indicePdf: pdfCounter,
               nomeExibicao: nomeExibicao,
@@ -434,7 +435,7 @@
             if (srcDoc.isEncrypted) {
               var fontsEnc = await getFonts();
               addPdfSeparatorPage(pdfLib, finalDoc, fontsEnc, {
-                numeroNota: numeroNota,
+                numeroNota: notaRefAnexo,
               referenciaTarefa: referenciaTarefa,
                 indicePdf: pdfCounter,
                 nomeExibicao: nomeExibicao,
@@ -460,7 +461,7 @@
             if (!indices || indices.length === 0) {
               var fontsEmpty = await getFonts();
               addPdfSeparatorPage(pdfLib, finalDoc, fontsEmpty, {
-                numeroNota: numeroNota,
+                numeroNota: notaRefAnexo,
               referenciaTarefa: referenciaTarefa,
                 indicePdf: pdfCounter,
                 nomeExibicao: nomeExibicao,
@@ -486,7 +487,7 @@
             var totalPaginas = copiedPages.length;
             var fontsOk = await getFonts();
             addPdfSeparatorPage(pdfLib, finalDoc, fontsOk, {
-              numeroNota: numeroNota,
+              numeroNota: notaRefAnexo,
               referenciaTarefa: referenciaTarefa,
               indicePdf: pdfCounter,
               nomeExibicao: nomeExibicao,
@@ -521,7 +522,7 @@
             var protegido = isEncryptionError(pdfErr);
             var fontsErr = await getFonts();
             addPdfSeparatorPage(pdfLib, finalDoc, fontsErr, {
-              numeroNota: numeroNota,
+              numeroNota: notaRefAnexo,
               referenciaTarefa: referenciaTarefa,
               indicePdf: pdfCounter,
               nomeExibicao: nomeExibicao,
@@ -580,8 +581,164 @@
     }
   }
 
+  async function extractVideoFrame(payloadJson) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var objectUrl = null;
+      var video = null;
+      var timer = null;
+
+      function finish(resultObj) {
+        if (settled) return;
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (video) {
+          try {
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            if (video.parentNode) {
+              video.parentNode.removeChild(video);
+            }
+          } catch (_) {}
+          video = null;
+        }
+        if (objectUrl && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+          try {
+            URL.revokeObjectURL(objectUrl);
+          } catch (_) {}
+          objectUrl = null;
+        }
+        resolve(JSON.stringify(resultObj));
+      }
+
+      try {
+        if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+          finish({ ok: false, error: 'DOM indisponível para captura de vídeo.' });
+          return;
+        }
+        var payload =
+          typeof payloadJson === 'string' ? JSON.parse(payloadJson) : payloadJson;
+        if (!payload || !payload.bytesBase64) {
+          finish({ ok: false, error: 'Bytes do vídeo ausentes.' });
+          return;
+        }
+
+        var rawBytes = base64ToUint8Array(payload.bytesBase64);
+        var mimeType = String(payload.mimeType || 'video/mp4');
+        var blob = new Blob([rawBytes], { type: mimeType });
+        objectUrl = URL.createObjectURL(blob);
+
+        video = document.createElement('video');
+        video.muted = true;
+        video.defaultMuted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.style.position = 'fixed';
+        video.style.left = '-9999px';
+        video.style.width = '1px';
+        video.style.height = '1px';
+        video.style.opacity = '0';
+
+        timer = setTimeout(function () {
+          finish({ ok: false, error: 'Tempo esgotado ao decodificar quadro do vídeo.' });
+        }, 4000);
+
+        function captureCurrentFrame() {
+          try {
+            var vw = video.videoWidth || 0;
+            var vh = video.videoHeight || 0;
+            if (vw <= 0 || vh <= 0) {
+              finish({ ok: false, error: 'Dimensões do vídeo indisponíveis.' });
+              return;
+            }
+            var maxDim = 1280;
+            var scale = Math.min(1, maxDim / Math.max(vw, vh));
+            var cw = Math.max(1, Math.round(vw * scale));
+            var ch = Math.max(1, Math.round(vh * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = cw;
+            canvas.height = ch;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) {
+              finish({ ok: false, error: 'Contexto 2D indisponível.' });
+              return;
+            }
+            ctx.drawImage(video, 0, 0, cw, ch);
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+            var commaIdx = dataUrl.indexOf(',');
+            var b64 = commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : '';
+            if (!b64) {
+              finish({ ok: false, error: 'Falha ao serializar JPEG do quadro.' });
+              return;
+            }
+            finish({
+              ok: true,
+              jpegBase64: b64,
+              width: cw,
+              height: ch,
+              durationSeconds: isFinite(video.duration) ? video.duration : null,
+            });
+          } catch (capErr) {
+            finish({
+              ok: false,
+              error: capErr && capErr.message ? String(capErr.message) : 'Erro ao capturar quadro.',
+            });
+          }
+        }
+
+        var seekAttempted = false;
+        video.addEventListener('error', function () {
+          finish({ ok: false, error: 'Formato de vídeo não decodificável pelo navegador.' });
+        });
+
+        video.addEventListener('loadeddata', function () {
+          if (seekAttempted) return;
+          seekAttempted = true;
+          try {
+            var dur = isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            var target = dur > 0.2 ? Math.min(0.5, dur * 0.25) : 0;
+            if (target > 0) {
+              var seekFallback = setTimeout(function () {
+                captureCurrentFrame();
+              }, 1200);
+              video.addEventListener(
+                'seeked',
+                function () {
+                  clearTimeout(seekFallback);
+                  captureCurrentFrame();
+                },
+                { once: true }
+              );
+              video.currentTime = target;
+            } else {
+              captureCurrentFrame();
+            }
+          } catch (_) {
+            captureCurrentFrame();
+          }
+        });
+
+        if (document.body) {
+          document.body.appendChild(video);
+        }
+        video.src = objectUrl;
+        video.load();
+      } catch (err) {
+        finish({
+          ok: false,
+          error: err && err.message ? String(err.message) : 'Erro inesperado na captura do vídeo.',
+        });
+      }
+    });
+  }
+
   globalScope.taskflowPdfComposer = {
     isAvailable: isAvailable,
     composePdf: composePdf,
+    extractVideoFrame: extractVideoFrame,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
