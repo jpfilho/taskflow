@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../design_system/theme/taskflow_theme_extension.dart';
 import '../design_system/foundations/tf_breakpoints.dart';
 import '../design_system/foundations/tf_colors.dart';
@@ -14,8 +15,12 @@ import '../services/auth_service_simples.dart';
 import '../services/nota_historico_tecnico_service.dart';
 import '../services/nota_sap_analise_service.dart';
 import '../services/nota_sap_grupo_service.dart';
+import '../services/nota_sap_pdf_export_service.dart';
 import '../services/nota_sap_similaridade_service.dart';
+import '../services/pdf_share_service.dart';
 import '../services/theme_service.dart';
+import '../utils/file_export_helper.dart';
+import 'common/pdf_share_dialog.dart';
 import 'nota_workspace/nota_workspace_analysis_tab.dart';
 import 'nota_workspace/nota_workspace_attachments_tab.dart';
 import 'nota_workspace/nota_workspace_discussion_tab.dart';
@@ -44,6 +49,9 @@ class NotaAnaliseWorkspace extends StatefulWidget {
   final NotaSapSimilaridadeService? similaridadeService;
   final NotaSapGrupoService? grupoService;
   final NotaHistoricoTecnicoService? historicoService;
+  final NotaSapPdfExportService? pdfExportService;
+  final PdfShareService? pdfShareService;
+  final PdfExportBytesFn? exportBytesFn;
   final ResultadoSimilaridadeNotaSap? dadosSimilaridadeIniciais;
   final int initialTab;
   final bool readOnly;
@@ -66,6 +74,9 @@ class NotaAnaliseWorkspace extends StatefulWidget {
     this.similaridadeService,
     this.grupoService,
     this.historicoService,
+    this.pdfExportService,
+    this.pdfShareService,
+    this.exportBytesFn,
     this.dadosSimilaridadeIniciais,
     this.initialTab = 0,
     this.readOnly = false,
@@ -196,6 +207,9 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
   late final NotaSapTagService _tagService;
   List<NotaSapTag> _tagsDaNota = [];
   bool _carregandoTags = false;
+  bool _exportandoPdfNota = false;
+  bool _compartilhandoPdfNota = false;
+  int _pdfExportSeq = 0;
 
   NotaAnaliseStatus get _currentStatus =>
       _analise?.statusAnalise ?? NotaAnaliseStatus.naoIniciada;
@@ -373,6 +387,9 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
 
     final novaNota = _listaNotas[novoIndice];
     setState(() {
+      _pdfExportSeq++;
+      _exportandoPdfNota = false;
+      _compartilhandoPdfNota = false;
       _indiceAtual = novoIndice;
       _notaAtual = novaNota;
       _hasUnsavedChanges = false;
@@ -690,6 +707,116 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
     super.dispose();
   }
 
+  Future<void> _exportarPdfDaNota({required bool compartilhar}) async {
+    if (_exportandoPdfNota) return;
+    final nota = _notaAtual;
+    final pedido = ++_pdfExportSeq;
+    bool vigente() =>
+        mounted && pedido == _pdfExportSeq && _notaAtual.id == nota.id;
+
+    setState(() {
+      _exportandoPdfNota = true;
+      _compartilhandoPdfNota = compartilhar;
+    });
+
+    try {
+      List<NotaSapAnexo> anexos = const [];
+      try {
+        anexos = await _service.listarAnexos(nota.id);
+      } catch (_) {}
+      if (!vigente()) return;
+
+      final historico = await (widget.historicoService ??
+              NotaHistoricoTecnicoService())
+          .buscarHistoricoDaSalaParaPdf(nota);
+      if (!vigente()) return;
+
+      final gerador = widget.pdfExportService ??
+          NotaSapPdfExportService(lerAnexo: _service.lerBytesAnexo);
+      final agora = DateTime.now();
+      final numero = nota.nota.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final nome =
+          'nota_sap_${numero}_${DateFormat('yyyyMMdd_HHmm').format(agora)}';
+      final bytes = await gerador.gerarPdfNotaComHistorico(
+        notaAtual: nota,
+        historicoSala: historico,
+        anexosNotaAtual: anexos,
+        geradoEm: agora,
+      );
+      if (!vigente()) return;
+
+      final shareService = widget.pdfShareService ??
+          PdfShareService(exportBytesFn: widget.exportBytesFn);
+      final sharePayload = PdfSharePayload(
+        bytes: bytes,
+        filename: '$nome.pdf',
+        title: 'Nota SAP ${nota.nota}',
+        subject: 'Relatório PDF - Nota SAP ${nota.nota}',
+        summary: PdfShareService.buildNotaSapSummary(
+          nota: nota,
+          filename: '$nome.pdf',
+          anexosCount: anexos.length,
+          historicoCount: historico.notas.length,
+        ),
+      );
+
+      setState(() => _exportandoPdfNota = false);
+      if (!mounted) return;
+
+      if (compartilhar) {
+        await PdfShareDialog.show(
+          context,
+          payload: sharePayload,
+          service: shareService,
+        );
+        return;
+      }
+
+      final resultado =
+          await (widget.exportBytesFn ?? FileExportHelper.exportBytes)(
+        bytes: bytes,
+        filename: '$nome.pdf',
+        mimeType: 'application/pdf',
+        subject: 'Nota SAP ${nota.nota}',
+      );
+      if (!mounted || !vigente()) return;
+
+      if (resultado.success) {
+        await FileExportHelper.showExportSuccessDialog(
+          context,
+          resultado,
+          formatName: 'PDF',
+          pdfSharePayload: sharePayload,
+          pdfShareService: shareService,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              resultado.errorMessage ??
+                  'Não foi possível exportar o PDF da Nota SAP.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted && vigente()) {
+        setState(() => _exportandoPdfNota = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao gerar PDF da Nota SAP: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted && pedido == _pdfExportSeq && _exportandoPdfNota) {
+        setState(() => _exportandoPdfNota = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return NotaAnaliseWorkspacePresentation(
@@ -714,6 +841,10 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
       onProgramar: _aoClicarProgramar,
       onAdicionarTag: _adicionarTag,
       onRemoverTag: _removerTag,
+      onExportarPdf: () => _exportarPdfDaNota(compartilhar: false),
+      onCompartilharPdf: () => _exportarPdfDaNota(compartilhar: true),
+      isExportandoPdf: _exportandoPdfNota && !_compartilhandoPdfNota,
+      isCompartilhandoPdf: _exportandoPdfNota && _compartilhandoPdfNota,
       tabViews: [
         NotaWorkspaceOverviewTab(
           key: ValueKey('tab_overview_${_notaAtual.id}'),
@@ -994,6 +1125,10 @@ class NotaAnaliseWorkspacePresentation extends StatefulWidget {
   final VoidCallback? onProgramar;
   final VoidCallback? onAdicionarTag;
   final ValueChanged<NotaSapTag>? onRemoverTag;
+  final VoidCallback? onExportarPdf;
+  final VoidCallback? onCompartilharPdf;
+  final bool isExportandoPdf;
+  final bool isCompartilhandoPdf;
 
   const NotaAnaliseWorkspacePresentation({
     super.key,
@@ -1019,6 +1154,10 @@ class NotaAnaliseWorkspacePresentation extends StatefulWidget {
     this.onProgramar,
     this.onAdicionarTag,
     this.onRemoverTag,
+    this.onExportarPdf,
+    this.onCompartilharPdf,
+    this.isExportandoPdf = false,
+    this.isCompartilhandoPdf = false,
   }) : assert(tabViews.length == 7);
 
   @override
@@ -2607,6 +2746,75 @@ class _NotaAnaliseWorkspacePresentationState
                                   ),
                                   SizedBox(width: spacing.sm),
                                 ],
+                                if (_effectiveTabController.index != 3 &&
+                                    widget.onExportarPdf != null) ...[
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                        'nota-workspace-footer-export-pdf'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.textPrimary,
+                                      side: BorderSide(
+                                          color: colors.borderSubtle),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal:
+                                            isCompact ? spacing.sm : spacing.md,
+                                        vertical: spacing.sm,
+                                      ),
+                                    ),
+                                    icon: widget.isExportandoPdf
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          )
+                                        : const Icon(
+                                            Icons.picture_as_pdf_outlined,
+                                            size: 16),
+                                    label: Text(widget.isExportandoPdf
+                                        ? 'Gerando PDF...'
+                                        : 'Exportar PDF'),
+                                    onPressed: (widget.isExportandoPdf ||
+                                            widget.isCompartilhandoPdf)
+                                        ? null
+                                        : widget.onExportarPdf,
+                                  ),
+                                  SizedBox(width: spacing.xs),
+                                ],
+                                if (_effectiveTabController.index != 3 &&
+                                    widget.onCompartilharPdf != null) ...[
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                        'nota-workspace-footer-share-pdf'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.textPrimary,
+                                      side: BorderSide(
+                                          color: colors.borderSubtle),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal:
+                                            isCompact ? spacing.sm : spacing.md,
+                                        vertical: spacing.sm,
+                                      ),
+                                    ),
+                                    icon: widget.isCompartilhandoPdf
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.share_outlined,
+                                            size: 16),
+                                    label: Text(widget.isCompartilhandoPdf
+                                        ? 'Preparando...'
+                                        : 'Compartilhar PDF'),
+                                    onPressed: (widget.isExportandoPdf ||
+                                            widget.isCompartilhandoPdf)
+                                        ? null
+                                        : widget.onCompartilharPdf,
+                                  ),
+                                  SizedBox(width: spacing.xs),
+                                ],
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: _notaAtualEstaSelecionada
@@ -2677,18 +2885,92 @@ class _NotaAnaliseWorkspacePresentationState
                           ),
                         ),
                       ] else ...[
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: colors.primary,
-                            foregroundColor: colors.primaryForeground,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: spacing.md,
-                              vertical: spacing.sm,
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_effectiveTabController.index != 3 &&
+                                    widget.onExportarPdf != null) ...[
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.textPrimary,
+                                      side: BorderSide(
+                                          color: colors.borderSubtle),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: spacing.sm,
+                                        vertical: spacing.sm,
+                                      ),
+                                    ),
+                                    icon: widget.isExportandoPdf
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          )
+                                        : const Icon(
+                                            Icons.picture_as_pdf_outlined,
+                                            size: 16),
+                                    label: Text(widget.isExportandoPdf
+                                        ? 'Gerando PDF...'
+                                        : 'Exportar PDF'),
+                                    onPressed: (widget.isExportandoPdf ||
+                                            widget.isCompartilhandoPdf)
+                                        ? null
+                                        : widget.onExportarPdf,
+                                  ),
+                                  SizedBox(width: spacing.xs),
+                                ],
+                                if (_effectiveTabController.index != 3 &&
+                                    widget.onCompartilharPdf != null) ...[
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: colors.textPrimary,
+                                      side: BorderSide(
+                                          color: colors.borderSubtle),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: spacing.sm,
+                                        vertical: spacing.sm,
+                                      ),
+                                    ),
+                                    icon: widget.isCompartilhandoPdf
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.share_outlined,
+                                            size: 16),
+                                    label: Text(widget.isCompartilhandoPdf
+                                        ? 'Preparando...'
+                                        : 'Compartilhar PDF'),
+                                    onPressed: (widget.isExportandoPdf ||
+                                            widget.isCompartilhandoPdf)
+                                        ? null
+                                        : widget.onCompartilharPdf,
+                                  ),
+                                  SizedBox(width: spacing.xs),
+                                ],
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: colors.primary,
+                                    foregroundColor: colors.primaryForeground,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: spacing.md,
+                                      vertical: spacing.sm,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.close, size: 16),
+                                  label: const Text('Fechar'),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                ),
+                              ],
                             ),
                           ),
-                          icon: const Icon(Icons.close, size: 16),
-                          label: const Text('Fechar'),
-                          onPressed: () => Navigator.of(context).pop(),
                         ),
                       ],
                     ],

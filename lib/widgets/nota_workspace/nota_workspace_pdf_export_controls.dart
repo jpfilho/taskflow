@@ -34,6 +34,38 @@ class NotaWorkspacePdfExportButton extends StatelessWidget {
   );
 }
 
+class NotaWorkspacePdfShareButton extends StatelessWidget {
+  const NotaWorkspacePdfShareButton({
+    super.key,
+    required this.onPressed,
+    required this.tooltip,
+    required this.gerando,
+  });
+
+  final VoidCallback? onPressed;
+  final String tooltip;
+  final bool gerando;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
+      onPressed: onPressed,
+      icon: gerando
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.share_outlined),
+      label: Text(gerando ? 'Preparando PDF...' : 'Compartilhar PDF'),
+    ),
+  );
+}
+
 class NotaWorkspacePdfExportErrorBanner extends StatelessWidget {
   const NotaWorkspacePdfExportErrorBanner({
     super.key,

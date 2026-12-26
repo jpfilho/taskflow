@@ -9,6 +9,7 @@ import 'common/sap_table_style.dart';
 import '../models/task.dart';
 import '../services/nota_sap_service.dart';
 import '../services/nota_sap_pdf_export_service.dart';
+import '../services/pdf_share_service.dart';
 import '../services/ordem_service.dart';
 import '../services/at_service.dart';
 import '../services/si_service.dart';
@@ -27,6 +28,7 @@ import '../models/grupo_chat.dart';
 import '../utils/clipboard_helper.dart';
 import '../utils/file_export_helper.dart';
 import 'chat_screen.dart';
+import 'common/pdf_share_dialog.dart';
 import 'nota_workspace/nota_workspace_pdf_export_controls.dart';
 import 'task/task_sap_notes_section.dart';
 import '../features/apoios_operacionais/domain/enums/task_apoio_enums.dart';
@@ -53,6 +55,7 @@ class TaskViewDialog extends StatefulWidget {
   final Future<Task?> Function(String taskId)? taskFetcher;
   final Future<Task> Function(Task task)? taskDuplicator;
   final TaskPdfExportService? pdfExportService;
+  final PdfShareService? pdfShareService;
   final Future<ExportResult> Function({
     required Uint8List bytes,
     required String filename,
@@ -76,6 +79,7 @@ class TaskViewDialog extends StatefulWidget {
     this.taskFetcher,
     this.taskDuplicator,
     this.pdfExportService,
+    this.pdfShareService,
     this.exportBytesFn,
   });
 
@@ -148,6 +152,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
   bool _duplicating = false;
   bool _exportandoPdf = false;
   bool _exportacaoZip = false;
+  bool _exportacaoCompartilhar = false;
   String? _erroExportacaoPdf;
   int _exportSeq = 0;
 
@@ -317,26 +322,63 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     }
   }
 
-  Future<void> _exportarRelatorio({required bool zip}) async {
+  Future<void> _exportarRelatorio({
+    required bool zip,
+    bool compartilhar = false,
+  }) async {
     if (_loadingSAP || _exportandoPdf) return;
     final tarefa = widget.task;
     final pedido = ++_exportSeq;
-    final vinculos = TaskPdfVinculos(
-      notas: List.unmodifiable(_notasSAP),
-      ordens: List.unmodifiable(_ordens),
-      ats: List.unmodifiable(_ats),
-      sis: List.unmodifiable(_sis),
-      fontesIndisponiveis: List.unmodifiable(_sapFailedSources),
-    );
     bool vigente() => mounted && pedido == _exportSeq && widget.task.id == tarefa.id;
 
     setState(() {
       _exportandoPdf = true;
       _exportacaoZip = zip;
+      _exportacaoCompartilhar = compartilhar;
       _erroExportacaoPdf = null;
     });
 
     try {
+      final apoiosResumo = <TaskPdfApoioResumoItem>[];
+      if (!_apoioController.isBackendProtegido) {
+        try {
+          final (sols, _) = await _apoioController
+              .carregarDetalhesParaTask(tarefa.id)
+              .timeout(const Duration(seconds: 8));
+          final tiposPorId = {
+            for (final t in _apoioController.tiposAtivos) t.id: t.nome,
+          };
+          final nomesUnid = _apoioController.nomesUnidades;
+          final df = DateFormat('dd/MM/yyyy');
+          for (final s in sols.where((item) => item.ativo)) {
+            final isSolicitante = s.taskSolicitanteId == tarefa.id;
+            final divId =
+                isSolicitante ? s.divisaoDestinoId : s.divisaoSolicitanteId;
+            final unidNome = nomesUnid[divId] ?? divId;
+            final dtIni = s.dataInicioAcordada ?? s.dataInicioSolicitada;
+            final dtFim = s.dataFimAcordada ?? s.dataFimSolicitada;
+            apoiosResumo.add((
+              tipo: tiposPorId[s.tipoApoioId] ?? s.tipoApoioId,
+              direcao: isSolicitante ? 'Solicitado para' : 'Prestado para',
+              unidade: unidNome,
+              criticidade: s.criticidade.label,
+              status: s.status.label,
+              periodo: '${df.format(dtIni)} a ${df.format(dtFim)}',
+            ));
+          }
+        } catch (_) {}
+      }
+      if (!vigente()) return;
+
+      final vinculos = TaskPdfVinculos(
+        notas: List.unmodifiable(_notasSAP),
+        ordens: List.unmodifiable(_ordens),
+        ats: List.unmodifiable(_ats),
+        sis: List.unmodifiable(_sis),
+        apoios: List.unmodifiable(apoiosResumo),
+        fontesIndisponiveis: List.unmodifiable(_sapFailedSources),
+      );
+
       final agora = DateTime.now();
       final slug = tarefa.tarefa
           .trim()
@@ -355,6 +397,37 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         zip: zip,
       );
       if (!vigente()) return;
+
+      final sharePayload = !zip
+          ? PdfSharePayload(
+              bytes: bytes,
+              filename: '$baseNome.pdf',
+              title: tarefa.tarefa,
+              subject: 'Relatório PDF - Tarefa: ${tarefa.tarefa}',
+              summary: PdfShareService.buildTaskSummary(
+                task: tarefa,
+                filename: '$baseNome.pdf',
+                notasCount: _notasSAP.length,
+                ordensCount: _ordens.length,
+                atsCount: _ats.length,
+                sisCount: _sis.length,
+              ),
+            )
+          : null;
+
+      final shareService = widget.pdfShareService ??
+          PdfShareService(exportBytesFn: widget.exportBytesFn);
+      if (compartilhar && sharePayload != null) {
+        setState(() => _exportandoPdf = false);
+        if (!mounted) return;
+        await PdfShareDialog.show(
+          context,
+          payload: sharePayload,
+          service: shareService,
+        );
+        return;
+      }
+
       final resultado =
           await (widget.exportBytesFn ?? FileExportHelper.exportBytes)(
         bytes: bytes,
@@ -371,7 +444,13 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
         return;
       }
       setState(() => _exportandoPdf = false);
-      await FileExportHelper.showExportSuccessDialog(context, resultado);
+      if (!mounted) return;
+      await FileExportHelper.showExportSuccessDialog(
+        context,
+        resultado,
+        pdfSharePayload: sharePayload,
+        pdfShareService: shareService,
+      );
     } catch (erro) {
       if (vigente()) {
         debugPrint('Exportação da tarefa: ${erro.runtimeType}');
@@ -2945,16 +3024,30 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                 ? 'Aguarde a conclusão da geração do ZIP.'
                 : 'Aguarde a conclusão da geração do PDF.')
             : 'Exportar PDF completo da tarefa (vínculos, chat e anexos)';
+    final tooltipCompartilhar = _loadingSAP
+        ? 'Aguarde o carregamento dos vínculos SAP para compartilhar.'
+        : _exportandoPdf
+            ? 'Aguarde a conclusão da geração do relatório.'
+            : 'Compartilhar PDF por WhatsApp, E-mail ou apps do dispositivo';
 
     final Widget exportCompactAction = Tooltip(
       message: tooltipExportar,
-      child: PopupMenuButton<bool>(
+      child: PopupMenuButton<String>(
         enabled: podeExportar,
         tooltip: '',
-        onSelected: (zip) => _exportarRelatorio(zip: zip),
+        onSelected: (acao) {
+          switch (acao) {
+            case 'pdf':
+              _exportarRelatorio(zip: false);
+            case 'share_pdf':
+              _exportarRelatorio(zip: false, compartilhar: true);
+            case 'zip':
+              _exportarRelatorio(zip: true);
+          }
+        },
         itemBuilder: (ctx) => const [
-          PopupMenuItem<bool>(
-            value: false,
+          PopupMenuItem<String>(
+            value: 'pdf',
             child: ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -2962,8 +3055,17 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               title: Text('Exportar PDF'),
             ),
           ),
-          PopupMenuItem<bool>(
-            value: true,
+          PopupMenuItem<String>(
+            value: 'share_pdf',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.share_outlined),
+              title: Text('Compartilhar PDF'),
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'zip',
             child: ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -3001,7 +3103,15 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
     final Widget exportPdfButton = NotaWorkspacePdfExportButton(
       onPressed: podeExportar ? () => _exportarRelatorio(zip: false) : null,
       tooltip: tooltipExportar,
-      gerando: _exportandoPdf && !_exportacaoZip,
+      gerando: _exportandoPdf && !_exportacaoZip && !_exportacaoCompartilhar,
+    );
+
+    final Widget sharePdfButton = NotaWorkspacePdfShareButton(
+      onPressed: podeExportar
+          ? () => _exportarRelatorio(zip: false, compartilhar: true)
+          : null,
+      tooltip: tooltipCompartilhar,
+      gerando: _exportandoPdf && _exportacaoCompartilhar,
     );
 
     final Widget exportZipButton = Tooltip(
@@ -3052,7 +3162,10 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
               mensagem: _erroExportacaoPdf!,
               onClose: () => setState(() => _erroExportacaoPdf = null),
               onRetry: podeExportar
-                  ? () => _exportarRelatorio(zip: _exportacaoZip)
+                  ? () => _exportarRelatorio(
+                      zip: _exportacaoZip,
+                      compartilhar: _exportacaoCompartilhar,
+                    )
                   : null,
             ),
             const SizedBox(height: 8),
@@ -3069,6 +3182,7 @@ class _TaskViewDialogState extends State<TaskViewDialog> {
                   exportCompactAction
                 else ...[
                   exportPdfButton,
+                  sharePdfButton,
                   exportZipButton,
                 ],
                 if (duplicateActionButton != null) duplicateActionButton,

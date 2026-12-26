@@ -86,6 +86,8 @@ import 'providers/theme_provider.dart';
 import 'services/theme_service.dart';
 import 'utils/file_export_helper.dart';
 import 'services/pdf_service.dart';
+import 'services/pdf_share_service.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'features/media_albums/presentation/pages/gallery_page.dart';
 import 'features/documents/presentation/pages/documents_page.dart';
 import 'modules/gtd/domain/gtd_session.dart';
@@ -4524,6 +4526,7 @@ class _MainScreenState extends State<MainScreen> {
       final now = DateTime.now();
       final nowStr = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
       ExportResult result;
+      PdfSharePayload? pdfSharePayload;
 
       switch (formato) {
         case 'CSV':
@@ -4553,6 +4556,19 @@ class _MainScreenState extends State<MainScreen> {
             startDate: _startDate,
             endDate: _endDate,
           );
+          final df = DateFormat('dd/MM/yyyy');
+          final periodStr = '${df.format(_startDate)} a ${df.format(_endDate)}';
+          pdfSharePayload = PdfSharePayload(
+            bytes: pdfBytes,
+            filename: filename,
+            title: 'Programação de Atividades ($periodStr)',
+            subject: 'Relatório PDF - Programação de Atividades ($periodStr)',
+            summary: PdfShareService.buildProgramacaoSummary(
+              atividadesCount: tasksToExport.length,
+              filename: filename,
+              period: periodStr,
+            ),
+          );
           result = await FileExportHelper.exportBytes(
             bytes: pdfBytes,
             filename: filename,
@@ -4572,6 +4588,7 @@ class _MainScreenState extends State<MainScreen> {
           result,
           itemsCount: tasksToExport.length,
           formatName: formato,
+          pdfSharePayload: pdfSharePayload,
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(

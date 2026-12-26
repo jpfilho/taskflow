@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:intl/intl.dart';
 import 'dart:typed_data';
 import '../models/task.dart';
 import '../models/pex.dart';
@@ -9,24 +9,28 @@ import '../services/pex_service.dart';
 import '../services/apr_service.dart';
 import '../services/crc_service.dart';
 import '../services/pdf_service.dart';
+import '../services/pdf_share_service.dart';
+import '../utils/file_export_helper.dart';
+import 'common/pdf_share_dialog.dart';
 import 'pex_form_dialog.dart';
 import 'apr_form_dialog.dart';
 import 'crc_form_dialog.dart';
 import 'pex_view_dialog.dart';
 import 'apr_view_dialog.dart';
 import 'crc_view_dialog.dart';
-// Import condicional para web
-import '../html_stub.dart' as html if (dart.library.html) 'dart:html';
-import 'package:share_plus/share_plus.dart';
-import 'package:path_provider/path_provider.dart';
-import 'dart:io';
 
 class PEXAPRCRCView extends StatefulWidget {
   final Task task;
+  final PDFService? pdfService;
+  final PdfShareService? pdfShareService;
+  final PdfExportBytesFn? exportBytesFn;
 
   const PEXAPRCRCView({
     super.key,
     required this.task,
+    this.pdfService,
+    this.pdfShareService,
+    this.exportBytesFn,
   });
 
   @override
@@ -37,7 +41,7 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
   final PEXService _pexService = PEXService();
   final APRService _aprService = APRService();
   final CRCService _crcService = CRCService();
-  final PDFService _pdfService = PDFService();
+  late final PDFService _pdfService = widget.pdfService ?? PDFService();
 
   PEX? _pex;
   APR? _apr;
@@ -144,13 +148,18 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
     );
   }
 
-  Future<void> _downloadPEX() async {
-    if (_pex == null) return;
+  Future<void> _downloadPEX({bool share = false}) async {
+    if (_pex == null || _isDownloadingPEX) return;
     setState(() => _isDownloadingPEX = true);
     try {
       final pdfBytes = await _pdfService.generatePEXPDF(_pex!, widget.task);
-      final fileName = 'PEX_${_pex!.numeroPex ?? widget.task.id}_${DateTime.now().millisecondsSinceEpoch}.pdf';
-      await _downloadPDF(pdfBytes, fileName);
+      final identifier = (_pex!.numeroPex ?? '').trim();
+      await _exportOrShareDocumentPdf(
+        pdfBytes: pdfBytes,
+        documentType: 'PEX',
+        identifier: identifier,
+        share: share,
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -167,13 +176,18 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
     }
   }
 
-  Future<void> _downloadAPR() async {
-    if (_apr == null) return;
+  Future<void> _downloadAPR({bool share = false}) async {
+    if (_apr == null || _isDownloadingAPR) return;
     setState(() => _isDownloadingAPR = true);
     try {
       final pdfBytes = await _pdfService.generateAPRPDF(_apr!, widget.task);
-      final fileName = 'APR_${_apr!.numeroApr ?? widget.task.id}_${DateTime.now().millisecondsSinceEpoch}.pdf';
-      await _downloadPDF(pdfBytes, fileName);
+      final identifier = (_apr!.numeroApr ?? '').trim();
+      await _exportOrShareDocumentPdf(
+        pdfBytes: pdfBytes,
+        documentType: 'APR',
+        identifier: identifier,
+        share: share,
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -190,13 +204,18 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
     }
   }
 
-  Future<void> _downloadCRC() async {
-    if (_crc == null) return;
+  Future<void> _downloadCRC({bool share = false}) async {
+    if (_crc == null || _isDownloadingCRC) return;
     setState(() => _isDownloadingCRC = true);
     try {
       final pdfBytes = await _pdfService.generateCRCPDF(_crc!, widget.task);
-      final fileName = 'CRC_${_crc!.numeroCrc ?? widget.task.id}_${DateTime.now().millisecondsSinceEpoch}.pdf';
-      await _downloadPDF(pdfBytes, fileName);
+      final identifier = (_crc!.numeroCrc ?? '').trim();
+      await _exportOrShareDocumentPdf(
+        pdfBytes: pdfBytes,
+        documentType: 'CRC',
+        identifier: identifier,
+        share: share,
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -213,227 +232,71 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
     }
   }
 
-  Future<void> _downloadPDF(Uint8List pdfBytes, String fileName) async {
-    print('🔍 DEBUG _downloadPDF: Iniciando download');
-    print('🔍 DEBUG _downloadPDF: kIsWeb = $kIsWeb');
-    print('🔍 DEBUG _downloadPDF: fileName = $fileName');
-    print('🔍 DEBUG _downloadPDF: pdfBytes.length = ${pdfBytes.length}');
-    
-    if (kIsWeb) {
-      print('🌐 DEBUG: Executando em ambiente web');
-      try {
-        print('🔍 DEBUG: Criando Blob...');
-        final blob = html.Blob([pdfBytes], 'application/pdf');
-        print('🔍 DEBUG: Blob criado com sucesso');
-        
-        print('🔍 DEBUG: Criando URL do Blob...');
-        final url = html.Url.createObjectUrlFromBlob(blob);
-        print('🔍 DEBUG: URL criada: $url');
-        
-        // Criar um link visível e clicável na página
-        print('🔍 DEBUG: Criando link visível para download...');
-        final anchor = html.AnchorElement(href: url)
-          ..setAttribute('download', fileName)
-          ..setAttribute('target', '_blank')
-          ..id = 'pdf-download-link-$fileName';
-        
-        // Estilizar o link para ser visível
-        anchor.style.cssText = '''
-          position: fixed;
-          top: 20px;
-          right: 20px;
-          background-color: #4CAF50;
-          color: white;
-          padding: 15px 25px;
-          border-radius: 8px;
-          text-decoration: none;
-          font-size: 16px;
-          font-weight: bold;
-          z-index: 99999;
-          box-shadow: 0 4px 6px rgba(0,0,0,0.3);
-          cursor: pointer;
-        ''';
-        
-        // Adicionar texto ao link usando innerHTML
-        try {
-          anchor.setInnerHtml('📥 Clique para Baixar PDF', treeSanitizer: html.NodeTreeSanitizer.trusted);
-        } catch (e) {
-          print('⚠️ DEBUG: Erro ao adicionar texto ao link: $e');
-          // Tentar método alternativo
-          anchor.href = url;
-        }
-        
-        // Remover link anterior se existir
-        final existingLink = html.document.getElementById('pdf-download-link-$fileName');
-        if (existingLink != null) {
-          existingLink.remove();
-        }
-        
-        // Adicionar ao body
-        html.document.body?.append(anchor);
-        print('✅ DEBUG: Link visível adicionado ao body');
-        
-        // Tentar abrir automaticamente também
-        try {
-          print('🔍 DEBUG: Tentando abrir em nova aba automaticamente...');
-          html.window.open(url, '_blank');
-          print('✅ DEBUG: Comando window.open executado');
-        } catch (e) {
-          print('⚠️ DEBUG: Erro ao abrir automaticamente: $e');
-        }
-        
-        // Mostrar diálogo com instruções
-        if (mounted) {
-          showDialog(
-            context: context,
-            barrierDismissible: true,
-            builder: (BuildContext context) {
-              return AlertDialog(
-                title: const Row(
-                  children: [
-                    Icon(Icons.download, color: Colors.blue),
-                    SizedBox(width: 8),
-                    Text('Download do PDF'),
-                  ],
-                ),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Clique no botão verde no canto superior direito da tela para baixar o PDF.',
-                      style: TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Ou use o atalho:',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('• No Mac: Cmd + S'),
-                    const Text('• No Windows/Linux: Ctrl + S'),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        // Tentar clicar no link programaticamente
-                        try {
-                          anchor.click();
-                        } catch (e) {
-                          print('⚠️ DEBUG: Erro ao clicar no link: $e');
-                        }
-                      },
-                      icon: const Icon(Icons.download),
-                      label: const Text('Baixar Agora'),
-                    ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Fechar'),
-                  ),
-                ],
-              );
-            },
-          );
-        }
-        
-        // Remover o link após 30 segundos
-        Future.delayed(const Duration(seconds: 30), () {
-          try {
-            final linkToRemove = html.document.getElementById('pdf-download-link-$fileName');
-            if (linkToRemove != null) {
-              linkToRemove.remove();
-              print('✅ DEBUG: Link removido após 30 segundos');
-            }
-          } catch (e) {
-            print('⚠️ DEBUG: Erro ao remover link: $e');
-          }
-        });
-        
-        // Aguardar antes de revogar URL (dar tempo para o usuário salvar)
-        Future.delayed(const Duration(minutes: 5), () {
-          html.Url.revokeObjectUrl(url);
-          print('✅ DEBUG: URL revogada após 5 minutos');
-        });
-        
-        print('✅ DEBUG: Processo de download iniciado');
-      } catch (e, stackTrace) {
-        print('❌ DEBUG: Erro geral no download: $e');
-        print('❌ DEBUG: Stack trace: $stackTrace');
-        
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erro ao preparar download: $e'),
-              backgroundColor: Colors.red,
-              duration: const Duration(seconds: 5),
-            ),
-          );
-        }
-      }
-    } else {
-      print('📱 DEBUG: Executando em ambiente mobile/desktop');
-      try {
-        print('🔍 DEBUG: Obtendo diretório de documentos...');
-        final directory = await getApplicationDocumentsDirectory();
-        print('✅ DEBUG: Diretório obtido: ${directory.path}');
-        
-        final file = File('${directory.path}/$fileName');
-        print('🔍 DEBUG: Escrevendo arquivo: ${file.path}');
-        await file.writeAsBytes(pdfBytes);
-        print('✅ DEBUG: Arquivo escrito com sucesso');
-        
-        print('🔍 DEBUG: Compartilhando arquivo...');
-        // No mobile, usar share simples sem sharePositionOrigin
-        // Isso evita o erro PlatformException
-        await Share.shareXFiles(
-          [XFile(file.path)],
-          text: 'PDF gerado: $fileName',
-          sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1), // Posição padrão válida
-        );
-        print('✅ DEBUG: Arquivo compartilhado');
-      } catch (e, stackTrace) {
-        print('❌ DEBUG: Erro ao compartilhar arquivo: $e');
-        print('❌ DEBUG: Stack trace: $stackTrace');
-        
-        // Se falhar, pelo menos salvar o arquivo e informar o usuário
-        try {
-          final directory = await getApplicationDocumentsDirectory();
-          final file = File('${directory.path}/$fileName');
-          await file.writeAsBytes(pdfBytes);
-          
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('PDF salvo com sucesso!\nLocal: ${file.path}'),
-                backgroundColor: Colors.green,
-                duration: const Duration(seconds: 5),
-                action: SnackBarAction(
-                  label: 'OK',
-                  textColor: Colors.white,
-                  onPressed: () {},
-                ),
-              ),
-            );
-          }
-          print('✅ DEBUG: Arquivo salvo localmente');
-        } catch (saveError) {
-          print('❌ DEBUG: Erro ao salvar arquivo: $saveError');
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Erro ao salvar PDF: $saveError'),
-                backgroundColor: Colors.red,
-                duration: const Duration(seconds: 5),
-              ),
-            );
-          }
-        }
-      }
+  Future<void> _exportOrShareDocumentPdf({
+    required Uint8List pdfBytes,
+    required String documentType,
+    required String identifier,
+    required bool share,
+  }) async {
+    if (!mounted) return;
+    final slug = (identifier.isNotEmpty ? identifier : widget.task.id)
+        .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final ts = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    final fileName = '${documentType}_${slug}_$ts.pdf';
+
+    final sharePayload = PdfSharePayload(
+      bytes: pdfBytes,
+      filename: fileName,
+      title: identifier.isNotEmpty
+          ? '$documentType $identifier — ${widget.task.tarefa}'
+          : '$documentType — ${widget.task.tarefa}',
+      subject: 'Relatório PDF ($documentType) - ${widget.task.tarefa}',
+      summary: PdfShareService.buildDocumentSummary(
+        documentType: documentType,
+        identifier: identifier,
+        taskTitle: widget.task.tarefa,
+        filename: fileName,
+      ),
+    );
+    final shareService = widget.pdfShareService ??
+        PdfShareService(exportBytesFn: widget.exportBytesFn);
+
+    if (share) {
+      await PdfShareDialog.show(
+        context,
+        payload: sharePayload,
+        service: shareService,
+      );
+      return;
     }
-    print('🏁 DEBUG _downloadPDF: Finalizado');
+
+    final exportFn = widget.exportBytesFn ?? FileExportHelper.exportBytes;
+    final result = await exportFn(
+      bytes: pdfBytes,
+      filename: fileName,
+      mimeType: 'application/pdf',
+      subject: 'Relatório PDF ($documentType) - ${widget.task.tarefa}',
+    );
+    if (!mounted) return;
+
+    if (result.success) {
+      await FileExportHelper.showExportSuccessDialog(
+        context,
+        result,
+        formatName: 'PDF',
+        pdfSharePayload: sharePayload,
+        pdfShareService: shareService,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Erro ao exportar PDF: ${result.errorMessage ?? 'Falha desconhecida'}',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -452,7 +315,8 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
           status: _pex?.status,
           onCreate: _openPEXForm,
           onView: _viewPEX,
-          onDownload: _downloadPEX,
+          onDownload: () => _downloadPEX(share: false),
+          onShare: () => _downloadPEX(share: true),
           isDownloading: _isDownloadingPEX,
         ),
         const SizedBox(height: 8),
@@ -463,7 +327,8 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
           status: _apr?.status,
           onCreate: _openAPRForm,
           onView: _viewAPR,
-          onDownload: _downloadAPR,
+          onDownload: () => _downloadAPR(share: false),
+          onShare: () => _downloadAPR(share: true),
           isDownloading: _isDownloadingAPR,
         ),
         const SizedBox(height: 8),
@@ -474,7 +339,8 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
           status: _crc?.status,
           onCreate: _openCRCForm,
           onView: _viewCRC,
-          onDownload: _downloadCRC,
+          onDownload: () => _downloadCRC(share: false),
+          onShare: () => _downloadCRC(share: true),
           isDownloading: _isDownloadingCRC,
         ),
       ],
@@ -489,6 +355,7 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
     required VoidCallback onCreate,
     required VoidCallback onView,
     required VoidCallback? onDownload,
+    required VoidCallback? onShare,
     bool isDownloading = false,
   }) {
     Color statusColor = Colors.grey;
@@ -528,6 +395,11 @@ class _PEXAPRCRCViewState extends State<PEXAPRCRCView> {
                 icon: const Icon(Icons.visibility),
                 tooltip: 'Visualizar',
                 onPressed: onView,
+              ),
+              IconButton(
+                icon: const Icon(Icons.share_outlined),
+                tooltip: 'Compartilhar PDF',
+                onPressed: isDownloading ? null : onShare,
               ),
               IconButton(
                 icon: isDownloading

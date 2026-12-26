@@ -1,23 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 import '../models/task.dart';
 import '../models/crc.dart';
 import '../services/pdf_service.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:path_provider/path_provider.dart';
-import 'dart:io';
-// Import condicional para web
-import '../html_stub.dart' as html if (dart.library.html) 'dart:html';
+import '../services/pdf_share_service.dart';
+import '../utils/file_export_helper.dart';
+import 'common/pdf_share_dialog.dart';
 
 class CRCViewDialog extends StatefulWidget {
   final CRC crc;
   final Task task;
+  final PDFService? pdfService;
+  final PdfShareService? pdfShareService;
+  final PdfExportBytesFn? exportBytesFn;
 
   const CRCViewDialog({
     super.key,
     required this.crc,
     required this.task,
+    this.pdfService,
+    this.pdfShareService,
+    this.exportBytesFn,
   });
 
   @override
@@ -25,125 +28,81 @@ class CRCViewDialog extends StatefulWidget {
 }
 
 class _CRCViewDialogState extends State<CRCViewDialog> {
-  final PDFService _pdfService = PDFService();
+  late final PDFService _pdfService = widget.pdfService ?? PDFService();
   bool _isGeneratingPDF = false;
+  bool _isSharingPDF = false;
 
-  Future<void> _exportToPDF() async {
-    setState(() => _isGeneratingPDF = true);
+  Future<void> _exportToPDF({bool share = false}) async {
+    if (_isGeneratingPDF) return;
+    setState(() {
+      _isGeneratingPDF = true;
+      _isSharingPDF = share;
+    });
     try {
       final pdfBytes = await _pdfService.generateCRCPDF(widget.crc, widget.task);
-      final fileName = 'CRC_${widget.crc.numeroCrc ?? widget.task.id}_${DateTime.now().millisecondsSinceEpoch}.pdf';
-      
-      if (mounted) {
-        if (kIsWeb) {
-          // Para web, fazer download direto usando dart:html
-          try {
-            print('📥 Iniciando download do PDF: $fileName (${pdfBytes.length} bytes)');
-            
-            // Criar blob
-            final blob = html.Blob([pdfBytes], 'application/pdf');
-            final url = html.Url.createObjectUrlFromBlob(blob);
-            print('📥 URL criada: $url');
-            
-            // Método mais confiável: usar window.open como fallback se anchor não funcionar
-            try {
-              // Tentar método com anchor primeiro
-              final anchor = html.AnchorElement(href: url)
-                ..setAttribute('download', fileName)
-                ..style.display = 'none'
-                ..style.visibility = 'hidden'
-                ..style.width = '0'
-                ..style.height = '0';
-              
-              // Garantir que o body existe
-              var body = html.document.body;
-              if (body == null) {
-                await Future.delayed(const Duration(milliseconds: 200));
-                body = html.document.body;
-              }
-              
-              if (body != null) {
-                body.append(anchor);
-                print('📥 Anchor adicionado ao body');
-                
-                // Forçar o download
-                anchor.click();
-                print('📥 Click executado no anchor');
-                
-                // Aguardar antes de limpar
-                await Future.delayed(const Duration(milliseconds: 3000));
-                
-                // Remover o elemento
-                try {
-                  anchor.remove();
-                  print('📥 Anchor removido');
-                } catch (e) {
-                  print('⚠️ Erro ao remover anchor: $e');
-                }
-              } else {
-                // Se body não estiver disponível, usar window.open
-                print('⚠️ Body não disponível, usando window.open');
-                html.window.open(url, '_blank');
-                await Future.delayed(const Duration(milliseconds: 1000));
-              }
-              
-              // Aguardar mais antes de revogar a URL
-              await Future.delayed(const Duration(milliseconds: 2000));
-              html.Url.revokeObjectUrl(url);
-              print('✅ Download iniciado com sucesso');
-            } catch (anchorError) {
-              // Se anchor falhar, tentar window.open
-              print('⚠️ Erro com anchor, tentando window.open: $anchorError');
-              html.window.open(url, '_blank');
-              await Future.delayed(const Duration(milliseconds: 2000));
-              html.Url.revokeObjectUrl(url);
-              print('✅ Download iniciado via window.open');
-            }
-          } catch (e, stackTrace) {
-            print('❌ Erro ao fazer download na web: $e');
-            print('❌ Stack trace: $stackTrace');
-            // Fallback: tentar usar share_plus
-            try {
-              await Share.shareXFiles(
-                [XFile.fromData(pdfBytes, mimeType: 'application/pdf', name: fileName)],
-                text: 'CRC - Controle de Pontos Críticos',
-              );
-            } catch (shareError) {
-              print('❌ Erro também no fallback share_plus: $shareError');
-              rethrow;
-            }
-          }
-        } else {
-          // Para mobile/desktop, salvar em arquivo temporário
-          try {
-            final directory = await getApplicationDocumentsDirectory();
-            final file = File('${directory.path}/$fileName');
-            await file.writeAsBytes(pdfBytes);
-            
-            await Share.shareXFiles(
-              [XFile(file.path)],
-              text: 'CRC - Controle de Pontos Críticos',
-            );
-          } catch (e) {
-            // Se falhar ao salvar arquivo, tentar compartilhar diretamente
-            await Share.shareXFiles(
-              [XFile.fromData(pdfBytes, mimeType: 'application/pdf', name: fileName)],
-              text: 'CRC - Controle de Pontos Críticos',
-            );
-          }
-        }
-        
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(kIsWeb 
-                ? 'PDF gerado! Verifique sua pasta de Downloads.'
-                : 'PDF gerado e compartilhado com sucesso!'),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 3),
+      final identifier = (widget.crc.numeroCrc ?? '').trim();
+      final slug = (identifier.isNotEmpty ? identifier : widget.task.id)
+          .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final ts = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+      final fileName = 'CRC_${slug}_$ts.pdf';
+
+      if (!mounted) return;
+
+      final sharePayload = PdfSharePayload(
+        bytes: pdfBytes,
+        filename: fileName,
+        title: identifier.isNotEmpty
+            ? 'CRC $identifier — ${widget.task.tarefa}'
+            : 'CRC — ${widget.task.tarefa}',
+        subject: 'Relatório PDF (CRC) - ${widget.task.tarefa}',
+        summary: PdfShareService.buildDocumentSummary(
+          documentType: 'CRC',
+          identifier: identifier,
+          taskTitle: widget.task.tarefa,
+          filename: fileName,
+        ),
+      );
+      final shareService = widget.pdfShareService ??
+          PdfShareService(exportBytesFn: widget.exportBytesFn);
+
+      if (share) {
+        setState(() => _isGeneratingPDF = false);
+        await PdfShareDialog.show(
+          context,
+          payload: sharePayload,
+          service: shareService,
+        );
+        return;
+      }
+
+      final exportFn = widget.exportBytesFn ?? FileExportHelper.exportBytes;
+      final result = await exportFn(
+        bytes: pdfBytes,
+        filename: fileName,
+        mimeType: 'application/pdf',
+        subject: 'CRC - Controle de Pontos Críticos (${widget.task.tarefa})',
+      );
+
+      if (!mounted) return;
+      setState(() => _isGeneratingPDF = false);
+
+      if (result.success) {
+        await FileExportHelper.showExportSuccessDialog(
+          context,
+          result,
+          formatName: 'PDF',
+          pdfSharePayload: sharePayload,
+          pdfShareService: shareService,
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Erro ao exportar PDF: ${result.errorMessage ?? 'Falha desconhecida'}',
             ),
-          );
-        }
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -155,7 +114,7 @@ class _CRCViewDialogState extends State<CRCViewDialog> {
         );
       }
     } finally {
-      if (mounted) {
+      if (mounted && _isGeneratingPDF) {
         setState(() => _isGeneratingPDF = false);
       }
     }
@@ -270,19 +229,50 @@ class _CRCViewDialogState extends State<CRCViewDialog> {
                   bottomRight: Radius.circular(8),
                 ),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: _isGeneratingPDF
+                        ? null
+                        : () => _exportToPDF(share: true),
+                    icon: _isGeneratingPDF && _isSharingPDF
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.share_outlined),
+                    label: Text(
+                      _isGeneratingPDF && _isSharingPDF
+                          ? 'Preparando PDF...'
+                          : 'Compartilhar PDF',
+                    ),
+                  ),
                   ElevatedButton.icon(
-                    onPressed: _isGeneratingPDF ? null : _exportToPDF,
-                    icon: _isGeneratingPDF
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: _isGeneratingPDF
+                        ? null
+                        : () => _exportToPDF(share: false),
+                    icon: _isGeneratingPDF && !_isSharingPDF
                         ? const SizedBox(
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.picture_as_pdf),
-                    label: Text(_isGeneratingPDF ? 'Gerando...' : 'Exportar PDF'),
+                    label: Text(
+                      _isGeneratingPDF && !_isSharingPDF
+                          ? 'Gerando...'
+                          : 'Exportar PDF',
+                    ),
                   ),
                 ],
               ),

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:excel/excel.dart' hide Border;
 import 'package:flutter/material.dart';
+import '../services/pdf_share_service.dart';
+import '../widgets/common/pdf_share_dialog.dart';
 import 'clipboard_helper.dart';
 import 'export_result.dart';
 import 'file_export_stub.dart'
@@ -54,8 +56,15 @@ class FileExportHelper {
     ExportResult result, {
     int? itemsCount,
     String? formatName,
+    PdfSharePayload? pdfSharePayload,
+    PdfShareService? pdfShareService,
   }) async {
     if (!context.mounted) return;
+
+    final sharePayload = pdfSharePayload?.copyWith(
+      alreadyDownloaded: true,
+      localFilePath: result.localFilePath ?? pdfSharePayload.localFilePath,
+    );
 
     if (result.browserDownloadRequested) {
       await showDialog<void>(
@@ -76,6 +85,19 @@ class FileExportHelper {
             ],
           ),
           actions: [
+            if (sharePayload != null)
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  PdfShareDialog.show(
+                    context,
+                    payload: sharePayload,
+                    service: pdfShareService ?? const PdfShareService(),
+                  );
+                },
+                icon: const Icon(Icons.share_outlined, size: 18),
+                label: const Text('Compartilhar PDF'),
+              ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('OK'),
@@ -91,7 +113,7 @@ class FileExportHelper {
 
     await showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
@@ -182,13 +204,26 @@ class FileExportHelper {
             TextButton.icon(
               onPressed: () {
                 ClipboardHelper.copyAndNotify(
-                  context,
+                  dialogContext,
                   result.localFilePath!,
                   successMessage: 'Caminho do arquivo copiado!',
                 );
               },
               icon: const Icon(Icons.copy, size: 16),
               label: const Text('Copiar Caminho'),
+            ),
+          if (sharePayload != null)
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                PdfShareDialog.show(
+                  context,
+                  payload: sharePayload,
+                  service: pdfShareService ?? const PdfShareService(),
+                );
+              },
+              icon: const Icon(Icons.share_outlined, size: 18),
+              label: const Text('Compartilhar PDF'),
             ),
           if (result.canOpenFile && result.localFilePath != null)
             ElevatedButton.icon(
@@ -203,7 +238,7 @@ class FileExportHelper {
               ),
             ),
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('OK'),
           ),
         ],

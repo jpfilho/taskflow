@@ -26,6 +26,7 @@ import 'anexo_service.dart';
 import 'chat_service.dart';
 import 'nota_historico_tecnico_service.dart';
 import 'nota_sap_analise_service.dart';
+import 'task_service.dart';
 import 'nota_sap_pdf_composer_stub.dart'
     if (dart.library.js_interop) 'nota_sap_pdf_composer_web.dart';
 

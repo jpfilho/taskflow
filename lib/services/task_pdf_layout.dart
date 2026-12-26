@@ -229,6 +229,39 @@ class _TaskPdfLayout {
       else
         for (final linha in tarefa.observacoes!.trim().split('\n'))
           pw.Paragraph(text: _seguro(linha), style: const pw.TextStyle(fontSize: 9, color: _navy)),
+      if (vinculos.subtarefas.isNotEmpty) ...[
+        _faixa('Subtarefas vinculadas | ${vinculos.subtarefas.length} subtarefa(s)'),
+        _tabela(
+          ['Subtarefa', 'Status', 'Executores', 'Período'],
+          [
+            for (final sub in vinculos.subtarefas)
+              [
+                sub.tarefa,
+                sub.status,
+                sub.executores.isNotEmpty
+                    ? sub.executores.join(', ')
+                    : sub.executor,
+                '${_data(sub.dataInicio)} a ${_data(sub.dataFim)}',
+              ],
+          ],
+        ),
+      ],
+      if (vinculos.apoios.isNotEmpty) ...[
+        _faixa('Apoios operacionais inter-divisões | ${vinculos.apoios.length} registro(s)'),
+        _tabela(
+          ['Tipo de apoio', 'Direção / Unidade', 'Criticidade', 'Status', 'Período'],
+          [
+            for (final ap in vinculos.apoios)
+              [
+                ap.tipo,
+                _juntar([ap.direcao, ap.unidade]),
+                ap.criticidade,
+                ap.status,
+                ap.periodo,
+              ],
+          ],
+        ),
+      ],
       ..._listaVinculos('Notas SAP', [
         for (final n in vinculos.notas)
           [n.nota, n.descricao, _juntar([n.statusSistema, n.statusUsuario]), _data(n.criadoEm)],

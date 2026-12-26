@@ -1,5 +1,15 @@
 part of 'nota_sap_pdf_export_service.dart';
 
+/// Item resumido de apoio operacional inter-divisões para exibição no PDF da tarefa.
+typedef TaskPdfApoioResumoItem = ({
+  String tipo,
+  String direcao,
+  String unidade,
+  String criticidade,
+  String status,
+  String periodo,
+});
+
 /// Snapshot dos vínculos já consultados no detalhamento da tarefa.
 class TaskPdfVinculos {
   const TaskPdfVinculos({
@@ -7,6 +17,8 @@ class TaskPdfVinculos {
     this.ordens = const [],
     this.ats = const [],
     this.sis = const [],
+    this.subtarefas = const [],
+    this.apoios = const [],
     this.fontesIndisponiveis = const [],
   });
 
@@ -14,6 +26,8 @@ class TaskPdfVinculos {
   final List<Ordem> ordens;
   final List<AT> ats;
   final List<SI> sis;
+  final List<Task> subtarefas;
+  final List<TaskPdfApoioResumoItem> apoios;
   final List<String> fontesIndisponiveis;
 }
 
@@ -31,6 +45,16 @@ class TaskPdfExportService {
     final arquivos = <_TaskPdfArquivo>[];
     final fontes = [...vinculos.fontesIndisponiveis];
     var mensagens = <Mensagem>[];
+    var subtarefas = [...vinculos.subtarefas];
+
+    final subtarefasFuture = () async {
+      if (subtarefas.isNotEmpty || !tarefa.isMainTask) return;
+      try {
+        subtarefas = await TaskService()
+            .getSubtasks(tarefa.id)
+            .timeout(const Duration(seconds: 15));
+      } catch (_) {}
+    }();
 
     final mensagensFuture = () async {
       try {
@@ -82,7 +106,22 @@ class TaskPdfExportService {
         }
       }
     }();
-    await Future.wait([mensagensFuture, anexosFuture, notasFuture]);
+    await Future.wait([
+      mensagensFuture,
+      anexosFuture,
+      notasFuture,
+      subtarefasFuture,
+    ]);
+
+    final vinculosCompletos = TaskPdfVinculos(
+      notas: vinculos.notas,
+      ordens: vinculos.ordens,
+      ats: vinculos.ats,
+      sis: vinculos.sis,
+      subtarefas: subtarefas,
+      apoios: vinculos.apoios,
+      fontesIndisponiveis: vinculos.fontesIndisponiveis,
+    );
 
     final arquivosDaTarefa = {for (final a in arquivos) a.chave: a};
     final midiaPorMensagem = <int, _TaskPdfArquivo>{};
@@ -117,7 +156,7 @@ class TaskPdfExportService {
     }
     return gerar(
       tarefa: tarefa,
-      vinculos: vinculos,
+      vinculos: vinculosCompletos,
       nomePdf: nomePdf,
       zip: zip,
       mensagens: mensagens,

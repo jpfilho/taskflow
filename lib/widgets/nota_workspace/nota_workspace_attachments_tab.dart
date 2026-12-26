@@ -22,7 +22,9 @@ import 'nota_workspace_historico_anexos_section.dart';
 import '../../services/nota_historico_tecnico_service.dart';
 import '../../services/nota_historico_visual_service.dart';
 import '../../services/nota_sap_pdf_export_service.dart';
+import '../../services/pdf_share_service.dart';
 import '../../utils/file_export_helper.dart';
+import '../common/pdf_share_dialog.dart';
 import 'nota_workspace_pdf_export_controls.dart';
 
 /// Filtro de tipo de anexo na barra de controle
@@ -86,6 +88,7 @@ class NotaWorkspaceAttachmentsTab extends StatefulWidget {
   final NotaHistoricoTecnicoService? historicoTecnicoService;
   final NotaHistoricoVisualService? historicoVisualService;
   final NotaSapPdfExportService? pdfExportService;
+  final PdfShareService? pdfShareService;
   final _AnexosExportBytes? exportBytesFn;
   final void Function(NotaSAP notaHistorica)? onAbrirNotaHistorica;
 
@@ -97,6 +100,7 @@ class NotaWorkspaceAttachmentsTab extends StatefulWidget {
     this.historicoTecnicoService,
     this.historicoVisualService,
     this.pdfExportService,
+    this.pdfShareService,
     this.exportBytesFn,
     this.onAbrirNotaHistorica,
   });
@@ -113,6 +117,7 @@ class _NotaWorkspaceAttachmentsTabState
   int _exportacaoAtual = 0;
   bool _exportando = false;
   bool _exportacaoZip = false;
+  bool _exportacaoCompartilhar = false;
   String? _erroExportacao;
   List<NotaSapAnexo> get _imagensAtuais =>
       _anexos.where((a) => a.tipoArquivo == NotaAnexoTipo.imagem).toList();
@@ -161,6 +166,8 @@ class _NotaWorkspaceAttachmentsTabState
     if (oldWidget.notaSapId == widget.notaSapId) return;
     _exportacaoAtual++;
     _exportando = false;
+    _exportacaoZip = false;
+    _exportacaoCompartilhar = false;
     _erroExportacao = null;
     _anexos = [];
     _usosNaAnalise = {};
@@ -207,7 +214,10 @@ class _NotaWorkspaceAttachmentsTabState
     }
   }
 
-  Future<void> _exportarNota({required bool zip}) async {
+  Future<void> _exportarNota({
+    required bool zip,
+    bool compartilhar = false,
+  }) async {
     final nota = widget.nota;
     if (nota == null || nota.id != widget.notaSapId ||
         _isLoading || _erro != null || _exportando) return;
@@ -217,6 +227,7 @@ class _NotaWorkspaceAttachmentsTabState
     setState(() {
       _exportando = true;
       _exportacaoZip = zip;
+      _exportacaoCompartilhar = compartilhar;
       _erroExportacao = null;
     });
 
@@ -239,6 +250,35 @@ class _NotaWorkspaceAttachmentsTabState
               geradoEm: agora,
             );
       if (!vigente()) return;
+
+      final shareService = widget.pdfShareService ??
+          PdfShareService(exportBytesFn: widget.exportBytesFn);
+      final sharePayload = !zip
+          ? PdfSharePayload(
+              bytes: bytes,
+              filename: '$nome.pdf',
+              title: 'Nota SAP ${nota.nota}',
+              subject: 'Relatório PDF - Nota SAP ${nota.nota}',
+              summary: PdfShareService.buildNotaSapSummary(
+                nota: nota,
+                filename: '$nome.pdf',
+                anexosCount: anexos.length,
+                historicoCount: historico.notas.length,
+              ),
+            )
+          : null;
+
+      if (compartilhar && sharePayload != null) {
+        setState(() => _exportando = false);
+        if (!mounted) return;
+        await PdfShareDialog.show(
+          context,
+          payload: sharePayload,
+          service: shareService,
+        );
+        return;
+      }
+
       final resultado = await (widget.exportBytesFn ?? FileExportHelper.exportBytes)(
         bytes: bytes,
         filename: '$nome.${zip ? 'zip' : 'pdf'}',
@@ -252,7 +292,13 @@ class _NotaWorkspaceAttachmentsTabState
         return;
       }
       setState(() => _exportando = false);
-      await FileExportHelper.showExportSuccessDialog(context, resultado);
+      if (!mounted) return;
+      await FileExportHelper.showExportSuccessDialog(
+        context,
+        resultado,
+        pdfSharePayload: sharePayload,
+        pdfShareService: shareService,
+      );
     } on NotaHistoricoPdfException catch (erro) {
       if (vigente()) setState(() => _erroExportacao = erro.mensagem);
     } catch (erro) {
@@ -279,6 +325,15 @@ class _NotaWorkspaceAttachmentsTabState
                 : _erro != null
                     ? 'Recarregue os anexos para exportar.'
                     : 'Exportar PDF da nota e do histórico';
+    final tooltipCompartilhar = dadosInvalidos
+        ? 'Dados da nota indisponíveis para compartilhar o PDF.'
+        : _isLoading
+            ? 'Aguarde o carregamento dos anexos para compartilhar o PDF.'
+            : _exportando
+                ? 'Aguarde a conclusão da geração do PDF.'
+                : _erro != null
+                    ? 'Recarregue os anexos para compartilhar.'
+                    : 'Compartilhar PDF por WhatsApp, E-mail ou apps do dispositivo';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -290,7 +345,14 @@ class _NotaWorkspaceAttachmentsTabState
             NotaWorkspacePdfExportButton(
               onPressed: podeExportar ? () => _exportarNota(zip: false) : null,
               tooltip: tooltip,
-              gerando: _exportando && !_exportacaoZip,
+              gerando: _exportando && !_exportacaoZip && !_exportacaoCompartilhar,
+            ),
+            NotaWorkspacePdfShareButton(
+              onPressed: podeExportar
+                  ? () => _exportarNota(zip: false, compartilhar: true)
+                  : null,
+              tooltip: tooltipCompartilhar,
+              gerando: _exportando && _exportacaoCompartilhar,
             ),
             OutlinedButton.icon(
               onPressed: podeExportar ? () => _exportarNota(zip: true) : null,
@@ -304,7 +366,12 @@ class _NotaWorkspaceAttachmentsTabState
           NotaWorkspacePdfExportErrorBanner(
             mensagem: _erroExportacao!,
             onClose: () => setState(() => _erroExportacao = null),
-            onRetry: podeExportar ? () => _exportarNota(zip: _exportacaoZip) : null,
+            onRetry: podeExportar
+                ? () => _exportarNota(
+                    zip: _exportacaoZip,
+                    compartilhar: _exportacaoCompartilhar,
+                  )
+                : null,
           ),
       ],
     );

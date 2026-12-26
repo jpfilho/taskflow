@@ -1,0 +1,60 @@
+import 'dart:io' as io;
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'pdf_share_types.dart';
+
+Future<bool> canShareNativePdfPlatform(PdfSharePayload payload) async => true;
+
+Future<PdfShareResult> shareNativePdfPlatform(
+  PdfSharePayload payload, {
+  Rect? sharePositionOrigin,
+}) async {
+  try {
+    String? filePath = payload.localFilePath;
+    if (filePath == null || !await io.File(filePath).exists()) {
+      final tempDir = await getTemporaryDirectory();
+      final safeName = payload.filename.replaceAll(RegExp(r'[/\\]'), '_');
+      final file = io.File('${tempDir.path}/$safeName');
+      await file.writeAsBytes(payload.bytes, flush: true);
+      filePath = file.path;
+    }
+
+    final xFile = XFile(
+      filePath,
+      name: payload.filename,
+      mimeType: 'application/pdf',
+    );
+
+    final origin = sharePositionOrigin ?? const Rect.fromLTWH(0, 0, 1, 1);
+    final result = await Share.shareXFiles(
+      [xFile],
+      subject: payload.subject,
+      text: payload.summary,
+      sharePositionOrigin: origin,
+    );
+
+    if (result.status == ShareResultStatus.dismissed) {
+      return PdfShareResult(
+        status: PdfShareStatus.cancelled,
+        message: 'Compartilhamento cancelado.',
+        localFilePath: filePath,
+      );
+    }
+
+    return PdfShareResult(
+      status: PdfShareStatus.success,
+      message: 'Relatório PDF compartilhado com o aplicativo escolhido.',
+      localFilePath: filePath,
+    );
+  } catch (e) {
+    debugPrint('[PdfSharePlatformIO] Falha ao compartilhar PDF nativamente: $e');
+    return const PdfShareResult(
+      status: PdfShareStatus.error,
+      message: 'Não foi possível abrir o compartilhamento do sistema.',
+    );
+  }
+}
