@@ -4066,6 +4066,12 @@ class _TaskImageCarouselState extends State<_TaskImageCarousel> {
                   return null;
                 },
               ),
+              ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+                onInvoke: (intent) {
+                  _openFullscreen(hasMultipleImages ? activeIndex : 0);
+                  return null;
+                },
+              ),
             },
             child: hasMultipleImages
                 ? PageView.builder(

@@ -57,7 +57,10 @@ class _FakeAnexoService implements AnexoService {
   _FakeAnexoService({this.byTask = const {}, this.pendingCompleter});
 
   @override
-  Future<List<Anexo>> getAnexosByTaskId(String taskId) async {
+  Future<List<Anexo>> getAnexosByTaskId(
+    String taskId, {
+    bool propagarFalha = false,
+  }) async {
     if (pendingCompleter != null) return pendingCompleter!.future;
     return byTask[taskId] ?? const [];
   }
@@ -925,30 +928,48 @@ void main() {
     expect(find.text('t-kbd • IMG_2'), findsOneWidget);
     _expectPhotoSurfaceVisibleRing(tester, focused: true);
 
+    Future<void> closeReopenedViewerAndExpectPhotoFocus() async {
+      final reopenedViewerStack = find
+          .ancestor(
+            of: find.byType(InteractiveViewer),
+            matching: find.byType(Stack),
+          )
+          .first;
+      final reopenedClose = find.descendant(
+        of: reopenedViewerStack,
+        matching: find.byTooltip('Fechar visualizador'),
+      );
+      await _focusControlAndExpectVisibleRing(tester, reopenedClose);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(InteractiveViewer), findsNothing);
+      expect(find.text('2/3'), findsOneWidget);
+      expect(find.text('t-kbd • IMG_2'), findsOneWidget);
+      _expectPhotoSurfaceVisibleRing(tester, focused: true);
+    }
+
     // 9) Acionamento direto da foto focada por Enter reabre o visualizador em 2/3 e fechar retorna à foto
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('2 de 3'), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
+    await closeReopenedViewerAndExpectPhotoFocus();
 
-    final reopenedViewerStack = find
-        .ancestor(
-          of: find.byType(InteractiveViewer),
-          matching: find.byType(Stack),
-        )
-        .first;
-    final reopenedClose = find.descendant(
-      of: reopenedViewerStack,
-      matching: find.byTooltip('Fechar visualizador'),
-    );
-    await _focusControlAndExpectVisibleRing(tester, reopenedClose);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    // 10) Acionamento direto da foto focada por Space reabre o visualizador em 2/3 e fechar retorna à foto
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
+    expect(find.text('2 de 3'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await closeReopenedViewerAndExpectPhotoFocus();
 
-    expect(find.byType(InteractiveViewer), findsNothing);
-    expect(find.text('2/3'), findsOneWidget);
-    expect(find.text('t-kbd • IMG_2'), findsOneWidget);
-    _expectPhotoSurfaceVisibleRing(tester, focused: true);
+    // 11) ButtonActivateIntent (atalho de Enter no Flutter Web) na foto focada também abre o visualizador em 2/3
+    final photoFocusContext = _photoSurfaceFocusNode(tester).context!;
+    Actions.invoke(photoFocusContext, const ButtonActivateIntent());
+    await tester.pumpAndSettle();
+    expect(find.text('2 de 3'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await closeReopenedViewerAndExpectPhotoFocus();
   });
 
   testWidgets(
