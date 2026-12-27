@@ -1,3 +1,5 @@
+import '../../../../config/supabase_config.dart';
+
 class DemandaAnexo {
   final String id;
   final String demandaId;
@@ -30,7 +32,7 @@ class DemandaAnexo {
       tipo: map['tipo'] as String,
       fileName: map['file_name'] as String,
       filePath: map['file_path'] as String,
-      fileUrl: map['file_url'] as String?,
+      fileUrl: SupabaseConfig.normalizeStorageUrl(map['file_url'] as String?),
       mimeType: map['mime_type'] as String?,
       fileSize: map['file_size'] != null ? (map['file_size'] as num).toInt() : null,
       createdBy: map['created_by'] as String?,

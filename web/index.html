@@ -38,8 +38,8 @@
       auth: {
         clientId: "90414d95-ac9b-4b95-9fc2-ebf677253e99",
         authority: "https://login.microsoftonline.com/8a0ffb54-9716-4a93-9158-9e3a7206f18e",
-        // Usa o caminho atual + /auth-callback para suportar localhost e /task2026/
-        redirectUri: window.location.origin + window.location.pathname.replace(/\/$/, '') + "/auth-callback",
+        // Usa o caminho base atual + /auth-callback para suportar raiz (/), proxy reverso HTTPS e subcaminhos
+        redirectUri: window.location.origin + window.location.pathname.replace(/\/index\.html$/i, '').replace(/\/$/, '') + "/auth-callback",
         postLogoutRedirectUri: window.location.origin + window.location.pathname,
       },
       cache: {
@@ -52,9 +52,19 @@
       scopes: ["openid", "profile", "email"], // sem User.Read para evitar consent admin
     };
 
-    const msalInstance = new msal.PublicClientApplication(msalConfig);
+    let msalInstance = null;
+    try {
+      if (typeof msal !== "undefined" && msal.PublicClientApplication) {
+        msalInstance = new msal.PublicClientApplication(msalConfig);
+      }
+    } catch (e) {
+      console.warn("MSAL indisponivel neste contexto (requer HTTPS ou localhost):", e);
+    }
 
     async function msalLogin() {
+      if (!msalInstance) {
+        throw new Error("O login Microsoft Entra ID no navegador exige acesso via HTTPS.");
+      }
       // Tenta silent primeiro
       const accounts = msalInstance.getAllAccounts();
       if (accounts.length > 0) {
@@ -82,11 +92,13 @@
     }
 
     // Handler do redirect (caso venha por redirect)
-    msalInstance.handleRedirectPromise().then((response) => {
-      if (response && response.account) {
-        msalInstance.setActiveAccount(response.account);
-      }
-    });
+    if (msalInstance) {
+      msalInstance.handleRedirectPromise().then((response) => {
+        if (response && response.account) {
+          msalInstance.setActiveAccount(response.account);
+        }
+      }).catch(() => {});
+    }
   </script>
   <link rel="manifest" href="manifest.json">
   

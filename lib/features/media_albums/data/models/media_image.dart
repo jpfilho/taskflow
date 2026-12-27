@@ -1,3 +1,4 @@
+import '../../../../config/supabase_config.dart';
 import 'status_album.dart';
 
 enum MediaImageStatus {
@@ -145,7 +146,7 @@ class MediaImage {
       status: MediaImageStatus.fromString(map['status'] as String? ?? 'review'),
       statusAlbumId: map['status_album_id'] as String?,
       filePath: map['file_path'] as String,
-      fileUrl: map['file_url'] as String?,
+      fileUrl: SupabaseConfig.normalizeStorageUrl(map['file_url'] as String?),
       thumbPath: map['thumb_path'] as String?,
       annotatedFilePath: map['annotated_file_path'] as String?,
       annotatedFileUrl: null, // preenchido pelo repositório via getPublicUrl

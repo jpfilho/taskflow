@@ -1,3 +1,5 @@
+import '../../../../config/supabase_config.dart';
+
 class DocumentVersion {
   final String id;
   final String documentId;
@@ -29,7 +31,7 @@ class DocumentVersion {
       documentId: map['document_id'] as String,
       version: map['version'] as int? ?? 1,
       filePath: map['file_path'] as String,
-      fileUrl: map['file_url'] as String?,
+      fileUrl: SupabaseConfig.normalizeStorageUrl(map['file_url'] as String?),
       mimeType: map['mime_type'] as String,
       fileSize: (map['file_size'] as num?)?.toInt(),
       checksum: map['checksum'] as String?,

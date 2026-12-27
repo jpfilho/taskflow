@@ -25,6 +25,7 @@ lib/config/**keys*.dart
 # Arquivos de log e depuração locais
 *.txt
 !release_20261101_producao/**
+!web/version.txt
 release_20261101_producao.tar.gz
 *.py
 test_db.dart

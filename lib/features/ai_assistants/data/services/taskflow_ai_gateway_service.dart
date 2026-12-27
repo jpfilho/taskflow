@@ -253,6 +253,9 @@ class TaskflowAiGatewayService implements LlmProvider {
     if (_definedGatewayUrl.trim().isNotEmpty) {
       return _definedGatewayUrl.trim().replaceAll(RegExp(r'/+$'), '');
     }
+    if (SupabaseConfig.isUsingAuthorizedProxy) {
+      return '${SupabaseConfig.apiBaseUrl}/api/ai';
+    }
     if (_env == 'production' || _env == 'prod') {
       return '${SupabaseConfig.apiBaseUrl}/api/ai';
     }

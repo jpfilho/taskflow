@@ -26,6 +26,10 @@ class AppDownloadService {
   // URL padrão de APK: em Produção aponta para o download direto do Nginx (:8085/downloads/taskflow.apk)
   // publicado atomicamente junto com o release; em DEV mantém o bucket público do Supabase Storage.
   static String get defaultAndroidUrl {
+    final proxyOrigin = SupabaseConfig.activeProxyOrigin;
+    if (proxyOrigin != null) {
+      return '$proxyOrigin/downloads/taskflow.apk?v=$currentMobileReleaseTag';
+    }
     if (_isProductionRuntime) {
       return 'http://10.140.50.12:8085/downloads/taskflow.apk?v=$currentMobileReleaseTag';
     }

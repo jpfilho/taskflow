@@ -1,3 +1,4 @@
+import '../../../../config/supabase_config.dart';
 import 'document_status.dart';
 import 'document_version.dart';
 
@@ -121,7 +122,7 @@ class Document {
       tags: _parseTags(map['tags']),
       file: DocumentFile(
         path: map['file_path'] as String,
-        url: map['file_url'] as String?,
+        url: SupabaseConfig.normalizeStorageUrl(map['file_url'] as String?),
         mimeType: map['mime_type'] as String,
         size: (map['file_size'] as num?)?.toInt(),
         checksum: map['checksum'] as String?,

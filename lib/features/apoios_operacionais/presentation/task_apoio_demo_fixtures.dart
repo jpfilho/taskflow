@@ -26,6 +26,7 @@ class TaskApoioDemoFixtures {
   /// Garante que o modo demonstração só é permitido em DEV / debug.
   static bool get isDevDemoAllowed {
     if (kDebugMode) return true;
+    if (SupabaseConfig.isUsingAuthorizedProxy) return false;
     final url = SupabaseConfig.supabaseUrl;
     // Bloqueia explicitamente o host de produção
     if (url.contains('10.140.50.12')) return false;

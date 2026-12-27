@@ -86,6 +86,12 @@ for f in "index.html" "main.dart.js" "flutter_bootstrap.js" "version.json"; do
     fi
 done
 
+# Garantir version.txt para eliminar HTTP 404 do VersionCheckService
+if [ ! -s "$NEW_RELEASE_DIR/version.txt" ]; then
+    VER_STAMP=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(f"{d.get(\"version\",\"1.0.4\")}+{d.get(\"build_number\",\"73\")}")' "$NEW_RELEASE_DIR/version.json" 2>/dev/null || echo "1.0.4-${TIMESTAMP}")
+    printf "%s\n" "$VER_STAMP" > "$NEW_RELEASE_DIR/version.txt"
+fi
+
 # Validar base-href no index.html (deve ser raiz "/")
 if ! grep -q '<base href="/">' "$NEW_RELEASE_DIR/index.html"; then
     echo "  ❌ ERRO: O arquivo index.html não possui a tag <base href=\"/\"> configurada!"
