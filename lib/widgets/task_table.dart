@@ -2373,7 +2373,31 @@ class _TaskTableState extends State<TaskTable> {
     if (_openingDetailModal) return;
     _openingDetailModal = true;
     try {
-      final frotaNome = _frotasNomes[task.id] ?? task.frota;
+      String frotaNome = (_frotasNomes[task.id] ?? '').trim();
+      if (frotaNome.isEmpty || frotaNome == '-N/A-') {
+        final fromPeriods = task.frotaPeriods
+            .map((p) => p.frotaNome.trim())
+            .where((n) => n.isNotEmpty && n != '-N/A-')
+            .toSet()
+            .join(', ');
+        if (fromPeriods.isNotEmpty) {
+          frotaNome = fromPeriods;
+        } else if (task.frota.trim().isNotEmpty &&
+            task.frota.trim() != '-N/A-') {
+          frotaNome = task.frota.trim();
+        } else {
+          final lookupId = (task.parentId?.isNotEmpty == true)
+              ? task.parentId!
+              : task.id;
+          final fetched = await _frotaService.getFrotaNomePorTarefa(lookupId);
+          if (fetched != null && fetched.trim().isNotEmpty) {
+            frotaNome = fetched.trim();
+            if (mounted) {
+              setState(() => _frotasNomes[task.id] = frotaNome);
+            }
+          }
+        }
+      }
       if (!mounted) return;
 
       if (frotaNome.isEmpty || frotaNome == '-N/A-') {
@@ -3330,6 +3354,40 @@ class _TaskTableState extends State<TaskTable> {
                         ForaToleranciaBadge(
                           tolerancia: ordem.tolerancia!,
                           fimTarefa: task.dataFim,
+                        ),
+                      if (!foraTolerancia && ordem.tolerancia != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: colors.borderSubtle),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.event_outlined,
+                                size: 13,
+                                color: colors.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Tolerância: ${SapToleranciaRegras.formatarData(ordem.tolerancia!)}',
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  style: typo.micro.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
                         Container(

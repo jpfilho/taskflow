@@ -360,7 +360,7 @@ void main() {
         expect(aSalva.ganttSegments[1].dataInicio.day, 5);
         expect(aSalva.ganttSegments[1].dataFim.day, 6);
 
-        // A1 (selecionada) está pintada POR CIMA de A2 na Stack e exibe badge de sobreposição (+1)
+        // A1 (selecionada) está pintada POR CIMA de A2 na Stack, sem exibir o badge escuro (+N) nas barras
         final segmentosDeA = tester
             .widgetList<GanttSegmentWidget>(
               find.byWidgetPredicate(
@@ -372,7 +372,7 @@ void main() {
         expect(segmentosDeA.last, 'A1');
         expect(
           find.byKey(const ValueKey('gantt_overlap_badge_tarefa-a_A1')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('gantt-overlap-chip-tarefa-a-A1')),
@@ -399,11 +399,15 @@ void main() {
             .toList();
         expect(segmentosAposTrazerA2.last, 'A2');
 
-        // Clicar no badge de sobreposição em A2 alterna de volta para A1 no topo
+        // Clicar no chip de A1 alterna de volta para A1 no topo, mantendo as barras sem badge escuro
         await tester.tap(
-          find.byKey(const ValueKey('gantt_overlap_badge_tarefa-a_A2')),
+          find.byKey(const ValueKey('gantt-overlap-chip-tarefa-a-A1')),
         );
         await _aguardar(tester);
+        expect(
+          find.byKey(const ValueKey('gantt_overlap_badge_tarefa-a_A2')),
+          findsNothing,
+        );
 
         final segmentosAposAlternar = tester
             .widgetList<GanttSegmentWidget>(

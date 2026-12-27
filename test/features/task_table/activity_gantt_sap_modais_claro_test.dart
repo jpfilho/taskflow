@@ -445,6 +445,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text(fallbackDescricao), findsOneWidget);
           expect(find.text(fallbackLocal), findsOneWidget);
+          // Data de tolerância visível direto no card fechado sem expandir.
+          expect(find.text('Tolerância: 20/05/2026'), findsOneWidget);
 
           await tester.scrollUntilVisible(
             find.text('Ordem: ORD-2026-9004-ROLAGEM-FINAL'),

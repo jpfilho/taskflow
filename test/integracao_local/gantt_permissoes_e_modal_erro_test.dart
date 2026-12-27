@@ -429,15 +429,18 @@ void main() {
         return key is ValueKey<String> &&
             key.value.startsWith('gantt_overlap_badge_tarefa-a_');
       });
-      final visivel = badges.hitTestable();
-      expect(visivel, findsOneWidget);
-      final anterior = tester.widget(visivel).key;
-      await tester.tap(visivel);
-      await _aguardar(tester);
-      expect(visivel, findsOneWidget);
-      final atual = tester.widget(visivel).key! as ValueKey<String>;
-      expect(atual, isNot(anterior));
-      final rotulo = atual.value.split('_').last;
+      expect(badges, findsNothing);
+
+      final chipA2 = find.byKey(
+        const ValueKey('gantt-overlap-chip-tarefa-a-A2'),
+      );
+      if (chipA2.evaluate().isNotEmpty) {
+        await tester.tap(chipA2);
+        await _aguardar(tester);
+      }
+      final rotulo = _barra('tarefa-a', 'A2').hitTestable().evaluate().isNotEmpty
+          ? 'A2'
+          : 'A1';
       await tester.longPress(_barra('tarefa-a', rotulo));
       await _aguardar(tester);
       expect(find.text('Ver Detalhes'), findsOneWidget);
@@ -614,6 +617,55 @@ void main() {
         expect(find.text('Editar Período'), findsNothing);
         expect(salvaNoCallback, isNotNull);
         expect(salvaNoCallback!.ganttSegments[2].tipo, 'BEA');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await Supabase.instance.client.removeAllChannels();
+        await tester.pump(const Duration(seconds: 6));
+      }
+    },
+  );
+
+  testWidgets(
+    'Clicar na coluna FROTA abre o modal Frota Vinculada em vez de rodapé SnackBar',
+    (tester) async {
+      final now = DateTime.now();
+      final tarefaComFrota = _criarTarefaA(now).copyWith(
+        frota: 'SPIN 4 - TAW-3E27',
+      );
+      final service = _InMemoryPermTaskService([tarefaComFrota]);
+      tester.view.physicalSize = const Size(2200, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TaskFlowTheme.light(),
+            home: Scaffold(
+              body: ActivityGanttView(
+                tasks: [tarefaComFrota],
+                startDate: DateTime(now.year, now.month),
+                endDate: DateTime(now.year, now.month + 1, 0),
+                taskService: service,
+                canEdit: false,
+              ),
+            ),
+          ),
+        );
+        await _aguardar(tester);
+
+        final frotaIcon = find.byIcon(Icons.local_shipping);
+        expect(frotaIcon, findsAtLeastNWidgets(1));
+        await tester.tap(frotaIcon.first);
+        await _aguardar(tester);
+
+        expect(find.text('Frota Vinculada'), findsOneWidget);
+        expect(find.text('SPIN 4 - TAW-3E27'), findsOneWidget);
+        expect(find.text('Frota: SPIN 4 - TAW-3E27'), findsNothing);
+
+        await tester.tap(find.text('Fechar'));
+        await _aguardar(tester);
+        expect(find.text('Frota Vinculada'), findsNothing);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await Supabase.instance.client.removeAllChannels();

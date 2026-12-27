@@ -2051,87 +2051,30 @@ class _GanttSegmentWidgetState extends State<GanttSegmentWidget> {
       ],
     );
 
-    final hasOverlap = widget.overlapCount > 1;
-    final decorated = (widget.isMultiSelected || hasOverlap)
+    final decorated = (widget.isMultiSelected && currentBarWidth >= 26)
         ? Stack(
             clipBehavior: Clip.none,
             children: [
               stack,
-              if (widget.isMultiSelected && currentBarWidth >= 26)
-                Positioned(
-                  top: 2,
-                  right: 3,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 14,
-                      height: 14,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF1D4ED8),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check,
-                        size: 10,
-                        color: Colors.white,
-                      ),
+              Positioned(
+                top: 2,
+                right: 3,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 14,
+                    height: 14,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF1D4ED8),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.check,
+                      size: 10,
+                      color: Colors.white,
                     ),
                   ),
                 ),
-              if (hasOverlap && currentBarWidth >= 26)
-                Positioned(
-                  top: 2,
-                  left: 3,
-                  child: Tooltip(
-                    message:
-                        '${widget.overlapCount} períodos sobrepostos — clique para alternar a barra visível',
-                    child: Semantics(
-                      button: true,
-                      label:
-                          '${widget.overlapCount} períodos sobrepostos em ${widget.segment.label}',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: widget.onOverlapBadgeTap,
-                        child: Container(
-                          key: ValueKey(
-                            'gantt_overlap_badge_${widget.task.id}_${widget.segment.label}',
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0F172A).withValues(alpha: 0.90),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              width: 1,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.layers,
-                                size: 9,
-                                color: Colors.white,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                '+${widget.overlapCount - 1}',
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  height: 1.1,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              ),
             ],
           )
         : stack;

@@ -69,6 +69,7 @@ import 'task_batch_date_shift_dialog.dart';
 import '../utils/task_date_shift.dart';
 import 'task_table.dart'
     show
+        TaskTableFrotaDialog,
         TaskTableHierarchyTitle,
         TaskTableResourceCounterCell,
         TaskTableResourceTone,
@@ -1623,7 +1624,14 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
       final frotasCountMap = results[6] as Map<String, int>;
       final frotasNomesMap = <String, String>{};
       for (var task in widget.tasks) {
-        if ((frotasCountMap[task.id] ?? 0) > 0 && task.frota.isNotEmpty && task.frota != '-N/A-') {
+        final fromPeriods = task.frotaPeriods
+            .map((p) => p.frotaNome.trim())
+            .where((n) => n.isNotEmpty && n != '-N/A-')
+            .toSet()
+            .join(', ');
+        if (fromPeriods.isNotEmpty) {
+          frotasNomesMap[task.id] = fromPeriods;
+        } else if (task.frota.isNotEmpty && task.frota != '-N/A-') {
           frotasNomesMap[task.id] = task.frota;
         }
       }
@@ -5468,13 +5476,60 @@ class _ActivityGanttViewState extends State<ActivityGanttView> {
   // =========================================================================
 
   Future<void> _mostrarFrotas(Task task) async {
-    final nome = _frotasNomes[task.id] ?? task.frota;
-    if (!mounted) return;
-    if (nome.isEmpty || nome == '-N/A-') {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nenhuma frota vinculada')));
-      return;
+    if (_abrindoModalVinculos) return;
+    _abrindoModalVinculos = true;
+    try {
+      String nome = (_frotasNomes[task.id] ?? '').trim();
+      if (nome.isEmpty || nome == '-N/A-') {
+        final fromPeriods = task.frotaPeriods
+            .map((p) => p.frotaNome.trim())
+            .where((n) => n.isNotEmpty && n != '-N/A-')
+            .toSet()
+            .join(', ');
+        if (fromPeriods.isNotEmpty) {
+          nome = fromPeriods;
+        } else if (task.frota.trim().isNotEmpty &&
+            task.frota.trim() != '-N/A-') {
+          nome = task.frota.trim();
+        } else {
+          final lookupId = (task.parentId?.isNotEmpty == true)
+              ? task.parentId!
+              : task.id;
+          final fetched = await _frotaService.getFrotaNomePorTarefa(lookupId);
+          if (fetched != null && fetched.trim().isNotEmpty) {
+            nome = fetched.trim();
+            if (mounted) {
+              setState(() => _frotasNomes[task.id] = nome);
+            }
+          }
+        }
+      }
+      if (!mounted) return;
+      if (nome.isEmpty || nome == '-N/A-') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhuma frota vinculada')),
+        );
+        return;
+      }
+      await TaskTableFrotaDialog.mostrar(
+        context,
+        frotaNome: nome,
+        task: task,
+      );
+    } catch (e) {
+      debugPrint('⚠️ Erro ao carregar frota: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível carregar a frota vinculada. Tente novamente.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _abrindoModalVinculos = false;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Frota: $nome')));
   }
 
   Future<void> _mostrarNotasSAP(Task task) async {
@@ -7228,6 +7283,21 @@ class _ActivityGanttOrdemCard extends StatelessWidget {
                       tolerancia: ordem.tolerancia!,
                       fimTarefa: task.dataFim,
                     ),
+                  if (!foraTolerancia && ordem.tolerancia != null)
+                    _SapModalInlineChip(
+                      text:
+                          'Tolerância: ${SapToleranciaRegras.formatarData(ordem.tolerancia!)}',
+                      icon: Icons.event_outlined,
+                      backgroundColor: ordem.estaConcluida
+                          ? colors.surfaceSecondary
+                          : TFPrimitiveColors.navy50,
+                      foregroundColor: ordem.estaConcluida
+                          ? colors.textSecondary
+                          : TFPrimitiveColors.navy800,
+                      borderColor: ordem.estaConcluida
+                          ? colors.borderDefault
+                          : TFPrimitiveColors.navy100,
+                    ),
                   if (tipo != null && tipo.isNotEmpty)
                     _SapModalInlineChip(
                       text: tipo,
@@ -8101,6 +8171,49 @@ class _LegacyOrdemCard extends StatelessWidget {
                       ForaToleranciaBadge(
                         tolerancia: ordem.tolerancia!,
                         fimTarefa: task.dataFim,
+                      ),
+                    if (!foraTolerancia && ordem.tolerancia != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _SapModalVisualRules.legacyWithOpacity(
+                            Colors.blueGrey,
+                            0.10,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _SapModalVisualRules.legacyWithOpacity(
+                              Colors.blueGrey,
+                              0.28,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.event_outlined,
+                              size: 13,
+                              color: Colors.blueGrey[800],
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                'Tolerância: ${SapToleranciaRegras.formatarData(ordem.tolerancia!)}',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: Colors.blueGrey[800],
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     if (ordem.tipo != null && ordem.tipo!.isNotEmpty)
                       Container(
