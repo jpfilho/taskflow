@@ -197,6 +197,7 @@ void main() {
                     onRefreshAtividades: () async {
                       calls.add('atualizar');
                     },
+                    onOpenCommunity: () => calls.add('comunidade'),
                     onInstallMobile: () => calls.add('instalar'),
                     currentViewMode: 'split',
                     showGantt: true,
@@ -277,13 +278,25 @@ void main() {
                 await tester.pumpAndSettle();
                 expect(find.byTooltip('Chat').hitTestable(), findsOneWidget);
               } else {
-                // Desktop/tablet: Limpar Filtro e Instalar no Celular acessíveis.
+                // Desktop/tablet: Limpar Filtro, Tutoriais/Comunidade e Instalar no Celular acessíveis.
                 final clearFilterFinder =
                     find.text('Limpar Filtro').hitTestable();
                 expect(clearFilterFinder, findsOneWidget);
                 await tester.tap(clearFilterFinder);
                 await tester.pumpAndSettle();
                 expect(calls, contains('filtro'));
+
+                final communityFinder = find
+                    .byKey(const ValueKey('header_viva_engage_tutorials_pill'))
+                    .hitTestable();
+                expect(communityFinder, findsOneWidget);
+                expect(find.text('NOVO'), findsOneWidget);
+                if (viewport.width >= 920) {
+                  expect(find.text('Tutoriais'), findsOneWidget);
+                }
+                await tester.tap(communityFinder);
+                await tester.pumpAndSettle();
+                expect(calls, contains('comunidade'));
 
                 expect(
                   find
@@ -759,6 +772,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(axiaAtividades, isFalse);
+        expect(
+          HeaderBar.vivaEngageCommunityUrl,
+          'https://engage.cloud.microsoft/main/org/eletrobras.com/groups/eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzc0MDA5MDEyMjI0In0/new',
+        );
       },
     );
   });

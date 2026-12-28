@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../utils/responsive.dart';
 import '../services/auth_service_simples.dart';
 import '../services/theme_service.dart';
@@ -40,6 +41,41 @@ String _formatHeaderShortDate(DateTime date) {
 }
 
 class HeaderBar extends StatefulWidget {
+  static const String vivaEngageCommunityUrl =
+      'https://engage.cloud.microsoft/main/org/eletrobras.com/groups/eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzc0MDA5MDEyMjI0In0/new';
+  static const String vivaEngageTooltip =
+      'Tutoriais e Comunidade TaskFlow (Viva Engage)';
+
+  static Future<void> openVivaEngageCommunity(BuildContext context) async {
+    final uri = Uri.parse(vivaEngageCommunityUrl);
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível abrir a comunidade do TaskFlow no Viva Engage.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível abrir a comunidade do TaskFlow no Viva Engage.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   final DateTime startDate;
   final DateTime endDate;
   final Function(DateTime, DateTime) onDateRangeChanged;
@@ -286,6 +322,7 @@ class _HeaderBarState extends State<HeaderBar> {
               minExtent: minExtent,
             ),
             onLogout: widget.onLogout,
+            onOpenCommunity: () => HeaderBar.openVivaEngageCommunity(context),
             onInstallMobile: () => AppDownloadQrDialog.show(context),
           );
         }
@@ -401,6 +438,8 @@ class _HeaderBarState extends State<HeaderBar> {
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                       ),
                     ],
+                    const SizedBox(width: 4),
+                    _buildCommunityTutorialsButton(isMobile: true),
                     const SizedBox(width: 2),
                     _buildDownloadMobileButton(iconColor, isMobile: true),
                   ],
@@ -591,6 +630,12 @@ class _HeaderBarState extends State<HeaderBar> {
               onPressed: widget.onConfig,
               tooltip: 'Configurações',
             ),
+          const SizedBox(width: 6),
+          // Pílula em destaque para vídeos tutoriais e comunidade TaskFlow no Viva Engage
+          _buildCommunityTutorialsButton(
+            isMobile: false,
+            compactLabel: screenWidth < 1120,
+          ),
           const SizedBox(width: 4),
           // Botão para instalar no celular via QR Code (Android / iOS)
           _buildDownloadMobileButton(iconColor),
@@ -664,6 +709,17 @@ class _HeaderBarState extends State<HeaderBar> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildCommunityTutorialsButton({
+    bool isMobile = false,
+    bool compactLabel = false,
+  }) {
+    return _VivaEngageTutorialsPillButton(
+      isMobile: isMobile,
+      compactLabel: compactLabel,
+      onPressed: () => HeaderBar.openVivaEngageCommunity(context),
     );
   }
 
@@ -1188,6 +1244,7 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
       accountMenuBuilder;
   final VoidCallback? onOpenPerfil;
   final VoidCallback? onLogout;
+  final VoidCallback? onOpenCommunity;
   final VoidCallback? onInstallMobile;
 
   const HeaderBarLightAtividadesLayout({
@@ -1226,6 +1283,7 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
     this.accountMenuBuilder,
     this.onOpenPerfil,
     this.onLogout,
+    this.onOpenCommunity,
     this.onInstallMobile,
   });
 
@@ -1296,15 +1354,15 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
     required bool showToggleGantt,
     required bool showGanttScale,
   }) {
-    double width = 24 + (showSearch ? 360 : 210);
+    double width = 24 + (showSearch ? 330 : 210);
     if (showViewModes) width += 224;
     if (showRefresh) width += 42;
     if (showToggleGantt) width += 40;
     if (showGanttScale) width += 136 * textScale;
     width += 176 * textScale + 16;
-    if (syncStatusWidget is! SizedBox) width += 110 * textScale;
+    if (syncStatusWidget is! SizedBox) width += 80 * textScale;
     if (isConflictFilterActive) width += 138 * textScale;
-    width += 40 + 42 + 40 + 40 + 36;
+    width += 40 + 42 + 40 + 36 + (116 * textScale);
     if (notificationsButton != null) width += 48;
     if (canEditTasks) width += 40;
     return width;
@@ -1466,6 +1524,8 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
                         _buildGanttScale(mobile: true),
                       ],
                       const SizedBox(width: 6),
+                      _buildCommunityTutorials(context, minExtent: 34, mobile: true),
+                      const SizedBox(width: 6),
                       _buildInstallMobile(minExtent: 34, mobile: true),
                     ],
                   ),
@@ -1488,7 +1548,8 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
     required bool showToggleGantt,
     required bool showGanttScale,
   }) {
-    final useStackedIdentity = !useSingleRow || availableWidth < 1340 || showSearch;
+    final useStackedIdentity =
+        !useSingleRow || availableWidth < 1600 || showSearch;
 
     Widget buildSearchBox({double? width, required double radius}) => ConstrainedBox(
           constraints: BoxConstraints(
@@ -1614,6 +1675,13 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
         ),
       ],
       const SizedBox(width: 2),
+      _buildCommunityTutorials(
+        context,
+        minExtent: actionExtent,
+        mobile: false,
+        compactLabel: availableWidth < 920,
+      ),
+      const SizedBox(width: 2),
       _buildInstallMobile(minExtent: actionExtent, mobile: false),
       const SizedBox(width: 2),
       _buildAccountButton(context, minExtent: actionExtent),
@@ -1730,6 +1798,20 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
         ),
         child: notificationsButton!,
       ),
+    );
+  }
+
+  Widget _buildCommunityTutorials(
+    BuildContext context, {
+    required double minExtent,
+    required bool mobile,
+    bool compactLabel = false,
+  }) {
+    return _VivaEngageTutorialsPillButton(
+      isMobile: mobile,
+      compactLabel: compactLabel,
+      onPressed:
+          onOpenCommunity ?? () => HeaderBar.openVivaEngageCommunity(context),
     );
   }
 
@@ -2057,6 +2139,135 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(6),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _VivaEngageTutorialsPillButton extends StatefulWidget {
+  final VoidCallback onPressed;
+  final bool isMobile;
+  final bool compactLabel;
+
+  const _VivaEngageTutorialsPillButton({
+    required this.onPressed,
+    this.isMobile = false,
+    this.compactLabel = false,
+  });
+
+  @override
+  State<_VivaEngageTutorialsPillButton> createState() =>
+      _VivaEngageTutorialsPillButtonState();
+}
+
+class _VivaEngageTutorialsPillButtonState
+    extends State<_VivaEngageTutorialsPillButton> {
+  bool _isFocused = false;
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor = _isHovered
+        ? TFPrimitiveColors.amber100
+        : TFPrimitiveColors.amber400;
+    const fgColor = TFPrimitiveColors.navy900;
+
+    return Semantics(
+      button: true,
+      label: HeaderBar.vivaEngageTooltip,
+      child: Tooltip(
+        message: HeaderBar.vivaEngageTooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('header_viva_engage_tutorials_pill'),
+            onTap: widget.onPressed,
+            onHover: (hovered) {
+              if (_isHovered != hovered) {
+                setState(() => _isHovered = hovered);
+              }
+            },
+            onFocusChange: (focused) {
+              if (_isFocused != focused) {
+                setState(() => _isFocused = focused);
+              }
+            },
+            borderRadius: BorderRadius.circular(999),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              constraints: BoxConstraints(
+                minHeight: widget.isMobile ? 30 : 32,
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.isMobile ? 7 : 8,
+                vertical: widget.isMobile ? 4 : 5,
+              ),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: _isFocused
+                      ? Colors.white
+                      : TFPrimitiveColors.amber100,
+                  width: _isFocused ? 2.0 : 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.play_circle_fill_rounded,
+                    size: widget.isMobile ? 15 : 16,
+                    color: fgColor,
+                  ),
+                  if (!widget.compactLabel) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      'Tutoriais',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: fgColor,
+                        fontSize: widget.isMobile ? 11 : 11.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.1,
+                        height: 1.1,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: TFPrimitiveColors.navy900,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'NOVO',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: TFPrimitiveColors.amber100,
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.4,
+                        height: 1.0,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
