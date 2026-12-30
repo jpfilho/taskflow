@@ -627,5 +627,87 @@ class UsuarioService {
       throw Exception('Erro ao atualizar perfil: $e');
     }
   }
+
+  /// Atualiza exclusivamente os segmentos vinculados ao perfil do usuário,
+  /// preservando integralmente suas regionais e divisões atuais.
+  Future<Usuario?> atualizarSegmentosPerfil({
+    required String usuarioId,
+    required List<String> segmentoIds,
+    List<String>? segmentoNomes,
+    Usuario? usuarioBase,
+  }) async {
+    final cleanIds = segmentoIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+
+    try {
+      await _supabase
+          .from('usuarios_segmentos')
+          .delete()
+          .eq('usuario_id', usuarioId);
+
+      if (cleanIds.isNotEmpty) {
+        final segmentosData = cleanIds
+            .map(
+              (id) => {
+                'usuario_id': usuarioId,
+                'segmento_id': id,
+              },
+            )
+            .toList();
+        await _supabase
+            .from('usuarios_segmentos')
+            .upsert(segmentosData, onConflict: 'usuario_id,segmento_id');
+      }
+
+      // Sincronizar espelho SQLite local (best-effort; não falha na Web sem sqflite aberto)
+      try {
+        final db = await _localDb.database;
+        await db.delete(
+          'usuarios_segmentos_local',
+          where: 'usuario_id = ?',
+          whereArgs: [usuarioId],
+        );
+        for (final segId in cleanIds) {
+          await db.insert(
+            'usuarios_segmentos_local',
+            {
+              'usuario_id': usuarioId,
+              'segmento_id': segId,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      } catch (_) {}
+
+      final recarregado = await obterUsuarioPorId(usuarioId);
+      if (recarregado != null) {
+        return recarregado;
+      }
+
+      if (usuarioBase != null) {
+        return Usuario(
+          id: usuarioBase.id,
+          email: usuarioBase.email,
+          nome: usuarioBase.nome,
+          ativo: usuarioBase.ativo,
+          isRoot: usuarioBase.isRoot,
+          createdAt: usuarioBase.createdAt,
+          updatedAt: DateTime.now(),
+          regionalIds: usuarioBase.regionalIds,
+          divisaoIds: usuarioBase.divisaoIds,
+          segmentoIds: cleanIds,
+          regionais: usuarioBase.regionais,
+          divisoes: usuarioBase.divisoes,
+          segmentos: segmentoNomes ?? usuarioBase.segmentos,
+        );
+      }
+      return null;
+    } catch (e) {
+      throw Exception('Erro ao atualizar segmentos do perfil: $e');
+    }
+  }
 }
 

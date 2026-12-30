@@ -5414,7 +5414,7 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       final task = await taskService.getTaskById(taskId);
       
       if (task != null && mounted) {
-        showDialog(
+        await showDialog(
           context: context,
           builder: (context) => TaskViewDialog(
             task: task,
@@ -6923,6 +6923,8 @@ class _NotasSAPViewState extends State<NotasSAPView> {
       nota: nota,
       listaNotas: listaContexto,
       notasSelecionadasIniciais: _notasSelecionadas,
+      tarefasProgramadasPorNota: _notasProgramadasInfo,
+      onAbrirTarefa: (taskId) => _navegarParaTarefa(taskId),
       onNotasSelecionadasMudou: (novas) {
         if (mounted) {
           setState(() {

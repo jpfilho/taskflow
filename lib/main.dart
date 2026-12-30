@@ -530,6 +530,7 @@ class _MainScreenState extends State<MainScreen> {
   bool _allSubtasksExpanded = false; // Estado compartilhado: todas as subtarefas expandidas ou colapsadas
   Set<String> _expandedTasks = {}; // IDs das tarefas expandidas (compartilhado entre tabela e Gantt)
   int _tasksVersion = 0; // Versão das tarefas para forçar rebuild quando necessário
+  int _perfilRevision = 0; // Versão do perfil para recarregar views dependentes de segmento/divisão
   bool _showGantt = true; // Controla se o Gantt está visível
   GanttScale _ganttScale = GanttScale.daily; // Escala do eixo temporal do Gantt
   bool _showHourlyView = false; // Ativa/desativa visualização horária no Gantt
@@ -1212,6 +1213,21 @@ class _MainScreenState extends State<MainScreen> {
   /// Total de tarefas com alerta retornadas pelo RPC (para exibir "7 de 19").
   int get _warningsTotalCount => _warningsByTaskId?.length ?? 0;
 
+  Future<void> _handlePerfilUpdated() async {
+    _cachedLoginUsuario = null;
+    _cachedExecutorIds = null;
+    _cachedExecutorNomes = null;
+    if (mounted) {
+      setState(() {
+        _perfilRevision++;
+      });
+    }
+    _horasViewKey.currentState?.refresh();
+    await _loadEquipesPerfil();
+    await _loadTasks();
+    await _applyFilters(_currentFilters);
+  }
+
   Future<void> _loadWarnings() async {
     try {
       final map = await TaskWarningsService.getWarningsByTaskId();
@@ -1741,13 +1757,7 @@ class _MainScreenState extends State<MainScreen> {
                       });
                     },
                     canEditTasks: _canEditTasks && !_isViewingOutraDivisao,
-                    onPerfilUpdated: () async {
-                      _cachedLoginUsuario = null;
-                      _cachedExecutorIds = null;
-                      _cachedExecutorNomes = null;
-                      await _loadTasks();
-                      await _applyFilters(_currentFilters);
-                    },
+                    onPerfilUpdated: _handlePerfilUpdated,
                     ganttScale: _ganttScale,
                     onGanttScaleChanged: (v) => setState(() => _ganttScale = v),
                     onViewModeChanged: (mode) {
@@ -1935,13 +1945,7 @@ class _MainScreenState extends State<MainScreen> {
                           });
                         },
                         canEditTasks: _canEditTasks && !_isViewingOutraDivisao,
-                        onPerfilUpdated: () async {
-                          _cachedLoginUsuario = null;
-                          _cachedExecutorIds = null;
-                          _cachedExecutorNomes = null;
-                          await _loadTasks();
-                          await _applyFilters(_currentFilters);
-                        },
+                        onPerfilUpdated: _handlePerfilUpdated,
                         ganttScale: _ganttScale,
                         onGanttScaleChanged: (v) => setState(() => _ganttScale = v),
                         onViewModeChanged: (mode) {
@@ -2689,6 +2693,7 @@ class _MainScreenState extends State<MainScreen> {
         );
       case 16: // Notas SAP
         return NotasSAPView(
+          key: ValueKey('notas_sap_$_perfilRevision'),
           searchQuery: _searchQuery,
           modoVisualizacao: _notasViewMode,
           mesReferenciaProgramacao: _startDate,
@@ -2700,13 +2705,20 @@ class _MainScreenState extends State<MainScreen> {
         );
       case 17: // Ordens
         return OrdemView(
+          key: ValueKey('ordens_$_perfilRevision'),
           searchQuery: _searchQuery,
           mesReferenciaProgramacao: _startDate,
         );
       case 18: // ATs
-        return ATView(searchQuery: _searchQuery);
+        return ATView(
+          key: ValueKey('ats_$_perfilRevision'),
+          searchQuery: _searchQuery,
+        );
       case 19: // SIs
-        return SIView(searchQuery: _searchQuery);
+        return SIView(
+          key: ValueKey('sis_$_perfilRevision'),
+          searchQuery: _searchQuery,
+        );
       case 20: // Horas
         return HorasSAPView(
           key: _horasViewKey,
@@ -2729,9 +2741,13 @@ class _MainScreenState extends State<MainScreen> {
         }
         return const SupressaoVegetacaoView();
       case 23: // Álbuns de Imagens
-        return const MediaAlbumsGalleryPage();
+        return MediaAlbumsGalleryPage(
+          key: ValueKey('media_albums_$_perfilRevision'),
+        );
       case 24: // Documentos
-        return const DocumentsPage();
+        return DocumentsPage(
+          key: ValueKey('documents_$_perfilRevision'),
+        );
       case 25: // GTD
         if (!GtdSession.canAccessGtd) {
           return _rootOnlyPlaceholder('GTD');

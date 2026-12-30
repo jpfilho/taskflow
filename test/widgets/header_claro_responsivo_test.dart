@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:task2026/design_system/taskflow_design_system.dart';
+import 'package:task2026/models/segmento.dart';
 import 'package:task2026/widgets/gantt_chart.dart';
 import 'package:task2026/widgets/header_bar.dart';
 
@@ -778,5 +779,216 @@ void main() {
         );
       },
     );
+  });
+
+  group('HeaderBar · Seletor rápido multisseleção de Segmentos da Divisão', () {
+    final segmentosFixture = <Segmento>[
+      Segmento(
+        id: 'seg-sub',
+        segmento: 'Subestação',
+        descricao: 'Manutenção de Subestações',
+        cor: '#2563EB',
+      ),
+      Segmento(
+        id: 'seg-lt',
+        segmento: 'Linhas de Transmissão',
+        descricao: 'Manutenção de LTs',
+        cor: '#16A34A',
+      ),
+      Segmento(
+        id: 'seg-tel',
+        segmento: 'Telecomunicações',
+        descricao: 'Automação e Telecom',
+      ),
+    ];
+
+    testWidgets(
+      'Exibe pílula após info do usuário, permite selecionar 1 ou mais segmentos, Todos/Limpar e Cancelar sem overflow',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(1920, 1080);
+        addTearDown(tester.view.reset);
+
+        final overflows = <String>[];
+        final previousOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          final message = details.exceptionAsString();
+          if (message.startsWith('A RenderFlex overflowed')) {
+            overflows.add(message.split('\n').first);
+          } else {
+            previousOnError?.call(details);
+          }
+        };
+
+        var currentSelected = <String>{'seg-sub'};
+
+        try {
+          await tester.pumpWidget(
+            StatefulBuilder(
+              builder: (context, setHostState) => _buildHarness(
+                theme: TaskFlowTheme.light(),
+                textScale: 1.0,
+                header: HeaderBarLightAtividadesLayout(
+                  isMobile: false,
+                  userName: 'Pereira',
+                  title: 'Programação Mensal: Teresina.NEPTRFMT',
+                  startDate: DateTime(2026, 12, 1),
+                  endDate: DateTime(2026, 12, 31),
+                  onDateRangeChanged: (_, _) {},
+                  onCreate: () {},
+                  onSearch: (_) {},
+                  onChat: () {},
+                  onConfig: () {},
+                  onToggleGantt: () {},
+                  onGanttScaleChanged: (_) {},
+                  onViewModeChanged: (_) {},
+                  onRefreshAtividades: () async {},
+                  currentViewMode: 'split',
+                  showGantt: true,
+                  ganttScale: GanttScale.daily,
+                  availableSegmentos: segmentosFixture,
+                  selectedSegmentoIds: currentSelected,
+                  divisaoLabel: 'NEPTRFMT',
+                  onSegmentosChanged: (novos) async {
+                    setHostState(() => currentSelected = novos);
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(overflows, isEmpty);
+          final pillFinder = find.byKey(HeaderBar.segmentSelectorPillKey);
+          expect(pillFinder, findsOneWidget);
+          expect(find.text('Subestação'), findsOneWidget);
+
+          // Garante posicionamento logo após a identificação do usuário (à esquerda da busca).
+          final titleRect = tester.getRect(
+            find.text('Programação Mensal: Teresina.NEPTRFMT'),
+          );
+          final pillRect = tester.getRect(pillFinder);
+          final searchRect = tester.getRect(find.byType(TextField));
+          expect(pillRect.left, greaterThanOrEqualTo(titleRect.right));
+          expect(pillRect.right, lessThanOrEqualTo(searchRect.left));
+
+          // Abre o popover e marca mais um segmento (Subestação + Linhas de Transmissão).
+          await tester.tap(pillFinder);
+          await tester.pumpAndSettle();
+          expect(find.byKey(HeaderBar.segmentSelectorDialogKey), findsOneWidget);
+          expect(find.text('Segmentos da Divisão'), findsOneWidget);
+          expect(find.text('Divisão: NEPTRFMT'), findsOneWidget);
+
+          await tester.tap(
+            find.byKey(const ValueKey('header_segment_option_seg-lt')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('2 de 3 selecionado(s)'), findsOneWidget);
+
+          await tester.tap(
+            find.byKey(const ValueKey('header_segment_apply_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(currentSelected, equals({'seg-sub', 'seg-lt'}));
+          expect(find.text('Subestação +1'), findsOneWidget);
+
+          // Reabre, clica em Limpar e Aplicar -> volta para Todos (3).
+          await tester.tap(pillFinder);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('header_segment_clear_all')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('header_segment_apply_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(currentSelected, isEmpty);
+          expect(find.text('Segmentos: Todos (3)'), findsOneWidget);
+
+          // Reabre, marca uma opção mas clica em Cancelar -> não altera estado.
+          await tester.tap(pillFinder);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('header_segment_option_seg-tel')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('header_segment_cancel_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(currentSelected, isEmpty);
+          expect(overflows, isEmpty);
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+      },
+    );
+
+    for (final vp in _claroViewports) {
+      testWidgets(
+        'Sem overflow com seletor de segmentos ativo em ${vp.id}',
+        (tester) async {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = Size(vp.width, vp.height);
+          addTearDown(tester.view.reset);
+
+          final overflows = <String>[];
+          final previousOnError = FlutterError.onError;
+          FlutterError.onError = (details) {
+            final message = details.exceptionAsString();
+            if (message.startsWith('A RenderFlex overflowed')) {
+              overflows.add(message.split('\n').first);
+            } else {
+              previousOnError?.call(details);
+            }
+          };
+
+          try {
+            await tester.pumpWidget(
+              _buildHarness(
+                theme: TaskFlowTheme.light(),
+                textScale: vp.textScale,
+                header: HeaderBarLightAtividadesLayout(
+                  isMobile: vp.width < 600,
+                  userName: 'Pereira',
+                  title: 'Programação Mensal: Teresina.NEPTRFMT',
+                  startDate: DateTime(2026, 12, 1),
+                  endDate: DateTime(2026, 12, 31),
+                  onDateRangeChanged: (_, _) {},
+                  onCreate: () {},
+                  onSearch: (_) {},
+                  onChat: () {},
+                  onConfig: () {},
+                  onToggleGantt: () {},
+                  onGanttScaleChanged: (_) {},
+                  onViewModeChanged: (_) {},
+                  onRefreshAtividades: () async {},
+                  currentViewMode: 'split',
+                  showGantt: true,
+                  ganttScale: GanttScale.daily,
+                  isConflictFilterActive: true,
+                  onClearConflictFilter: () {},
+                  availableSegmentos: segmentosFixture,
+                  selectedSegmentoIds: const {'seg-sub', 'seg-lt'},
+                  divisaoLabel: 'NEPTRFMT',
+                  onSegmentosChanged: (_) async {},
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(overflows, isEmpty);
+            expect(
+              find.byKey(HeaderBar.segmentSelectorPillKey),
+              findsOneWidget,
+            );
+          } finally {
+            FlutterError.onError = previousOnError;
+          }
+        },
+      );
+    }
   });
 }

@@ -2203,6 +2203,122 @@ class NotaSAPService {
     }
   }
 
+  /// Busca os detalhes completos das tarefas vinculadas a uma Nota SAP
+  /// específica em `tasks_notas_sap`, no mesmo formato de `carregarMapaVinculosTarefas`.
+  Future<List<Map<String, dynamic>>> obterDetalhesTarefasPorNota(
+    String notaSapId,
+  ) async {
+    final cleanId = notaSapId.trim();
+    if (cleanId.isEmpty) return const [];
+
+    try {
+      List res = const [];
+      try {
+        res = await _supabase
+            .from('tasks_notas_sap')
+            .select('''
+              id,
+              nota_sap_id,
+              task_id,
+              created_at,
+              tasks(
+                id,
+                tarefa,
+                status,
+                data_inicio,
+                data_fim,
+                regional,
+                divisao,
+                local,
+                tipo,
+                ordem,
+                executor,
+                tasks_executores(executores(id, nome)),
+                tasks_equipes(equipes(id, nome, equipes_executores(executores(id, nome))))
+              )
+            ''')
+            .eq('nota_sap_id', cleanId)
+            .order('created_at', ascending: false);
+      } catch (_) {
+        res = await _supabase
+            .from('tasks_notas_sap')
+            .select('''
+              id,
+              nota_sap_id,
+              task_id,
+              created_at,
+              tasks(
+                id,
+                tarefa,
+                status,
+                data_inicio,
+                data_fim,
+                regional,
+                divisao,
+                local,
+                tipo,
+                ordem,
+                executor
+              )
+            ''')
+            .eq('nota_sap_id', cleanId)
+            .order('created_at', ascending: false);
+      }
+
+      final result = <Map<String, dynamic>>[];
+      for (final raw in res) {
+        if (raw is! Map) continue;
+        final item = raw.map((k, v) => MapEntry(k.toString(), v));
+        final taskRaw = item['tasks'];
+        if (taskRaw is! Map) continue;
+        final taskMap = taskRaw.map((k, v) => MapEntry(k.toString(), v));
+
+        final executoresSet = <String>{};
+        final rawExecutor = taskMap['executor']?.toString() ?? '';
+        if (rawExecutor.isNotEmpty) {
+          for (final p in rawExecutor.split(',')) {
+            final t = p.trim();
+            if (t.isNotEmpty) executoresSet.add(t);
+          }
+        }
+        final rawTasksExecutores = taskMap['tasks_executores'];
+        if (rawTasksExecutores is List) {
+          for (final te in rawTasksExecutores) {
+            if (te is Map && te['executores'] is Map) {
+              final n = (te['executores'] as Map)['nome']?.toString().trim();
+              if (n != null && n.isNotEmpty) executoresSet.add(n);
+            }
+          }
+        }
+
+        final equipesSet = <String>{};
+        final rawTasksEquipes = taskMap['tasks_equipes'];
+        if (rawTasksEquipes is List) {
+          for (final te in rawTasksEquipes) {
+            if (te is Map && te['equipes'] is Map) {
+              final eqMap = te['equipes'] as Map;
+              final n = eqMap['nome']?.toString().trim();
+              if (n != null && n.isNotEmpty) equipesSet.add(n);
+            }
+          }
+        }
+
+        taskMap['lista_executores'] = executoresSet.toList()..sort();
+        taskMap['lista_equipes'] = equipesSet.toList()..sort();
+
+        result.add({
+          'vinculo_id': item['id'],
+          'nota_sap_id': cleanId,
+          'task_id': item['task_id'],
+          'tarefa': taskMap,
+        });
+      }
+      return result;
+    } catch (e) {
+      return _vinculosTarefasCache?[cleanId] ?? const [];
+    }
+  }
+
   // Contar notas vinculadas por tarefas
   Future<Map<String, int>> contarNotasPorTarefas(List<String> taskIds) async {
     try {

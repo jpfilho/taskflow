@@ -163,6 +163,62 @@ class SegmentoService {
     }
   }
 
+  /// Busca e deduplica os segmentos vinculados a uma ou mais divisões do perfil.
+  Future<List<Segmento>> getSegmentosPorDivisoes(List<String> divisaoIds) async {
+    final validIds = divisaoIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (validIds.isEmpty) return [];
+    if (validIds.length == 1) {
+      return getSegmentosPorDivisao(validIds.first);
+    }
+
+    try {
+      final response = await _supabase
+          .from('divisoes_segmentos')
+          .select('''
+            segmentos!inner(
+              id,
+              segmento,
+              descricao,
+              cor,
+              cor_texto,
+              created_at,
+              updated_at
+            )
+          ''')
+          .inFilter('divisao_id', validIds)
+          .timeout(
+            const Duration(seconds: 30),
+            onTimeout: () => <Map<String, dynamic>>[],
+          );
+
+      if (response.isEmpty) return [];
+
+      final byId = <String, Segmento>{};
+      for (final item in response) {
+        final rawSeg = item['segmentos'];
+        if (rawSeg is Map<String, dynamic>) {
+          try {
+            final seg = _segmentoFromMap(rawSeg);
+            byId[seg.id] = seg;
+          } catch (_) {}
+        }
+      }
+
+      final result = byId.values.toList()
+        ..sort(
+          (a, b) => a.segmento.toLowerCase().compareTo(b.segmento.toLowerCase()),
+        );
+      return result;
+    } catch (e) {
+      print('❌ Erro ao buscar segmentos das divisões: $e');
+      return [];
+    }
+  }
+
   // Criar segmento
   Future<Segmento?> createSegmento(Segmento segmento) async {
     try {

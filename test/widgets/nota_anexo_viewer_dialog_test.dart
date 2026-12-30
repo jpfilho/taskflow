@@ -15,6 +15,14 @@ class MockNotaSapAnaliseServiceForViewer extends Fake
   int alternarRelevanteChamadas = 0;
   String? ultimoAnexoIdRelevante;
   bool? ultimoStatusRelevante;
+  int baixarAnexoChamadas = 0;
+  NotaSapAnexo? ultimoAnexoBaixado;
+
+  @override
+  Future<void> baixarAnexo(NotaSapAnexo anexo) async {
+    baixarAnexoChamadas++;
+    ultimoAnexoBaixado = anexo;
+  }
 
   @override
   Future<String> obterUrlAssinada(
@@ -359,5 +367,53 @@ void main() {
     // Deve avançar para 2 de 2
     expect(find.text('2 de 2'), findsOneWidget);
     expect(find.text('Relatorio Tecnico Manutencao.pdf'), findsWidgets);
+  });
+
+  testWidgets(
+      'Botão Baixar na barra superior e atalho D acionam download do anexo atual',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    await tester.pumpWidget(
+      _wrapWithTheme(
+        NotaAnexoViewerDialog(
+          anexos: [anexoFoto1, anexoPdf],
+          indiceInicial: 0,
+          service: mockService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final btnDownload = find.byKey(
+      const ValueKey('nota_anexo_viewer_download_btn'),
+    );
+    expect(btnDownload, findsOneWidget);
+
+    await tester.tap(btnDownload);
+    await tester.pumpAndSettle();
+
+    expect(mockService.baixarAnexoChamadas, equals(1));
+    expect(mockService.ultimoAnexoBaixado?.id, equals('anexo-1'));
+    expect(
+      find.text('Download iniciado: Foto Isolador 1.jpg'),
+      findsOneWidget,
+    );
+
+    // Navega para o PDF e aciona download pelo atalho de teclado 'D'
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('nota_anexo_media_card_download_btn')),
+      findsOneWidget,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.pumpAndSettle();
+
+    expect(mockService.baixarAnexoChamadas, equals(2));
+    expect(mockService.ultimoAnexoBaixado?.id, equals('anexo-2'));
   });
 }

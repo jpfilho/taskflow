@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../models/segmento.dart';
 import '../utils/responsive.dart';
 import '../services/auth_service_simples.dart';
+import '../services/segmento_service.dart';
 import '../services/theme_service.dart';
+import '../services/usuario_service.dart';
 import '../providers/theme_provider.dart';
 import 'perfil_usuario_view.dart';
 import 'sync_status_widget.dart';
@@ -45,6 +49,10 @@ class HeaderBar extends StatefulWidget {
       'https://engage.cloud.microsoft/main/org/eletrobras.com/groups/eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzc0MDA5MDEyMjI0In0/new';
   static const String vivaEngageTooltip =
       'Tutoriais e Comunidade TaskFlow (Viva Engage)';
+  static const ValueKey<String> segmentSelectorPillKey =
+      ValueKey<String>('header_segment_selector_pill');
+  static const ValueKey<String> segmentSelectorDialogKey =
+      ValueKey<String>('header_segment_selector_dialog');
 
   static Future<void> openVivaEngageCommunity(BuildContext context) async {
     final uri = Uri.parse(vivaEngageCommunityUrl);
@@ -182,6 +190,12 @@ class HeaderBar extends StatefulWidget {
 class _HeaderBarState extends State<HeaderBar> {
   String _perfilTexto = '';
   bool _focoNoPeriodoDesktop = false;
+  List<Segmento> _segmentosDivisao = const [];
+  Set<String> _selectedSegmentoIds = const {};
+  String _divisaoLabel = '';
+  String _lastDivisoesSignature = '';
+  bool _isSavingSegmentos = false;
+  int _segmentLoadToken = 0;
 
   @override
   void initState() {
@@ -198,54 +212,177 @@ class _HeaderBarState extends State<HeaderBar> {
     }
   }
 
-  Future<void> _carregarPerfilUsuario() async {
+  @override
+  void dispose() {
+    _segmentLoadToken++;
+    super.dispose();
+  }
+
+  Future<void> _carregarPerfilUsuario({bool forceReloadSegmentos = false}) async {
     try {
       final authService = AuthServiceSimples();
       final usuario = authService.currentUser;
-      
+
+      String novoPerfilTexto = '';
       if (usuario != null) {
-        // Usuários root mostram "ROOT" no header
-        if (usuario.isRoot) {
-          setState(() {
-            _perfilTexto = 'ROOT';
-          });
-          return;
-        }
-        
-        // Usuários normais mostram regional.divisão
-        if (usuario.temPerfilConfigurado()) {
-          // Pegar primeira regional e primeira divisão
-          final regional = usuario.regionais.isNotEmpty ? usuario.regionais.first : '';
-          final divisao = usuario.divisoes.isNotEmpty ? usuario.divisoes.first : '';
-          
+        if (usuario.isRoot && usuario.divisaoIds.isEmpty) {
+          novoPerfilTexto = 'ROOT';
+        } else if (usuario.temPerfilConfigurado()) {
+          final regional =
+              usuario.regionais.isNotEmpty ? usuario.regionais.first : '';
+          final divisao =
+              usuario.divisoes.isNotEmpty ? usuario.divisoes.first : '';
           if (regional.isNotEmpty && divisao.isNotEmpty) {
-            setState(() {
-              _perfilTexto = '$regional.$divisao';
-            });
+            novoPerfilTexto = '$regional.$divisao';
           } else if (regional.isNotEmpty) {
-            setState(() {
-              _perfilTexto = regional;
-            });
-          } else {
-            setState(() {
-              _perfilTexto = '';
-            });
+            novoPerfilTexto = regional;
+          } else if (usuario.isRoot) {
+            novoPerfilTexto = 'ROOT';
           }
-        } else {
+        }
+      }
+
+      if (usuario == null || usuario.divisaoIds.isEmpty) {
+        _segmentLoadToken++;
+        if (mounted) {
           setState(() {
-            _perfilTexto = '';
+            _perfilTexto = novoPerfilTexto;
+            _segmentosDivisao = const [];
+            _selectedSegmentoIds = const {};
+            _divisaoLabel = '';
+            _lastDivisoesSignature = '';
           });
         }
-      } else {
+        return;
+      }
+
+      final divisaoNames =
+          usuario.divisoes.where((d) => d.trim().isNotEmpty).join(', ');
+      final currentSelected = usuario.segmentoIds.toSet();
+      final sortedDivIds = [...usuario.divisaoIds]..sort();
+      final signature = '${usuario.id ?? ""}:${sortedDivIds.join(",")}';
+
+      if (mounted) {
+        setState(() {
+          _perfilTexto = novoPerfilTexto;
+          _divisaoLabel = divisaoNames;
+          _selectedSegmentoIds = currentSelected;
+        });
+      }
+
+      if (forceReloadSegmentos || signature != _lastDivisoesSignature) {
+        _lastDivisoesSignature = signature;
+        await _carregarSegmentosDaDivisao(usuario);
+      }
+    } catch (e) {
+      print('Erro ao carregar perfil do usuário no header: $e');
+      if (mounted) {
         setState(() {
           _perfilTexto = '';
         });
       }
-    } catch (e) {
-      print('Erro ao carregar perfil do usuário no header: $e');
+    }
+  }
+
+  Future<void> _carregarSegmentosDaDivisao(Usuario usuario) async {
+    final token = ++_segmentLoadToken;
+    try {
+      var segmentos =
+          await SegmentoService().getSegmentosPorDivisoes(usuario.divisaoIds);
+      if (!mounted || token != _segmentLoadToken) return;
+
+      // Fallback offline: se não retornou do servidor mas o usuário tem segmentos no cache
+      if (segmentos.isEmpty &&
+          usuario.segmentoIds.isNotEmpty &&
+          usuario.segmentos.length == usuario.segmentoIds.length) {
+        segmentos = List<Segmento>.generate(
+          usuario.segmentoIds.length,
+          (i) => Segmento(
+            id: usuario.segmentoIds[i],
+            segmento: usuario.segmentos[i],
+          ),
+        );
+      }
+
+      final validIds = segmentos.map((s) => s.id).toSet();
+      final latestUser = AuthServiceSimples().currentUser ?? usuario;
+      final selected = validIds.isEmpty
+          ? latestUser.segmentoIds.toSet()
+          : latestUser.segmentoIds.where(validIds.contains).toSet();
+
       setState(() {
-        _perfilTexto = '';
+        _segmentosDivisao = segmentos;
+        _selectedSegmentoIds = selected;
       });
+    } catch (_) {
+      if (!mounted || token != _segmentLoadToken) return;
+    }
+  }
+
+  Future<void> _aplicarSegmentosSelecionados(Set<String> novosIds) async {
+    if (_isSavingSegmentos) return;
+    final authService = AuthServiceSimples();
+    final usuario = authService.currentUser;
+    if (usuario == null || usuario.id == null || usuario.id!.trim().isEmpty) {
+      return;
+    }
+    if (setEquals(novosIds, _selectedSegmentoIds)) return;
+
+    setState(() => _isSavingSegmentos = true);
+    try {
+      final orderedSelected = _segmentosDivisao
+          .where((s) => novosIds.contains(s.id))
+          .toList();
+      final selectedIdsList = orderedSelected.isNotEmpty
+          ? orderedSelected.map((s) => s.id).toList()
+          : novosIds.toList();
+      final selectedNamesList =
+          orderedSelected.map((s) => s.segmento).toList();
+
+      final atualizado = await UsuarioService().atualizarSegmentosPerfil(
+        usuarioId: usuario.id!,
+        segmentoIds: selectedIdsList,
+        segmentoNomes: selectedNamesList,
+        usuarioBase: usuario,
+      );
+
+      if (atualizado != null) {
+        await authService.atualizarUsuarioAtual(atualizado);
+      }
+      if (!mounted) return;
+
+      setState(() {
+        _selectedSegmentoIds =
+            Set<String>.from(atualizado?.segmentoIds ?? selectedIdsList);
+        _isSavingSegmentos = false;
+      });
+
+      await widget.onPerfilUpdated?.call();
+      if (!mounted) return;
+
+      final resumo = selectedNamesList.isEmpty
+          ? 'Exibindo todos os segmentos da divisão'
+          : 'Segmento(s) ativo(s): ${selectedNamesList.join(", ")}';
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(resumo),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSavingSegmentos = false);
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível atualizar os segmentos do perfil. Tente novamente.',
+            ),
+          ),
+        );
     }
   }
 
@@ -324,6 +461,11 @@ class _HeaderBarState extends State<HeaderBar> {
             onLogout: widget.onLogout,
             onOpenCommunity: () => HeaderBar.openVivaEngageCommunity(context),
             onInstallMobile: () => AppDownloadQrDialog.show(context),
+            availableSegmentos: _segmentosDivisao,
+            selectedSegmentoIds: _selectedSegmentoIds,
+            divisaoLabel: _divisaoLabel,
+            isSavingSegmentos: _isSavingSegmentos,
+            onSegmentosChanged: _aplicarSegmentosSelecionados,
           );
         }
 
@@ -383,10 +525,23 @@ class _HeaderBarState extends State<HeaderBar> {
 
                 const SizedBox(width: 8),
 
-                // Centro: Seletor de Período + Controles Contextuais
+                // Centro: Seletor de Segmentos da Divisão + Período + Controles Contextuais
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (_segmentosDivisao.isNotEmpty) ...[
+                      HeaderSegmentSelectorPill(
+                        availableSegmentos: _segmentosDivisao,
+                        selectedSegmentoIds: _selectedSegmentoIds,
+                        divisaoLabel: _divisaoLabel,
+                        isSaving: _isSavingSegmentos,
+                        textColor: textColor,
+                        iconColor: iconColor,
+                        isMobile: true,
+                        onApply: _aplicarSegmentosSelecionados,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     _buildPeriodoPickerButton(isMobile: true),
                     if (widget.isAtividadesScreen == true && widget.onRefreshAtividades != null) ...[
                       const SizedBox(width: 6),
@@ -497,13 +652,44 @@ class _HeaderBarState extends State<HeaderBar> {
           Expanded(
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    _resolveHeaderTitle(),
-                    style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
+                if (_segmentosDivisao.isNotEmpty) ...[
+                  Flexible(
+                    child: Text(
+                      _resolveHeaderTitle(),
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: HeaderSegmentSelectorPill(
+                      availableSegmentos: _segmentosDivisao,
+                      selectedSegmentoIds: _selectedSegmentoIds,
+                      divisaoLabel: _divisaoLabel,
+                      isSaving: _isSavingSegmentos,
+                      textColor: textColor,
+                      iconColor: iconColor,
+                      isMobile: false,
+                      onApply: _aplicarSegmentosSelecionados,
+                    ),
+                  ),
+                  const Spacer(),
+                ] else
+                  Expanded(
+                    child: Text(
+                      _resolveHeaderTitle(),
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 if (widget.onSearch != null && !isMobile && !isTablet) ...[
                   const SizedBox(width: 12),
                   Flexible(
@@ -760,10 +946,12 @@ class _HeaderBarState extends State<HeaderBar> {
           builder: (context) => const PerfilUsuarioView(),
         ),
       );
-      if (resultado == true && widget.onPerfilUpdated != null) {
-        await widget.onPerfilUpdated!();
+      if (resultado == true) {
+        if (widget.onPerfilUpdated != null) {
+          await widget.onPerfilUpdated!();
+        }
         if (mounted) {
-          _carregarPerfilUsuario();
+          await _carregarPerfilUsuario(forceReloadSegmentos: true);
         }
       }
     } else if (value == 'logout') {
@@ -1246,6 +1434,11 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
   final VoidCallback? onLogout;
   final VoidCallback? onOpenCommunity;
   final VoidCallback? onInstallMobile;
+  final List<Segmento> availableSegmentos;
+  final Set<String> selectedSegmentoIds;
+  final String divisaoLabel;
+  final bool isSavingSegmentos;
+  final Future<void> Function(Set<String>)? onSegmentosChanged;
 
   const HeaderBarLightAtividadesLayout({
     super.key,
@@ -1285,6 +1478,11 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
     this.onLogout,
     this.onOpenCommunity,
     this.onInstallMobile,
+    this.availableSegmentos = const [],
+    this.selectedSegmentoIds = const {},
+    this.divisaoLabel = '',
+    this.isSavingSegmentos = false,
+    this.onSegmentosChanged,
   });
 
   @override
@@ -1363,6 +1561,7 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
     if (syncStatusWidget is! SizedBox) width += 80 * textScale;
     if (isConflictFilterActive) width += 138 * textScale;
     width += 40 + 42 + 40 + 36 + (116 * textScale);
+    if (availableSegmentos.isNotEmpty) width += 150 * textScale;
     if (notificationsButton != null) width += 48;
     if (canEditTasks) width += 40;
     return width;
@@ -1510,6 +1709,19 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (availableSegmentos.isNotEmpty) ...[
+                        HeaderSegmentSelectorPill(
+                          availableSegmentos: availableSegmentos,
+                          selectedSegmentoIds: selectedSegmentoIds,
+                          divisaoLabel: divisaoLabel,
+                          isSaving: isSavingSegmentos,
+                          textColor: textColor,
+                          iconColor: iconColor,
+                          isMobile: true,
+                          onApply: onSegmentosChanged,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       _buildPeriodoPill(context, mobile: true),
                       if (isConflictFilterActive) ...[
                         const SizedBox(width: 6),
@@ -1584,6 +1796,36 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
           ),
         );
 
+    final showSegmentSelector = availableSegmentos.isNotEmpty;
+    final showInlineSegmentOnTopRow =
+        showSegmentSelector && availableWidth >= 960;
+
+    final identityTextColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            color: textColor,
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(
+          userName,
+          style: TextStyle(
+            color: textColor.withValues(alpha: 0.85),
+            fontSize: 11,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+
     final identityContent = <Widget>[
       CircleAvatar(
         radius: 15,
@@ -1592,33 +1834,10 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
       ),
       const SizedBox(width: 8),
       if (useStackedIdentity)
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Text(
-                userName,
-                style: TextStyle(
-                  color: textColor.withValues(alpha: 0.85),
-                  fontSize: 11,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        )
+        if (showInlineSegmentOnTopRow)
+          Flexible(child: identityTextColumn)
+        else
+          Expanded(child: identityTextColumn)
       else ...[
         Flexible(
           flex: 0,
@@ -1633,16 +1852,45 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            title,
-            style: TextStyle(
-              color: textColor,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
+        if (showInlineSegmentOnTopRow)
+          Flexible(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: textColor,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          )
+        else
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: textColor,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      if (showInlineSegmentOnTopRow) ...[
+        const SizedBox(width: 8),
+        Flexible(
+          child: HeaderSegmentSelectorPill(
+            availableSegmentos: availableSegmentos,
+            selectedSegmentoIds: selectedSegmentoIds,
+            divisaoLabel: divisaoLabel,
+            isSaving: isSavingSegmentos,
+            textColor: textColor,
+            iconColor: iconColor,
+            isMobile: false,
+            onApply: onSegmentosChanged,
           ),
         ),
       ],
@@ -1748,7 +1996,14 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
           children: [
             Row(
               children: [
-                ...identityContent,
+                if (showInlineSegmentOnTopRow)
+                  Expanded(
+                    child: Row(
+                      children: identityContent,
+                    ),
+                  )
+                else
+                  ...identityContent,
                 const SizedBox(width: 8),
                 ...primaryActions,
               ],
@@ -1766,6 +2021,17 @@ class HeaderBarLightAtividadesLayout extends StatelessWidget {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (showSegmentSelector && !showInlineSegmentOnTopRow)
+                    HeaderSegmentSelectorPill(
+                      availableSegmentos: availableSegmentos,
+                      selectedSegmentoIds: selectedSegmentoIds,
+                      divisaoLabel: divisaoLabel,
+                      isSaving: isSavingSegmentos,
+                      textColor: textColor,
+                      iconColor: iconColor,
+                      isMobile: false,
+                      onApply: onSegmentosChanged,
+                    ),
                   _buildPeriodoPill(context, mobile: false),
                   if (showViewModes) _buildViewModeMenu(),
                   if (showRefresh) _buildRefresh(),
@@ -2270,6 +2536,610 @@ class _VivaEngageTutorialsPillButtonState
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Pílula compacta no `HeaderBar` logo após a informação do usuário para
+/// selecionar rapidamente um ou mais segmentos vinculados à divisão atual do perfil.
+class HeaderSegmentSelectorPill extends StatefulWidget {
+  final List<Segmento> availableSegmentos;
+  final Set<String> selectedSegmentoIds;
+  final String divisaoLabel;
+  final bool isSaving;
+  final Color textColor;
+  final Color iconColor;
+  final bool isMobile;
+  final Future<void> Function(Set<String>)? onApply;
+
+  const HeaderSegmentSelectorPill({
+    super.key,
+    required this.availableSegmentos,
+    required this.selectedSegmentoIds,
+    this.divisaoLabel = '',
+    this.isSaving = false,
+    this.textColor = Colors.white,
+    this.iconColor = Colors.white,
+    this.isMobile = false,
+    this.onApply,
+  });
+
+  @override
+  State<HeaderSegmentSelectorPill> createState() =>
+      _HeaderSegmentSelectorPillState();
+}
+
+class _HeaderSegmentSelectorPillState extends State<HeaderSegmentSelectorPill> {
+  bool _isFocused = false;
+  bool _isHovered = false;
+
+  List<Segmento> get _selectedItems => widget.availableSegmentos
+      .where((s) => widget.selectedSegmentoIds.contains(s.id))
+      .toList();
+
+  String _buildLabel() {
+    final total = widget.availableSegmentos.length;
+    final selected = _selectedItems;
+    if (selected.isEmpty || (selected.length == total && total > 1)) {
+      return widget.isMobile ? 'Seg.: Todos ($total)' : 'Segmentos: Todos ($total)';
+    }
+    if (selected.length == 1) {
+      return selected.first.segmento;
+    }
+    return '${selected.first.segmento} +${selected.length - 1}';
+  }
+
+  String _buildTooltip() {
+    final selected = _selectedItems;
+    final prefix = widget.divisaoLabel.trim().isNotEmpty
+        ? 'Segmentos (${widget.divisaoLabel}): '
+        : 'Segmentos da divisão: ';
+    if (selected.isEmpty) {
+      return '${prefix}Todos (${widget.availableSegmentos.map((s) => s.segmento).join(", ")}) — clique para filtrar';
+    }
+    return '$prefix${selected.map((s) => s.segmento).join(", ")} — clique para alterar';
+  }
+
+  Future<void> _openSelectorDialog() async {
+    if (widget.isSaving || widget.availableSegmentos.isEmpty) return;
+
+    Offset? anchorOffset;
+    Size? anchorSize;
+    final renderObj = context.findRenderObject();
+    if (renderObj is RenderBox && renderObj.hasSize) {
+      anchorOffset = renderObj.localToGlobal(Offset.zero);
+      anchorSize = renderObj.size;
+    }
+
+    final result = await showDialog<Set<String>>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.25),
+      builder: (dialogContext) => _HeaderSegmentMultiSelectDialog(
+        availableSegmentos: widget.availableSegmentos,
+        initialSelectedIds: widget.selectedSegmentoIds,
+        divisaoLabel: widget.divisaoLabel,
+        anchorOffset: anchorOffset,
+        anchorSize: anchorSize,
+      ),
+    );
+
+    if (result != null && mounted) {
+      await widget.onApply?.call(result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = _selectedItems;
+    final isFilteredSubset = selected.isNotEmpty &&
+        selected.length < widget.availableSegmentos.length;
+    final singleCustomColor =
+        (selected.length == 1 && selected.first.cor?.trim().isNotEmpty == true)
+            ? selected.first.backgroundColor
+            : null;
+
+    final pillBg = widget.isMobile
+        ? Colors.white
+        : (_isHovered
+            ? widget.textColor.withValues(alpha: 0.22)
+            : widget.textColor.withValues(alpha: 0.14));
+    final pillFg =
+        widget.isMobile ? TFPrimitiveColors.navy900 : widget.textColor;
+    final pillIcon =
+        widget.isMobile ? TFPrimitiveColors.navy800 : widget.iconColor;
+    final borderColor = _isFocused
+        ? (widget.isMobile ? TFPrimitiveColors.navy800 : Colors.white)
+        : (isFilteredSubset
+            ? TFPrimitiveColors.amber400
+            : (widget.isMobile
+                ? TFPrimitiveColors.slate300
+                : widget.textColor.withValues(alpha: 0.28)));
+
+    return Semantics(
+      button: true,
+      label: _buildTooltip(),
+      child: Tooltip(
+        message: _buildTooltip(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: widget.isMobile ? 155 : 190,
+            minHeight: widget.isMobile ? 28 : 30,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: HeaderBar.segmentSelectorPillKey,
+              onTap: widget.isSaving ? null : _openSelectorDialog,
+              onHover: (hovered) {
+                if (_isHovered != hovered) {
+                  setState(() => _isHovered = hovered);
+                }
+              },
+              onFocusChange: (focused) {
+                if (_isFocused != focused) {
+                  setState(() => _isFocused = focused);
+                }
+              },
+              borderRadius: BorderRadius.circular(widget.isMobile ? 8 : 6),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.isMobile ? 8 : 9,
+                  vertical: widget.isMobile ? 4 : 5,
+                ),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: BorderRadius.circular(widget.isMobile ? 8 : 6),
+                  border: Border.all(
+                    color: borderColor,
+                    width: _isFocused ? 2.0 : (isFilteredSubset ? 1.4 : 1.0),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (singleCustomColor != null)
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: singleCustomColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            width: 1,
+                          ),
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.layers_outlined,
+                        size: widget.isMobile ? 13 : 14,
+                        color: isFilteredSubset && !widget.isMobile
+                            ? TFPrimitiveColors.amber400
+                            : pillIcon,
+                      ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        _buildLabel(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: pillFg,
+                          fontSize: widget.isMobile ? 11 : 12,
+                          fontWeight: FontWeight.w600,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    if (widget.isSaving)
+                      SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          valueColor: AlwaysStoppedAnimation<Color>(pillIcon),
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.arrow_drop_down,
+                        size: widget.isMobile ? 16 : 18,
+                        color: pillIcon,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderSegmentMultiSelectDialog extends StatefulWidget {
+  final List<Segmento> availableSegmentos;
+  final Set<String> initialSelectedIds;
+  final String divisaoLabel;
+  final Offset? anchorOffset;
+  final Size? anchorSize;
+
+  const _HeaderSegmentMultiSelectDialog({
+    required this.availableSegmentos,
+    required this.initialSelectedIds,
+    required this.divisaoLabel,
+    this.anchorOffset,
+    this.anchorSize,
+  });
+
+  @override
+  State<_HeaderSegmentMultiSelectDialog> createState() =>
+      _HeaderSegmentMultiSelectDialogState();
+}
+
+class _HeaderSegmentMultiSelectDialogState
+    extends State<_HeaderSegmentMultiSelectDialog> {
+  late Set<String> _draftSelectedIds;
+
+  @override
+  void initState() {
+    super.initState();
+    final validIds = widget.availableSegmentos.map((s) => s.id).toSet();
+    _draftSelectedIds =
+        widget.initialSelectedIds.where(validIds.contains).toSet();
+  }
+
+  void _toggleSegmento(String id) {
+    setState(() {
+      if (_draftSelectedIds.contains(id)) {
+        _draftSelectedIds.remove(id);
+      } else {
+        _draftSelectedIds.add(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.tfColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final media = MediaQuery.of(context);
+    final screenSize = media.size;
+    final isCompactViewport = screenSize.width < 520;
+
+    final primaryActionBg =
+        isDark ? TFPrimitiveColors.blue700 : TFPrimitiveColors.navy800;
+    final subtitleText = widget.divisaoLabel.trim().isNotEmpty
+        ? 'Divisão: ${widget.divisaoLabel}'
+        : 'Selecione um ou mais segmentos para filtrar sua visão';
+
+    final card = Material(
+      key: HeaderBar.segmentSelectorDialogKey,
+      color: colors.surface,
+      elevation: 10,
+      shadowColor: Colors.black.withValues(alpha: 0.28),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colors.borderDefault, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: isCompactViewport ? screenSize.width - 24 : 340,
+          maxHeight: (screenSize.height * 0.72).clamp(240.0, 440.0),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? colors.surfaceElevated
+                    : TFPrimitiveColors.navy800,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.layers_outlined,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Segmentos da Divisão',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18, color: Colors.white),
+                    tooltip: 'Fechar',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                border: Border(
+                  bottom: BorderSide(color: colors.borderSubtle, width: 1),
+                ),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    _draftSelectedIds.isEmpty
+                        ? 'Todos ativos (${widget.availableSegmentos.length})'
+                        : '${_draftSelectedIds.length} de ${widget.availableSegmentos.length} selecionado(s)',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('header_segment_select_all'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _draftSelectedIds = widget.availableSegmentos
+                                .map((s) => s.id)
+                                .toSet();
+                          });
+                        },
+                        child: Text(
+                          'Todos',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? colors.info : colors.primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      TextButton(
+                        key: const ValueKey('header_segment_clear_all'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _draftSelectedIds.isEmpty
+                            ? null
+                            : () {
+                                setState(() {
+                                  _draftSelectedIds = <String>{};
+                                });
+                              },
+                        child: Text(
+                          'Limpar',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: _draftSelectedIds.isEmpty
+                                ? colors.textSecondary.withValues(alpha: 0.45)
+                                : colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: widget.availableSegmentos.length,
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  thickness: 0.6,
+                  color: colors.borderSubtle,
+                ),
+                itemBuilder: (context, index) {
+                  final seg = widget.availableSegmentos[index];
+                  final checked = _draftSelectedIds.contains(seg.id);
+                  final hasCustomColor = seg.cor?.trim().isNotEmpty == true;
+
+                  return InkWell(
+                    key: ValueKey('header_segment_option_${seg.id}'),
+                    onTap: () => _toggleSegmento(seg.id),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: Checkbox(
+                              value: checked,
+                              activeColor: primaryActionBg,
+                              checkColor: Colors.white,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onChanged: (_) => _toggleSegmento(seg.id),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (hasCustomColor) ...[
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: seg.backgroundColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  seg.segmento,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: checked
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                                if (seg.descricao != null &&
+                                    seg.descricao!.trim().isNotEmpty)
+                                  Text(
+                                    seg.descricao!.trim(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              decoration: BoxDecoration(
+                color: colors.surfaceSecondary,
+                border: Border(
+                  top: BorderSide(color: colors.borderSubtle, width: 1),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    key: const ValueKey('header_segment_cancel_button'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      backgroundColor: colors.surface,
+                      side: BorderSide(color: colors.borderStrong),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text(
+                      'Cancelar',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    key: const ValueKey('header_segment_apply_button'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: primaryActionBg,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    onPressed: () => Navigator.of(context)
+                        .pop(Set<String>.from(_draftSelectedIds)),
+                    icon: const Icon(Icons.check, size: 15),
+                    label: const Text(
+                      'Aplicar',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!isCompactViewport &&
+        widget.anchorOffset != null &&
+        widget.anchorSize != null) {
+      final maxLeft = (screenSize.width - 352).clamp(12.0, screenSize.width);
+      final left = widget.anchorOffset!.dx.clamp(12.0, maxLeft);
+      final top = (widget.anchorOffset!.dy + widget.anchorSize!.height + 6)
+          .clamp(8.0, (screenSize.height - 260).clamp(8.0, screenSize.height));
+
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            child: card,
+          ),
+        ],
+      );
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: card,
       ),
     );
   }

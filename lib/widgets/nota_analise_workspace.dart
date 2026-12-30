@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import '../services/nota_historico_tecnico_service.dart';
 import '../services/nota_sap_analise_service.dart';
 import '../services/nota_sap_grupo_service.dart';
 import '../services/nota_sap_pdf_export_service.dart';
+import '../services/nota_sap_service.dart';
 import '../services/nota_sap_similaridade_service.dart';
 import '../services/pdf_share_service.dart';
 import '../services/theme_service.dart';
@@ -30,7 +32,9 @@ import 'nota_workspace/nota_similaridade_panel.dart';
 import 'nota_workspace/nota_workspace_grupos_tab.dart';
 import '../models/nota_sap_tag.dart';
 import '../services/nota_sap_tag_service.dart';
+import '../services/task_service.dart';
 import 'nota_workspace/nota_tag_selector_dialog.dart';
+import 'task_view_dialog.dart';
 
 class NotaAnaliseWorkspace extends StatefulWidget {
   final NotaSAP nota;
@@ -53,6 +57,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
   final PdfShareService? pdfShareService;
   final PdfExportBytesFn? exportBytesFn;
   final ResultadoSimilaridadeNotaSap? dadosSimilaridadeIniciais;
+  final Map<String, List<Map<String, dynamic>>>? tarefasProgramadasPorNota;
+  final Future<List<Map<String, dynamic>>> Function(String notaId)?
+      tarefasVinculadasLoader;
+  final FutureOr<void> Function(String taskId)? onAbrirTarefa;
   final int initialTab;
   final bool readOnly;
 
@@ -78,6 +86,9 @@ class NotaAnaliseWorkspace extends StatefulWidget {
     this.pdfShareService,
     this.exportBytesFn,
     this.dadosSimilaridadeIniciais,
+    this.tarefasProgramadasPorNota,
+    this.tarefasVinculadasLoader,
+    this.onAbrirTarefa,
     this.initialTab = 0,
     this.readOnly = false,
   });
@@ -104,6 +115,10 @@ class NotaAnaliseWorkspace extends StatefulWidget {
     NotaSapGrupoService? grupoService,
     NotaHistoricoTecnicoService? historicoService,
     ResultadoSimilaridadeNotaSap? dadosSimilaridadeIniciais,
+    Map<String, List<Map<String, dynamic>>>? tarefasProgramadasPorNota,
+    Future<List<Map<String, dynamic>>> Function(String notaId)?
+        tarefasVinculadasLoader,
+    FutureOr<void> Function(String taskId)? onAbrirTarefa,
     int initialTab = 0,
     bool readOnly = false,
   }) async {
@@ -146,6 +161,9 @@ class NotaAnaliseWorkspace extends StatefulWidget {
               grupoService: grupoService,
               historicoService: historicoService,
               dadosSimilaridadeIniciais: dadosSimilaridadeIniciais,
+              tarefasProgramadasPorNota: tarefasProgramadasPorNota,
+              tarefasVinculadasLoader: tarefasVinculadasLoader,
+              onAbrirTarefa: onAbrirTarefa,
               initialTab: initialTab,
               readOnly: readOnly,
             ),
@@ -174,6 +192,9 @@ class NotaAnaliseWorkspace extends StatefulWidget {
             grupoService: grupoService,
             historicoService: historicoService,
             dadosSimilaridadeIniciais: dadosSimilaridadeIniciais,
+            tarefasProgramadasPorNota: tarefasProgramadasPorNota,
+            tarefasVinculadasLoader: tarefasVinculadasLoader,
+            onAbrirTarefa: onAbrirTarefa,
             initialTab: initialTab,
             readOnly: readOnly,
           ),
@@ -207,6 +228,9 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
   late final NotaSapTagService _tagService;
   List<NotaSapTag> _tagsDaNota = [];
   bool _carregandoTags = false;
+  List<Map<String, dynamic>> _tarefasProgramadasDaNota = const [];
+  int _tarefasLoadSeq = 0;
+  bool _abrindoTarefaVinculada = false;
   bool _exportandoPdfNota = false;
   bool _compartilhandoPdfNota = false;
   int _pdfExportSeq = 0;
@@ -245,8 +269,85 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
       if (mounted) setState(() {});
     });
     _tagService = NotaSapTagService();
+    _tarefasProgramadasDaNota = List<Map<String, dynamic>>.from(
+      widget.tarefasProgramadasPorNota?[_notaAtual.id] ?? const [],
+    );
     _carregarAnalise();
     _carregarTags();
+    _carregarTarefasProgramadas();
+  }
+
+  Future<void> _carregarTarefasProgramadas() async {
+    final alvoId = _notaAtual.id;
+    final seq = ++_tarefasLoadSeq;
+    final preloaded = widget.tarefasProgramadasPorNota?[alvoId];
+    if (preloaded != null && mounted) {
+      setState(() {
+        _tarefasProgramadasDaNota = List<Map<String, dynamic>>.from(preloaded);
+      });
+    }
+    try {
+      final loader = widget.tarefasVinculadasLoader ??
+          (String id) => NotaSAPService().obterDetalhesTarefasPorNota(id);
+      final carregadas = await loader(alvoId);
+      if (!mounted || seq != _tarefasLoadSeq || _notaAtual.id != alvoId) {
+        return;
+      }
+      if (carregadas.isNotEmpty || preloaded == null) {
+        setState(() {
+          _tarefasProgramadasDaNota = carregadas;
+        });
+      }
+    } catch (_) {
+      // Ambientes offline ou testes de widget sem Supabase mantêm preloaded/vazio.
+    }
+  }
+
+  Future<void> _abrirTarefaVinculada(String taskId) async {
+    final trimmed = taskId.trim();
+    if (trimmed.isEmpty || _abrindoTarefaVinculada) return;
+    _abrindoTarefaVinculada = true;
+    try {
+      if (widget.onAbrirTarefa != null) {
+        await widget.onAbrirTarefa!(trimmed);
+        if (mounted) {
+          _carregarTarefasProgramadas();
+        }
+        return;
+      }
+
+      final task = await TaskService().getTaskById(trimmed);
+      if (!mounted) return;
+      if (task == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tarefa não encontrada ou fora do seu escopo atual.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (_) => TaskViewDialog(
+          task: task,
+          onUpdated: (_) {
+            if (mounted) _carregarTarefasProgramadas();
+          },
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao abrir tarefa: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      _abrindoTarefaVinculada = false;
+    }
   }
 
   Future<void> _carregarAnalise() async {
@@ -394,12 +495,16 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
       _notaAtual = novaNota;
       _hasUnsavedChanges = false;
       _analise = null;
+      _tarefasProgramadasDaNota = List<Map<String, dynamic>>.from(
+        widget.tarefasProgramadasPorNota?[novaNota.id] ?? const [],
+      );
       _analysisTabKey = GlobalKey<NotaWorkspaceAnalysisTabState>();
     });
 
     widget.onNotaMudou?.call(novaNota);
     await _carregarAnalise();
     await _carregarTags();
+    await _carregarTarefasProgramadas();
   }
 
   Future<bool> _tentarFechar() async {
@@ -848,6 +953,7 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
       tagsDaNota: _tagsDaNota,
       carregandoTags: _carregandoTags,
       notasSelecionadas: _notasSelecionadas,
+      tarefasProgramadas: _tarefasProgramadasDaNota,
       tabController: _tabController,
       initialTab: widget.initialTab,
       onNavegarAnterior: () => _navegarParaIndice(_indiceAtual - 1),
@@ -857,6 +963,7 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
       onAlternarSelecaoNotaAtual: _alternarSelecaoNotaAtual,
       onLimparSelecaoNotas: _limparSelecaoNotas,
       onProgramar: _aoClicarProgramar,
+      onAbrirTarefa: _abrirTarefaVinculada,
       onAdicionarTag: _adicionarTag,
       onRemoverTag: _removerTag,
       onExportarPdf: () => _exportarPdfDaNota(compartilhar: false),
@@ -867,6 +974,8 @@ class _NotaAnaliseWorkspaceState extends State<NotaAnaliseWorkspace>
         NotaWorkspaceOverviewTab(
           key: ValueKey('tab_overview_${_notaAtual.id}'),
           nota: _notaAtual,
+          tarefasProgramadas: _tarefasProgramadasDaNota,
+          onAbrirTarefa: _abrirTarefaVinculada,
           onTagsChanged: () {
             _carregarTags();
             widget.onNotaMudou?.call(_notaAtual);
@@ -1131,6 +1240,7 @@ class NotaAnaliseWorkspacePresentation extends StatefulWidget {
   final List<NotaSapTag> tagsDaNota;
   final bool carregandoTags;
   final Set<String> notasSelecionadas;
+  final List<Map<String, dynamic>> tarefasProgramadas;
   final TabController? tabController;
   final int initialTab;
   final List<Widget> tabViews;
@@ -1141,6 +1251,7 @@ class NotaAnaliseWorkspacePresentation extends StatefulWidget {
   final VoidCallback? onAlternarSelecaoNotaAtual;
   final VoidCallback? onLimparSelecaoNotas;
   final VoidCallback? onProgramar;
+  final FutureOr<void> Function(String taskId)? onAbrirTarefa;
   final VoidCallback? onAdicionarTag;
   final ValueChanged<NotaSapTag>? onRemoverTag;
   final VoidCallback? onExportarPdf;
@@ -1160,6 +1271,7 @@ class NotaAnaliseWorkspacePresentation extends StatefulWidget {
     this.tagsDaNota = const [],
     this.carregandoTags = false,
     this.notasSelecionadas = const {},
+    this.tarefasProgramadas = const [],
     this.tabController,
     this.initialTab = 0,
     required this.tabViews,
@@ -1170,6 +1282,7 @@ class NotaAnaliseWorkspacePresentation extends StatefulWidget {
     this.onAlternarSelecaoNotaAtual,
     this.onLimparSelecaoNotas,
     this.onProgramar,
+    this.onAbrirTarefa,
     this.onAdicionarTag,
     this.onRemoverTag,
     this.onExportarPdf,
@@ -1322,6 +1435,444 @@ class _NotaAnaliseWorkspacePresentationState
       const SnackBar(
         content: Text('Nota copiada!'),
         duration: Duration(seconds: 1),
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _extractHeaderScheduledTasks() {
+    final result = <Map<String, dynamic>>[];
+    final seenTaskIds = <String>{};
+
+    for (final entry in widget.tarefasProgramadas) {
+      final rawTask = entry['tarefa'];
+      final map = rawTask is Map
+          ? rawTask.map((k, v) => MapEntry(k.toString(), v))
+          : entry;
+      final id = (map['id'] ?? entry['task_id'] ?? '').toString().trim();
+      final nome = (map['tarefa'] ?? '').toString().trim();
+      if (id.isEmpty && nome.isEmpty) continue;
+      if (id.isNotEmpty && !seenTaskIds.add(id)) continue;
+      result.add(map);
+    }
+
+    if (result.isEmpty &&
+        widget.notaAtual.tarefaId != null &&
+        widget.notaAtual.tarefaId!.trim().isNotEmpty) {
+      result.add({
+        'id': widget.notaAtual.tarefaId!.trim(),
+        'tarefa':
+            widget.notaAtual.tarefaNome ?? widget.notaAtual.tarefaId!.trim(),
+        'status': widget.notaAtual.tarefaStatus ?? '',
+      });
+    }
+    return result;
+  }
+
+  String _formatHeaderTaskShortDate(dynamic raw, {bool includeYear = false}) {
+    if (raw == null) return '';
+    final dt = raw is DateTime ? raw : DateTime.tryParse(raw.toString());
+    if (dt == null) return '';
+    final d = dt.day.toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    return includeYear ? '$d/$m/${dt.year}' : '$d/$m';
+  }
+
+  void _mostrarDialogTarefasProgramadas(
+    BuildContext context,
+    List<Map<String, dynamic>> tarefas,
+  ) {
+    final colors = context.tfColors;
+    final typography = context.tfTypography;
+    final spacing = context.tfSpacing;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentGreen =
+        isDark ? const Color(0xFF4ADE80) : TFPrimitiveColors.green700;
+
+    showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => Dialog(
+        backgroundColor: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TFRadius.r12),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Padding(
+            padding: EdgeInsets.all(spacing.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.event_available_rounded,
+                      color: accentGreen,
+                      size: 20,
+                    ),
+                    SizedBox(width: spacing.sm),
+                    Expanded(
+                      child: Text(
+                        tarefas.length == 1
+                            ? 'Tarefa Programada — Nota ${widget.notaAtual.nota}'
+                            : 'Tarefas Programadas (${tarefas.length}) — Nota ${widget.notaAtual.nota}',
+                        style: typography.sectionTitle.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.close, color: colors.textSecondary),
+                      tooltip: 'Fechar',
+                      onPressed: () => Navigator.of(dlgCtx).pop(),
+                    ),
+                  ],
+                ),
+                SizedBox(height: spacing.md),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < tarefas.length; i++) ...[
+                          if (i > 0) SizedBox(height: spacing.sm),
+                          Builder(
+                            builder: (_) {
+                              final t = tarefas[i];
+                              final taskId =
+                                  (t['id'] ?? '').toString().trim();
+                              final canOpenTask = taskId.isNotEmpty &&
+                                  widget.onAbrirTarefa != null;
+                              final titulo = (t['tarefa'] ??
+                                      t['id'] ??
+                                      'Tarefa sem título')
+                                  .toString()
+                                  .trim();
+                              final status =
+                                  (t['status'] ?? '').toString().trim();
+                              final local =
+                                  (t['local'] ?? '').toString().trim();
+                              final ini = _formatHeaderTaskShortDate(
+                                t['data_inicio'],
+                                includeYear: true,
+                              );
+                              final fim = _formatHeaderTaskShortDate(
+                                t['data_fim'],
+                                includeYear: true,
+                              );
+                              final periodo = ini.isNotEmpty && fim.isNotEmpty
+                                  ? (ini == fim ? ini : '$ini a $fim')
+                                  : (ini.isNotEmpty ? ini : fim);
+                              final equipes = (t['lista_equipes'] is List)
+                                  ? (t['lista_equipes'] as List)
+                                      .map((e) => e.toString().trim())
+                                      .where((e) => e.isNotEmpty)
+                                      .join(', ')
+                                  : '';
+                              final executores = (t['lista_executores'] is List)
+                                  ? (t['lista_executores'] as List)
+                                      .map((e) => e.toString().trim())
+                                      .where((e) => e.isNotEmpty)
+                                      .join(', ')
+                                  : '';
+
+                              return Container(
+                                padding: EdgeInsets.all(spacing.md),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceSecondary,
+                                  borderRadius:
+                                      BorderRadius.circular(TFRadius.r8),
+                                  border:
+                                      Border.all(color: colors.borderDefault),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            titulo,
+                                            style:
+                                                typography.bodyMedium.copyWith(
+                                              color: colors.textPrimary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        if (status.isNotEmpty)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: accentGreen.withValues(
+                                                alpha: 0.14,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              status,
+                                              style: TextStyle(
+                                                color: accentGreen,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        if (canOpenTask) ...[
+                                          SizedBox(width: spacing.xs),
+                                          ElevatedButton.icon(
+                                            key: ValueKey(
+                                              'nota_header_modal_ir_para_tarefa_$taskId',
+                                            ),
+                                            onPressed: () {
+                                              Navigator.of(dlgCtx).pop();
+                                              widget.onAbrirTarefa?.call(taskId);
+                                            },
+                                            icon: const Icon(
+                                              Icons.open_in_new_rounded,
+                                              size: 14,
+                                            ),
+                                            label: const Text('Ir para Tarefa'),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: isDark
+                                                  ? TFPrimitiveColors.blue700
+                                                  : TFPrimitiveColors.navy800,
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 6,
+                                              ),
+                                              textStyle: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    if (periodo.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Período: $periodo',
+                                        style: typography.caption.copyWith(
+                                          color: colors.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                    if (local.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Local: $local',
+                                        style: typography.caption.copyWith(
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                    if (equipes.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Equipe: $equipes',
+                                        style: typography.caption.copyWith(
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                    if (executores.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Executores: $executores',
+                                        style: typography.caption.copyWith(
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: spacing.md),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isDark
+                          ? TFPrimitiveColors.blue700
+                          : TFPrimitiveColors.navy800,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => Navigator.of(dlgCtx).pop(),
+                    child: const Text('Fechar'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgramadaHeaderBadge(
+    BuildContext context, {
+    required bool allowWrap,
+  }) {
+    final tarefas = _extractHeaderScheduledTasks();
+    if (tarefas.isEmpty) return const SizedBox.shrink();
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark
+        ? TFPrimitiveColors.green500.withValues(alpha: 0.16)
+        : TFPrimitiveColors.green50;
+    final border = isDark
+        ? TFPrimitiveColors.green500.withValues(alpha: 0.45)
+        : TFPrimitiveColors.green600;
+    final fg = isDark ? const Color(0xFF4ADE80) : TFPrimitiveColors.green700;
+
+    final first = tarefas.first;
+    final titulo = (first['tarefa'] ?? first['id'] ?? 'Tarefa')
+        .toString()
+        .trim();
+    final status = (first['status'] ?? '').toString().trim();
+    final ini = _formatHeaderTaskShortDate(first['data_inicio']);
+    final fim = _formatHeaderTaskShortDate(first['data_fim']);
+    final periodo = ini.isNotEmpty && fim.isNotEmpty
+        ? (ini == fim ? ini : '$ini a $fim')
+        : (ini.isNotEmpty ? ini : fim);
+
+    final metaParts = <String>[
+      if (periodo.isNotEmpty) periodo,
+      if (status.isNotEmpty) status,
+    ];
+    final metaSuffix =
+        metaParts.isNotEmpty ? ' (${metaParts.join(" · ")})' : '';
+    final label = tarefas.length == 1
+        ? 'Programada: $titulo$metaSuffix'
+        : 'Programada (${tarefas.length}): $titulo +${tarefas.length - 1}';
+
+    final tooltipLines = <String>[
+      for (final t in tarefas)
+        '• ${(t['tarefa'] ?? t['id'] ?? 'Tarefa').toString().trim()}'
+            '${(t['status'] ?? '').toString().trim().isNotEmpty ? ' [${t['status']}]' : ''}',
+      'Clique para ver os detalhes da tarefa programada',
+    ];
+
+    return Tooltip(
+      message: tooltipLines.join('\n'),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('nota_workspace_header_programada_badge'),
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          onTap: () => _mostrarDialogTarefasProgramadas(context, tarefas),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: allowWrap ? 320 : 380,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(TFRadius.r8),
+                border: Border.all(color: border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.event_available_rounded, size: 13, color: fg),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: fg,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIrParaTarefaHeaderButton(BuildContext context) {
+    final tarefas = _extractHeaderScheduledTasks();
+    if (tarefas.isEmpty || widget.onAbrirTarefa == null) {
+      return const SizedBox.shrink();
+    }
+    final firstId = (tarefas.first['id'] ?? '').toString().trim();
+    if (tarefas.length == 1 && firstId.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? TFPrimitiveColors.blue700 : TFPrimitiveColors.navy800;
+
+    return Tooltip(
+      message: tarefas.length == 1
+          ? 'Abrir tarefa programada'
+          : 'Escolher tarefa programada para abrir',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('nota_workspace_header_ir_para_tarefa_btn'),
+          borderRadius: BorderRadius.circular(TFRadius.r8),
+          onTap: () {
+            if (tarefas.length == 1 && firstId.isNotEmpty) {
+              widget.onAbrirTarefa!(firstId);
+            } else {
+              _mostrarDialogTarefasProgramadas(context, tarefas);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(TFRadius.r8),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.open_in_new_rounded,
+                  size: 12,
+                  color: Colors.white,
+                ),
+                SizedBox(width: 4),
+                Text(
+                  'Ir para Tarefa',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1723,6 +2274,10 @@ class _NotaAnaliseWorkspacePresentationState
             ),
             allowWrap: true,
           ),
+        if (_extractHeaderScheduledTasks().isNotEmpty) ...[
+          _buildProgramadaHeaderBadge(context, allowWrap: true),
+          _buildIrParaTarefaHeaderButton(context),
+        ],
       ],
     );
   }
@@ -2215,6 +2770,11 @@ class _NotaAnaliseWorkspacePresentationState
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                    ],
+                    if (_extractHeaderScheduledTasks().isNotEmpty) ...[
+                      SizedBox(width: spacing.xs),
+                      _buildProgramadaHeaderBadge(context, allowWrap: false),
+                      _buildIrParaTarefaHeaderButton(context),
                     ],
                   ],
                 ),

@@ -1020,5 +1020,131 @@ void main() {
       expect(find.text('PM'), findsWidgets);
       expect(find.text('Nota SAP: 20261003'), findsOneWidget);
     });
+
+    testWidgets(
+      'Teste 22: Exibe Tarefa Programada no cabeçalho fixo (todas as abas), card na Visão Geral, modal de detalhes e atualiza ao navegar entre notas',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final notaProgramada = notaMock;
+        final notaNaoProgramada = NotaSAP(
+          id: 'nota-sem-tarefa-2',
+          nota: '20269999',
+          descricao: 'Nota ainda sem tarefa programada',
+          local: 'TSD',
+        );
+
+        final vinculosMap = <String, List<Map<String, dynamic>>>{
+          notaProgramada.id: [
+            {
+              'vinculo_id': 'vinc-1',
+              'task_id': 'task-prog-1',
+              'tarefa': {
+                'id': 'task-prog-1',
+                'tarefa': 'Substituição Para-Raio 74T2-A',
+                'status': 'PROG',
+                'data_inicio': '2026-12-15T08:00:00.000Z',
+                'data_fim': '2026-12-17T17:00:00.000Z',
+                'local': 'TSD',
+                'tipo': 'R&M',
+                'lista_equipes': ['EQ-TSD-01'],
+                'lista_executores': ['JOÃO PEDRO', 'NEYSON'],
+              },
+            },
+          ],
+        };
+
+        final openedTaskIds = <String>[];
+
+        await tester.pumpWidget(
+          buildTestableWidget(
+            child: NotaAnaliseWorkspace(
+              nota: notaProgramada,
+              listaNotas: [notaProgramada, notaNaoProgramada],
+              service: mockService,
+              tarefasProgramadasPorNota: vinculosMap,
+              tarefasVinculadasLoader: (notaId) async =>
+                  vinculosMap[notaId] ?? const [],
+              onAbrirTarefa: (taskId) {
+                openedTaskIds.add(taskId);
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1) Badge no cabeçalho fixo, botão rápido "Ir para Tarefa" e card na aba Visão Geral visíveis
+        final headerBadge = find.byKey(
+          const ValueKey('nota_workspace_header_programada_badge'),
+        );
+        final headerIrBtn = find.byKey(
+          const ValueKey('nota_workspace_header_ir_para_tarefa_btn'),
+        );
+        final overviewCard = find.byKey(
+          const ValueKey('nota_workspace_overview_tarefas_card'),
+        );
+        final overviewIrBtn = find.byKey(
+          const ValueKey('nota_overview_ir_para_tarefa_task-prog-1'),
+        );
+        expect(headerBadge, findsOneWidget);
+        expect(headerIrBtn, findsOneWidget);
+        expect(overviewCard, findsOneWidget);
+        expect(overviewIrBtn, findsOneWidget);
+        expect(
+          find.text(
+            'Programada: Substituição Para-Raio 74T2-A (15/12 a 17/12 · PROG)',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Tarefa Programada Vinculada'), findsOneWidget);
+        expect(find.text('Período: 15/12/2026 a 17/12/2026'), findsOneWidget);
+        expect(find.text('Equipe: EQ-TSD-01'), findsOneWidget);
+        expect(find.text('Executores: JOÃO PEDRO, NEYSON'), findsOneWidget);
+
+        // Clica em "Ir para Tarefa" diretamente no card da aba Visão Geral
+        await tester.tap(overviewIrBtn);
+        await tester.pumpAndSettle();
+        expect(openedTaskIds, ['task-prog-1']);
+
+        // 2) Muda para a aba Análise Técnica: badge e botão "Ir para Tarefa" continuam visíveis no cabeçalho
+        await tester.tap(find.text('Análise Técnica'));
+        await tester.pumpAndSettle();
+        expect(headerBadge, findsOneWidget);
+        expect(headerIrBtn, findsOneWidget);
+
+        // Clica no botão rápido "Ir para Tarefa" no cabeçalho fixo (1 clique direto da Análise Técnica)
+        await tester.tap(headerIrBtn);
+        await tester.pumpAndSettle();
+        expect(openedTaskIds, ['task-prog-1', 'task-prog-1']);
+
+        // Clica no badge "Programada" para abrir o modal de resumo e aciona "Ir para Tarefa" de dentro do modal
+        await tester.tap(headerBadge);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Tarefa Programada — Nota 20261003'),
+          findsOneWidget,
+        );
+        final modalIrBtn = find.byKey(
+          const ValueKey('nota_header_modal_ir_para_tarefa_task-prog-1'),
+        );
+        expect(modalIrBtn, findsOneWidget);
+        await tester.tap(modalIrBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Tarefa Programada — Nota 20261003'),
+          findsNothing,
+        );
+        expect(openedTaskIds, ['task-prog-1', 'task-prog-1', 'task-prog-1']);
+
+        // 3) Navega para a próxima nota (não programada): badge e botão desaparecem
+        await tester.tap(find.byIcon(Icons.chevron_right));
+        await tester.pumpAndSettle();
+        expect(find.text('Nota SAP: 20269999'), findsOneWidget);
+        expect(headerBadge, findsNothing);
+        expect(headerIrBtn, findsNothing);
+      },
+    );
   });
 }

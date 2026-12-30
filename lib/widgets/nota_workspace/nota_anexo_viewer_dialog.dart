@@ -84,6 +84,7 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
   double _rotacaoGraus = 0.0;
   bool _mostrarDetalhes = true;
   bool _alternandoRelevancia = false;
+  bool _baixandoAnexo = false;
   late PhotoViewController _photoViewController;
   Future<String>? _futureUrlAtual;
 
@@ -274,6 +275,38 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
     }
   }
 
+  Future<void> _baixarAnexoAtual() async {
+    if (_baixandoAnexo) return;
+    final anexo = _anexoAtual;
+    setState(() => _baixandoAnexo = true);
+    try {
+      await widget.service.baixarAnexo(anexo);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Download iniciado: ${anexo.nomeExibicao}'),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Erro ao baixar arquivo: $e'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _baixandoAnexo = false);
+      }
+    }
+  }
+
   Future<void> _copiarLinkAssinado() async {
     try {
       final url = await widget.service.obterUrlAssinada(_anexoAtual);
@@ -319,6 +352,8 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
       _irParaProxima();
     } else if (event.logicalKey == LogicalKeyboardKey.keyR) {
       _rotacionarHorario();
+    } else if (event.logicalKey == LogicalKeyboardKey.keyD) {
+      _baixarAnexoAtual();
     } else if (event.logicalKey == LogicalKeyboardKey.keyS && !widget.isHistoricoReadOnly) {
       _alternarRelevancia();
     } else if (event.logicalKey == LogicalKeyboardKey.keyA &&
@@ -816,6 +851,48 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
           ),
       ],
 
+      // Download direto do arquivo
+      const SizedBox(width: 4),
+      Tooltip(
+        message: 'Baixar arquivo (D)',
+        child: TextButton.icon(
+          key: const ValueKey('nota_anexo_viewer_download_btn'),
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            backgroundColor: Colors.white.withAlpha(28),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Colors.white38),
+            ),
+          ),
+          icon: _baixandoAnexo
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(
+                  Icons.download_rounded,
+                  color: Colors.white,
+                  size: 17,
+                ),
+          label: Text(
+            _baixandoAnexo ? 'Baixando...' : 'Baixar',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12.0,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          onPressed: _baixandoAnexo ? null : _baixarAnexoAtual,
+        ),
+      ),
+      const SizedBox(width: 4),
+
       // Copiar Link
       IconButton(
         icon: const Icon(Icons.link, color: Colors.white70, size: 20),
@@ -1025,17 +1102,7 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
         urlFuture: _futureUrlAtual ?? widget.service.obterUrlAssinada(anexo),
         fileName: anexo.nomeExibicao,
         onOpenExternal: _abrirExternamente,
-        onDownload: () async {
-          try {
-            await widget.service.baixarAnexo(anexo);
-          } catch (e) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Erro ao baixar vídeo: $e'), backgroundColor: Colors.red),
-              );
-            }
-          }
-        },
+        onDownload: _baixarAnexoAtual,
       );
     }
 
@@ -1194,6 +1261,26 @@ class _NotaAnexoViewerDialogState extends State<NotaAnexoViewerDialog> {
                 icon: const Icon(Icons.open_in_new, size: 18),
                 label: Text(instrucaoAbertura),
                 onPressed: _abrirExternamente,
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('nota_anexo_media_card_download_btn'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white54),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
+                icon: _baixandoAnexo
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.download_rounded, size: 17),
+                label: Text(_baixandoAnexo ? 'Baixando...' : 'Baixar'),
+                onPressed: _baixandoAnexo ? null : _baixarAnexoAtual,
               ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
